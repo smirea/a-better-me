@@ -13,6 +13,9 @@ for (const dir of ["src", "src/machines"])
   for (const f of readdirSync(join(MOTION_ROOT, dir)).sort())
     if ((f.endsWith(".ts") && !f.endsWith(".test.ts")) || f.endsWith(".json"))
       engineHash.update(readFileSync(join(MOTION_ROOT, dir, f)));
+// Helpers that several specs share (`src/exercises/_*.ts`) are part of every spec that imports them.
+for (const f of readdirSync(join(MOTION_ROOT, "src", "exercises")).sort())
+  if (f.startsWith("_") && f.endsWith(".ts")) engineHash.update(readFileSync(join(MOTION_ROOT, "src", "exercises", f)));
 // The build script decides what is cached with each sequence too: its issues, its report and its muscles.
 for (const f of ["build.ts", "catalog-io.ts", "motion-cache.ts"]) engineHash.update(readFileSync(join(import.meta.dir, f)));
 /** One fingerprint over the engine's sources, so any engine edit invalidates every cached exercise. */

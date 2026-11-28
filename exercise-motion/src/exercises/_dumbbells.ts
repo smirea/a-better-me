@@ -1,0 +1,127 @@
+import { Vector3 } from "three";
+import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { everyFrame } from "../checks";
+import type { CheckContext, FormCheck, RequiredContact } from "../exercise";
+import { deg } from "../math";
+import type { Goal } from "../solver";
+
+/** Shared by the dumbbell presses, curls and raises: each foot's four sole points on the floor. */
+export const SOLE_POINTS = ["heel", "ballIn", "ballOut", "toe"] as const;
+
+export const sideName = (side: Side) => (side === "L" ? "Left" : "Right");
+
+export function solesOnFloor(): RequiredContact[] {
+  return SIDES.flatMap((side) =>
+    SOLE_POINTS.map((part) => ({ label: `${sideName(side)} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 })),
+  );
+}
+
+/** The highest any sole point rises off the floor, in millimetres. */
+export function soleLift(body: Body, frame: Frame): number {
+  let worst = 0;
+  for (const side of SIDES)
+    for (const part of SOLE_POINTS) worst = Math.max(worst, Math.abs(anchorPoint(body, frame, `${part}_${side}`).y));
+  return worst * 1000;
+}
+
+export function feetFlatCheck(cue: string): FormCheck {
+  return {
+    id: "feet-flat",
+    label: "Feet stay flat",
+    cue,
+    evaluate: (context) => everyFrame(context, (frame) => soleLift(context.body, frame), 12, " mm off the floor"),
+  };
+}
+
+const up = new Vector3();
+/** How far the upper torso leans forward of vertical, in degrees, seen from the side; negative leans back. */
+export function torsoLean(body: Body, frame: Frame): number {
+  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
+  return deg(Math.atan2(up.z, up.y));
+}
+
+/** How far the upper arm points forward of hanging straight down, in degrees, seen from the side. */
+export function upperArmForward(body: Body, frame: Frame, side: Side): number {
+  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
+  const elbow = frame.pos[body.index[`elbow_${side}`]];
+  return deg(Math.atan2(elbow.z - shoulder.z, shoulder.y - elbow.y));
+}
+
+/** How far the upper arm swings out to the side of hanging straight down, in degrees, seen from the front. */
+export function upperArmOut(body: Body, frame: Frame, side: Side): number {
+  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
+  const elbow = frame.pos[body.index[`elbow_${side}`]];
+  const s = side === "L" ? 1 : -1;
+  return deg(Math.atan2(s * (elbow.x - shoulder.x), shoulder.y - elbow.y));
+}
+
+/** Holds a per-side reading inside a range on both sides, as a goal; `weight` is per unit of the reading. */
+export function bothWithin(read: (frame: Frame, side: Side) => number, lo: number, hi: number, weight: number): Goal {
+  return ({ frame, push }) => {
+    for (const side of SIDES) {
+      const value = read(frame, side);
+      push(weight * (Math.max(0, lo - value) + Math.max(0, value - hi)));
+    }
+  };
+}
+
+/** The span a per-side reading covers over the rep, worst side. */
+export function spanOver(context: CheckContext, read: (frame: Frame, side: Side) => number): number {
+  let worst = 0;
+  for (const side of SIDES) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const frame of context.frames) {
+      const v = read(frame, side);
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    worst = Math.max(worst, hi - lo);
+  }
+  return worst;
+}
+
+/** The worst a per-side reading gets on either side over every frame. */
+export function worstOver(context: CheckContext, read: (frame: Frame, side: Side) => number, pick: "max" | "min"): number {
+  let worst = pick === "max" ? -Infinity : Infinity;
+  for (const frame of context.frames)
+    for (const side of SIDES) worst = pick === "max" ? Math.max(worst, read(frame, side)) : Math.min(worst, read(frame, side));
+  return worst;
+}
+
+const thumb = new Vector3();
+/**
+ * How far a held dumbbell's handle turns off the side-to-side line, in degrees: 0 runs straight across the body,
+ * 90 runs front to back or up and down. The handle lies along the thumb, the wrist's Z axis.
+ */
+export function handleOffAcross(body: Body, frame: Frame, side: Side): number {
+  thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
+  return deg(Math.acos(Math.min(1, Math.abs(thumb.x))));
+}
+
+/** Centre of the handle to the far face of a head: a dumbbell's reach along its handle either way, in metres. */
+export const DUMBBELL_REACH = 0.162;
+
+/**
+ * Keeps the inner heads of two dumbbells held across the body clear of the thighs while they hang beside them, and
+ * clear of each other in front of the chest.
+ */
+export function dumbbellsClearOfBody(body: Body, weight: number): Goal {
+  const grip = new Vector3();
+  const other = new Vector3();
+  const thigh = new Vector3();
+  return ({ frame, push }) => {
+    for (const side of SIDES) {
+      const s = side === "L" ? 1 : -1;
+      anchorPoint(body, frame, `grip_${side}`, grip);
+      anchorPoint(body, frame, `thighOuter_${side}`, thigh);
+      const hip = frame.pos[body.index[`hip_${side}`]];
+      // Fades in as the hand drops past the hip, so the clearance can't switch on in one frame and pop the arm.
+      const beside = Math.min(1, Math.max(0, (hip.y + 0.05 - grip.y) / 0.15));
+      push(weight * beside * Math.min(0, s * (grip.x - thigh.x) - DUMBBELL_REACH - 0.01));
+    }
+    anchorPoint(body, frame, "grip_L", grip);
+    anchorPoint(body, frame, "grip_R", other);
+    push(weight * Math.min(0, grip.x - other.x - 2 * DUMBBELL_REACH - 0.02));
+  };
+}
