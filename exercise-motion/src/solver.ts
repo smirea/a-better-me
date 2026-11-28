@@ -4,6 +4,7 @@ import {
   BALL_LIMITS,
   fk,
   newFrame,
+  selfCollisionPairs,
   shoulderElevationLimit,
   sideSign,
   worldPoint,
@@ -130,6 +131,28 @@ export function capsulePenetration(body: Body, capsules: CapsuleWorld, i: number
 
 const sample = new Vector3();
 const mid = new Vector3();
+
+/**
+ * Holds pairs of the body's capsules (`upperarm_L` and `chest`) no deeper into each other than soft tissue gives, as
+ * QA measures it. The solve's own collision term is soft and gives way where effort pulls hard the other way: a
+ * forearm folded into the belly at the end of a close-grip row. Where the pose has to give, this makes it give.
+ */
+export function keepApart(body: Body, pairs: [string, string][], weight = 300): Goal {
+  const tolerance = new Map(selfCollisionPairs(body).map(([i, j, t]) => [`${i}:${j}`, t]));
+  const indexed = pairs.map(([a, b]) => {
+    const i = body.colliderIndex[a];
+    const j = body.colliderIndex[b];
+    if (i === undefined || j === undefined) throw new Error(`keepApart: unknown collider ${i === undefined ? a : b}`);
+    const allowed = tolerance.get(`${i}:${j}`) ?? tolerance.get(`${j}:${i}`);
+    if (allowed === undefined) throw new Error(`keepApart: ${a} and ${b} are not a self-collision pair`);
+    return [i, j, allowed] as const;
+  });
+  const capsules = newCapsules(body);
+  return ({ frame, push }) => {
+    capsulesInWorld(body, frame, capsules);
+    for (const [i, j, allowed] of indexed) push(weight * Math.max(0, capsulePenetration(body, capsules, i, j) - allowed));
+  };
+}
 
 /** How deep a body capsule sits inside an equipment part, positive when they intersect. */
 export function obstaclePenetration(body: Body, capsules: CapsuleWorld, i: number, shape: Shape) {

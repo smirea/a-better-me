@@ -410,10 +410,12 @@ def seated_cable_row():
     )
     seat_top = 0.44
     m.params["seatTopY"] = seat_top
-    m.pad((0, seat_top - 0.035, -0.50), (0.32, 0.07, 0.80), part="seat_pad")
-    m.box((0, seat_top - 0.076, -0.50), (0.26, 0.012, 0.74), "mat_frame", bevel=0.002)
+    # A short pad under the hips, as on the catalog's machine: a bench running on to the footplates sits under the
+    # calves of a lifter whose knees are only mildly bent.
+    m.pad((0, seat_top - 0.035, -0.64), (0.32, 0.07, 0.52), part="seat_pad")
+    m.box((0, seat_top - 0.076, -0.64), (0.26, 0.012, 0.46), "mat_frame", bevel=0.002)
     m.surface("seat", (0, seat_top, -0.80), (0, 1, 0), (0, 0, 1))
-    for z in (-0.80, -0.22):
+    for z in (-0.80, -0.48):
         m.beam((0, 0.07, z), (0, seat_top - 0.08, z), 0.07, 0.07, up=(0, 0, 1))
     A.floor_beam_z(m, 0, -0.95, 0.85, w=0.10)
     m.beam((-0.28, 0.042, -0.90), (0.28, 0.042, -0.90), 0.07, 0.06)

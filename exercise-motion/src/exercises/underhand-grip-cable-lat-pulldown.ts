@@ -1,8 +1,8 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body } from "../body";
+import { anchorPoint, SIDES } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
-import { angleWithin, capsulePenetration, capsulesInWorld, newCapsules, within, type Goal } from "../solver";
+import { angleWithin, keepApart, within } from "../solver";
 import { cablePulldown } from "./_pulldown";
 
 /** How far an elbow sits outside its wrist, seen from the front, in metres. */
@@ -26,22 +26,6 @@ const elbowsOverWrists: FormCheck = {
       " cm of elbow outside the wrist",
     ),
 };
-
-/**
- * The upper arms sweep down past the front of the ribcage with the elbows tucked over the wrists. The solve's
- * general collision term gives way to the effort of holding them a centimetre wider; this holds them out of the chest.
- */
-function armsClearOfChest(body: Body, weight: number): Goal {
-  const capsules = newCapsules(body);
-  const chest = body.colliderIndex.chest;
-  const arms = SIDES.map((side) => body.colliderIndex[`upperarm_${side}`]);
-  return ({ frame, push }) => {
-    capsulesInWorld(body, frame, capsules);
-    for (const arm of arms) push(weight * Math.max(0, capsulePenetration(body, capsules, arm, chest) - SOFT_TISSUE));
-  };
-}
-/** How far soft tissue lets an upper arm press into the chest, as the self-collision check allows. */
-const SOFT_TISSUE = 0.035;
 
 const upper = new Vector3();
 const lower = new Vector3();
@@ -72,7 +56,11 @@ export const spec = cablePulldown({
       "Adjust the thigh pad to a height that lets you position your thighs snugly against it while sitting with your feet flat on the floor.",
   },
   goals: (body) => [
-    armsClearOfChest(body, 300),
+    // The upper arms sweep down past the front of the ribcage with the elbows tucked over the wrists.
+    keepApart(body, [
+      ["upperarm_L", "chest"],
+      ["upperarm_R", "chest"],
+    ]),
     ...SIDES.flatMap((side) => [
       // The upper arm can't hang plumb with the hands at the chest: it would sit in the ribs, and the shoulder's
       // swing loses its plane there.
