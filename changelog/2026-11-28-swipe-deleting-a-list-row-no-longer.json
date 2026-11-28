@@ -1,0 +1,4 @@
+{
+	"title": "Swipe-deleting a list row no longer crashes, and Garmin days without stress data sync",
+	"description": "Recipe, food, logged-meal, supplement, and set-target lists bind rows by id; Garmin's -1 and -2 no-reading values store as empty instead of refusing the whole sync, and a Garmin outage answers instead of failing."
+}

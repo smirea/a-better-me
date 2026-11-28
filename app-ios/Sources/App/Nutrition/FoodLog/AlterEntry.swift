@@ -89,7 +89,7 @@ struct AlterEntry: View {
 
     private var ingredients: some View {
         ThemedSection("Ingredients") {
-            ForEach($draft.rows) { $row in
+            ForEach(draft.rows) { row in
                 Group {
                     if row.isRemoved {
                         RemovedIngredientRow(row: row)
@@ -99,7 +99,7 @@ struct AlterEntry: View {
                             }
                     } else {
                         VStack(alignment: .leading, spacing: 4) {
-                            IngredientRow(ingredient: $row.ingredient, focus: $focus)
+                            IngredientRow(ingredient: $draft.rows.element(row).ingredient, focus: $focus)
                             change(row)
                         }
                         .swipeActions {

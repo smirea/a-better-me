@@ -66,9 +66,10 @@ struct SetTargetsSheet: View {
         NavigationStack {
             List {
                 columnHeader.listRowSeparator(.hidden)
-                ForEach($draft.sets) { $set in
-                    setRow($set)
-                    ForEach($set.subSets) { $sub in subSetRow($sub, of: set) }
+                ForEach(draft.sets) { set in
+                    let row = $draft.sets.element(set)
+                    setRow(row)
+                    ForEach(set.subSets) { sub in subSetRow(row.subSets.element(sub), of: set) }
                 }
                 RoundIconButton("Add Set", systemImage: "plus") { addSet() }
                     .frame(maxWidth: .infinity, alignment: .leading)

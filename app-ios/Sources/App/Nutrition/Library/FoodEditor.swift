@@ -202,18 +202,19 @@ struct FoodEditor: View {
 
     private func otherServings(_ issues: [FoodDraft.Field: String]) -> some View {
         ThemedSection("Other Servings", info: "More servings to log this food in, such as 1 slice = 30 g.") {
-            ForEach($draft.measures) { $measure in
+            ForEach(draft.measures) { measure in
+                let field = $draft.measures.element(measure)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        TextField("1", text: $measure.quantity)
+                        TextField("1", text: field.quantity)
                             .keyboardType(.decimalPad)
                             .focused($focus, equals: .measureQuantity(measure.id))
                             .frame(width: 44)
                             .accessibilityLabel("Quantity")
-                        TextField("slice", text: $measure.name)
+                        TextField("slice", text: field.name)
                             .focused($focus, equals: .measureName(measure.id))
                             .accessibilityLabel("Serving Name")
-                        TextField("0", text: $measure.size)
+                        TextField("0", text: field.size)
                             .keyboardType(.decimalPad)
                             .focused($focus, equals: .measureSize(measure.id))
                             .multilineTextAlignment(.trailing)

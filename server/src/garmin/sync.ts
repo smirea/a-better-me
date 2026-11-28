@@ -48,6 +48,7 @@ export type SyncOutcome =
   | { status: "synced"; days: string[]; activities: number; usedConnect: boolean; syncedAt: string }
   | { status: "throttled"; lastSyncAt: string; nextAllowedAt: string }
   | { status: "backoff"; backoffUntil: string; reason: string }
+  | { status: "unavailable"; reason: string }
   | { status: "unconfigured" };
 
 class HttpError extends Error {
@@ -186,6 +187,20 @@ function downsampleSeries(points: SeriesPoint[], maxPoints: number): SeriesPoint
   const out: SeriesPoint[] = [];
   for (let i = 0; i < points.length; i += step) out.push(points[i]!);
   return out;
+}
+
+/**
+ * A Garmin reading the schema accepts, or null. Garmin marks a missing value with a negative sentinel (a day's stress
+ * is -1 until it has enough data, -2 while moving), and one refused column fails the whole sync's commit.
+ */
+function reading(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** A whole-number Garmin reading, for the integer columns. */
+function count(value: number | null | undefined): number | null {
+  const n = reading(value);
+  return n == null ? null : Math.round(n);
 }
 
 function toIso(epochMs: number | null | undefined): string | null {
@@ -690,11 +705,11 @@ export class GarminSyncer {
           startedAt: startIso,
           endedAt: new Date(endSec * 1000).toISOString(),
           durationSeconds: Math.round(durationSec),
-          calories: act.calories ?? null,
-          distanceMeters: act.distance ?? null,
-          averageHeartRate: act.averageHR ?? null,
-          maxHeartRate: act.maxHR ?? null,
-          strain: actStrain,
+          calories: reading(act.calories),
+          distanceMeters: reading(act.distance),
+          averageHeartRate: reading(act.averageHR),
+          maxHeartRate: reading(act.maxHR),
+          strain: reading(actStrain),
           heartRateSeries: hrSeries,
         });
       }
@@ -752,7 +767,7 @@ export class GarminSyncer {
             "/usersummary-service/usersummary/daily",
             { calendarDate: dayStr },
           );
-          bodyBatteryWake = userSummary?.bodyBatteryAtWakeTime ?? null;
+          bodyBatteryWake = count(userSummary?.bodyBatteryAtWakeTime);
 
           if (heartRateSeries.length === 0) {
             const dailyHr = await this.fetchJson<{ heartRateValues?: (number | null)[][] | null }>(
@@ -780,7 +795,8 @@ export class GarminSyncer {
         const sleepStartSec = sleepStartIso ? Math.floor(Date.parse(sleepStartIso) / 1000) : null;
         const sleepEndSec = sleepEndIso ? Math.floor(Date.parse(sleepEndIso) / 1000) : null;
 
-        const restingHr = summary?.heartRate?.restingValue ?? parsedFit?.restingHeartRate ?? null;
+        const restingHr =
+          count(summary?.heartRate?.restingValue) ?? count(parsedFit?.restingHeartRate);
         const rawStressSeries = parsedFit?.rawStress ?? [];
         const bodyBatterySeries = parsedFit?.bodyBattery ?? [];
         const respirationSeries = parsedFit?.respiration ?? [];
@@ -810,42 +826,44 @@ export class GarminSyncer {
         dayRows.push({
           id: dayStr,
           restingHeartRate: restingHr ?? prev?.restingHeartRate ?? null,
-          hrvLastNight: hrv?.lastNightAvg ?? parsedFit?.hrvLastNight ?? prev?.hrvLastNight ?? null,
-          hrvWeeklyAvg: hrv?.weeklyAvg ?? parsedFit?.hrvWeeklyAvg ?? prev?.hrvWeeklyAvg ?? null,
+          hrvLastNight:
+            reading(hrv?.lastNightAvg) ?? reading(parsedFit?.hrvLastNight) ?? prev?.hrvLastNight ?? null,
+          hrvWeeklyAvg:
+            reading(hrv?.weeklyAvg) ?? reading(parsedFit?.hrvWeeklyAvg) ?? prev?.hrvWeeklyAvg ?? null,
           hrvStatus: hrv?.status?.toLowerCase() ?? parsedFit?.hrvStatus ?? prev?.hrvStatus ?? null,
           bodyBatteryWake: bodyBatteryWake ?? prev?.bodyBatteryWake ?? null,
-          bodyBatteryHigh: summary?.bodyBattery?.maxValue ?? prev?.bodyBatteryHigh ?? null,
-          bodyBatteryLow: summary?.bodyBattery?.minValue ?? prev?.bodyBatteryLow ?? null,
+          bodyBatteryHigh: count(summary?.bodyBattery?.maxValue) ?? prev?.bodyBatteryHigh ?? null,
+          bodyBatteryLow: count(summary?.bodyBattery?.minValue) ?? prev?.bodyBatteryLow ?? null,
           bodyBatteryCharged:
-            summary?.bodyBattery?.chargedValue ?? prev?.bodyBatteryCharged ?? null,
+            count(summary?.bodyBattery?.chargedValue) ?? prev?.bodyBatteryCharged ?? null,
           bodyBatteryDrained:
-            summary?.bodyBattery?.drainedValue ?? prev?.bodyBatteryDrained ?? null,
-          stressAvg: summary?.stress?.avgLevel ?? prev?.stressAvg ?? null,
-          stressMax: summary?.stress?.maxLevel ?? prev?.stressMax ?? null,
+            count(summary?.bodyBattery?.drainedValue) ?? prev?.bodyBatteryDrained ?? null,
+          stressAvg: count(summary?.stress?.avgLevel) ?? prev?.stressAvg ?? null,
+          stressMax: count(summary?.stress?.maxLevel) ?? prev?.stressMax ?? null,
           sleepScore:
-            sleep?.sleepScores?.overall?.value ?? parsedFit?.sleepScore ?? prev?.sleepScore ?? null,
+            count(sleep?.sleepScores?.overall?.value) ?? count(parsedFit?.sleepScore) ?? prev?.sleepScore ?? null,
           sleepStartAt: sleepStartIso ?? prev?.sleepStartAt ?? null,
           sleepEndAt: sleepEndIso ?? prev?.sleepEndAt ?? null,
-          sleepSeconds: sleep?.sleepTimeSeconds ?? prev?.sleepSeconds ?? null,
-          deepSeconds: sleep?.deepSleepSeconds ?? prev?.deepSeconds ?? null,
-          lightSeconds: sleep?.lightSleepSeconds ?? prev?.lightSeconds ?? null,
-          remSeconds: sleep?.remSleepSeconds ?? prev?.remSeconds ?? null,
-          awakeSeconds: sleep?.awakeSleepSeconds ?? prev?.awakeSeconds ?? null,
-          respirationAvg: summary?.respiration?.avgValue ?? prev?.respirationAvg ?? null,
-          spo2Avg: summary?.pulseOx?.avgValue ?? prev?.spo2Avg ?? null,
+          sleepSeconds: count(sleep?.sleepTimeSeconds) ?? prev?.sleepSeconds ?? null,
+          deepSeconds: count(sleep?.deepSleepSeconds) ?? prev?.deepSeconds ?? null,
+          lightSeconds: count(sleep?.lightSleepSeconds) ?? prev?.lightSeconds ?? null,
+          remSeconds: count(sleep?.remSleepSeconds) ?? prev?.remSeconds ?? null,
+          awakeSeconds: count(sleep?.awakeSleepSeconds) ?? prev?.awakeSeconds ?? null,
+          respirationAvg: reading(summary?.respiration?.avgValue) ?? prev?.respirationAvg ?? null,
+          spo2Avg: reading(summary?.pulseOx?.avgValue) ?? prev?.spo2Avg ?? null,
           skinTempNightlyC: parsedFit?.skinTempNightlyC ?? prev?.skinTempNightlyC ?? null,
           skinTempDeviationC: parsedFit?.skinTempDeviationC ?? prev?.skinTempDeviationC ?? null,
-          readinessScore: readiness?.score ?? prev?.readinessScore ?? null,
+          readinessScore: count(readiness?.score) ?? prev?.readinessScore ?? null,
           readinessLevel:
             readiness?.level && readiness.level !== "NONE"
               ? readiness.level.toLowerCase()
               : (prev?.readinessLevel ?? null),
           acuteLoad: prev?.acuteLoad ?? null,
-          vo2Max: vo2ByDay.get(dayStr) ?? prev?.vo2Max ?? null,
-          steps: summary?.movement?.steps?.value ?? prev?.steps ?? null,
-          activeKcal: summary?.calories?.burnedActive ?? prev?.activeKcal ?? null,
-          totalKcal: summary?.calories?.burnedTotal ?? prev?.totalKcal ?? null,
-          strain: strain ?? prev?.strain ?? null,
+          vo2Max: reading(vo2ByDay.get(dayStr)) ?? prev?.vo2Max ?? null,
+          steps: count(summary?.movement?.steps?.value) ?? prev?.steps ?? null,
+          activeKcal: reading(summary?.calories?.burnedActive) ?? prev?.activeKcal ?? null,
+          totalKcal: reading(summary?.calories?.burnedTotal) ?? prev?.totalKcal ?? null,
+          strain: reading(strain) ?? prev?.strain ?? null,
           syncedAt,
           stressSeries: stressSeries.length > 0 ? stressSeries : (prev?.stressSeries ?? []),
           heartRateSeries:
@@ -909,6 +927,11 @@ export class GarminSyncer {
         ...meta,
         lastError: error instanceof Error ? error.message : String(error),
       } satisfies GarminSyncMeta);
+      // Garmin's own outage is no bug here, and the hourly run retries it, so it answers rather than throws.
+      if (error instanceof HttpError && error.status >= 500) {
+        console.warn(error.message);
+        return { status: "unavailable", reason: error.message };
+      }
       throw error;
     }
   }
