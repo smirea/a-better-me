@@ -47,10 +47,10 @@ struct RootView: View {
         let stepsBack = tab == .nutrition && foodLog.selecting
         TabView(selection: $tab) {
             // The tab bar's selection keeps the accent, so each tab's content restores the app's white tint.
-            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { DashboardTab(path: $dashboardPath).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
-            Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) { FoodLogTab(state: foodLog).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
-            Tab("Workout", systemImage: "dumbbell", value: .workout) { WorkoutTab(day: $foodLog.day).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
-            Tab("Pings", systemImage: "hand.tap", value: .pings) { PingsTab(day: $foodLog.day, adding: $addingPings).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { DashboardTab(path: $dashboardPath).tint(Theme.textPrimary) }
+            Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) { FoodLogTab(state: foodLog).tint(Theme.textPrimary) }
+            Tab("Workout", systemImage: "dumbbell", value: .workout) { WorkoutTab(day: $foodLog.day).tint(Theme.textPrimary) }
+            Tab("Pings", systemImage: "hand.tap", value: .pings) { PingsTab(day: $foodLog.day, adding: $addingPings).tint(Theme.textPrimary) }
             if stepsBack {
                 Tab(value: .add, role: .prominent) { Color.clear } label: {
                     Label { Text(foodLog.action == nil ? "End Selection" : "Back to Selection") } icon: { Image(uiImage: Self.stepBackIcon) }
@@ -60,7 +60,7 @@ struct RootView: View {
             }
         }
         .tint(Theme.accent)
-        .tabViewBottomAccessory(isEnabled: activeSessionID != nil) { ActiveSessionBar() }
+        .tabViewBottomAccessory(isEnabled: activeSessionID != nil) { ActiveSessionBar().toastStaysAbove("workout bar") }
         .resolvingWorkoutStart()
         .onChange(of: tab) { previous, current in
             // "+" acts like a button: it acts for the previous tab and keeps that tab selected.

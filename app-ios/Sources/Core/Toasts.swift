@@ -20,7 +20,8 @@ final class Toasts {
     static let duration: Duration = .seconds(4)
 
     private(set) var current: Toast?
-    /// The window y of bars on screen the toast stays above, by who reported them: the tab bar, the Food Log's selection.
+    /// The window y of the bars on screen the toast stays above, by who reported them: the live workout's bar over the
+    /// tabs, the Food Log's selection.
     private(set) var bars: [String: Double] = [:]
 
     func show(_ message: String, undo: (@MainActor () -> Void)? = nil) {

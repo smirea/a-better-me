@@ -9,13 +9,7 @@ extension View {
 
     /// Keeps the toast above this bar while it is on screen. `key` names the bar, so a second report replaces the first.
     func toastStaysAbove(_ key: String) -> some View {
-        modifier(ToastBarReport(key: key, clearsOnDisappear: true) { $0.frame(in: .global).minY })
-    }
-
-    /// Keeps the toast above the bars under this screen's bottom safe area: the tab bar and its accessory.
-    func toastStaysAboveBottomBars() -> some View {
-        // The frame stops at the bottom safe area unless the view ignores it, so either way this is the bars' top.
-        modifier(ToastBarReport(key: "bottom bars", clearsOnDisappear: false) { $0.frame(in: .global).maxY - $0.safeAreaInsets.bottom })
+        modifier(ToastBarReport(key: key))
     }
 }
 
@@ -47,16 +41,13 @@ private struct ToastBar: View {
 
 private struct ToastBarReport: ViewModifier {
     let key: String
-    /// The tab bar stays when one tab's screen goes for another's, so its report does too.
-    let clearsOnDisappear: Bool
-    let top: @Sendable (GeometryProxy) -> Double
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: Double.self, of: top) { top in
+            .onGeometryChange(for: Double.self) { $0.frame(in: .global).minY } action: { top in
                 Toasts.shared.bar(key, top: top)
             }
-            .onDisappear { if clearsOnDisappear { Toasts.shared.bar(key, top: nil) } }
+            .onDisappear { Toasts.shared.bar(key, top: nil) }
     }
 }
 
@@ -74,9 +65,10 @@ private struct ToastWindowAnchor: UIViewRepresentable {
 }
 
 /// A window of its own above the app's, sized to the toast and hidden without one, so the toast shows over any sheet,
-/// stays when the sheet that deleted something closes, and never takes a touch outside itself. It sits above the
-/// lowest bar on screen that reported itself (the tab bar with its accessory, the Food Log's selection) and at least as
-/// high as the logger's bottom field.
+/// stays when the sheet that deleted something closes, and never takes a touch outside itself. It sits 72 points over the
+/// home indicator, which clears the tab bar and the logger's bottom field, and higher when a bar that reported itself is
+/// on screen: the live workout's bar over the tabs, the Food Log's selection. A tab's bottom safe area would not do, since
+/// it reserves about 80 points more than the tab bar shows.
 @MainActor
 private final class ToastWindow {
     private static var installed: ToastWindow?
