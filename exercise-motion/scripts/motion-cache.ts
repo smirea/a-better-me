@@ -21,17 +21,26 @@ for (const f of ["build.ts", "catalog-io.ts", "motion-cache.ts"]) engineHash.upd
 /** One fingerprint over the engine's sources, so any engine edit invalidates every cached exercise. */
 const ENGINE_SIG = engineHash.digest("hex").slice(0, 12);
 
+/**
+ * A spec's file and the shared `_` helpers it imports from `src/exercises/` (a family of pulldowns posed one way),
+ * which the engine fingerprint leaves out so that editing one family re-poses only its members.
+ */
+function specSources(srcPath: string, seen = new Set<string>()): string[] {
+  if (seen.has(srcPath)) return [];
+  seen.add(srcPath);
+  const dir = join(MOTION_ROOT, "src", "exercises");
+  const helpers = [...readFileSync(srcPath, "utf8").matchAll(/from "\.\/(_[\w-]+)"/g)].map((m) => join(dir, `${m[1]}.ts`));
+  return [srcPath, ...helpers.flatMap((file) => specSources(file, seen))];
+}
+
 /** Where an exercise's build is cached, or null for a spec that lives outside `src/exercises/`. */
 export function cachePathFor(spec: ExerciseSpec): string | null {
   const srcPath = join(MOTION_ROOT, "src", "exercises", `${spec.id}.ts`);
   if (!existsSync(srcPath)) return null;
   const entry = loadAppCatalog().find((exercise) => exercise.id === spec.catalogId) ?? null;
-  const specSig = createHash("sha256")
-    .update(ENGINE_SIG)
-    .update(readFileSync(srcPath))
-    .update(JSON.stringify(entry))
-    .digest("hex")
-    .slice(0, 16);
+  const hash = createHash("sha256").update(ENGINE_SIG);
+  for (const file of specSources(srcPath)) hash.update(readFileSync(file));
+  const specSig = hash.update(JSON.stringify(entry)).digest("hex").slice(0, 16);
   return join(CACHE_DIR, `${spec.id}.${specSig}.json`);
 }
 
