@@ -144,9 +144,9 @@ struct RecipeEditor: View {
     private func ingredients(_ issues: [RecipeDraft.Field: String]) -> some View {
         ThemedSection("Ingredients", subtitle: "\(NutritionFormat.amount(draft.ingredientGrams)) g") {
             // One row per ingredient, its issue inside it, so List's move offsets are ingredient indexes.
-            ForEach($draft.ingredients) { $ingredient in
+            ForEach(draft.ingredients) { ingredient in
                 VStack(alignment: .leading, spacing: 4) {
-                    IngredientRow(ingredient: $ingredient, focus: $focus)
+                    IngredientRow(ingredient: $draft.ingredients.element(ingredient), focus: $focus)
                     FieldIssue(issues[.ingredientQuantity(ingredient.id)])
                 }
                 .swipeActions {
@@ -211,10 +211,10 @@ struct RecipeEditor: View {
 
     private var steps: some View {
         ThemedSection("Steps") {
-            ForEach(Array($draft.steps.enumerated()), id: \.element.id) { index, $step in
+            ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, step in
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Step \(index + 1)").font(AppFont.headline(13)).foregroundStyle(Theme.textSecondary)
-                    TextField("Describe this step", text: limited($step.text, to: RecipeDraft.stepLimit), axis: .vertical)
+                    TextField("Describe this step", text: limited($draft.steps.element(step).text, to: RecipeDraft.stepLimit), axis: .vertical)
                         .lineLimit(1...8)
                         .accessibilityLabel("Step \(index + 1)")
                 }

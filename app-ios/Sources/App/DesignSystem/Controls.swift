@@ -338,6 +338,18 @@ extension Binding {
     static func isPresent<Wrapped>(_ value: Binding<Wrapped?>) -> Binding<Bool> where Value == Bool {
         Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
     }
+
+    /// One row of a deletable list, found by id on every read and write. Use it instead of `ForEach($array)`, which binds
+    /// rows by index: a swipe or `onDelete` removal reads the removed row's binding once more, past the array's end, and
+    /// that crashed the app (Sentry A-BETTER-ME-IOS-P). A gone row reads its last value and drops writes.
+    func element<Element: Identifiable & Sendable>(_ element: Element) -> Binding<Element> where Value == [Element] {
+        Binding<Element>(
+            get: { wrappedValue.first { $0.id == element.id } ?? element },
+            set: { new in
+                if let index = wrappedValue.firstIndex(where: { $0.id == element.id }) { wrappedValue[index] = new }
+            }
+        )
+    }
 }
 
 struct NameAlert: ViewModifier {

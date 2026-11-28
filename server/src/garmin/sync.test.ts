@@ -7,6 +7,7 @@ import {
   detectMotionSpans,
   estimateStrain,
 } from "../../../shared/garmin/metrics";
+import { openDb } from "../agent/db";
 import { FOREGROUND_THROTTLE_MS, GarminSyncer } from "./sync";
 
 function makeJwt(expSeconds: number): string {
@@ -215,5 +216,44 @@ describe("GarminSyncer throttling, SSO caching, and backoff", () => {
     const { syncer } = createTestSyncer({ fetchFn: strictFetch, now: () => now });
     const outcome = await syncer.sync({ days: 1 });
     expect(outcome.status).toBe("synced");
+  });
+
+  it("stores Garmin's negative no-reading sentinels as no reading, so the day still syncs", async () => {
+    const now = Date.parse("2026-11-27T15:00:00Z");
+    const fetchFn = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/personal-api-key/token")) {
+        return new Response(makeJwt(Math.floor((now + 3600_000) / 1000)), { status: 200 });
+      }
+      if (url.includes("/v2/dailysummaries")) {
+        return Response.json({
+          data: [
+            {
+              calendarDate: "2026-11-27",
+              stress: { avgLevel: -1, maxLevel: -2 },
+              bodyBattery: { minValue: -1, maxValue: 64 },
+              movement: { steps: { value: 812 } },
+            },
+          ],
+        });
+      }
+      if (url.includes("/dailySleepSummariesByDate")) return Response.json([]);
+      if (url.includes("/hrv/daily/")) return Response.json({ hrvSummaries: [] });
+      if (url.includes("/search/activities")) return Response.json([]);
+      if (url.includes("/usersummary/daily")) return Response.json({ bodyBatteryAtWakeTime: -1 });
+      if (url.includes("/dailyHeartRate")) return Response.json({ heartRateValues: [] });
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const { syncer, space, driver } = createTestSyncer({ fetchFn, now: () => now });
+    const outcome = await syncer.sync({ days: 1, timeZone: "America/Chicago" });
+    expect(outcome.status).toBe("synced");
+    const day = openDb(space, driver).get("garmin_days", "2026-11-27");
+    expect(day?.stressAvg).toBeNull();
+    expect(day?.stressMax).toBeNull();
+    expect(day?.bodyBatteryLow).toBeNull();
+    expect(day?.bodyBatteryWake).toBeNull();
+    expect(day?.bodyBatteryHigh).toBe(64);
+    expect(day?.steps).toBe(812);
   });
 });

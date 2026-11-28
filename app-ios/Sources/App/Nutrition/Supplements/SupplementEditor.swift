@@ -153,20 +153,21 @@ struct SupplementEditor: View {
 
     private func facts(_ issues: [SupplementDraft.Field: String]) -> some View {
         ThemedSection("Supplement Facts", subtitle: "Per serving") {
-            ForEach($draft.components) { $component in
+            ForEach(draft.components) { component in
                 let id = component.id
+                let field = $draft.components.element(component)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        TextField("Ingredient", text: $component.name)
+                        TextField("Ingredient", text: field.name)
                             .focused($focus, equals: .componentName(id))
                             .accessibilityLabel("Ingredient")
-                        TextField("Amount", text: $component.amount)
+                        TextField("Amount", text: field.amount)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .focused($focus, equals: .componentAmount(id))
                             .frame(width: 72)
                             .accessibilityLabel("\(component.name) Amount")
-                        TextField("unit", text: $component.unit)
+                        TextField("unit", text: field.unit)
                             .textInputAutocapitalization(.never)
                             .focused($focus, equals: .componentUnit(id))
                             .frame(width: 48)
