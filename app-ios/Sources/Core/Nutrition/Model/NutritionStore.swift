@@ -178,7 +178,8 @@ extension LocalStore {
         }
     }
 
-    func deleteFood(_ id: String) {
+    @discardableResult
+    func deleteFood(_ id: String) -> RestorePoint {
         delete(Food.self, id: id)
     }
 
@@ -194,7 +195,8 @@ extension LocalStore {
         try saved.insert(db)
     }
 
-    func deleteRecipe(_ id: UUID) {
+    @discardableResult
+    func deleteRecipe(_ id: UUID) -> RestorePoint {
         delete(Recipe.self, id: id)
     }
 
@@ -214,13 +216,17 @@ extension LocalStore {
         }
     }
 
-    func deleteFavorite(_ id: UUID) {
+    @discardableResult
+    func deleteFavorite(_ id: UUID) -> RestorePoint {
         delete(FoodFavorite.self, id: id)
     }
 
     /// Sets the day's value of `kind`, replacing any earlier one; nil clears it.
     func setBodyMetric(_ kind: BodyMetricKind, on day: CalendarDay, value: Double?) {
-        guard let value else { return delete(BodyMetric.self, id: BodyMetric.id(kind, on: day)) }
+        guard let value else {
+            delete(BodyMetric.self, id: BodyMetric.id(kind, on: day))
+            return
+        }
         put(BodyMetric(kind, on: day, value: value))
     }
 
@@ -244,7 +250,8 @@ extension LocalStore {
         put(NutrientGoal(nutrient, from: day, mode: mode))
     }
 
-    func deleteNutrientGoal(_ nutrient: NutrientID, from day: CalendarDay) {
+    @discardableResult
+    func deleteNutrientGoal(_ nutrient: NutrientID, from day: CalendarDay) -> RestorePoint {
         delete(NutrientGoal.self, id: NutrientGoal.id(nutrient, from: day))
     }
 }

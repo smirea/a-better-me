@@ -12,10 +12,11 @@ extension LocalStore {
     }
 
     /// Removes the program and its templates. Its sessions stay in history.
-    func deleteProgram(_ id: UUID) {
-        write { db in
-            _ = try WorkoutTemplate.filter(Column("program_id") == Program.key(id)).deleteAll(db)
-            _ = try Program.deleteOne(db, key: Program.key(id))
+    @discardableResult
+    func deleteProgram(_ id: UUID) -> RestorePoint {
+        restorably { db, point in
+            try point.delete(WorkoutTemplate.self, where: "program_id", is: Program.key(id), in: db)
+            try point.delete(Program.self, id: id, in: db)
         }
     }
 
@@ -78,33 +79,35 @@ extension LocalStore {
     }
 
     /// Removes a day. A workout day's template goes with it.
-    func removeProgramDay(_ dayID: ProgramDay.ID, from programID: UUID) {
-        write { db in
-            guard let existing = try Program.fetchOne(db, key: Program.key(programID)) else { return }
-            var program = existing
-            if let templateID = program.days.first(where: { $0.id == dayID })?.templateID {
-                _ = try WorkoutTemplate.deleteOne(db, key: WorkoutTemplate.key(templateID))
+    @discardableResult
+    func removeProgramDay(_ dayID: ProgramDay.ID, from programID: UUID) -> RestorePoint {
+        restorably { db, point in
+            try point.modify(Program.self, id: programID, in: db) { program in
+                if let templateID = program.days.first(where: { $0.id == dayID })?.templateID {
+                    try point.delete(WorkoutTemplate.self, id: templateID, in: db)
+                }
+                program.days.removeAll { $0.id == dayID }
+                program.updatedAt = .now
             }
-            program.days.removeAll { $0.id == dayID }
-            try program.update(db, from: existing)
         }
     }
 
     /// Turns a workout day into a rest day, deleting its template, or a rest day into a workout day with a new one.
-    func toggleRestDay(_ dayID: ProgramDay.ID, in programID: UUID) {
-        write { db in
-            guard let existing = try Program.fetchOne(db, key: Program.key(programID)),
-                  let index = existing.days.firstIndex(where: { $0.id == dayID }) else { return }
-            var program = existing
-            if let templateID = program.days[index].templateID {
-                _ = try WorkoutTemplate.deleteOne(db, key: WorkoutTemplate.key(templateID))
-                program.days[index].templateID = nil
-            } else {
-                let template = WorkoutTemplate(programID: programID, name: "", gymID: nil)
-                try template.insert(db)
-                program.days[index].templateID = template.id
+    @discardableResult
+    func toggleRestDay(_ dayID: ProgramDay.ID, in programID: UUID) -> RestorePoint {
+        restorably { db, point in
+            try point.modify(Program.self, id: programID, in: db) { program in
+                guard let index = program.days.firstIndex(where: { $0.id == dayID }) else { return }
+                if let templateID = program.days[index].templateID {
+                    try point.delete(WorkoutTemplate.self, id: templateID, in: db)
+                    program.days[index].templateID = nil
+                } else {
+                    let template = WorkoutTemplate(programID: programID, name: "", gymID: nil)
+                    try template.insert(db)
+                    program.days[index].templateID = template.id
+                }
+                program.updatedAt = .now
             }
-            try program.update(db, from: existing)
         }
     }
 

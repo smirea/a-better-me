@@ -24,19 +24,17 @@ struct FoodLogHeaderSize: Equatable {
 /// this holds only what the owner is doing.
 @MainActor @Observable
 final class FoodLogState {
+    /// Where "Copied 3 foods to Today" and the rest of what the Food Log did show, with Undo when it can be taken back.
+    let toasts: Toasts
+
+    init(toasts: Toasts = Toasts()) {
+        self.toasts = toasts
+    }
+
     enum Action: Hashable {
         case copy, move
 
         var title: String { self == .copy ? "Copy" : "Move" }
-    }
-
-    /// "Copied 3 foods to Today" over the bottom bar, with Undo when it can be taken back.
-    struct Notice: Identifiable, Equatable {
-        let id = UUID()
-        let message: String
-        var undo: LogUndo?
-
-        static func == (lhs: Notice, rhs: Notice) -> Bool { lhs.id == rhs.id }
     }
 
     struct RecipeRequest: Identifiable {
@@ -75,7 +73,6 @@ final class FoodLogState {
     /// The navigation stack's `NavigationPath`, which the app target reads and writes as `path`. Core has no SwiftUI,
     /// so it holds the value untyped.
     var navigationPath: Any?
-    var notice: Notice?
     var recipeRequest: RecipeRequest?
     /// How far the header row has slid away on each day's page (`FoodLog.headerSlide`). It stops changing once the row
     /// is gone, so scrolling the rest of a long day re-renders nothing.
@@ -154,10 +151,10 @@ final class FoodLogState {
         expectAdditions()
         let replacing = store.replace(entries, with: replacement)
         Task {
-            notice = if (try? await replacing.value) == true {
-                Notice(message: "Replaced \(entries.count) foods with \(recipe.name)", undo: .unreplace(added: replacement.id, removed: entries))
+            if (try? await replacing.value) == true {
+                notify("Replaced \(entries.count) foods with \(recipe.name)", undo: .unreplace(added: replacement.id, removed: entries), in: store)
             } else {
-                Notice(message: "Saved \(recipe.name). The foods changed meanwhile, so they stayed")
+                toasts.show("Saved \(recipe.name). The foods changed meanwhile, so they stayed")
             }
         }
     }
@@ -172,10 +169,10 @@ final class FoodLogState {
         expectAdditions()
         let replacing = store.replace(foods, with: replacement, saving: recipe)
         return Task {
-            notice = if (try? await replacing.value) == true {
-                Notice(message: "Replaced \(foods.count) foods with \(name)", undo: .unreplace(added: replacement.id, removed: foods, recipe: recipe.id))
+            if (try? await replacing.value) == true {
+                notify("Replaced \(foods.count) foods with \(name)", undo: .unreplace(added: replacement.id, removed: foods, recipe: recipe.id), in: store)
             } else {
-                Notice(message: "Saved \(name). The foods changed meanwhile, so they stayed", undo: .deleteRecipe(recipe.id))
+                notify("Saved \(name). The foods changed meanwhile, so they stayed", undo: .deleteRecipe(recipe.id), in: store)
             }
         }
     }
@@ -187,22 +184,20 @@ final class FoodLogState {
         guard !entries.isEmpty else { return }
         expectAdditions()
         let undo = store.relocate(entries, action, to: target)
-        notice = Notice(message: FoodLog.confirmation(action, count: entries.count, to: target), undo: undo)
+        notify(FoodLog.confirmation(action, count: entries.count, to: target), undo: undo, in: store)
         endSelection()
     }
 
-    /// The trash, or a tile's Remove swipe: no question asked, since the notice's Undo logs them back.
+    /// The trash, or a tile's Remove swipe: no question asked, since the toast's Undo puts them back.
     func remove(_ entries: [FoodEntry], in store: LocalStore) {
-        notice = Notice(message: "Removed \(entries.count == 1 ? "1 food" : "\(entries.count) foods")", undo: store.remove(entries.map(\.id)))
+        notify("Removed \(entries.count == 1 ? "1 food" : "\(entries.count) foods")", undo: store.remove(entries.map(\.id)), in: store)
         for entry in entries {
             selected[entry.id] = nil
         }
     }
 
-    func undo(in store: LocalStore) {
-        guard let undo = notice?.undo else { return }
-        store.undo(undo)
-        notice = nil
+    private func notify(_ message: String, undo: LogUndo, in store: LocalStore) {
+        toasts.show(message) { store.undo(undo) }
     }
 
     func explode(_ id: UUID, in store: LocalStore) {
@@ -210,9 +205,9 @@ final class FoodLogState {
         let exploding = store.explode(id)
         Task {
             do {
-                if try await exploding.value == false { notice = Notice(message: "Its recipe was deleted, so it can't be exploded") }
+                if try await exploding.value == false { toasts.show("Its recipe was deleted, so it can't be exploded") }
             } catch {
-                notice = Notice(message: "Couldn't explode the recipe")
+                toasts.show("Couldn't explode the recipe")
             }
         }
     }
@@ -264,14 +259,8 @@ final class MoveRecord: Sendable {
     let moves = Mutex<[MovedEntry]>([])
 }
 
-/// The entries a removal deleted, as its write found them, so its undo never brings back a stale selection or an entry
-/// that was already gone.
-final class RemovalRecord: Sendable {
-    let entries = Mutex<[FoodEntry]>([])
-}
-
 /// What takes a copy, move, or removal back: removing the copies, returning the moved entries to where they were, or
-/// logging the removed ones back.
+/// putting the removed ones back.
 enum LogUndo {
     case remove([UUID])
     case restore(MoveRecord)
@@ -280,8 +269,8 @@ enum LogUndo {
     case unreplace(added: UUID, removed: [FoodEntry], recipe: UUID? = nil)
     /// Takes back a meal line's Create whose foods changed before they could be replaced.
     case deleteRecipe(UUID)
-    /// Logs removed entries back as the removal found them, under new ids as `unreplace` does.
-    case relog(RemovalRecord)
+    /// Puts removed entries back as the removal found them, so a stale selection or an entry already gone never returns.
+    case undelete(RestorePoint)
 }
 
 extension LocalStore {
@@ -326,15 +315,9 @@ extension LocalStore {
         }
     }
 
-    /// Deletes the entries and returns the undo that logs back what was deleted.
+    /// Deletes the entries and returns the undo that puts back what was deleted.
     func remove(_ ids: [UUID]) -> LogUndo {
-        let record = RemovalRecord()
-        write { db in
-            let removed = try FoodEntry.fetchAll(db, keys: ids.map(FoodEntry.key))
-            _ = try FoodEntry.deleteAll(db, keys: ids.map(FoodEntry.key))
-            record.entries.withLock { $0 = removed }
-        }
-        return .relog(record)
+        .undelete(restorably { try $1.delete(FoodEntry.self, ids: ids, in: $0) })
     }
 
     /// Swaps `entries` for `replacement` in one transaction, unless one of them changed or went since it was selected
@@ -369,12 +352,8 @@ extension LocalStore {
             deleteEntries(ids)
         case let .deleteRecipe(id):
             deleteRecipe(id)
-        case let .relog(record):
-            write { db in
-                for entry in record.entries.withLock({ $0 }) {
-                    try entry.copy(day: entry.day, minute: entry.minute, section: entry.section).insert(db)
-                }
-            }
+        case let .undelete(point):
+            restore(point)
         case let .restore(record):
             write { db in
                 for move in record.moves.withLock({ $0 }) {

@@ -74,6 +74,8 @@ struct BetterMeApp: App {
                 .environment(history)
                 .environment(health)
                 .environment(meals)
+                .environment(Toasts.shared)
+                .toastWindow()
                 .font(AppFont.body())
                 .preferredColorScheme(.dark)
                 .tint(Theme.textPrimary)

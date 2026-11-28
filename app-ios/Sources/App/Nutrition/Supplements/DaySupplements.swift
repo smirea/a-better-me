@@ -103,9 +103,9 @@ private struct DaySupplementTile: View {
         .feedback(self)
     }
 
-    /// A past day keeps the tile, since it was taken then, so the notice says what changed.
+    /// A past day keeps the tile, since it was taken then, so the toast says what changed.
     private func stop() {
         store.stopSupplement(item.id)
-        state.notice = .init(message: "Stopped taking \(item.supplement.name)")
+        state.toasts.show("Stopped taking \(item.supplement.name)")
     }
 }

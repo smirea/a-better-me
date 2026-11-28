@@ -4,11 +4,11 @@ import SwiftUI
 /// Settings > Gym Profiles, and the picker's Manage Gym Profiles. Push it inside a navigation stack.
 struct GymProfilesView: View {
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Observe(GymProfile.all) private var gyms
     @Observe(GymProfile.defaultGym) private var defaultGym
     @State private var editing: UUID?
     @State private var adding = false
-    @State private var deleting: GymProfile?
 
     var body: some View {
         List {
@@ -26,7 +26,7 @@ struct GymProfilesView: View {
                         }
                         .swipeActions(edge: .trailing) {
                             if !isDefault {
-                                Button("Delete", systemImage: "trash") { deleting = gym }
+                                Button("Delete", systemImage: "trash") { delete(gym) }
                                     .tint(Theme.destructive)
                             }
                         }
@@ -34,7 +34,7 @@ struct GymProfilesView: View {
                             Button("Set as Default", systemImage: "star") { store.setDefaultGym(gym.id) }
                                 .disabled(isDefault)
                             Button("Edit", systemImage: "pencil") { editing = gym.id }
-                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = gym }
+                            Button("Delete", systemImage: "trash", role: .destructive) { delete(gym) }
                                 .disabled(isDefault)
                         }
                 }
@@ -47,19 +47,16 @@ struct GymProfilesView: View {
                 Button("Add New Gym Profile", systemImage: "plus") { adding = true }
             }
         }
-        .alert("Delete \(deleting?.name ?? "gym")?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }) {
-            Button("Delete", role: .destructive) {
-                if let deleting { store.delete(GymProfile.self, id: deleting.id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its equipment and weights are removed.")
-        }
         .sheet(isPresented: $adding) {
             NewGymSheet(makesDefault: gyms.isEmpty) { editing = $0 }
         }
         .navigationDestination(item: $editing) { GymProfileEditor(gymID: $0) }
         .feedback(self)
+    }
+
+    /// No question asked: the toast's Undo puts it back with its equipment and weights.
+    private func delete(_ gym: GymProfile) {
+        toasts.deleted(gym.name, store.delete(GymProfile.self, id: gym.id), in: store)
     }
 }
 
@@ -81,6 +78,7 @@ private struct NewGymSheet: View {
     let makesDefault: Bool
     let onCreate: (UUID) -> Void
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(\.dismiss) private var dismiss
     @Observe(AppSettings.current) private var settings

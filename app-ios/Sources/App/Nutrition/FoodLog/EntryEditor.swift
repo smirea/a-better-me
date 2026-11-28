@@ -202,7 +202,7 @@ struct EntryEditor: View {
     private var actions: some View {
         HStack {
             action("Remove", systemImage: "minus.circle") {
-                store.deleteEntries([entry.id])
+                state.remove([entry], in: store)
                 dismiss()
             }
             action(favorite != nil ? "Favorited" : "Favorite", systemImage: favorite != nil ? "heart.fill" : "heart", tint: favorite != nil ? Theme.favorite : nil) {

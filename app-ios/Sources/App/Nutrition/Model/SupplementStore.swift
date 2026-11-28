@@ -37,12 +37,12 @@ extension LocalStore {
         for id in stored where !saved.images.contains(id) { PictureFiles.shared.remove(id) }
     }
 
-    func deleteSupplement(_ id: UUID) {
-        write { db in
-            let key = Supplement.key(id)
-            let images = try Supplement.fetchOne(db, key: key)?.images ?? []
-            _ = try Supplement.deleteOne(db, key: key)
-            for image in images { PictureFiles.shared.remove(image) }
+    @discardableResult
+    func deleteSupplement(_ id: UUID) -> RestorePoint {
+        restorably { db, point in
+            let images = try Supplement.fetchOne(db, key: Supplement.key(id))?.images ?? []
+            try point.delete(Supplement.self, id: id, in: db)
+            point.dropPictures(images)
         }
     }
 

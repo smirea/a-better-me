@@ -11,6 +11,7 @@ struct PingEditor: View {
 
     private let editing: Ping?
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     /// The owner's pick, or the ping's own; nil until one exists, while the suggestion shows.
@@ -21,7 +22,6 @@ struct PingEditor: View {
     /// Kept at the most steps a range can have, so labels survive lowering and raising the count.
     @State private var labels: [String]
     @State private var stepCount: Int
-    @State private var confirmingDelete = false
     @FocusState private var nameFocused: Bool
     @Observe private var isLogged: Bool
     @Observe(Ping.all) private var pings
@@ -124,7 +124,7 @@ struct PingEditor: View {
                 }
                 if editing != nil {
                     ThemedSection {
-                        Button("Delete Ping", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        Button("Delete Ping", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)
                     }
                 }
@@ -141,15 +141,6 @@ struct PingEditor: View {
                     Button(role: .confirm) { save() }.disabled(trimmedName.isEmpty)
                 }
             }
-            .alert("Delete Ping", isPresented: $confirmingDelete) {
-                Button("Delete", role: .destructive) {
-                    if let editing { store.deletePing(editing.id) }
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Everything logged for it goes too.")
-            }
             .onAppear { nameFocused = editing == nil }
             .task(id: trimmedName) { await suggest() }
         }
@@ -164,6 +155,12 @@ struct PingEditor: View {
         ping.color = shownColor
         ping.kind = kind == .range ? .range(steps) : .boolean
         store.savePing(ping)
+        dismiss()
+    }
+
+    /// No question asked: the toast's Undo puts it back with everything logged for it.
+    private func delete() {
+        if let editing { toasts.deleted(editing.name, store.deletePing(editing.id), in: store) }
         dismiss()
     }
 

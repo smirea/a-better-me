@@ -6,6 +6,7 @@ import SwiftUI
 struct SupplementEditor: View {
     private let editing: Supplement?
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @State private var draft: SupplementDraft
     /// The draft as the editor opened or the last photo read left it, so a new read skips the fields changed since.
@@ -17,7 +18,6 @@ struct SupplementEditor: View {
     /// stored ones ahead of them, so a picture still syncing in is never taken for a removed one.
     @State private var picturesLoaded: Bool
     @State private var showErrors = false
-    @State private var confirmingDelete = false
     @State private var pickingResume = false
     @FocusState private var focus: SupplementDraft.Field?
 
@@ -50,7 +50,7 @@ struct SupplementEditor: View {
                 }
                 if editing != nil {
                     ThemedSection {
-                        Button("Delete Supplement", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        Button("Delete Supplement", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)
                     }
                 }
@@ -86,16 +86,6 @@ struct SupplementEditor: View {
             .onDisappear { photos.cancel() }
             .sheet(isPresented: $pickingResume) {
                 ResumeDaySheet { pauseRegimen(.until($0)) }
-            }
-            .alert("Delete Supplement", isPresented: $confirmingDelete) {
-                Button("Delete", role: .destructive) {
-                    if let editing { store.deleteSupplement(editing.id) }
-                    DraftStore.clear(draftKey)
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("It leaves every day it was on.")
             }
         }
         // A read takes seconds and fills the whole label; a stray swipe should not throw that away. Close still does.
@@ -268,6 +258,13 @@ struct SupplementEditor: View {
         guard var supplement = draft.supplement(editing: editing) else { return }
         supplement.images = pictures
         store.saveSupplement(supplement, adding: photos.photos.map { NewPicture(id: $0.id, jpeg: $0.jpeg) })
+        DraftStore.clear(draftKey)
+        dismiss()
+    }
+
+    /// No question asked: the toast on the screen underneath puts it back as it was last saved.
+    private func delete() {
+        if let editing { toasts.deleted(editing.name, store.deleteSupplement(editing.id), in: store) }
         DraftStore.clear(draftKey)
         dismiss()
     }

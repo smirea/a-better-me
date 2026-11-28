@@ -4,11 +4,11 @@ import SwiftUI
 /// Settings > API Tokens: bot tokens for an agent, such as an AI coach, to read and manage workouts through the API.
 struct ApiTokensView: View {
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Observe(ApiToken.all) private var tokens
     @State private var naming = false
     @State private var name = ""
     @State private var created: CreatedToken?
-    @State private var revoking: ApiToken?
 
     private var apiURL: String { AppEnvironment.apiURL.appending(path: "api").absoluteString }
 
@@ -23,7 +23,7 @@ struct ApiTokensView: View {
                 ForEach(tokens) { token in
                     RowLabel(title: token.name, detail: "\(token.hint)… · Created \(token.createdAt.formatted(date: .abbreviated, time: .omitted))")
                         .swipeActions {
-                            Button("Revoke", role: .destructive) { revoking = token }
+                            Button("Revoke", role: .destructive) { revoke(token) }
                         }
                 }
                 Button("New Token", systemImage: "plus") {
@@ -45,16 +45,14 @@ struct ApiTokensView: View {
         } message: {
             Text("Name it after the agent that will use it.")
         }
-        .alert("Revoke \(revoking?.name ?? "")?", isPresented: .isPresent($revoking)) {
-            Button("Revoke", role: .destructive) {
-                if let revoking { store.delete(ApiToken.self, id: revoking.id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Agents using it lose access after the next sync.")
-        }
         .sheet(item: $created) { CreatedTokenSheet(created: $0) }
         .feedback(self)
+    }
+
+    /// No question asked: agents lose access after the next sync, and the toast's Undo gives the same token back.
+    private func revoke(_ token: ApiToken) {
+        let point = store.delete(ApiToken.self, id: token.id)
+        toasts.show("Revoked \(token.name)") { store.restore(point) }
     }
 }
 

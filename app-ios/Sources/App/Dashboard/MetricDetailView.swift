@@ -858,6 +858,7 @@ private struct MetricHistoryView: View {
 
 private struct MonthRowView: View {
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     let row: MonthRow
 
     var body: some View {
@@ -877,7 +878,7 @@ private struct MonthRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
         .contentShape(.rect)
-        .rowSwipeActions(trailing: row.deletableID.map { id in [.destructive("Delete Weigh-In") { store.delete(BodyWeight.self, id: id) }] } ?? [], fullSwipe: true)
+        .rowSwipeActions(trailing: row.deletableID.map { id in [.destructive("Delete Weigh-In") { toasts.deleted("weigh-in", store.delete(BodyWeight.self, id: id), in: store) }] } ?? [], fullSwipe: true)
         .accessibilityElement(children: .combine)
         .feedback(self)
     }

@@ -35,13 +35,6 @@ enum LoggerDestination {
     case ingredients(IngredientList, recipe: String?, update: @MainActor (IngredientList) -> Void)
 }
 
-/// What was just added, with Undo: "Logged Banana to Lunch", "Added 3 ingredients".
-struct LoggerNotice: Identifiable, Equatable {
-    let id = UUID()
-    let message: String
-    let added: [UUID]
-}
-
 /// The logger sheet's state: the search, the time it logs at, and in a recipe its ingredients. Every add goes straight
 /// to the destination; nothing waits to be logged together. The views are thin over it.
 @MainActor @Observable
@@ -77,7 +70,8 @@ final class LoggerSession {
     private(set) var isSearchingBranded = false
     private(set) var isFindingFoods = false
     var photoNotice: PhotoNotice?
-    var notice: LoggerNotice?
+    /// Counts adds, for the haptic each one gets.
+    private(set) var adds = 0
     @ObservationIgnored private var remote: Task<Void, Never>?
     /// `FoodSearch` is not observable, so reading this is how `picks` redraws after a reload that leaves `results` as
     /// it was, such as hiding a Pick.
@@ -190,7 +184,8 @@ final class LoggerSession {
         }
         guard !added.isEmpty else { return }
         let what = picks.count == 1 ? picks[0].portion.food.displayName : "\(picks.count) \(addsIngredients ? "ingredients" : "foods")"
-        notice = LoggerNotice(message: addsIngredients ? "Added \(what)" : "Logged \(what) to \(mealName)", added: added)
+        adds += 1
+        Toasts.shared.show(addsIngredients ? "Added \(what)" : "Logged \(what) to \(mealName)") { self.remove(added) }
     }
 
     private func changeIngredients(_ change: (inout IngredientList) -> Void) {
@@ -209,11 +204,6 @@ final class LoggerSession {
         case .foodLog: store.deleteEntries(ids)
         case .ingredients: changeIngredients { list in ids.forEach { list.remove($0) } }
         }
-    }
-
-    func undo(_ notice: LoggerNotice) {
-        remove(notice.added)
-        if self.notice == notice { self.notice = nil }
     }
 
     /// A new amount for a logged entry or an ingredient.

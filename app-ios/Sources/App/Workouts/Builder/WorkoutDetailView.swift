@@ -8,6 +8,7 @@ struct WorkoutDetailView: View {
     let templateID: WorkoutTemplate.ID
 
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(LiveWorkoutPresenter.self) private var presenter
     @Environment(ExerciseCatalog.self) private var catalog
@@ -16,7 +17,6 @@ struct WorkoutDetailView: View {
     @Observe private var template: WorkoutTemplate?
     @State private var blocks: [WorkoutBlock]?
     @State private var renaming = false
-    @State private var confirmingDelete = false
     @State private var confirmingReset = false
 
     init(templateID: WorkoutTemplate.ID) {
@@ -66,7 +66,7 @@ struct WorkoutDetailView: View {
                     } else {
                         Button("Archive Workout", systemImage: "archivebox") { store.edit(WorkoutTemplate.self, id: templateID) { $0.isArchived = true } }
                     }
-                    Button("Delete Workout", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    Button("Delete Workout", systemImage: "trash", role: .destructive) { delete(template) }
                 }
             }
             .floatingAction("Start Workout") {
@@ -91,14 +91,11 @@ struct WorkoutDetailView: View {
             } message: {
                 Text("The workout in progress starts over from this plan. Its time, logged sets, and changes are discarded.")
             }
-            .alert("Delete \(template.name)?", isPresented: $confirmingDelete) {
-                Button("Delete Workout", role: .destructive) {
-                    dismiss()
-                    store.delete(WorkoutTemplate.self, id: templateID)
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Past sessions of this workout stay in your history.")
-            }
+    }
+
+    /// No question asked: the toast's Undo puts the workout back with every exercise and set. Past sessions of it stay.
+    private func delete(_ template: WorkoutTemplate) {
+        dismiss()
+        toasts.deleted(template.name, store.delete(WorkoutTemplate.self, id: template.id), in: store)
     }
 }

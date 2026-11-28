@@ -13,6 +13,7 @@ struct FoodEditor: View {
     private let onSave: ((Food) -> Void)?
     private let onCreateAndAdd: ((Food) -> Void)?
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @State private var draft: FoodDraft
     /// The draft as the editor opened or the last photo read left it, so a new read skips the fields changed since.
@@ -22,7 +23,6 @@ struct FoodEditor: View {
     @State private var photos: FoodPhotoReader
     @State private var showErrors = false
     @State private var choosingIcon = false
-    @State private var confirmingDelete = false
     @State private var expanded: Set<NutrientSection>
     @FocusState private var focus: FoodDraft.Field?
 
@@ -76,7 +76,7 @@ struct FoodEditor: View {
                 ForEach(NutrientSection.allCases) { nutrients($0, issues: issues) }
                 if editing != nil {
                     ThemedSection {
-                        Button("Delete Food", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        Button("Delete Food", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)
                     }
                 }
@@ -119,16 +119,6 @@ struct FoodEditor: View {
             }
             .onDisappear { photos.cancel() }
             .sheet(isPresented: $choosingIcon) { FoodIconPicker(selection: $draft.icon) }
-            .alert("Delete Custom Food", isPresented: $confirmingDelete) {
-                Button("Delete", role: .destructive) {
-                    if let editing { store.deleteFood(editing.id) }
-                    DraftStore.clear(draftKey)
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Logged entries keep their copy.")
-            }
         }
         // A read takes seconds and fills dozens of fields; a stray swipe should not throw that away. Close still does.
         .interactiveDismissDisabled(draft != opened || !photos.photos.isEmpty)
@@ -306,6 +296,13 @@ struct FoodEditor: View {
             onSave?(food)
             if adding { onCreateAndAdd?(food) }
         }
+        DraftStore.clear(draftKey)
+        dismiss()
+    }
+
+    /// No question asked: the toast on the screen underneath puts it back. Logged entries keep their copy either way.
+    private func delete() {
+        if let editing { toasts.deleted(editing.name, store.deleteFood(editing.id), in: store) }
         DraftStore.clear(draftKey)
         dismiss()
     }

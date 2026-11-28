@@ -194,10 +194,12 @@ extension LocalStore {
         }
     }
 
-    func deletePing(_ id: UUID) {
-        write { db in
-            _ = try PingLog.filter(Column("ping_id") == Ping.key(id)).deleteAll(db)
-            _ = try Ping.deleteOne(db, key: Ping.key(id))
+    /// The ping and every log of it.
+    @discardableResult
+    func deletePing(_ id: UUID) -> RestorePoint {
+        restorably { db, point in
+            try point.delete(PingLog.self, where: "ping_id", is: Ping.key(id), in: db)
+            try point.delete(Ping.self, id: id, in: db)
         }
     }
 

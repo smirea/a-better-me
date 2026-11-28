@@ -36,7 +36,7 @@ struct RootView: View {
     @State private var sheet: RootSheet?
     /// Here rather than in the tab, so "+" can open the scanner on the day the Food Log shows, or end its selection. Its
     /// `day` is the app's one shown day: Nutrition, Workout, and Pings all read and write it.
-    @State private var foodLog = FoodLogState()
+    @State private var foodLog = FoodLogState(toasts: .shared)
     /// The day that was today when the app last came forward, so a return on a new day moves the shown day with it.
     @State private var today = CalendarDay.today
     @State private var addingPings = false
@@ -47,10 +47,10 @@ struct RootView: View {
         let stepsBack = tab == .nutrition && foodLog.selecting
         TabView(selection: $tab) {
             // The tab bar's selection keeps the accent, so each tab's content restores the app's white tint.
-            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { DashboardTab(path: $dashboardPath).tint(Theme.textPrimary) }
-            Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) { FoodLogTab(state: foodLog).tint(Theme.textPrimary) }
-            Tab("Workout", systemImage: "dumbbell", value: .workout) { WorkoutTab(day: $foodLog.day).tint(Theme.textPrimary) }
-            Tab("Pings", systemImage: "hand.tap", value: .pings) { PingsTab(day: $foodLog.day, adding: $addingPings).tint(Theme.textPrimary) }
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { DashboardTab(path: $dashboardPath).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
+            Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) { FoodLogTab(state: foodLog).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
+            Tab("Workout", systemImage: "dumbbell", value: .workout) { WorkoutTab(day: $foodLog.day).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
+            Tab("Pings", systemImage: "hand.tap", value: .pings) { PingsTab(day: $foodLog.day, adding: $addingPings).tint(Theme.textPrimary).toastStaysAboveBottomBars() }
             if stepsBack {
                 Tab(value: .add, role: .prominent) { Color.clear } label: {
                     Label { Text(foodLog.action == nil ? "End Selection" : "Back to Selection") } icon: { Image(uiImage: Self.stepBackIcon) }

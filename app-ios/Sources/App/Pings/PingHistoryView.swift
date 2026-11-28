@@ -18,6 +18,7 @@ struct PingHistoryView: View {
     private struct Content: View {
         let pingID: UUID
         @Environment(LocalStore.self) private var store
+        @Environment(Toasts.self) private var toasts
         @Environment(\.dismiss) private var dismiss
         @Observe private var history: PingHistory
         @State private var editing: Ping?
@@ -39,7 +40,7 @@ struct PingHistoryView: View {
                         TruncatedList("Last 30 Days", items: history.logs) { log in
                             PingLogRow(log: log, steps: steps)
                                 .padding(.vertical, 12)
-                                .rowSwipeActions(trailing: [.destructive("Delete") { store.delete(PingLog.self, id: log.id) }], fullSwipe: true)
+                                .rowSwipeActions(trailing: [.destructive("Delete") { toasts.deleted("log", store.delete(PingLog.self, id: log.id), in: store) }], fullSwipe: true)
                         } destination: {
                             PingLogsView(pingID: pingID, steps: steps)
                         }
@@ -125,6 +126,7 @@ private struct PingLogsView: View {
     let pingID: UUID
     let steps: [String]
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @State private var logs: [PingLog] = []
     @State private var loaded = false
 
@@ -136,7 +138,11 @@ private struct PingLogsView: View {
                         .swipeActions {
                             Button("Delete", role: .destructive) {
                                 logs.removeAll { $0.id == log.id }
-                                store.delete(PingLog.self, id: log.id)
+                                let point = store.delete(PingLog.self, id: log.id)
+                                toasts.show("Deleted log") {
+                                    store.restore(point)
+                                    logs = (logs + [log]).sorted { $0.loggedAt > $1.loggedAt }
+                                }
                             }
                         }
                 }

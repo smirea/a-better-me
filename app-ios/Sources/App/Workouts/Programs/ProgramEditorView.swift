@@ -33,6 +33,7 @@ private struct ProgramEditorScreen: View {
     let goToDuplicate: (Program.ID) -> Void
 
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(LiveWorkoutPresenter.self) private var presenter
     @Environment(\.dismiss) private var dismiss
     @Observe private var program: Program?
@@ -47,11 +48,6 @@ private struct ProgramEditorScreen: View {
     @State private var gymOptionsShown = false
     @State private var addingToRestDay = false
     @State private var renaming = false
-    @State private var confirming: DayConfirmation?
-
-    private enum DayConfirmation {
-        case changeToRest, remove
-    }
 
     init(programID: Program.ID, initialDayID: ProgramDay.ID?, draft: ProgramDraftActions?, goToDuplicate: @escaping (Program.ID) -> Void) {
         self.programID = programID
@@ -135,31 +131,6 @@ private struct ProgramEditorScreen: View {
         .nameAlert("Rename Day", isPresented: $renaming, initial: template?.name ?? "") { name in
             if let template { store.edit(WorkoutTemplate.self, id: template.id) { $0.name = name } }
         }
-        .alert(confirmationTitle, isPresented: .isPresent($confirming), presenting: confirming) { confirmation in
-            switch confirmation {
-            case .changeToRest:
-                Button("Change to Rest", role: .destructive) {
-                    if let day { store.toggleRestDay(day.id, in: program.id) }
-                }
-            case .remove:
-                Button("OK", role: .destructive) {
-                    if let day { store.removeProgramDay(day.id, from: program.id) }
-                }
-            }
-            Button("Go Back", role: .cancel) {}
-        } message: { confirmation in
-            switch confirmation {
-            case .changeToRest: Text("Exercises will be cleared and the day will be turned into a Rest day.")
-            case .remove: Text("This will remove the entire day from your program.")
-            }
-        }
-    }
-
-    private var confirmationTitle: String {
-        switch confirming {
-        case .changeToRest: "All exercises will be cleared for this day"
-        case .remove, nil: "Remove Day?"
-        }
     }
 
     private func dayTabs(_ program: Program, templates: [WorkoutTemplate]) -> [(id: ProgramDay.ID?, title: String)] {
@@ -182,12 +153,24 @@ private struct ProgramEditorScreen: View {
                     pendingIndex = program.days.count
                     store.duplicateProgramDay(day.id, in: program.id)
                 }
-                Button("Change to Rest Day", systemImage: "arrow.triangle.swap") { confirming = .changeToRest }
+                Button("Change to Rest Day", systemImage: "arrow.triangle.swap") { changeToRest(day, of: program, named: template?.name) }
             }
             .disabled(isRest)
-            Button("Remove Day", systemImage: "minus.circle", role: .destructive) { confirming = .remove }
+            Button("Remove Day", systemImage: "minus.circle", role: .destructive) { remove(day, of: program, named: template?.name) }
                 .disabled(program.days.count <= 1)
         }
+    }
+
+    /// No question asked: the toast's Undo puts the day's workout back with every exercise and set.
+    private func changeToRest(_ day: ProgramDay, of program: Program, named name: String?) {
+        let point = store.toggleRestDay(day.id, in: program.id)
+        toasts.show("Changed \(name ?? "the day") to a rest day") { store.restore(point) }
+    }
+
+    /// No question asked: the toast's Undo puts the day back where it was, with its workout.
+    private func remove(_ day: ProgramDay, of program: Program, named name: String?) {
+        let point = store.removeProgramDay(day.id, from: program.id)
+        toasts.show("Removed \(name ?? "rest day")") { store.restore(point) }
     }
 
     private var restDay: some View {
