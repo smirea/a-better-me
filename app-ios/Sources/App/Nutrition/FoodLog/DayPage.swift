@@ -497,7 +497,7 @@ private struct EntryRow: View {
     let showsTime: Bool
     let hidesDetails: Bool
 
-    static let circleSize: CGFloat = 20
+    static let circleSize = SelectionCircle.size
 
     @Environment(FoodLogState.self) private var state
     @Environment(LocalStore.self) private var store
@@ -556,9 +556,7 @@ private struct EntryRow: View {
         // On the row rather than the tile, whose swipe clips it.
         .overlay(alignment: .leading) {
             if showsCircle {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: Self.circleSize))
-                    .foregroundStyle(Theme.textPrimary)
+                SelectionCircle(isSelected: isSelected)
                     .background(Theme.background, in: .circle)
                     .padding(.leading, column.tileInset - Self.circleSize / 2)
             }
