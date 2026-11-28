@@ -72,6 +72,8 @@ final class LoggerSession {
     var photoNotice: PhotoNotice?
     /// Counts adds, for the haptic each one gets.
     private(set) var adds = 0
+    /// The toast of the last ingredients added, whose Undo edits the recipe editor's draft through this session.
+    @ObservationIgnored private var ingredientsToast: Toasts.Toast.ID?
     @ObservationIgnored private var remote: Task<Void, Never>?
     /// `FoodSearch` is not observable, so reading this is how `picks` redraws after a reload that leaves `results` as
     /// it was, such as hiding a Pick.
@@ -185,7 +187,16 @@ final class LoggerSession {
         guard !added.isEmpty else { return }
         let what = picks.count == 1 ? picks[0].portion.food.displayName : "\(picks.count) \(addsIngredients ? "ingredients" : "foods")"
         adds += 1
-        Toasts.shared.show(addsIngredients ? "Added \(what)" : "Logged \(what) to \(mealName)") { self.remove(added) }
+        let toast = Toasts.shared.show(addsIngredients ? "Added \(what)" : "Logged \(what) to \(mealName)") { self.remove(added) }
+        if addsIngredients { ingredientsToast = toast }
+    }
+
+    /// Closing the logger ends an ingredient add's Undo: past this point the editor may save the recipe or change its
+    /// ingredients, and an Undo through this session would write nothing or put back a stale list. A logged food's Undo
+    /// deletes rows, which stays right after the sheet closes.
+    func close() {
+        if let ingredientsToast { Toasts.shared.expire(ingredientsToast) }
+        ramble.cancel()
     }
 
     private func changeIngredients(_ change: (inout IngredientList) -> Void) {

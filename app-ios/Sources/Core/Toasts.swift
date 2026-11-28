@@ -24,8 +24,11 @@ final class Toasts {
     /// tabs, the Food Log's selection.
     private(set) var bars: [String: Double] = [:]
 
-    func show(_ message: String, undo: (@MainActor () -> Void)? = nil) {
-        current = Toast(message: message, undo: undo)
+    @discardableResult
+    func show(_ message: String, undo: (@MainActor () -> Void)? = nil) -> Toast.ID {
+        let toast = Toast(message: message, undo: undo)
+        current = toast
+        return toast.id
     }
 
     /// "Deleted <name>", whose Undo restores everything the delete removed.

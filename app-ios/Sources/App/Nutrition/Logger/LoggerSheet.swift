@@ -93,7 +93,7 @@ private struct LoggerContent: View {
             }
         }
         .sensoryFeedback(.success, trigger: session.adds)
-        .onDisappear { session.ramble.cancel() }
+        .onDisappear { session.close() }
         .alert("Exit Ramble?", isPresented: $confirmingExit) {
             Button("Exit", role: .destructive, action: close)
             Button("Cancel", role: .cancel) {}
