@@ -11,6 +11,7 @@ struct RecipeEditor: View {
     private let onCreateAndAdd: ((Recipe) -> Void)?
     private let draftKey: String?
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     /// The draft as the editor opened, so a swipe down cannot drop unsaved changes.
     @State private var opened: RecipeDraft
@@ -18,7 +19,6 @@ struct RecipeEditor: View {
     @State private var showErrors = false
     @State private var choosingIcon = false
     @State private var ingredientSheet: IngredientSheet?
-    @State private var confirmingDelete = false
     @State private var perServing = true
     @State private var showAllNutrients = false
     @FocusState private var focus: RecipeDraft.Field?
@@ -48,7 +48,7 @@ struct RecipeEditor: View {
                 steps
                 if recipeID != nil {
                     ThemedSection {
-                        Button("Delete Recipe", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        Button("Delete Recipe", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)
                     }
                 }
@@ -89,16 +89,6 @@ struct RecipeEditor: View {
                         draft.ingredients[index].replace(with: portion)
                     }
                 }
-            }
-            .alert("Delete Recipe", isPresented: $confirmingDelete) {
-                Button("Delete", role: .destructive) {
-                    if let recipeID { store.deleteRecipe(recipeID) }
-                    DraftStore.clear(draftKey)
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Logged entries keep their copy.")
             }
         }
         .interactiveDismissDisabled(draft != opened)
@@ -269,6 +259,13 @@ struct RecipeEditor: View {
             onCreate?(recipe)
             if adding { onCreateAndAdd?(recipe) }
         }
+        DraftStore.clear(draftKey)
+        dismiss()
+    }
+
+    /// No question asked: the toast on the screen underneath puts it back as it was last saved.
+    private func delete() {
+        if let recipeID { toasts.deleted(opened.name, store.deleteRecipe(recipeID), in: store) }
         DraftStore.clear(draftKey)
         dismiss()
     }

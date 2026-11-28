@@ -67,6 +67,7 @@ struct NutritionDayEntrySheet: View {
     let log: [NutritionLogDay]
 
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @State private var date: Date
     @State private var fields: [NutrientID: Double] = [:]
@@ -119,7 +120,8 @@ struct NutritionDayEntrySheet: View {
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Button("Clear Day", systemImage: "trash", role: .destructive) {
-                        store.delete(NutritionDay.self, id: day)
+                        let point = store.delete(NutritionDay.self, id: day)
+                        toasts.show("Cleared \(date.formatted(.dateTime.month().day()))") { store.restore(point) }
                         dismiss()
                     }
                     .disabled(existing.map { !$0.hasOverride && $0.status == .none } ?? true)

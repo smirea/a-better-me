@@ -13,6 +13,7 @@ struct WorkoutSummaryView: View {
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(LiveWorkoutPresenter.self) private var presenter
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(SessionHistory.self) private var sessionHistory
     @Environment(\.dismiss) private var dismiss
     @Observe(AppSettings.current) private var settings
@@ -71,7 +72,7 @@ struct WorkoutSummaryView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Session Options", systemImage: "ellipsis") {
                         Section(session.name) {
-                            Button("Delete Workout", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                            Button("Delete Workout", systemImage: "trash", role: .destructive) { delete() }
                         }
                     }
                 }
@@ -142,6 +143,17 @@ struct WorkoutSummaryView: View {
         leave()
     }
 
+    /// A past workout goes at once, and the toast's Undo puts it back with every set. The one just finished asks first:
+    /// deleting it ends the live workout and drops its rest timer and unsaved set drafts, which Undo cannot bring back.
+    private func delete() {
+        if isFinishing {
+            confirmingDelete = true
+        } else {
+            exit = .delete
+            leave()
+        }
+    }
+
     private func leave() {
         if isFinishing { presenter.isExpanded = false } else { dismiss() }
     }
@@ -158,7 +170,8 @@ struct WorkoutSummaryView: View {
                 store.updateWorkoutPlan(template.id, plan: plan, session: session)
             }
         case .delete:
-            store.delete(WorkoutSession.self, id: session.id)
+            let point = store.delete(WorkoutSession.self, id: session.id)
+            if !isFinishing { toasts.deleted(session.name, point, in: store) }
         }
         if isFinishing { LiveSessionStore.shared.reset() }
     }

@@ -28,7 +28,7 @@ A row lists a picture's id and syncs like any other value. The picture's bytes n
 
 ## Deleting
 
-- **Removing a picture takes its id off the row.** There is no delete route. The phone drops its own files at once.
+- **Removing a picture takes its id off the row.** There is no delete route. The phone drops its own files at once. Undo of a deleted supplement keeps the bytes this phone held and queues them again ([Sync](sync.md#ios)), which the server takes as a harmless repeat.
 - **A daily sweep collects the bytes.** After the backup, the `0 9 * * *` cron lists the bucket and reads the ids the dumped rows list: `supplements.images`, `foods.image`, and every `image` inside the food snapshots of `food_entries`, `food_favorites`, and `recipes`, since a log keeps a food's picture after the food changes or goes. A picture no row lists is marked in `orphans.json` in the bucket, and deleted once it has stayed unlisted for two days, which covers an upload whose edit has not synced yet. A picture listed again loses its mark. A dump without one of those tables fails the sweep instead of reading as "nothing is listed".
 
 ## The move

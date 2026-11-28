@@ -1,0 +1,127 @@
+import SwiftUI
+import UIKit
+
+extension View {
+    /// Draws `Toasts.shared` for the whole app. Applied once, at the root.
+    func toastWindow() -> some View {
+        background(ToastWindowAnchor().frame(width: 0, height: 0))
+    }
+
+    /// Keeps the toast above this bar while it is on screen. `key` names the bar, so a second report replaces the first.
+    func toastStaysAbove(_ key: String) -> some View {
+        modifier(ToastBarReport(key: key))
+    }
+}
+
+/// "Deleted Chili · Undo", in a glass capsule.
+private struct ToastBar: View {
+    let toast: Toasts.Toast
+    let toasts: Toasts
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(toast.message).font(AppFont.chip).lineLimit(2)
+            Spacer(minLength: 0)
+            if toast.undo != nil {
+                Button("Undo") { withAnimation(.snappy) { toasts.undo() } }
+                    .font(AppFont.headline(14))
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(minHeight: 44)
+        .glassEffect(.regular, in: .capsule)
+        .foregroundStyle(Theme.textPrimary)
+        .task(id: toast.id) {
+            try? await Task.sleep(for: Toasts.duration)
+            toasts.expire(toast.id)
+        }
+    }
+}
+
+private struct ToastBarReport: ViewModifier {
+    let key: String
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Double.self) { $0.frame(in: .global).minY } action: { top in
+                Toasts.shared.bar(key, top: top)
+            }
+            .onDisappear { Toasts.shared.bar(key, top: nil) }
+    }
+}
+
+/// Installs the toast's window once the root view has a window scene.
+private struct ToastWindowAnchor: UIViewRepresentable {
+    func makeUIView(context: Context) -> AnchorView { AnchorView() }
+    func updateUIView(_: AnchorView, context: Context) {}
+
+    final class AnchorView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let scene = window?.windowScene { ToastWindow.install(in: scene) }
+        }
+    }
+}
+
+/// A window of its own above the app's, sized to the toast and hidden without one, so the toast shows over any sheet,
+/// stays when the sheet that deleted something closes, and never takes a touch outside itself. It sits 72 points over the
+/// home indicator, which clears the tab bar and the logger's bottom field, and higher when a bar that reported itself is
+/// on screen: the live workout's bar over the tabs, the Food Log's selection. A tab's bottom safe area would not do, since
+/// it reserves about 80 points more than the tab bar shows.
+@MainActor
+private final class ToastWindow {
+    private static var installed: ToastWindow?
+
+    static func install(in scene: UIWindowScene) {
+        guard installed == nil else { return }
+        installed = ToastWindow(scene: scene)
+    }
+
+    private let window: UIWindow
+    private let hosting = UIHostingController(rootView: AnyView(EmptyView()))
+    private let toasts = Toasts.shared
+
+    private init(scene: UIWindowScene) {
+        window = UIWindow(windowScene: scene)
+        window.windowLevel = UIWindow.Level(UIWindow.Level.normal.rawValue + 1)
+        window.backgroundColor = .clear
+        window.overrideUserInterfaceStyle = .dark
+        hosting.view.backgroundColor = .clear
+        window.rootViewController = hosting
+        window.isHidden = true
+        Task { [weak self] in
+            guard let toasts = self?.toasts else { return }
+            for await state in Observations({ (toasts.current?.id, toasts.bars) }) {
+                self?.update(showing: state.0 != nil)
+            }
+        }
+    }
+
+    private func update(showing: Bool) {
+        guard showing, let toast = toasts.current else {
+            UIView.animate(withDuration: 0.25) { self.window.alpha = 0 } completion: { _ in
+                if self.toasts.current == nil { self.window.isHidden = true }
+            }
+            return
+        }
+        hosting.rootView = AnyView(ToastBar(toast: toast, toasts: toasts).font(AppFont.body()).tint(Theme.textPrimary))
+        let screen = window.windowScene?.screen.bounds ?? .zero
+        let safeBottom = window.windowScene?.windows.first?.safeAreaInsets.bottom ?? 0
+        let width = screen.width - 2 * Theme.margin
+        let height = max(44, hosting.sizeThatFits(in: CGSize(width: width, height: 200)).height)
+        let lowest = toasts.bars.values.min() ?? .infinity
+        let bottom = min(screen.height - safeBottom - 72, lowest - 8)
+        window.transform = .identity
+        window.frame = CGRect(x: Theme.margin, y: bottom - height, width: width, height: height)
+        if window.isHidden || window.alpha < 1 {
+            window.alpha = 0
+            window.transform = CGAffineTransform(translationX: 0, y: 12)
+            window.isHidden = false
+            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) {
+                self.window.alpha = 1
+                self.window.transform = .identity
+            }
+        }
+    }
+}

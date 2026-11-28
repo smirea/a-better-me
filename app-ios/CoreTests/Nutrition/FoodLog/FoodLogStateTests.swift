@@ -38,12 +38,10 @@ struct FoodLogStateTests {
         state.paste(.copy, to: .hour(monday, hour: 16), in: store)
         #expect(!state.selecting)
         #expect(state.action == nil)
-        #expect(state.notice?.message == "Copied 2 foods to Mon, Mar 3 at 4 PM")
         #expect(try await entries(on: monday).map(\.minute) == [482, 485, 960, 960])
         #expect(try await entries(on: monday).map(\.serving.quantity) == [1, 2, 1, 2])
 
-        state.undo(in: store)
-        #expect(state.notice == nil)
+        state.toasts.undo()
         #expect(try await entries(on: monday).map(\.id) == breakfast.map(\.id))
     }
 
@@ -75,7 +73,7 @@ struct FoodLogStateTests {
         #expect(try await entries(on: wednesday).map(\.id) == breakfast.map(\.id))
         #expect(!state.selecting)
 
-        state.undo(in: store)
+        state.toasts.undo()
         #expect(try await entries(on: monday).map(\.minute) == [482, 485])
         #expect(try await entries(on: wednesday).isEmpty)
     }
@@ -123,7 +121,7 @@ struct FoodLogStateTests {
         #expect(!state.selecting)
         #expect(try await entries(on: monday).isEmpty)
 
-        state.undo(in: store)
+        state.toasts.undo()
         #expect(try await entries(on: monday).map(\.minute) == [482, 540])
         #expect(try await entries(on: monday).map(\.serving.quantity) == [1, 2])
     }
@@ -138,7 +136,7 @@ struct FoodLogStateTests {
         #expect(try await entries(on: monday).isEmpty)
         #expect(try await entries(on: monday.adding(days: 1)).map(\.minute) == [1080, 1080])
 
-        state.undo(in: store)
+        state.toasts.undo()
         #expect(try await entries(on: monday).map(\.minute) == [482, 485])
         #expect(try await entries(on: monday.adding(days: 1)).isEmpty)
     }
@@ -151,7 +149,7 @@ struct FoodLogStateTests {
         state.select(breakfast)
         state.paste(.move, to: .hour(monday, hour: 12), in: store)
         _ = store.relocate([breakfast[1]], .move, to: .hour(monday, hour: 13))
-        state.undo(in: store)
+        state.toasts.undo()
         #expect(try await entries(on: monday).map(\.minute) == [482, 780])
     }
 
@@ -164,7 +162,7 @@ struct FoodLogStateTests {
         state.select([snack])
         state.paste(.move, to: .hour(monday, hour: 15), in: store)
         #expect(try await entries(on: monday).map(\.minute) == [900])
-        state.undo(in: store)
+        state.toasts.undo()
         #expect(try await entries(on: monday).map(\.minute) == [660])
     }
 

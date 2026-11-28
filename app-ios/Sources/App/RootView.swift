@@ -36,7 +36,7 @@ struct RootView: View {
     @State private var sheet: RootSheet?
     /// Here rather than in the tab, so "+" can open the scanner on the day the Food Log shows, or end its selection. Its
     /// `day` is the app's one shown day: Nutrition, Workout, and Pings all read and write it.
-    @State private var foodLog = FoodLogState()
+    @State private var foodLog = FoodLogState(toasts: .shared)
     /// The day that was today when the app last came forward, so a return on a new day moves the shown day with it.
     @State private var today = CalendarDay.today
     @State private var addingPings = false
@@ -60,7 +60,7 @@ struct RootView: View {
             }
         }
         .tint(Theme.accent)
-        .tabViewBottomAccessory(isEnabled: activeSessionID != nil) { ActiveSessionBar() }
+        .tabViewBottomAccessory(isEnabled: activeSessionID != nil) { ActiveSessionBar().toastStaysAbove("workout bar") }
         .resolvingWorkoutStart()
         .onChange(of: tab) { previous, current in
             // "+" acts like a button: it acts for the previous tab and keeps that tab selected.

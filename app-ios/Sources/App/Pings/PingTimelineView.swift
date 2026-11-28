@@ -178,6 +178,7 @@ struct PingTimelineList: View {
     let history: (Ping) -> Void
 
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     /// Fits "12:51 PM" in the monospaced time font on one line.
     @ScaledMetric private var gutter: CGFloat = 68
     @State private var drag: TimelineDrag?
@@ -266,7 +267,7 @@ struct PingTimelineList: View {
                     if newNote?.id == note.id { newNote?.notedAt = time } else { store.modify(TimelineNote.self, id: note.id) { $0.notedAt = time } }
                 },
                 drop: {
-                    if newNote?.id == note.id { newNote = nil } else { store.delete(TimelineNote.self, id: note.id) }
+                    if newNote?.id == note.id { newNote = nil } else { toasts.deleted("note", store.delete(TimelineNote.self, id: note.id), in: store) }
                 },
                 isPending: { newNote?.id == note.id },
                 discard: { if newNote?.id == note.id { newNote = nil } }
@@ -476,6 +477,7 @@ private struct PingEntryRow: View {
     let history: () -> Void
 
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
 
     var body: some View {
         let log = entry.log
@@ -515,7 +517,7 @@ private struct PingEntryRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
         .onTapGesture(perform: tap)
-        .rowSwipeActions(trailing: [.destructive("Delete") { store.delete(PingLog.self, id: log.id) }], fullSwipe: true)
+        .rowSwipeActions(trailing: [.destructive("Delete") { toasts.deleted("log", store.delete(PingLog.self, id: log.id), in: store) }], fullSwipe: true)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: isEditing ? "Collapse" : "Edit", toggle)
         .feedback(self)

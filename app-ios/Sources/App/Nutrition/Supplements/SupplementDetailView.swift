@@ -8,11 +8,11 @@ import SwiftUI
 struct SupplementDetailView: View {
     private let day: CalendarDay?
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Observe private var supplement: Supplement?
     @Observe(Tag.byID) private var tags
     @State private var editing: Supplement?
-    @State private var confirmingDelete = false
     @State private var viewing: URL?
     @State private var viewable: [URL] = []
 
@@ -128,21 +128,18 @@ struct SupplementDetailView: View {
                     } else {
                         Button("Stop Taking", systemImage: "stop") { store.stopSupplement(supplement.id) }
                     }
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete(supplement) }
                 }
             }
         }
         .sheet(item: $editing) { SupplementEditor(supplement: $0) }
         .quickLookPreview($viewing, in: viewable)
-        .alert("Delete Supplement", isPresented: $confirmingDelete) {
-            Button("Delete", role: .destructive) {
-                store.deleteSupplement(supplement.id)
-                dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It leaves every day it was on.")
-        }
+    }
+
+    /// No question asked: the toast's Undo puts it back with its pictures, on every day it was on.
+    private func delete(_ supplement: Supplement) {
+        toasts.deleted(supplement.name, store.deleteSupplement(supplement.id), in: store)
+        dismiss()
     }
 }
 

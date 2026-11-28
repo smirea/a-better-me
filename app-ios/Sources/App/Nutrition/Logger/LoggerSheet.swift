@@ -92,17 +92,8 @@ private struct LoggerContent: View {
                     }
             }
         }
-        .overlay(alignment: .bottom) {
-            if let notice = session.notice {
-                LoggerNoticeBar(session: session, notice: notice)
-                    .padding(.horizontal, Theme.margin)
-                    .padding(.bottom, 72)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.snappy, value: session.notice)
-        .sensoryFeedback(.success, trigger: session.notice?.id) { _, new in new != nil }
-        .onDisappear { session.ramble.cancel() }
+        .sensoryFeedback(.success, trigger: session.adds)
+        .onDisappear { session.close() }
         .alert("Exit Ramble?", isPresented: $confirmingExit) {
             Button("Exit", role: .destructive, action: close)
             Button("Cancel", role: .cancel) {}
@@ -171,34 +162,9 @@ private struct LoggerContent: View {
 
     private func openMeal() {
         // A field still editing under the push comes back focused on Back, and its keyboard then covers the tab's bar
-        // and the Undo notice. The meal button is outside the tab, so it ends the editing itself.
+        // and the Undo toast. The meal button is outside the tab, so it ends the editing itself.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         if path.last != .meal { path.append(.meal) }
-    }
-}
-
-/// "Logged Banana to Lunch · Undo", over the tab's bottom bar until the next add or a few seconds pass.
-private struct LoggerNoticeBar: View {
-    let session: LoggerSession
-    let notice: LoggerNotice
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(notice.message).font(AppFont.chip).lineLimit(2)
-            Spacer(minLength: 0)
-            Button("Undo") { withAnimation(.snappy) { session.undo(notice) } }
-                .font(AppFont.headline(14))
-                .buttonStyle(.plain)
-                .accessibilityLabel("Undo, \(notice.message)")
-        }
-        .padding(.horizontal, 18)
-        .frame(minHeight: 44)
-        .glassEffect(.regular, in: .capsule)
-        .task(id: notice.id) {
-            try? await Task.sleep(for: .seconds(4))
-            if session.notice == notice { session.notice = nil }
-        }
-        .feedback(self)
     }
 }
 

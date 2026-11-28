@@ -7,6 +7,7 @@ struct NutrientGoalsView: View {
     let nutrient: NutrientID
 
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Observe(NutrientGoal.all) private var allGoals
     @Observe(AppSettings.current) private var settings
     @Observe(BodyWeight.latest) private var latestWeight
@@ -38,7 +39,8 @@ struct NutrientGoalsView: View {
                         .foregroundStyle(Theme.textPrimary)
                     }
                     .onDelete { offsets in
-                        for goal in offsets.map({ goals[$0] }) { store.deleteNutrientGoal(goal.nutrient, from: goal.startsOn) }
+                        let points = offsets.map { goals[$0] }.map { store.deleteNutrientGoal($0.nutrient, from: $0.startsOn) }
+                        toasts.show(points.count == 1 ? "Deleted goal" : "Deleted \(points.count) goals") { points.forEach(store.restore) }
                     }
                 }
             }

@@ -84,8 +84,9 @@ final class LocalStore {
         write { try record.insert($0) }
     }
 
-    func delete<R: SyncedRecord>(_: R.Type, id: R.ID) {
-        write { _ = try R.deleteOne($0, key: R.key(id)) }
+    @discardableResult
+    func delete<R: SyncedRecord>(_: R.Type, id: R.ID) -> RestorePoint {
+        restorably { try $1.delete(R.self, id: id, in: $0) }
     }
 
     /// Changes the row with `id`, writing only the columns that differ. A missing row is made from `orInsert` first, or

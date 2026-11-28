@@ -5,6 +5,7 @@ import SwiftUI
 struct GymProfileEditor: View {
     let gymID: UUID
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(\.dismiss) private var dismiss
     @Observe private var gym: GymProfile?
@@ -13,7 +14,6 @@ struct GymProfileEditor: View {
     @State private var selectedOnly = false
     @State private var query = ""
     @State private var renaming = false
-    @State private var confirmingRemove = false
     @State private var editingLoad: Equipment?
 
     init(gymID: UUID) {
@@ -124,19 +124,13 @@ struct GymProfileEditor: View {
                     Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(gym) }
                     Button("Set as Default", systemImage: "star") { store.setDefaultGym(gym.id) }
                         .disabled(isDefault)
-                    Button("Delete Gym", systemImage: "trash", role: .destructive) { confirmingRemove = true }
+                    Button("Delete Gym", systemImage: "trash", role: .destructive) { delete(gym) }
                         .disabled(isDefault)
                 }
             }
         }
         .nameAlert("Rename Gym", isPresented: $renaming, initial: gym.name, placeholder: "Gym name") { name in
             edit { $0.name = name }
-        }
-        .alert("Delete \(gym.name)?", isPresented: $confirmingRemove) {
-            Button("Delete", role: .destructive) { delete(gym) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its equipment and weights are removed.")
         }
         .sheet(item: $editingLoad) { item in
             if let load = GymDefaults.effectiveLoad(item.id, in: gym, unit: settings.weightUnit) {
@@ -211,8 +205,9 @@ struct GymProfileEditor: View {
         }
     }
 
+    /// No question asked: the toast's Undo puts it back with its equipment and weights.
     private func delete(_ gym: GymProfile) {
-        store.delete(GymProfile.self, id: gym.id)
+        toasts.deleted(gym.name, store.delete(GymProfile.self, id: gym.id), in: store)
         dismiss()
     }
 }

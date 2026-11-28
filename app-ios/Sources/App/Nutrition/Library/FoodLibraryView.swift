@@ -47,6 +47,7 @@ struct FoodLibraryView: View {
     private let onOpen: ((Item) -> Void)?
     private let onPrepare: ((Recipe) -> Void)?
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Observe(Food.library) private var foods
     @Observe(Recipe.library) private var recipes
     @Observe(FoodFavorite.all) private var favorites
@@ -56,7 +57,6 @@ struct FoodLibraryView: View {
     @State private var sheet: LibraryEditorSheet?
     @State private var openedRecipe: UUID?
     @State private var preparedRecipe: UUID?
-    @State private var pendingDelete: Item?
     @State private var favorited = false
 
     init(session: LoggerSession? = nil, onOpen: ((Item) -> Void)? = nil, onPrepare: ((Recipe) -> Void)? = nil) {
@@ -124,20 +124,6 @@ struct FoodLibraryView: View {
             if let recipe = recipes.first(where: { $0.id == id }) { RecipePrepareView(recipe: recipe) }
         }
         .sensoryFeedback(.success, trigger: favorited)
-        .alert(deleteTitle, isPresented: .isPresent($pendingDelete)) {
-            Button(pendingDelete.map { if case .favorite = $0 { "Remove" } else { "Delete" } } ?? "Delete", role: .destructive) {
-                switch pendingDelete {
-                case let .food(food): store.deleteFood(food.id)
-                case let .recipe(recipe): store.deleteRecipe(recipe.id)
-                case let .favorite(favorite): store.deleteFavorite(favorite.id)
-                case nil: break
-                }
-                pendingDelete = nil
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(deleteMessage)
-        }
         .feedback(self)
     }
 
@@ -155,7 +141,7 @@ struct FoodLibraryView: View {
                 Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.editFood(food)) }
                 Button("Favorite", systemImage: "heart") { favorite(FoodPortion(food.snapshot)) }
                 Button("Duplicate", systemImage: "plus.square.on.square") { create(.newFood(FoodDraft(food).duplicate())) }
-                Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = .food(food) }
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(.food(food)) }
             }
         }
     }
@@ -174,7 +160,7 @@ struct FoodLibraryView: View {
                 Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.editRecipe(recipe)) }
                 Button("Favorite", systemImage: "heart") { favorite(FoodPortion(recipe.snapshot)) }
                 Button("Duplicate", systemImage: "plus.square.on.square") { create(.newRecipe(RecipeDraft(recipe).duplicate())) }
-                Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = .recipe(recipe) }
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(.recipe(recipe)) }
             }
         }
     }
@@ -184,7 +170,7 @@ struct FoodLibraryView: View {
             row(favorite.food, serving: favorite.serving, alterations: favorite.alterations) { onOpen?(.favorite(favorite)) }
                 .swipeActions { deleteButton(.favorite(favorite), title: "Remove") }
                 .contextMenu {
-                    Button("Remove", systemImage: "heart.slash", role: .destructive) { pendingDelete = .favorite(favorite) }
+                    Button("Remove", systemImage: "heart.slash", role: .destructive) { delete(.favorite(favorite)) }
                 }
         }
     }
@@ -217,7 +203,18 @@ struct FoodLibraryView: View {
     }
 
     private func deleteButton(_ item: Item, title: String = "Delete") -> some View {
-        Button(title, systemImage: "trash") { pendingDelete = item }.tint(Theme.destructive)
+        Button(title, systemImage: "trash") { delete(item) }.tint(Theme.destructive)
+    }
+
+    /// No question asked: the toast's Undo puts it back. Logged entries keep their copy either way.
+    private func delete(_ item: Item) {
+        switch item {
+        case let .food(food): toasts.deleted(food.name, store.deleteFood(food.id), in: store)
+        case let .recipe(recipe): toasts.deleted(recipe.name, store.deleteRecipe(recipe.id), in: store)
+        case let .favorite(favorite):
+            let point = store.deleteFavorite(favorite.id)
+            toasts.show("Removed \(favorite.food.name) from Favorites") { store.restore(point) }
+        }
     }
 
     private func favorite(_ portion: FoodPortion) {
@@ -248,23 +245,6 @@ struct FoodLibraryView: View {
                     )
                 }
             }
-        }
-    }
-
-    private var deleteTitle: String {
-        switch pendingDelete {
-        case .food: "Delete Custom Food"
-        case .recipe: "Delete Recipe"
-        case .favorite: "Delete Favorite?"
-        case nil: ""
-        }
-    }
-
-    private var deleteMessage: String {
-        switch pendingDelete {
-        case .food, .recipe: "Logged entries keep their copy."
-        case let .favorite(favorite): "\(favorite.food.name) will be removed from your favorites."
-        case nil: ""
         }
     }
 }

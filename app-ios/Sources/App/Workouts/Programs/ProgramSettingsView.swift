@@ -9,6 +9,7 @@ struct ProgramSettingsView: View {
     let onDelete: () -> Void
 
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(\.dismiss) private var dismiss
     @Observe(GymProfile.all) private var gyms
@@ -22,7 +23,7 @@ struct ProgramSettingsView: View {
     }
 
     private enum Confirmation {
-        case periodizationOff, deactivate, delete
+        case periodizationOff, deactivate
     }
 
     var body: some View {
@@ -58,7 +59,7 @@ struct ProgramSettingsView: View {
                 actionRow(program.isArchived ? "Unarchive Program" : "Archive Program", systemImage: "archivebox.fill") {
                     store.setProgramArchived(program.id, !program.isArchived)
                 }
-                Button("Delete Program", systemImage: "trash.fill", role: .destructive) { confirming = .delete }
+                Button("Delete Program", systemImage: "trash.fill", role: .destructive) { delete() }
                     .font(AppFont.rowTitle)
                     .foregroundStyle(Theme.destructive)
                     .padding(.vertical, 10)
@@ -97,12 +98,6 @@ struct ProgramSettingsView: View {
                     Button("Turn Off", role: .destructive) { store.setPeriodization(false, in: program.id) }
                 case .deactivate:
                     Button("OK", role: .destructive) { store.deactivateProgram(program.id) }
-                case .delete:
-                    Button("Delete Program", role: .destructive) {
-                        store.deleteProgram(program.id)
-                        dismiss()
-                        onDelete()
-                    }
                 }
                 Button("Go Back", role: .cancel) {}
             } message: { confirmation in
@@ -111,8 +106,6 @@ struct ProgramSettingsView: View {
                     Text("Periodization is what allows cycle-to-cycle variation. When disabled, all weeks for an exercise will use identical sets and targets. The impact of turning this off is not reversible.")
                 case .deactivate:
                     Text("Your active program will be moved to your Workout Library and its progress will be reset.")
-                case .delete:
-                    Text("The program and workouts within the program will be deleted.")
                 }
             }
         }
@@ -123,8 +116,15 @@ struct ProgramSettingsView: View {
         switch confirming {
         case .periodizationOff: "Turn off periodization?"
         case .deactivate: "Are you sure you want to deactivate this program?"
-        case .delete, nil: "Are you sure you want to delete this program?"
+        case nil: ""
         }
+    }
+
+    /// No question asked: the toast's Undo puts the program back with its workouts.
+    private func delete() {
+        toasts.deleted(program.name, store.deleteProgram(program.id), in: store)
+        dismiss()
+        onDelete()
     }
 
     private var weeksStepper: some View {

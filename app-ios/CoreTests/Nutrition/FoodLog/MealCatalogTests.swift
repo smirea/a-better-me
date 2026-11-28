@@ -121,12 +121,11 @@ struct MealCatalogTests {
         #expect(replaced[0].serving.servings == 1)
         let recipe = try #require(try store.readBlocking { try Recipe.fetchAll($0) }.first)
         #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.id, name: "Yogurt Granola Bowl"), count: 1))
-        #expect(state.notice?.message == "Replaced 3 foods with Yogurt Granola Bowl")
         let lines = try #require(try store.readBlocking(FoodEntry.recipeIngredients(on: monday).fetch)[replaced[0].id]).lines
         #expect(lines.first?.name == "Yogurt")
         #expect(Set(lines.dropFirst().map(\.name)) == ["Granola", "Oat milk"])
 
-        state.undo(in: store)
+        state.toasts.undo()
         try await store.write { _ in }.value
         let restored = try store.readBlocking(FoodEntry.on(monday).fetch)
         #expect(restored.map(\.food.name).sorted() == ["Granola", "Oat milk", "Quick Add", "Yogurt"])

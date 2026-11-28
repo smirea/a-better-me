@@ -35,9 +35,9 @@ struct CustomSectionView: View {
     let section: CustomWorkoutSection
     let library: [WorkoutTemplate]
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @State private var addingWorkouts = false
     @State private var renaming = false
-    @State private var confirmingDelete = false
 
     var body: some View {
         let byID = Dictionary(library.map { ($0.id, $0) }) { first, _ in first }
@@ -54,7 +54,7 @@ struct CustomSectionView: View {
                 Menu("\(section.name) Options", systemImage: "ellipsis") {
                     Button("Add Workout", systemImage: "plus") { addingWorkouts = true }
                     Button("Rename", systemImage: "pencil") { renaming = true }
-                    Button("Delete Section", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    Button("Delete Section", systemImage: "trash", role: .destructive) { delete() }
                 }
                 .labelStyle(.iconOnly)
                 .frame(width: 32, height: 32)
@@ -78,15 +78,16 @@ struct CustomSectionView: View {
         .nameAlert("Rename Section", isPresented: $renaming, initial: section.name, placeholder: "Section Name") { name in
             store.updateSettings { $0.workout.sections.rename(id, to: name) }
         }
-        .alert("Delete Section", isPresented: $confirmingDelete) {
-            Button("Delete Section", role: .destructive) {
-                store.updateSettings { $0.workout.sections.deleteSection(id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Are you sure you want to delete this section?")
-        }
         .feedback(self)
+    }
+
+    /// No question asked: the toast's Undo puts the section back where it was, with its workouts.
+    private func delete() {
+        let id = section.id
+        let point = store.restorably { db, point in
+            try point.modify(AppSettings.self, id: AppSettings.rowID, in: db) { $0.workout.sections.deleteSection(id) }
+        }
+        toasts.deleted(section.name, point, in: store)
     }
 }
 

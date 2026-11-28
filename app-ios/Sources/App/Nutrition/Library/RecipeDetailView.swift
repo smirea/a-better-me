@@ -12,11 +12,11 @@ extension Recipe {
 /// heart, and Prepare, Add to Shopping List, Edit, Duplicate, and Delete sit in its Recipe Options menu.
 struct RecipeDetailView: View {
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.summaryNutrients) private var columns
     @Observe private var recipe: Recipe?
     @State private var sheet: LibraryEditorSheet?
-    @State private var confirmingDelete = false
     /// The favorite this page saved, which a second tap removes.
     @State private var favorite: UUID?
     @State private var preparing = false
@@ -81,15 +81,6 @@ struct RecipeDetailView: View {
         .navigationDestination(isPresented: $preparing) { RecipePrepareView(recipe: recipe) }
         .sheet(isPresented: $shopping) { AddToShoppingListSheet(recipe: recipe, ingredients: recipe.ingredients) }
         .sensoryFeedback(.success, trigger: favorite) { _, new in new != nil }
-        .alert("Delete Recipe", isPresented: $confirmingDelete) {
-            Button("Delete", role: .destructive) {
-                store.deleteRecipe(recipe.id)
-                dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Logged entries keep their copy.")
-        }
     }
 
     @ToolbarContentBuilder
@@ -115,9 +106,15 @@ struct RecipeDetailView: View {
                 Button("Duplicate", systemImage: "plus.square.on.square") {
                     sheet = LibraryEditorSheet(.newRecipe(RecipeDraft(recipe).duplicate()))
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(recipe) }
             }
         }
+    }
+
+    /// No question asked: the toast's Undo puts it back, ingredients and all. Logged entries keep their copy either way.
+    private func delete(_ recipe: Recipe) {
+        toasts.deleted(recipe.name, store.deleteRecipe(recipe.id), in: store)
+        dismiss()
     }
 }
 

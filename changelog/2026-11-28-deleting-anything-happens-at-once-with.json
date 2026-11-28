@@ -1,0 +1,10 @@
+{
+	"title": "Deleting anything happens at once, with an Undo toast instead of a confirmation",
+	"description": "Undo brings it back whole: a recipe's ingredients, a workout's sets, a ping's logs, a supplement's pictures.",
+	"tasks": [
+		{
+			"id": "8aa65aa1-4ed8-4843-ab13-48eb83e52ad3",
+			"title": "1 Foods & Recipes Feedback: toast undo for deletions"
+		}
+	]
+}

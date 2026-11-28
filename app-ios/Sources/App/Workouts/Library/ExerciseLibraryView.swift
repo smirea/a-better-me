@@ -67,6 +67,7 @@ struct ExerciseSettingsView: View {
     let exerciseID: ExerciseID
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(LocalStore.self) private var store
+    @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Observe private var current: ExerciseSettings?
     @Observe(AppSettings.current) private var defaults
@@ -74,7 +75,6 @@ struct ExerciseSettingsView: View {
     @State private var showingInfo = false
     @State private var editingNote = false
     @State private var noteDraft = ""
-    @State private var confirmingDelete = false
     @State private var duplicate: CustomExerciseDraft?
 
     init(exerciseID: ExerciseID) {
@@ -145,7 +145,7 @@ struct ExerciseSettingsView: View {
                         systemImage: "trash.fill",
                         iconTint: Theme.destructive
                     ) {
-                        Button("Delete", role: .destructive) { confirmingDelete = true }
+                        Button("Delete", role: .destructive) { delete() }
                     }
                 }
             }
@@ -180,14 +180,6 @@ struct ExerciseSettingsView: View {
             Button("Save") {
                 let note = String(noteDraft.prefix(Self.noteLimit))
                 change { $0.pinnedNote = note }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Delete this exercise?", isPresented: $confirmingDelete) {
-            Button("Delete Exercise", role: .destructive) {
-                store.delete(CustomExercise.self, id: exerciseID)
-                store.delete(ExerciseSettings.self, id: exerciseID)
-                dismiss()
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -270,6 +262,17 @@ struct ExerciseSettingsView: View {
 
     private func change(_ edit: @escaping @Sendable (inout ExerciseSettings) -> Void) {
         store.modify(ExerciseSettings.self, id: exerciseID, orInsert: { ExerciseSettings(id: exerciseID) }, edit)
+    }
+
+    /// No question asked: the toast's Undo puts back the exercise with its settings and note.
+    private func delete() {
+        let id = exerciseID
+        let point = store.restorably { db, point in
+            try point.delete(CustomExercise.self, id: id, in: db)
+            try point.delete(ExerciseSettings.self, id: id, in: db)
+        }
+        toasts.deleted(catalog.exercise(id)?.name ?? "exercise", point, in: store)
+        dismiss()
     }
 }
 
