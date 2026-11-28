@@ -197,6 +197,51 @@ def prop_rope():
     return m
 
 
+def prop_straight_bar():
+    m = Machine("prop-straight-bar", "Straight Cable Bar", kind="prop", facing="Bar along X at the origin; swivel and cable eye above (+Y).")
+    half = 0.30
+    m.tube((-half, 0, 0), (half, 0, 0), 0.0145, "mat_chrome", None, 18)
+    for s in (1, -1):
+        m.tube((s * 0.04, 0, 0), (s * 0.27, 0, 0), 0.0152, "mat_grip", None, 18)
+        m.disc((s * (half + 0.004), 0, 0), (1, 0, 0), 0.018, 0.012, "mat_rubber", None, 18)
+    m.revolve((-0.028, 0, 0), (1, 0, 0), [(0, 0), (0.022, 0.0), (0.024, 0.008), (0.024, 0.048), (0.022, 0.056), (0, 0.056)], "mat_chrome", None, 20)
+    m.tube((0, 0.02, 0), (0, 0.05, 0), 0.008, "mat_chrome", None, 12)
+    m.torus((0, 0.066, 0), (0, 0, 1), 0.016, 0.005, "mat_chrome", None, 24, 10)
+    m.point("eye", (0, 0.082, 0))
+    m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), 0.0152, 0.54, "bar")
+    m.collider("bar", "cylinder", (0.0145, 2 * half, 0), (0, 0, 0), mat="mat_chrome")
+    return m
+
+
+def prop_rope_knot():
+    m = Machine(
+        "prop-rope-knot",
+        "Triceps Rope Clamp",
+        kind="prop",
+        facing="The two strands meet at the origin; cable eye above (+Y).",
+        notes="With prop-rope-end in each hand and the strands drawn between them, the rope spreads as the hands do.",
+    )
+    m.revolve((0, 0.02, 0), (0, 1, 0), [(0, -0.03), (0.016, -0.03), (0.018, 0.0), (0.016, 0.02), (0, 0.02)], "mat_chrome", None, 18)
+    m.torus((0, 0.055, 0), (0, 0, 1), 0.015, 0.005, "mat_chrome", None, 24, 10)
+    m.point("eye", (0, 0.07, 0))
+    m.collider("clamp", "sphere", (0.03, 0, 0), (0, 0.01, 0), mat="mat_chrome")
+    return m
+
+
+def prop_rope_end():
+    m = Machine(
+        "prop-rope-end",
+        "Triceps Rope End",
+        kind="prop",
+        facing="Rope end in the fist at the origin: the strand runs along +Y toward the clamp, the stopper sits below the little finger.",
+    )
+    m.tube((0, -0.05, 0), (0, 0.05, 0), 0.0135, "mat_cable", None, 16)
+    m.revolve((0, -0.05, 0), (0, -1, 0), [(0, 0), (0.026, 0.0), (0.03, 0.02), (0.022, 0.04), (0, 0.042)], "mat_rubber", None, 20)
+    m.handle("grip", (0, 0, 0), (0, 1, 0), (-1, 0, 0), 0.0135, 0.09, "neutral")
+    m.collider("stopper", "sphere", (0.03, 0, 0), (0, -0.075, 0), mat="mat_rubber")
+    return m
+
+
 def prop_medicine_ball():
     m = Machine("prop-medicine-ball", "Medicine Ball", kind="prop", facing="Centered at the origin.", notes="0.14 m radius (about 6 kg).")
     r = 0.14
@@ -297,6 +342,9 @@ PROPS = [
     prop_lat_bar,
     prop_v_bar,
     prop_rope,
+    prop_straight_bar,
+    prop_rope_knot,
+    prop_rope_end,
     prop_medicine_ball,
     prop_trap_bar,
     prop_safety_squat_bar,

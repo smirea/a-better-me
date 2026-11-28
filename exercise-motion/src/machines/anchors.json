@@ -9339,6 +9339,166 @@
   }
  },
  {
+  "id": "prop-rope-end",
+  "name": "Triceps Rope End",
+  "kind": "prop",
+  "file": "machines/prop-rope-end",
+  "facing": "Rope end in the fist at the origin: the strand runs along +Y toward the clamp, the stopper sits below the little finger.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.03,
+    -0.092,
+    -0.03
+   ],
+   "max": [
+    0.03,
+    0.05,
+    0.03
+   ]
+  },
+  "tris": 184,
+  "bytes": 7196,
+  "materials": [
+   "mat_cable",
+   "mat_rubber"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.0135,
+     0.09,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "stopper",
+    "shape": "sphere",
+    "size": [
+     0.03,
+     0.0,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     -0.075,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0135,
+     "length": 0.09,
+     "grip": "neutral"
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-rope-knot",
+  "name": "Triceps Rope Clamp",
+  "kind": "prop",
+  "file": "machines/prop-rope-knot",
+  "facing": "The two strands meet at the origin; cable eye above (+Y).",
+  "notes": "With prop-rope-end in each hand and the strands drawn between them, the rope spreads as the hands do.",
+  "bounds": {
+   "min": [
+    -0.02,
+    -0.01,
+    -0.017727
+   ],
+   "max": [
+    0.02,
+    0.075,
+    0.017727
+   ]
+  },
+  "tris": 588,
+  "bytes": 14980,
+  "materials": [
+   "mat_chrome"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "clamp",
+    "shape": "sphere",
+    "size": [
+     0.03,
+     0.0,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.01,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      0.07,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-safety-squat-bar",
   "name": "Safety Squat Bar",
   "kind": "prop",
@@ -9618,6 +9778,114 @@
       0.0,
       0.0,
       1.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-straight-bar",
+  "name": "Straight Cable Bar",
+  "kind": "prop",
+  "file": "machines/prop-straight-bar",
+  "facing": "Bar along X at the origin; swivel and cable eye above (+Y).",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.31,
+    -0.024,
+    -0.024
+   ],
+   "max": [
+    0.31,
+    0.087,
+    0.024
+   ]
+  },
+  "tris": 1048,
+  "bytes": 29420,
+  "materials": [
+   "mat_chrome",
+   "mat_grip",
+   "mat_rubber"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.0152,
+     0.54,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "bar",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.6,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0152,
+     "length": 0.54,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      0.082,
+      0.0
      ]
     }
    }

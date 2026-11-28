@@ -1,8 +1,10 @@
-import type { Frame } from "../body";
+import { Matrix4, Quaternion, Vector3 } from "three";
+import { anchorPoint, SIDES, type Body, type Frame } from "../body";
 import type { HandleSpec } from "../contracts";
 import { platesFor, propParts, type BarbellStyle, type Part, type PropDef, type PropState, type TetherDef, type TetherState } from "../equipment";
-import { propPointWorld } from "../grasp";
+import { carryProp, gripCenter, graspProp, propPointWorld, type Grasp } from "../grasp";
 import type { Vec3 } from "../math";
+import type { Goal } from "../solver";
 import { machineSpec } from "./core";
 
 /** Grip anchors of a canonical prop in its own frame (bars and handles along local X through the origin). */
@@ -99,7 +101,14 @@ export function kettlebellProp(id: string): PropDef {
   return { id, kind: "glb", glbId: "machines/prop-kettlebell", colliders: specColliders("prop-kettlebell", id) };
 }
 
-export const CABLE_ATTACHMENTS = ["prop-d-handle", "prop-lat-bar", "prop-v-bar", "prop-rope"] as const;
+export const CABLE_ATTACHMENTS = [
+  "prop-d-handle",
+  "prop-lat-bar",
+  "prop-v-bar",
+  "prop-rope",
+  "prop-straight-bar",
+  "prop-rope-knot",
+] as const;
 export type CableAttachment = (typeof CABLE_ATTACHMENTS)[number];
 
 export function cableAttachment(id: string, kind: CableAttachment): PropDef {
@@ -141,6 +150,118 @@ export function cableTether(
       const outlet = machine.atFrame(frame, extras, propStates).pulleys?.[pulley]?.pos;
       if (!outlet) throw new Error(`cableTether ${id}: no pulley "${pulley}"`);
       return { points: [outlet, cableEyeAt(attachment, propStates[index])] };
+    },
+  };
+}
+
+/** Clamp to the middle of each fist, along one strand: a 27-inch triceps rope less its stoppers. */
+const ROPE_STRAND = 0.24;
+const ROPE_RADIUS = 0.0135;
+
+/** A triceps rope whose two ends spread with the hands; see `cableRope`. */
+export interface CableRope {
+  /** The clamp and cable eye, where both strands meet. The machine's cable clips to it. */
+  knot: PropDef;
+  /** The clamp, then the left and right rope ends, each held in its fist. */
+  props: PropDef[];
+  grasps: Grasp[];
+  /** States for `props` this frame: each end in its fist, the clamp where both strands pull taut toward the pulley. */
+  states(frame: Frame, pulley: Vec3 | Vector3): PropState[];
+  /** The two strands, clamp to fist, as tethers. */
+  strands: TetherDef[];
+  strandStates(frame: Frame, knot: PropState): TetherState[];
+  /** How far the cable eye sits from the midpoint of the hands, toward the pulley, for a distance between the hands. */
+  eyeFromHands(span: number): number;
+  /** Keeps the hands no further apart than the strands reach, with the clamp still clear of the line between them. */
+  spanWithin(weight?: number): Goal;
+  /**
+   * Turns each fist so the rope leaves it on the thumb side, toward the clamp, with the stopper under the little finger.
+   * The rope bends where it leaves the fist, so the thumb may point up to `maxDeg` off the strand.
+   */
+  alongStrands(pulley: Vec3 | Vector3, maxDeg?: number, weight?: number): Goal;
+}
+
+/**
+ * A triceps rope built from a clamp and two rope ends, with the strands between them drawn as tethers, so the ends
+ * spread as the hands do ("spread it apart") where the one-piece `prop-rope` holds them a fixed hand's width apart.
+ * Each strand is taut, so the clamp sits on the line from the hands' midpoint to the pulley, a strand's length from
+ * each hand: there the cable's pull and the two strands' balance.
+ */
+export function cableRope(body: Body, id: string): CableRope {
+  const knot: PropDef = { id, kind: "glb", glbId: "machines/prop-rope-knot", colliders: specColliders("prop-rope-knot", id) };
+  // The hand's own grip collider stays out: the fist closes round it.
+  const ends = SIDES.map((side): PropDef => {
+    const end = `${id}.${side}`;
+    return { id: end, kind: "glb", glbId: "machines/prop-rope-end", colliders: specColliders("prop-rope-end", end).filter((p) => !p.id.endsWith(".grip_grip")) };
+  });
+  const handle = propHandles("prop-rope-end").grip;
+  const grasps = SIDES.map((side, i) => graspProp(side, ends[i].id, handle));
+  const eyeHeight = new Vector3(...cableEye("prop-rope-knot")).length();
+  const reach = (span: number) => Math.sqrt(Math.max(0, ROPE_STRAND ** 2 - (span / 2) ** 2));
+  const left = new Vector3();
+  const right = new Vector3();
+  const mid = new Vector3();
+  const toward = new Vector3();
+  const across = new Vector3();
+  const states = (frame: Frame, pulley: Vec3 | Vector3): PropState[] => {
+    gripCenter(body, frame, "L", "neutral", ROPE_RADIUS, left);
+    gripCenter(body, frame, "R", "neutral", ROPE_RADIUS, right);
+    mid.addVectors(left, right).multiplyScalar(0.5);
+    toward.copy(pulley instanceof Vector3 ? pulley : new Vector3(...pulley)).sub(mid).normalize();
+    const at = mid.clone().addScaledVector(toward, reach(left.distanceTo(right)));
+    across.subVectors(left, right);
+    across.addScaledVector(toward, -across.dot(toward));
+    if (across.lengthSq() < 1e-8) across.set(1, 0, 0).addScaledVector(toward, -toward.x);
+    across.normalize();
+    const quat = new Quaternion().setFromRotationMatrix(
+      new Matrix4().makeBasis(across, toward, across.clone().cross(toward)),
+    );
+    return [
+      { pos: [at.x, at.y, at.z], quat: [quat.x, quat.y, quat.z, quat.w] },
+      ...ends.map((end) => carryProp(body, frame, end, grasps)),
+    ];
+  };
+  return {
+    knot,
+    props: [knot, ...ends],
+    grasps,
+    states,
+    strands: SIDES.map((side) => ({
+      id: `${id}.strand_${side}`,
+      kind: "cable",
+      radius: ROPE_RADIUS,
+      attach: { anchor: `grip_${side}` },
+    })),
+    strandStates(frame, state) {
+      return SIDES.map((side) => {
+        const end = anchorPoint(body, frame, `grip_${side}`);
+        return { points: [state.pos, [end.x, end.y, end.z]] };
+      });
+    },
+    eyeFromHands: (span) => reach(span) + eyeHeight,
+    alongStrands(pulley, maxDeg = 50, weight = 30) {
+      const bend = (maxDeg * Math.PI) / 180;
+      const thumb = new Vector3();
+      const strand = new Vector3();
+      const hand = new Vector3();
+      return ({ frame, push }) => {
+        const clamp = states(frame, pulley)[0].pos;
+        for (const side of SIDES) {
+          gripCenter(body, frame, side, "neutral", ROPE_RADIUS, hand);
+          strand.set(clamp[0], clamp[1], clamp[2]).sub(hand).normalize();
+          thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
+          push(weight * Math.max(0, thumb.angleTo(strand) - bend));
+        }
+      };
+    },
+    spanWithin(weight = 200) {
+      // The clamp stays at least a fist's height clear of the hands, so the strands never pull straight sideways.
+      const widest = 2 * Math.sqrt(ROPE_STRAND ** 2 - 0.06 ** 2);
+      return ({ frame, push }) => {
+        gripCenter(body, frame, "L", "neutral", ROPE_RADIUS, left);
+        gripCenter(body, frame, "R", "neutral", ROPE_RADIUS, right);
+        push(weight * Math.max(0, left.distanceTo(right) - widest));
+      };
     },
   };
 }
