@@ -365,3 +365,15 @@ struct NameAlert: ViewModifier {
             }
     }
 }
+
+/// The round check a selectable row leads with: the Food Log's selection and Prepare's ingredients.
+struct SelectionCircle: View {
+    static let size: CGFloat = 20
+    let isSelected: Bool
+
+    var body: some View {
+        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: Self.size))
+            .foregroundStyle(Theme.textPrimary)
+    }
+}

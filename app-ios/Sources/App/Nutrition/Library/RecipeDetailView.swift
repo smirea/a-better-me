@@ -156,7 +156,7 @@ struct RecipePrepareView: View {
             ThemedSection {
                 MacroSummary(amounts: perServing, caption: "Per serving")
             }
-            IngredientsSection(scaled) {
+            IngredientsSection(scaled, checkable: true) {
                 Stepper(value: $servings, in: 0.5...100, step: 0.5) {
                     Text("\(NumberText.plain(servings)) \(servings == 1 ? "serving" : "servings")")
                         .font(AppFont.rowTitle)

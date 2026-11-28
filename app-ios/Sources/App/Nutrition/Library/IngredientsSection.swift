@@ -4,25 +4,33 @@ import SwiftUI
 /// logger's food detail, and a logged recipe's entry editor. An altered recipe marks its changes as its tile does: a
 /// changed amount in yellow, a removed ingredient struck through at the recipe's amount, and an added one in green.
 /// `leading` rows sit above the ingredients in the same section, such as Prepare's servings stepper. A recipe with no
-/// ingredients shows no section.
+/// ingredients shows no section. `checkable` (Prepare) leads each row with a circle that strikes the ingredient
+/// through as it goes in; the ticks live only as long as the section.
 struct IngredientsSection<Leading: View>: View {
     let ingredients: [IngredientAlteration]
+    var checkable = false
     @ViewBuilder var leading: Leading
+    @State private var checked: Set<IngredientAlteration.ID> = []
 
-    init(_ ingredients: [IngredientAlteration], @ViewBuilder leading: () -> Leading = { EmptyView() }) {
+    init(_ ingredients: [IngredientAlteration], checkable: Bool = false, @ViewBuilder leading: () -> Leading = { EmptyView() }) {
         self.ingredients = ingredients
+        self.checkable = checkable
         self.leading = leading()
     }
 
-    init(_ ingredients: [RecipeIngredient], @ViewBuilder leading: () -> Leading = { EmptyView() }) {
-        self.init(ingredients.map(IngredientAlteration.init(kept:)), leading: leading)
+    init(_ ingredients: [RecipeIngredient], checkable: Bool = false, @ViewBuilder leading: () -> Leading = { EmptyView() }) {
+        self.init(ingredients.map(IngredientAlteration.init(kept:)), checkable: checkable, leading: leading)
     }
 
     var body: some View {
         if !ingredients.isEmpty {
             ThemedSection("Ingredients") {
                 leading
-                IngredientRows(ingredients: ingredients)
+                if checkable {
+                    CheckableIngredientRows(ingredients: ingredients, checked: $checked)
+                } else {
+                    IngredientRows(ingredients: ingredients)
+                }
             }
         }
     }
@@ -34,6 +42,31 @@ private struct IngredientRows: View {
     var body: some View {
         ForEach(ingredients) { line in
             AlteredIngredientRow(line: line)
+        }
+    }
+}
+
+private struct CheckableIngredientRows: View {
+    let ingredients: [IngredientAlteration]
+    @Binding var checked: Set<IngredientAlteration.ID>
+
+    var body: some View {
+        ForEach(ingredients) { line in
+            let isChecked = checked.contains(line.id)
+            Button {
+                if isChecked { checked.remove(line.id) } else { checked.insert(line.id) }
+            } label: {
+                HStack(spacing: 12) {
+                    SelectionCircle(isSelected: isChecked).accessibilityHidden(true)
+                    AlteredIngredientRow(line: line)
+                        .strikethrough(isChecked)
+                        .opacity(isChecked ? 0.4 : 1)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .animation(.snappy, value: isChecked)
+            .accessibilityAddTraits(isChecked ? .isSelected : [])
         }
     }
 }
