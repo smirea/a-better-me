@@ -78,29 +78,33 @@ extension LocalStore {
         edit(Program.self, id: programID) { $0.days.append(ProgramDay()) }
     }
 
-    /// Removes a day. A workout day's template goes with it.
+    /// Removes a day. Its template goes with it unless another day still uses it.
     @discardableResult
     func removeProgramDay(_ dayID: ProgramDay.ID, from programID: UUID) -> RestorePoint {
         restorably { db, point in
             try point.modify(Program.self, id: programID, in: db) { program in
-                if let templateID = program.days.first(where: { $0.id == dayID })?.templateID {
-                    try point.delete(WorkoutTemplate.self, id: templateID, in: db)
-                }
+                let templateID = program.days.first(where: { $0.id == dayID })?.templateID
                 program.days.removeAll { $0.id == dayID }
+                if let unused = program.unusedTemplate(templateID) {
+                    try point.delete(WorkoutTemplate.self, id: unused, in: db)
+                }
                 program.updatedAt = .now
             }
         }
     }
 
-    /// Turns a workout day into a rest day, deleting its template, or a rest day into a workout day with a new one.
+    /// Turns a workout day into a rest day, deleting its template unless another day still uses it, or a rest day into
+    /// a workout day with a new one.
     @discardableResult
     func toggleRestDay(_ dayID: ProgramDay.ID, in programID: UUID) -> RestorePoint {
         restorably { db, point in
             try point.modify(Program.self, id: programID, in: db) { program in
                 guard let index = program.days.firstIndex(where: { $0.id == dayID }) else { return }
                 if let templateID = program.days[index].templateID {
-                    try point.delete(WorkoutTemplate.self, id: templateID, in: db)
                     program.days[index].templateID = nil
+                    if let unused = program.unusedTemplate(templateID) {
+                        try point.delete(WorkoutTemplate.self, id: unused, in: db)
+                    }
                 } else {
                     let template = WorkoutTemplate(programID: programID, name: "", gymID: nil)
                     try template.insert(db)
