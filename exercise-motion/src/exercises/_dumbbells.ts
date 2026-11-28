@@ -101,10 +101,20 @@ export function handleOffAcross(body: Body, frame: Frame, side: Side): number {
 
 /** Centre of the handle to the far face of a head: a dumbbell's reach along its handle either way, in metres. */
 export const DUMBBELL_REACH = 0.162;
+/** A head's radius: how far a dumbbell reaches square to its handle. */
+const HEAD_RADIUS = 0.081;
+
+const handle = new Vector3();
+/** How far a held dumbbell reaches toward the body's midline from the centre of its handle, in metres. */
+function reachInward(body: Body, frame: Frame, side: Side): number {
+  handle.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
+  const across = Math.min(1, Math.abs(handle.x));
+  return across * DUMBBELL_REACH + Math.sqrt(1 - across * across) * HEAD_RADIUS;
+}
 
 /**
- * Keeps the inner heads of two dumbbells held across the body clear of the thighs while they hang beside them, and
- * clear of each other in front of the chest.
+ * Keeps two hand-held dumbbells clear of the thighs while they hang beside them, and clear of each other in front
+ * of the body, whichever way their handles run.
  */
 export function dumbbellsClearOfBody(body: Body, weight: number): Goal {
   const grip = new Vector3();
@@ -118,10 +128,20 @@ export function dumbbellsClearOfBody(body: Body, weight: number): Goal {
       const hip = frame.pos[body.index[`hip_${side}`]];
       // Fades in as the hand drops past the hip, so the clearance can't switch on in one frame and pop the arm.
       const beside = Math.min(1, Math.max(0, (hip.y + 0.05 - grip.y) / 0.15));
-      push(weight * beside * Math.min(0, s * (grip.x - thigh.x) - DUMBBELL_REACH - 0.01));
+      push(weight * beside * Math.min(0, s * (grip.x - thigh.x) - reachInward(body, frame, side) - 0.01));
     }
     anchorPoint(body, frame, "grip_L", grip);
     anchorPoint(body, frame, "grip_R", other);
-    push(weight * Math.min(0, grip.x - other.x - 2 * DUMBBELL_REACH - 0.02));
+    push(weight * Math.min(0, grip.x - other.x - reachInward(body, frame, "L") - reachInward(body, frame, "R") - 0.02));
   };
+}
+
+const hinge = new Vector3();
+/**
+ * Which way the elbow's hinge points, seen from above, in radians: how far the upper arm is turned about its own
+ * length while it hangs. A curl or raise sets this once and keeps it.
+ */
+export function elbowHingeYaw(body: Body, frame: Frame, side: Side): number {
+  hinge.set(1, 0, 0).applyQuaternion(frame.rot[body.index[`elbow_${side}`]]);
+  return Math.atan2(-hinge.z, hinge.x);
 }

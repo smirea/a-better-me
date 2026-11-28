@@ -10,6 +10,7 @@ import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import {
   bothWithin,
   dumbbellsClearOfBody,
+  elbowHingeYaw,
   handleOffAcross,
   solesOnFloor,
   spanOver,
@@ -178,14 +179,18 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
           mirrored(body, 80),
           ...SIDES.flatMap((side) => [
             angleWithin(body, `forearm_${side}.pron`, c.pronation[0] + 2, c.pronation[1] - 2, 80),
+            // The grip is set once and held: a forearm left free to roll inside its range trades load between the
+            // wrist and shoulder rotators from frame to frame.
+            lockAngle(body, `forearm_${side}.pron`, pron, 20),
             angleWithin(body, `knee_${side}.flex`, 3, 10, 40),
             angleWithin(body, `ankle_${side}.inv`, -3, 3, 60),
             // A curl holds the wrist straight under the dumbbell; left to the load, the hand would hang off it.
             angleWithin(body, `wrist_${side}.flex`, -8, 8, 60),
+            lockAngle(body, `wrist_${side}.flex`, 0, 10),
             angleWithin(body, `wrist_${side}.dev`, -12, 5, 60),
           ]),
           bothWithin((frame, side) => handleOffAcross(body, frame, side), c.handle[0] + 3, c.handle[1] - 3, 3),
-          ...(c.handle[1] < 45 ? [dumbbellsClearOfBody(body, 150)] : []),
+          dumbbellsClearOfBody(body, 150),
           bothWithin((frame, side) => upperArmForward(body, frame, side), 4, 7, 3),
           // The forearm curls up in front of its upper arm, not across the body.
           bothWithin((frame, side) => handAcross(body, frame, side), -4, 4, 7),
@@ -196,6 +201,8 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
           lockAngle(body, "neck.flex", 0, 8),
         ],
         effort: true,
+        // "Upper arms fixed": the arm keeps its turn about its own length, which otherwise drifts with the load.
+        steady: SIDES.map((side) => (frame: Frame) => elbowHingeYaw(body, frame, side)),
         keyGoals: {
           start: SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 3, 9, 60)),
           end: SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, c.fullFlexDeg + 2, 148, 60)),

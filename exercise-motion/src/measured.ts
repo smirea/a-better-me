@@ -53,6 +53,7 @@ export const SOURCES = {
   edelburg2017: "https://minds.wisconsin.edu/bitstream/handle/1793/76924/Edelburg_Holly_Thesis.pdf",
   buonsenso2025: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12452428",
   lehman2004: "https://pmc.ncbi.nlm.nih.gov/articles/PMC449729",
+  coratella2023Curl: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10054060",
 } as const;
 
 /**
@@ -221,6 +222,44 @@ export const MEASURED: Record<string, MeasuredExercise> = {
         caveat: "A held position at mid-pull. No study readable in full reports the biceps through a moving rep.",
       },
       lower_back: { tier: "moderate", lifting: [20, 20], sources: ["edelburg2017"] },
+    },
+  },
+  "standing-dumbbell-biceps-curl": {
+    load: "Cable curl with a straight bar at an eight-rep maximum, upper arms kept at the sides, competitive bodybuilders",
+    muscles: {
+      biceps: {
+        tier: "prime",
+        lifting: [71, 72],
+        lowering: [0.29, 0.56],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, a cable rather than dumbbells; biceps brachii and brachioradialis, read off its charts.",
+      },
+      front_delts: {
+        tier: "moderate",
+        lifting: [17, 17],
+        lowering: [0.4, 0.4],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, read off a chart.",
+      },
+    },
+  },
+  "standing-dumbbell-hammer-curl": {
+    load: "Cable curl with a rope at an eight-rep maximum, upper arms kept at the sides, competitive bodybuilders",
+    muscles: {
+      biceps: {
+        tier: "prime",
+        lifting: [60, 66],
+        lowering: [0.38, 0.52],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, a cable rope rather than dumbbells; biceps brachii and brachioradialis, read off its charts.",
+      },
+      front_delts: {
+        tier: "moderate",
+        lifting: [25, 25],
+        lowering: [0.36, 0.36],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, read off a chart.",
+      },
     },
   },
 };
