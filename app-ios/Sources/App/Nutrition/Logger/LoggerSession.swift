@@ -72,8 +72,6 @@ final class LoggerSession {
     var photoNotice: PhotoNotice?
     /// Counts adds, for the haptic each one gets.
     private(set) var adds = 0
-    /// The toast of the last ingredients added, whose Undo edits the recipe editor's draft through this session.
-    @ObservationIgnored private var ingredientsToast: Toasts.Toast.ID?
     @ObservationIgnored private var remote: Task<Void, Never>?
     /// `FoodSearch` is not observable, so reading this is how `picks` redraws after a reload that leaves `results` as
     /// it was, such as hiding a Pick.
@@ -166,7 +164,8 @@ final class LoggerSession {
     }
 
     /// Caches each USDA or Open Food Facts food first, so it joins the history and an ingredient's food works offline,
-    /// then logs `entries` or adds the picks to the recipe, and offers Undo.
+    /// then logs `entries` or adds the picks to the recipe. No toast: the meal button's count is the confirmation, and a
+    /// mis-add is removed from the meal.
     private func deliver(_ picks: [LoggerPick], entries: () -> [FoodEntry]) {
         pending = nil
         for pick in picks {
@@ -185,17 +184,10 @@ final class LoggerSession {
             added = ids
         }
         guard !added.isEmpty else { return }
-        let what = picks.count == 1 ? picks[0].portion.food.displayName : "\(picks.count) \(addsIngredients ? "ingredients" : "foods")"
         adds += 1
-        let toast = Toasts.shared.show(addsIngredients ? "Added \(what)" : "Logged \(what) to \(mealName)") { self.remove(added) }
-        if addsIngredients { ingredientsToast = toast }
     }
 
-    /// Closing the logger ends an ingredient add's Undo: past this point the editor may save the recipe or change its
-    /// ingredients, and an Undo through this session would write nothing or put back a stale list. A logged food's Undo
-    /// deletes rows, which stays right after the sheet closes.
     func close() {
-        if let ingredientsToast { Toasts.shared.expire(ingredientsToast) }
         ramble.cancel()
     }
 
@@ -209,11 +201,14 @@ final class LoggerSession {
         addsIngredients ? "Ingredients" : LogTime(day: time.day, hour: time.hour, section: section).label()
     }
 
-    /// Takes logged entries or ingredients away: the meal's remove, and Undo.
-    func remove(_ ids: [UUID]) {
+    /// The meal's Remove. A logged food is a delete, so it confirms with Undo (docs/decisions/design.md); an ingredient
+    /// is a draft edit, which the recipe editor's own Delete doesn't toast either.
+    func remove(_ id: UUID, named name: String) {
         switch destination {
-        case .foodLog: store.deleteEntries(ids)
-        case .ingredients: changeIngredients { list in ids.forEach { list.remove($0) } }
+        case .foodLog:
+            let undo = store.remove([id])
+            Toasts.shared.show("Removed \(name)") { [store] in store.undo(undo) }
+        case .ingredients: changeIngredients { $0.remove(id) }
         }
     }
 

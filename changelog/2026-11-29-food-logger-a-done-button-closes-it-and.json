@@ -1,0 +1,10 @@
+{
+	"title": "Food logger: a ✓ Done button closes it, and adding a food no longer shows a toast",
+	"description": "The meal button's count confirms each add; removing a food from the meal shows Undo.",
+	"tasks": [
+		{
+			"id": "270b9960-c8c9-466d-9160-c479f23875d8",
+			"title": "1 Nutrition Feedback: add checkmark and remove add toast"
+		}
+	]
+}

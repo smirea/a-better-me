@@ -161,15 +161,15 @@ private struct LoggerContent: View {
     }
 
     private func openMeal() {
-        // A field still editing under the push comes back focused on Back, and its keyboard then covers the tab's bar
-        // and the Undo toast. The meal button is outside the tab, so it ends the editing itself.
+        // A field still editing under the push comes back focused on Back, and its keyboard then covers the tab's bar.
+        // The meal button is outside the tab, so it ends the editing itself.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         if path.last != .meal { path.append(.meal) }
     }
 }
 
-/// The logger's top band: exit, or Back while a screen is pushed over the tabs, the time chip, and the meal over the
-/// day's totals with what is being added counted in.
+/// The logger's top band: exit, or Back while a screen is pushed over the tabs, the time chip, the meal, and Done over
+/// the day's totals with what is being added counted in.
 private struct LoggerBanner: View {
     let session: LoggerSession
     let back: (() -> Void)?
@@ -195,6 +195,8 @@ private struct LoggerBanner: View {
                     }
                     Spacer(minLength: 0)
                     MealButton(session: session, open: openMeal)
+                    // Every add is already logged, so Done closes as the ✕ does.
+                    RoundIconButton("Done", systemImage: "checkmark", prominent: true, action: exit)
                 }
             }
             PlateDayTotals(day: session.time.day, plate: session.adding, plateOnly: session.addsIngredients)
