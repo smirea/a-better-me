@@ -5,7 +5,7 @@ import { cableEyeAt, cableRope, cableTether, singleCableTowerMachine } from "../
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
-import { armFromTorso, checkLeanHeld, elbowBend, handSpan, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
+import { armFromTorso, checkLeanHeld, elbowBend, kneeBend, handSpan, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 const LOAD_KG = 25;
 /** The pulley's outlet, this far in front of the midline between the heels' front edge: one step back from the column. */
@@ -177,6 +177,7 @@ export const spec = composeExercise({
       steady: [
         (frame) => torsoLean(body, frame),
         (frame) => pelvisTilt(body, frame),
+        (frame) => kneeBend(body, frame),
         (frame) => (armFromTorso(body, frame, "L") + armFromTorso(body, frame, "R")) / 2,
       ],
       keyGoals: {

@@ -113,3 +113,17 @@ export function pelvisTilt(body: Body, frame: Frame): number {
   up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.pelvis]);
   return deg(Math.atan2(up.z, up.y));
 }
+
+const thigh = new Vector3();
+const shank = new Vector3();
+
+/** How far both knees bend on average, in degrees, from where the joints are: 0 is straight. */
+export function kneeBend(body: Body, frame: Frame): number {
+  let sum = 0;
+  for (const side of SIDES) {
+    thigh.subVectors(frame.pos[body.index[`knee_${side}`]], frame.pos[body.index[`hip_${side}`]]);
+    shank.subVectors(frame.pos[body.index[`ankle_${side}`]], frame.pos[body.index[`knee_${side}`]]);
+    sum += deg(thigh.angleTo(shank));
+  }
+  return sum / 2;
+}
