@@ -128,6 +128,11 @@ export interface Support {
   leans?: { anchor: string; on: string; within: number }[];
   /** The bar or sled rides rails, which take the horizontal force a free load would need balance for. */
   rail?: boolean;
+  /**
+   * The lifter leans on the rails rather than balancing the bar over his feet, as in a Smith machine squat with the
+   * feet out in front of the bar: the floor's push, not the weight, is what stays over the midfoot.
+   */
+  leanOnRails?: boolean;
   /** Which feet carry standing balance (`["L", "R"]` default; `["L"]` for single-leg standing). */
   feet?: Side[];
   /** Joints carried by a bench, seat, pad, or floor, so their muscles hold no load. */

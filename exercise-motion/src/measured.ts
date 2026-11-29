@@ -57,6 +57,7 @@ export const SOURCES = {
   coratella2020Raise: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7503819",
   campos2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7706677",
   rodriguezRidao2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7579505",
+  schwanbeck2009: "https://pubmed.ncbi.nlm.nih.gov/19855308/",
 } as const;
 
 /**
@@ -93,6 +94,53 @@ export const MEASURED: Record<string, MeasuredExercise> = {
         sources: ["park2022", "swinton2012", "contreras2015"],
       },
       calves: { tier: "moderate", lifting: [14, 45], lowering: [0.57, 0.57], sources: ["swinton2012", "straub2024"] },
+      obliques: { tier: "moderate", lifting: [11, 22], lowering: [0.42, 0.82], sources: ["park2022", "swinton2012"] },
+      adductors: {
+        tier: "moderate",
+        lifting: [13, 23],
+        sources: ["straub2024"],
+        caveat: "Adductor longus only. Adductor magnus, the head that extends the hip, has not been measured.",
+        oneHead: true,
+      },
+      abs: { tier: "quiet", lifting: [3, 10], lowering: [0.39, 0.82], sources: ["park2022", "swinton2012"] },
+    },
+  },
+  "smith-machine-back-squat": {
+    load: "Free-bar squats at 60% of a one-rep maximum to a ten-rep maximum, 61 to 88 kg; the one Smith study (8-rep maximum) found the same activity as the free squat in every muscle but three",
+    muscles: {
+      quads: {
+        tier: "prime",
+        lifting: [42, 110],
+        lowering: [0.58, 0.87],
+        sources: ["park2022", "swinton2012", "contreras2015", "schwanbeck2009"],
+        caveat: "Free-bar values. On the Smith machine vastus medialis read about a third lower; no other muscle measured differed.",
+      },
+      glutes: {
+        tier: "synergist",
+        lifting: [28, 67],
+        lowering: [0.29, 0.29],
+        sources: ["swinton2012", "contreras2015", "yavuz2017"],
+      },
+      lower_back: {
+        tier: "synergist",
+        lifting: [21, 76],
+        lowering: [0.81, 1.07],
+        sources: ["park2022", "swinton2012"],
+      },
+      hamstrings: {
+        tier: "moderate",
+        lifting: [15, 56],
+        lowering: [0.52, 0.82],
+        sources: ["park2022", "swinton2012", "contreras2015", "schwanbeck2009"],
+        caveat: "Free-bar values. On the Smith machine biceps femoris read about a fifth lower.",
+      },
+      calves: {
+        tier: "moderate",
+        lifting: [14, 45],
+        lowering: [0.57, 0.57],
+        sources: ["swinton2012", "straub2024", "schwanbeck2009"],
+        caveat: "Free-bar values. On the Smith machine the gastrocnemius read about a quarter lower.",
+      },
       obliques: { tier: "moderate", lifting: [11, 22], lowering: [0.42, 0.82], sources: ["park2022", "swinton2012"] },
       adductors: {
         tier: "moderate",
@@ -149,6 +197,44 @@ export const MEASURED: Record<string, MeasuredExercise> = {
   },
   "dumbbell-romanian-deadlift": {
     load: "Barbell Romanian and stiff-leg deadlifts at an 8 to 12-rep maximum, about 70 kg; nothing measures dumbbells",
+    muscles: {
+      hamstrings: {
+        tier: "prime",
+        lifting: [38, 72],
+        lowering: [0.4, 0.6],
+        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+      },
+      lower_back: {
+        tier: "prime",
+        lifting: [69, 100],
+        lowering: [0.55, 0.66],
+        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+      },
+      glutes: {
+        tier: "synergist",
+        lifting: [42, 59],
+        lowering: [0.4, 0.58],
+        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+      },
+      upper_back: {
+        tier: "synergist",
+        lifting: [75, 75],
+        lowering: [0.92, 0.92],
+        sources: ["mccurdy2025"],
+        caveat: "One study, with a spread between lifters as large as the mean.",
+      },
+      lats: {
+        tier: "synergist",
+        lifting: [53, 53],
+        lowering: [0.94, 0.94],
+        sources: ["mccurdy2025"],
+        caveat: "One study, with a spread between lifters as large as the mean.",
+      },
+      quads: { tier: "quiet", lifting: [6, 14], sources: ["martinFuentes2020Deadlift"] },
+    },
+  },
+  "smith-machine-romanian-deadlift": {
+    load: "Barbell Romanian and stiff-leg deadlifts at an 8 to 12-rep maximum, about 70 kg; nothing measures the Smith machine",
     muscles: {
       hamstrings: {
         tier: "prime",

@@ -136,6 +136,8 @@ interface Push {
   limb?: { joint: number; length: number; within: number };
   /** One hand's push from a bar two hands share: which load, along which of the bar's own axes, and its balance rows. */
   held?: { load: number; axis: number; sign: number; row: number };
+  /** The rails' push on a bar two hands share, which acts on the bar alone: the first row of its balance. */
+  railOnBar?: number;
   column: number;
   /** Direction in the world for a surface, or in the hand's own frame for a handle. */
   direction: Vector3;
@@ -459,7 +461,10 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
           addPush(anchor, normal.clone().addScaledVector(tangent, sign * FRICTION), c, slot);
     });
   });
-  if (free && sequence.support.rail && sequence.loads.length > 0)
+  // Rails under a bar in two hands push on the bar, which passes to each hand only what its own balance leaves.
+  if (sequence.support.rail && barRow[0] >= 0)
+    for (const sign of [1, -1]) pushes[addPush(sequence.loads[0].anchor, new Vector3(0, 0, sign), -1, 0)].railOnBar = barRow[0];
+  else if (free && sequence.support.rail && sequence.loads.length > 0)
     for (const sign of [1, -1]) addPush(sequence.loads[0].anchor, new Vector3(0, 0, sign), -1, 0);
   for (const lean of sequence.support.leans ?? []) {
     const joint = body.index[lean.on];
@@ -502,6 +507,12 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   );
   for (const push of pushes) {
     const rows: number[] = [];
+    if (push.railOnBar !== undefined) {
+      push.turns.push([]);
+      for (let i = 0; i < 6; i++) rows.push(push.railOnBar + i);
+      columns.push({ rows: Int32Array.from(rows), values: new Float64Array(rows.length) });
+      continue;
+    }
     const ends = [push.point.joint];
     if (push.counter) ends.push(push.counter.joint);
     if (push.limb) ends.push(push.limb.joint);
@@ -664,6 +675,16 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     });
     for (const push of pushes) {
       const { rows, values } = columns[push.column];
+      if (push.railOnBar !== undefined) {
+        // At the bar's middle, so it turns nothing: the bar's force on the hands is the load less this push.
+        push.world.copy(push.direction).multiplyScalar(weight);
+        values.fill(0);
+        values[0] = -push.direction.x;
+        values[1] = -push.direction.y;
+        values[2] = -push.direction.z;
+        hi[push.column] = (0.5 * masses[body.segments.length] * G) / weight;
+        continue;
+      }
       worldPoint(frame, push.point.joint, push.point.local, point);
       let touching = 1;
       if (push.counter) {
@@ -810,8 +831,22 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
 
     const pushed = new Map<string, Vector3>();
     let rail = 0;
+    // The floor carries a bar in two hands too, and whatever its rails push it with; the balance rows leave both
+    // out, as the hands pass them on.
+    const total = net.clone();
+    const totalMoment = netMoment.clone();
+    barRow.forEach((row, i) => {
+      if (row < 0) return;
+      total.add(bars[i].force);
+      totalMoment.add(moment.crossVectors(arm.subVectors(bars[i].eye, root), bars[i].force));
+    });
     for (const push of pushes) {
       if (x[push.column] === 0) continue;
+      if (push.railOnBar !== undefined) {
+        far.copy(push.world).multiplyScalar(x[push.column]);
+        total.add(far);
+        totalMoment.add(moment.crossVectors(arm.subVectors(bars[0].eye, root), far));
+      }
       if (push.contact < 0 && !push.counter && !push.limb && !push.held) rail += push.world.z * x[push.column];
       else
         pushed.set(
@@ -840,7 +875,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       reactions: [...pushed].map(([anchor, total]) => ({ anchor, force: [total.x, total.y, total.z] as Vec3 })),
       support:
         sequence.support.kind === "standing"
-          ? balance(net, netMoment, root, contacts, anchorPoints, heights, rail)
+          ? balance(total, totalMoment, root, contacts, anchorPoints, heights, rail)
           : null,
     };
   };
