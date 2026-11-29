@@ -325,6 +325,11 @@ export function add(
 function main(argv: string[]): number {
   const root = git(process.cwd(), ["rev-parse", "--show-toplevel"]).trim();
   const [command, ...rest] = argv;
+  if (command === undefined || argv.includes("--help") || argv.includes("-h")) {
+    const doc = readFileSync(import.meta.path, "utf8").match(/^\/\*\*\n([\s\S]*?)\*\//m)?.[1] ?? "";
+    console.log(doc.replace(/^ \* ?/gm, "").trimEnd());
+    return 0;
+  }
   const flags = new Map<string, string[]>();
   const boolFlags = new Set<string>();
   const positional: string[] = [];

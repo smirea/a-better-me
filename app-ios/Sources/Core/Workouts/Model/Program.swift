@@ -65,6 +65,16 @@ struct Program: Stamped {
     }
 }
 
+extension Program {
+    /// `id` when no day names it anymore. Several days can share one template, so a day that turns into a rest day or
+    /// goes leaves the template to the days still on it; a template no day uses is deleted, since program templates
+    /// never show in the Workout Library.
+    func unusedTemplate(_ id: UUID?) -> UUID? {
+        guard let id, !days.contains(where: { $0.templateID == id }) else { return nil }
+        return id
+    }
+}
+
 /// A day in the program's cycle. A rest day has no template; a workout day's name and exercises are its template's.
 struct ProgramDay: Codable, Hashable, Identifiable {
     var id = UUID()

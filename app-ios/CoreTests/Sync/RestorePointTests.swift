@@ -82,4 +82,35 @@ struct RestorePointTests {
         #expect(try read { try WorkoutTemplate.fetchOne($0, key: push.key) } == stored)
         #expect(stored?.blocks == blocks)
     }
+
+    @Test func detachingADayKeepsAWorkoutAnotherDayStillUsesAndUndoPutsTheDayBack() async throws {
+        let blocks = [WorkoutBlock(exercises: [BlockExercise(exerciseID: "bench", sets: [WorkoutSet(type: .standard)])])]
+        var rolling = Program(name: "Rolling", color: .teal, cycles: 4)
+        let shared = WorkoutTemplate(programID: rolling.id, name: "Full Body", blocks: blocks, gymID: nil)
+        rolling.days = [ProgramDay(templateID: shared.id), ProgramDay(), ProgramDay(templateID: shared.id), ProgramDay(templateID: shared.id)]
+        let program = rolling
+        try await store.write { db in
+            try program.insert(db)
+            try shared.insert(db)
+        }.value
+        let stored = try read { try WorkoutTemplate.fetchOne($0, key: shared.key) }
+
+        let rest = store.toggleRestDay(program.days[0].id, in: program.id)
+        let removal = store.removeProgramDay(program.days[2].id, from: program.id)
+        try await settle()
+        #expect(try read { try Program.fetchOne($0, key: program.key) }?.days.map(\.templateID) == [nil, nil, shared.id])
+        #expect(try read { try WorkoutTemplate.fetchOne($0, key: shared.key) } == stored)
+
+        store.restore(removal)
+        store.restore(rest)
+        try await settle()
+        #expect(try read { try Program.fetchOne($0, key: program.key) }?.days == program.days)
+        #expect(try read { try WorkoutTemplate.fetchOne($0, key: shared.key) } == stored)
+
+        _ = store.toggleRestDay(program.days[0].id, in: program.id)
+        _ = store.removeProgramDay(program.days[2].id, from: program.id)
+        _ = store.toggleRestDay(program.days[3].id, in: program.id)
+        try await settle()
+        #expect(try read { try WorkoutTemplate.fetchOne($0, key: shared.key) } == nil)
+    }
 }
