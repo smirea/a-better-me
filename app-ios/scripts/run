@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { withBuildLock } from "./build-lock.ts";
 import { refreshOwnPackages } from "./own-packages.ts";
+import { ensureMetalToolchain } from "./metal-toolchain.ts";
 import { agentCommand, parseDotenv, readOverride } from "../../scripts/lib.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -146,6 +147,7 @@ async function deploy(target: Target, project: string) {
     booting ??= target.kind === "simulator" ? boot(target).finally(() => { booting = undefined; }) : undefined;
     booting?.catch(() => {});
     const thisBoot = booting;
+    await ensureMetalToolchain();
     try {
         await withBuildLock(build, () => command([
             "xcodebuild", "-quiet", "-project", project, "-scheme", basename(project, ".xcodeproj"),

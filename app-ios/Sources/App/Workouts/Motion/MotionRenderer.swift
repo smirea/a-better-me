@@ -56,7 +56,7 @@ struct MotionFrame: Equatable, Sendable {
 /// because many small inline players share one device, one lifter mesh and one set of pipelines this way
 /// (docs/decisions/exercise-motion.md). Everything here runs on `queue`, never on main.
 final class MotionEngine: @unchecked Sendable {
-    /// Nil on a device without Metal, or if the shaders failed to compile, which is logged: reps then fall back to photos.
+    /// Nil on a device without Metal, or if the pipelines failed to build, which is logged: reps then fall back to photos.
     static let shared: MotionEngine? = {
         do {
             return try MotionEngine()
@@ -84,7 +84,7 @@ final class MotionEngine: @unchecked Sendable {
 
     private init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue() else { throw MotionError.metal("device") }
-        let library = try device.makeLibrary(source: MotionShaders.source, options: nil)
+        guard let library = device.makeDefaultLibrary() else { throw MotionError.metal("library") }
         self.device = device
         self.commands = commands
 

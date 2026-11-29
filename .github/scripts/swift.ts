@@ -11,6 +11,7 @@ switch (Bun.argv[2]) {
     await $`swift test`.cwd(directory);
     break;
   case "app":
+    await $`bun app-ios/scripts/metal-toolchain.ts`;
     await $`bun scripts/own-packages.ts .build/SourcePackages`.cwd(directory);
     await $`xcodebuild build -project App.xcodeproj -scheme App -derivedDataPath DerivedData/ci -clonedSourcePackagesDirPath .build/SourcePackages CODE_SIGNING_ALLOWED=NO -configuration Release -destination ${"generic/platform=iOS Simulator"}`.cwd(
       directory,

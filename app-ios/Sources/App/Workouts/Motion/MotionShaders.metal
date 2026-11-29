@@ -1,8 +1,3 @@
-/// The player's Metal shaders, compiled when the first player loads, off the main thread. They are source in a string and
-/// not a `.metal` file because building one needs Xcode's separately downloaded Metal toolchain, which neither this
-/// repo's CI nor a fresh Mac has; compiling at runtime costs about a tenth of a second once per launch.
-enum MotionShaders {
-    static let source = #"""
 #include <metal_stdlib>
 using namespace metal;
 
@@ -347,6 +342,4 @@ vertex LineVaryings lineVertex(LineVertex in [[stage_in]], constant FrameUniform
 
 fragment float4 lineFragment(LineVaryings in [[stage_in]], constant FrameUniforms &frame [[buffer(1)]]) {
     return finish(in.color, in.viewDepth, frame);
-}
-"""#
 }
