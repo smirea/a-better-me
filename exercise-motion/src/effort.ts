@@ -53,9 +53,13 @@ const PLANTED = 0.03;
  * take the whole lift on the knees; the middle of the base is where balance has the most room both ways.
  */
 export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
-  if (setup.support.kind !== "standing") return [];
+  // A lifter leaning on a bar's rails has them take the horizontal push the weight's balance would otherwise need.
+  // Holding the weight over the midfoot anyway bent a Smith squat out of shape, and made the solve lift the toes to
+  // move the middle of the planted feet back under it.
+  if (setup.support.kind !== "standing" || setup.support.leanOnRails) return [];
   const carried = setup.loads.filter((load) => !load.pulley && !load.direction);
   const part = new Vector3();
+  const far = new Vector3();
   const centre = new Vector3();
   const feet = new Vector3();
   return [
@@ -68,7 +72,13 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
       }
       for (const load of carried) {
         const anchor = body.anchors[load.anchor];
-        centre.addScaledVector(worldPoint(frame, anchor.joint, anchor.local, part), load.share * loadKg);
+        worldPoint(frame, anchor.joint, anchor.local, part);
+        // A bar in two hands hangs from its middle.
+        if (load.with !== undefined) {
+          const other = body.anchors[load.with];
+          part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
+        }
+        centre.addScaledVector(part, load.share * loadKg);
         mass += load.share * loadKg;
       }
       centre.multiplyScalar(1 / mass);
