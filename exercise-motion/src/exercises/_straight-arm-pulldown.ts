@@ -331,7 +331,7 @@ export function straightArmPulldown(options: {
         tempo: PULL_TEMPO,
         phaseLabels: PULL_PHASES,
         checks,
-        cameraHint: { view: "Side" },
+        cameraHint: { view: "Side", azimuthDeg: -115, elevationDeg: 8 },
       };
     },
   });

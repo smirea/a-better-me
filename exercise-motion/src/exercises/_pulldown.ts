@@ -420,6 +420,7 @@ export function cablePulldown(options: PulldownOptions) {
         ],
         tempo: PULL_TEMPO,
         phaseLabels: PULL_PHASES,
+        cameraHint: { view: "Back", azimuthDeg: -145, elevationDeg: 12 },
         checks: [
           ...pulldownChecks(options.cues),
           controlledReturn(

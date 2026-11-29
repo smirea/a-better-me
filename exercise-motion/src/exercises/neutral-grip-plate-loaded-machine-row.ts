@@ -211,7 +211,7 @@ export const spec = composeExercise({
       tempo: PULL_TEMPO,
       phaseLabels: PULL_PHASES,
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Back", azimuthDeg: -145, elevationDeg: 15, zoom: 0.92 },
     };
   },
 });
