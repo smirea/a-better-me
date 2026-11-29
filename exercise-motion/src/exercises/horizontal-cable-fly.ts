@@ -7,6 +7,7 @@ import { deg } from "../math";
 import { cableAttachment, cableCrossoverMachine, cableEyeAt, cableTether, propHandles } from "../machines";
 import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { pelvisTilt, torsoLean } from "./_standing-cable";
 import { angleWithin, lockAngle, mirrored, plantFoot, within } from "../solver";
 
 const LOAD_KG = 10;
@@ -312,7 +313,11 @@ export const spec = composeExercise({
         lockAngle(body, "neck.flex", 0, 8),
       ],
       effort: true,
-      steady: SIDES.map((side) => (frame: Frame) => frame.pos[body.index[`elbow_${side}`]].y),
+      steady: [
+        ...SIDES.map((side) => (frame: Frame) => frame.pos[body.index[`elbow_${side}`]].y),
+        (frame) => torsoLean(body, frame),
+        (frame) => pelvisTilt(body, frame),
+      ],
       keyGoals: {
         start: SIDES.flatMap((side) => [
           within(({ frame }) => armForward(body, frame, side) / 57, -20 / 57, -5 / 57, 300),

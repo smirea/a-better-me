@@ -4,7 +4,7 @@ import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
 import { deg } from "../math";
-import { cableAttachment, cableEyeAt, cableTether, propHandles, singleCableTowerMachine } from "../machines";
+import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, singleCableTowerMachine } from "../machines";
 import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
@@ -17,14 +17,14 @@ const HEEL_Z = -0.06;
 const TOWER_Z = -0.52;
 const PULLEY_Y = 0.2;
 /** How far the bar's eye rides from the line between the hands. */
-const EYE = 0.1;
+const EYE = new Vector3(...cableEye("prop-straight-bar")).length();
 /** Half the grip width: a near shoulder-width overhand grip on the bar's knurl. */
 const GRIP = 0.17;
 /** Cable paid out with the stack on its pin: the arms hang with the stack already lifted, as the setup asks. */
 const REST_CABLE = 0.4;
 
-// The catalog allows a rope or a straight bar. The rope prop is rigid, so its strands can't bend at the fist the way a
-// rope does where the cable runs back between the legs; the bar holds the same line with the wrists straight.
+// The catalog allows a rope or a straight bar: the bar holds the cable's line back between the legs with the wrists
+// straight.
 const bar = cableAttachment("bar", "prop-straight-bar");
 const handles = propHandles("prop-straight-bar");
 

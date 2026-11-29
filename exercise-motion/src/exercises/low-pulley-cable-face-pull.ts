@@ -107,7 +107,7 @@ const eyeLevel = (body: Body, frame: Frame) => (anchorPoint(body, frame, "forehe
 const checks: FormCheck[] = [
   {
     id: "outstretched",
-    label: "Starts with straight arms angled down along the cable, palms down, hands together",
+    label: "Starts with straight arms angled down along the cable, palms down, hands together with the stoppers between them",
     cue: "You should finish in the starting position with your elbows straightened and arms angled forward and downward in front of you.",
     evaluate: ({ body, frames, angles, top }) => {
       const elbow = Math.max(deg(angles[top]["elbow_L.flex"]), deg(angles[top]["elbow_R.flex"]));
@@ -115,7 +115,7 @@ const checks: FormCheck[] = [
       const gap = handGap(body, frames[top]) * 100;
       const raise = Math.max(...SIDES.map((side) => armRaise(body, frames[top], side)));
       return {
-        pass: elbow <= 15 && down >= 0.7 && gap <= 16 && raise <= 80,
+        pass: elbow <= 15 && down >= 0.7 && gap <= 22 && raise <= 80,
         measured: `elbows bent ${elbow.toFixed(0)}°, arms ${raise.toFixed(0)}° up from hanging, palms ${deg(Math.acos(Math.min(1, down))).toFixed(0)}° off facing down, hands ${gap.toFixed(0)} cm apart`,
       };
     },
@@ -279,7 +279,8 @@ export const spec = composeExercise({
       effort: true,
       keyGoals: {
         start: [
-          within(({ frame }) => handGap(body, frame), 0.1, 0.14, 300),
+          // Palms down, the stoppers point at each other between the fists, and touch with the grips 20 cm apart.
+          within(({ frame }) => handGap(body, frame), 0.2, 0.215, 300),
           // The shoulder blades spread forward with the arms along the cable.
           ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, 4, 18, 200)),
           ...SIDES.flatMap((side) => [

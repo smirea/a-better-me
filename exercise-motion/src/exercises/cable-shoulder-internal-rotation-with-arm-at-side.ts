@@ -7,6 +7,7 @@ import { deg, rad } from "../math";
 import { cableAttachment, cableEyeAt, cableTether, propHandles, singleCableTowerMachine } from "../machines";
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { kneeBend, legsAlike, shinLean } from "./_standing-cable";
 import { angleWithin, lockAngle, within, type Goal } from "../solver";
 
 const LOAD_KG = 7.5;
@@ -240,6 +241,7 @@ export const spec = composeExercise({
       },
       goals: [
         ...plantBothFeet(body, STANCE_X, -0.05, 0.15, 0, 140),
+        legsAlike(40),
         within(({ frame }) => upperArm(body, frame).forward, 12, 24, 6),
         // The elbow is the clock's centre: it holds its place by the side through the rep.
         // Held against the shoulder in the chest's frame, so the lifter can lean into the cable without moving it.
@@ -275,6 +277,8 @@ export const spec = composeExercise({
       ],
       effort: true,
       steady: [
+        (frame) => kneeBend(body, frame),
+        (frame) => shinLean(body, frame),
         (frame) => elbowFromShoulder(body, frame).x,
         (frame) => elbowFromShoulder(body, frame).z,
         (frame) => pelvisYaw(body, frame),
