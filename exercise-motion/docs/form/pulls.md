@@ -96,3 +96,14 @@ Catalog id `1a55c6f170d88031b658c6e278a82a88`. In the library since the shoulder
 
 - **Straight-arm pulldowns can't carry a realistic load:** a posed-from-cues standing spec has no way to shift its hips back for balance, so anything over about 10 kg tips the lifter.
 - **Measured EMG is missing the triceps long head for the overhand and underhand pulldowns:** `src/measured.ts` should carry Signorile 2002's triceps reading for those grips, which would retire the overhand rep's `muscle-mismatch` warning on evidence. Not changed here, since `src/` outside `exercises/` is out of scope.
+
+## Opening cameras
+
+What each rep opens on, which is all the app's tiles and inline player show (azimuth from straight in front, negative toward the lifter's right; `render-3d --app`).
+
+- **Wide, overhand and underhand pulldowns** (`_pulldown.ts`): Back, azimuth -145°, elevation 12°. Seen from behind-right, so the lats, both arms and the bar's path to the chest are clear of the column, which stays behind the lifter.
+- **Neutral grip cable row**: Back, -130°, 18°, zoom 1.08. Behind-right shows the shoulder blades drawing together and the tucked elbows, with the V-bar, cable and footplates in view and the stack behind.
+- **Chest-supported T-bar row**: Side, -125°, 35°, zoom 1.05. From above and behind-right, so the back and the moderate elbow flare show over the pad, with the handles and footplate in frame.
+- **Neutral grip plate-loaded machine row**: Back, -145°, 15°, zoom 0.92. Behind-right shows the blades and the tucked elbows. Zoomed out a little so the lever's plate horn stays in frame at the peak.
+- **Chest-supported dumbbell row (elbows-out)**: Side, -125°, 42°, zoom 1.08. High behind-right, so the 45° flare and both dumbbells show past the bench.
+- **Bar and rope straight-arm pulldowns** (`_straight-arm-pulldown.ts`): Side, -115°, 8°. Just behind the side, so the arm's arc from overhead to the thighs and the held hinge read clearly, with the pulley and cable in frame and both arms visible.
