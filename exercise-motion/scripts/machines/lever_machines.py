@@ -97,7 +97,6 @@ def pec_deck():
     top, axle_y, axle_z, axle_x = 2.06, 1.97, 0.01, 0.19
     m.beam((0, top, tower_z), (0, top, axle_z + 0.06), 0.08, 0.08, part="boom")
     m.beam((-0.26, top, axle_z), (0.26, top, axle_z), 0.07, 0.07)
-    m.beam((0, 1.58, -0.23), (0, top - 0.04, -0.23), 0.06, 0.06, up=(0, 0, 1))
     radius, handle_y, grip_len = 0.62, 1.00, 0.22
     for sx, tag in SIDES:
         n = f"arm_{tag}"

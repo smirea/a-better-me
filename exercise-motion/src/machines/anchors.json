@@ -4771,8 +4771,8 @@
     0.653635
    ]
   },
-  "tris": 8700,
-  "bytes": 252060,
+  "tris": 8592,
+  "bytes": 249108,
   "materials": [
    "mat_accent",
    "mat_cable",

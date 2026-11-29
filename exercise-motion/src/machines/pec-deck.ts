@@ -1,5 +1,5 @@
 import { clamp, rad } from "../math";
-import { BACK_PAD, defineMachine, HANDS, rotY, SEAT_PAD, slideY, specParam } from "./core";
+import { defineMachine, HANDS, PRESS_BACK_PAD, rotY, SEAT_PAD, slideY, specParam } from "./core";
 
 export interface PecDeckState {
   /**
@@ -16,12 +16,12 @@ export interface PecDeckState {
   seatOffset: number;
 }
 
-/** Stack lift per radian an arm turns away from its stop. */
-const LIFT = 0.12;
+/** Stack lift per radian an arm turns away from its stop; the flyes size what each handle carries from it. */
+export const PEC_DECK_LIFT = 0.24;
 
 export const pecDeckMachine = defineMachine<PecDeckState>({
   id: "pec-deck",
-  defaults: { openDeg: 90, restDeg: 90, seatOffset: 0 },
+  defaults: { openDeg: 0, restDeg: 90, seatOffset: 0 },
   normalize: (s, spec) => {
     const p = spec.anchors.pivots!.arm_L;
     const [lo, hi] = [(p.minAngleRad * 180) / Math.PI, (p.maxAngleRad * 180) / Math.PI];
@@ -42,9 +42,9 @@ export const pecDeckMachine = defineMachine<PecDeckState>({
       arm_L: rotY(rad(l)),
       arm_R: rotY(-rad(r)),
       seat: slideY(s.seatOffset),
-      stack: slideY(clamp(LIFT * away, 0, specParam(spec, "stackTravel"))),
+      stack: slideY(clamp(PEC_DECK_LIFT * away, 0, specParam(spec, "stackTravel"))),
     };
   },
-  contacts: (p) => ({ [`${p}.back_pad`]: { ...BACK_PAD, thigh_L: 0.02, thigh_R: 0.02 }, [`${p}.seat_pad`]: SEAT_PAD, [`${p}.grip_`]: HANDS }),
+  contacts: (p) => ({ [`${p}.back_pad`]: { ...PRESS_BACK_PAD, thigh_L: 0.02, thigh_R: 0.02 }, [`${p}.seat_pad`]: SEAT_PAD, [`${p}.grip_`]: HANDS }),
   cameraHint: { view: "Angle" },
 });

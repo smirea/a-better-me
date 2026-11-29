@@ -14,7 +14,7 @@ import { latPulldownMachine } from "./lat-pulldown";
 import { legExtensionMachine } from "./leg-extension";
 import { legPress45Machine } from "./leg-press-45";
 import { olympicInclineBenchMachine } from "./olympic-incline-bench";
-import { pecDeckMachine } from "./pec-deck";
+import { PEC_DECK_LIFT, pecDeckMachine } from "./pec-deck";
 import { plyoBoxMachine } from "./plyo-box";
 import { powerRackMachine, rackHeightsFor } from "./power-rack";
 import { rowMachine } from "./row-machine";
@@ -31,6 +31,7 @@ export * from "./core";
 export * from "./free-weights";
 export * from "./skins";
 export {
+  PEC_DECK_LIFT,
   abCrunchMachine,
   adjustableBenchMachine,
   aerobicStepMachine,
