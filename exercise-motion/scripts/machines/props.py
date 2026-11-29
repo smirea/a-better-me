@@ -128,10 +128,12 @@ def prop_ez_bar():
     m.sweep(pts, 0.0145, "mat_chrome", None, 18, fillet=0.03)
     for s, tag in ((1, "L"), (-1, "R")):
         m.sweep([(s * 0.315, 0, 0.004), (s * 0.27, 0, 0.038), (s * 0.20, 0, 0.038)], 0.0152, "mat_grip", None, 18, fillet=0.02)
+        # The inner cambers are the close grip, held as often as the outer ones, so they wear the same sleeve.
+        m.tube((s * 0.183, 0, 0.0343), (s * 0.127, 0, 0.0037), 0.0152, "mat_grip", None, 18)
         m.disc((s * (collar_x + 0.01), 0, 0), (1, 0, 0), 0.038, 0.02, "mat_chrome", None, 28, chamfer=0.003)
         m.tube((s * (collar_x + 0.02), 0, 0), (s * half_len, 0, 0), 0.025, "mat_chrome", None, 24, chamfer=0.003, part=f"sleeve_{tag}")
         m.handle(f"outer_{tag}", (s * 0.235, 0, 0.038), (1, 0, 0), (0, -1, 0), 0.0152, 0.07, "bar")
-        m.handle(f"inner_{tag}", (s * 0.155, 0, 0.019), (s * -0.07, 0, -0.038), (0, -1, 0), 0.0145, 0.06, "bar")
+        m.handle(f"inner_{tag}", (s * 0.155, 0, 0.019), (s * -0.07, 0, -0.038), (0, -1, 0), 0.0152, 0.06, "bar")
     m.collider("shaft", "cylinder", (0.0145, 2 * collar_x, 0), (0, 0, 0.02), mat="mat_chrome")
     return m
 

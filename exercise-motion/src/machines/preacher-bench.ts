@@ -1,6 +1,6 @@
 import { ARMS, defineMachine, SEAT_PAD } from "./core";
 
-export type PreacherBenchState = Record<string, never>;
+export type PreacherBenchState = Record<never, never>;
 
 export const preacherBenchMachine = defineMachine<PreacherBenchState>({
   id: "preacher-bench",

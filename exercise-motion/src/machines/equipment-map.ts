@@ -17,6 +17,7 @@ export const BUILT_MACHINES = [
   "seated-cable-row",
   "smith-machine",
   "leg-press-45",
+  "seated-leg-press",
   "leg-extension",
   "seated-leg-curl",
   "chest-press-machine",
@@ -58,7 +59,6 @@ export const BUILT_PROPS = [
 export const TIER2 = [
   "hack-squat",
   "belt-squat",
-  "seated-leg-press",
   "lying-leg-curl",
   "standing-leg-curl",
   "hip-abductor-adductor",

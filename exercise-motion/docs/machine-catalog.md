@@ -12,12 +12,12 @@ The catalog's 1,345 exercises name 350 distinct equipment labels: 236 resistance
 |---|---|
 | Raw equipment labels | **350** (236 resistance + 114 support) |
 | Canonical ids they collapse to | **72** |
-| Built (GLB + factory, or drawn by the engine) | **35**: 23 machines, 11 prop families (bars, plates, dumbbell, kettlebell, cable attachments, balls, ab wheel), band tethers |
-| Tier 1: every piece built | **1,022 exercises (76.0%)** |
-| Tier 2: needs one canonical not yet modelled | 314 (23.3%) |
+| Built (GLB + factory, or drawn by the engine) | **36**: 24 machines, 11 prop families (bars, plates, dumbbell, kettlebell, cable attachments, balls, ab wheel), band tethers |
+| Tier 1: every piece built | **1,035 exercises (77.0%)** |
+| Tier 2: needs one canonical not yet modelled | 301 (22.4%) |
 | Tier 3: out of scope (cardio, pool, partner) | 9 (0.7%) |
 
-Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91.6%), machines 240/500 (48.0%). Two Tier-1 exercises are substitutes: a couch, chair, or bed drawn as the bench, and a staircase drawn as the step.
+Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91.6%), machines 253/500 (50.6%). Two Tier-1 exercises are substitutes: a couch, chair, or bed drawn as the bench, and a staircase drawn as the step.
 
 ### The largest collapses
 
@@ -36,7 +36,7 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91
 
 ### What would raise coverage next (Tier 2, exercises unblocked)
 
-`arm-machine` 31 (selectorized curl, triceps, lateral raise, pullover), `press-machine` 21 (shoulder, incline, decline, seated dip), `prop-small-tools` 11, `hack-squat` 18, `calf-raise-machine` 18, `multi-hip` 18, `hip-abductor-adductor` 16, `pec-deck` 15, `assisted-dip-chin` 14, `prop-specialty-bar` 13 (cambered, swiss, log, farmer's handles), `seated-leg-press` 13, `lever-row` 10 (plate-loaded low, high, D.Y. and bent-over rows), `pin-row-machine` 9 (selectorized rows). The first three alone would put Tier 1 near 81%.
+`arm-machine` 31 (selectorized curl, triceps, lateral raise, pullover), `press-machine` 21 (shoulder, incline, decline, seated dip), `prop-small-tools` 11, `hack-squat` 18, `calf-raise-machine` 18, `multi-hip` 18, `hip-abductor-adductor` 16, `pec-deck` 15, `assisted-dip-chin` 14, `prop-specialty-bar` 13 (cambered, swiss, log, farmer's handles), `lever-row` 10 (plate-loaded low, high, D.Y. and bent-over rows), `pin-row-machine` 9 (selectorized rows). The first three alone would put Tier 1 near 82%.
 
 ## Built library
 
@@ -56,6 +56,7 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91
 | `leg-press-45` | 1.22 × 1.31 × 2.14 | 6,512 | `sled` (0–0.62 m along the 45° rails) |
 | `leg-extension` | 0.68 × 1.56 × 1.48 | 8,588 | `lever_arm` (knee axis), `stack` |
 | `seated-leg-curl` | 0.68 × 1.56 × 1.59 | 8,632 | `lever_arm` (knee axis), `stack` |
+| `seated-leg-press` | 1.21 × 1.56 × 2.17 | 10,292 | `sled` (footplate, 0–0.48 m along level rails), `stack` (lifts with the sled one for one, beside it on the lifter's left) |
 | `chest-press-machine` | 0.77 × 1.96 × 1.41 | 8,632 | `arm_L/R` (overhead pivots), `stack` |
 | `dip-pullup-station` | 1.24 × 2.29 × 1.41 | 4,940 | `pullup_bar` |
 | `preacher-bench` | 0.71 × 0.95 × 1.14 | 3,192 | — |
@@ -70,7 +71,7 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91
 
 Props: `prop-barbell` (20 kg Olympic), `prop-plate-25/20/15/10/5/2_5/1_25` (the same sizes as `platesFor`), `prop-ez-bar`, `prop-trap-bar`, `prop-safety-squat-bar`, `prop-axle-bar`, `prop-dumbbell` (hex, 22.5 kg), `prop-kettlebell` (16 kg), `prop-d-handle`, `prop-lat-bar`, `prop-v-bar`, `prop-rope`, `prop-medicine-ball`, `prop-stability-ball`, `prop-ab-wheel`. Bands have no GLB: the engine draws them as `band` tethers.
 
-All 44 GLBs together are 4.7 MB, none over 14k triangles.
+All 45 GLBs together are 5.0 MB, none over 14k triangles.
 
 ## Design
 

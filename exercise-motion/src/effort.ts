@@ -51,52 +51,89 @@ const PLANTED = 0.03;
  * A standing lifter keeps his weight, and the weight he carries, over the middle of his feet: the bar over the
  * midfoot of every coaching cue. Least effort alone would rock back over the ankles, where the calves rest, and
  * take the whole lift on the knees; the middle of the base is where balance has the most room both ways.
+ *
+ * A spec that says what carries the lifter (`support.contacts`: the balls of the feet in a calf raise, a front foot
+ * and a rear foot up on a bench in a split squat) is held inside the base those contacts make instead, a margin in
+ * from its edges, and leaves where in it to the spec's own cues. Each contact's points count as planted against that
+ * contact's lowest point, as the contact forces do, so a foot on a bench is part of the base. The middle of an uneven
+ * base is no answer there: it decides how the weight is shared between the feet, which is the instructions' call.
  */
 export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   // A lifter leaning on a bar's rails has them take the horizontal push the weight's balance would otherwise need.
   // Holding the weight over the midfoot anyway bent a Smith squat out of shape, and made the solve lift the toes to
   // move the middle of the planted feet back under it.
   if (setup.support.kind !== "standing" || setup.support.leanOnRails) return [];
+  const contacts = setup.support.contacts?.filter((contact) => contact.kind === "rest").map((contact) => contact.anchors);
   const carried = setup.loads.filter((load) => !load.pulley && !load.direction);
   const part = new Vector3();
   const far = new Vector3();
   const centre = new Vector3();
   const feet = new Vector3();
+  const centreOfMass = (frame: Parameters<Goal>[0]["frame"]) => {
+    centre.set(0, 0, 0);
+    let mass = 0;
+    for (const segment of body.segments) {
+      centre.addScaledVector(worldPoint(frame, segment.joint, segment.com, part), segment.mass);
+      mass += segment.mass;
+    }
+    for (const load of carried) {
+      const anchor = body.anchors[load.anchor];
+      worldPoint(frame, anchor.joint, anchor.local, part);
+      // A bar in two hands hangs from its middle.
+      if (load.with !== undefined) {
+        const other = body.anchors[load.with];
+        part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
+      }
+      centre.addScaledVector(part, load.share * loadKg);
+      mass += load.share * loadKg;
+    }
+    return centre.multiplyScalar(1 / mass);
+  };
+  const planted = (height: number) => Math.min(1, Math.max(0, (2 * PLANTED - height) / PLANTED));
+  if (contacts) {
+    const points = contacts.map((anchors) => anchors.map(() => new Vector3()));
+    return [
+      ({ frame, push }) => {
+        centreOfMass(frame);
+        let lo = [Infinity, Infinity];
+        let hi = [-Infinity, -Infinity];
+        contacts.forEach((anchors, c) => {
+          let lowest = Infinity;
+          anchors.forEach((name, i) => {
+            const anchor = body.anchors[name];
+            worldPoint(frame, anchor.joint, anchor.local, points[c][i]);
+            lowest = Math.min(lowest, points[c][i].y);
+          });
+          for (const p of points[c]) {
+            if (planted(p.y - lowest) < 0.5) continue;
+            lo = [Math.min(lo[0], p.x), Math.min(lo[1], p.z)];
+            hi = [Math.max(hi[0], p.x), Math.max(hi[1], p.z)];
+          }
+        });
+        [centre.x, centre.z].forEach((at, axis) =>
+          push(BALANCED * (Math.max(0, lo[axis] + OVER_FEET - at) + Math.max(0, at - (hi[axis] - OVER_FEET)))),
+        );
+      },
+    ];
+  }
   return [
     ({ frame, push }) => {
-      centre.set(0, 0, 0);
-      let mass = 0;
-      for (const segment of body.segments) {
-        centre.addScaledVector(worldPoint(frame, segment.joint, segment.com, part), segment.mass);
-        mass += segment.mass;
-      }
-      for (const load of carried) {
-        const anchor = body.anchors[load.anchor];
-        worldPoint(frame, anchor.joint, anchor.local, part);
-        // A bar in two hands hangs from its middle.
-        if (load.with !== undefined) {
-          const other = body.anchors[load.with];
-          part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
-        }
-        centre.addScaledVector(part, load.share * loadKg);
-        mass += load.share * loadKg;
-      }
-      centre.multiplyScalar(1 / mass);
+      centreOfMass(frame);
       feet.set(0, 0, 0);
-      let planted = 0;
+      let down = 0;
       for (const name of FOOT_POINTS) {
         const anchor = body.anchors[name];
         worldPoint(frame, anchor.joint, anchor.local, part);
-        const down = Math.min(1, Math.max(0, (2 * PLANTED - part.y) / PLANTED));
-        feet.addScaledVector(part, down);
-        planted += down;
+        const share = planted(part.y);
+        feet.addScaledVector(part, share);
+        down += share;
       }
-      if (planted < 1e-6) {
+      if (down < 1e-6) {
         push(0);
         push(0);
         return;
       }
-      feet.multiplyScalar(1 / planted);
+      feet.multiplyScalar(1 / down);
       for (const off of [centre.x - feet.x, centre.z - feet.z])
         push(BALANCED * (Math.max(0, off - OVER_FEET) + Math.min(0, off + OVER_FEET)));
     },

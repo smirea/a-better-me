@@ -8101,14 +8101,12 @@
   "id": "3105c6f170d8805a8e91c9ad449c185a",
   "name": "Leverage Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Plate-loaded leverage leg press",
   "support": null
  },
@@ -10791,14 +10789,12 @@
   "id": "2aa5c6f170d880609d4cccdf89ec7b9e",
   "name": "Pin-Loaded Glute-Biased Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Pin-loaded leg press",
   "support": null
  },
@@ -10806,14 +10802,12 @@
   "id": "1a25c6f170d8802ea9b9ce71cd9d3d67",
   "name": "Pin-Loaded Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Pin-loaded leg press",
   "support": null
  },
@@ -10821,14 +10815,12 @@
   "id": "1ac5c6f170d8803f915fec32a9820548",
   "name": "Pin-Loaded Leg Press Calf Raise",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Pin-loaded leg press",
   "support": null
  },
@@ -10836,14 +10828,12 @@
   "id": "2ab5c6f170d8800588eed5e2f0acad94",
   "name": "Pin-Loaded Leg Press Calf “jump”",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Pin-loaded leg press",
   "support": null
  },
@@ -11132,14 +11122,12 @@
   "id": "2aa5c6f170d8805592e1d2bcf9f94ff8",
   "name": "Pin-Loaded Quad-Biased Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Pin-loaded leg press",
   "support": null
  },
@@ -11285,14 +11273,12 @@
   "id": "3635c6f170d88026ad4aefea015a87a6",
   "name": "Plate-Loaded Horizontal Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Plate-loaded horizontal leg press",
   "support": null
  },
@@ -15334,14 +15320,12 @@
   "id": "3895c6f170d880228be2f9b197f1e215",
   "name": "Single Leg Leverage Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Plate-loaded leverage leg press",
   "support": null
  },
@@ -15390,14 +15374,12 @@
   "id": "1a25c6f170d880f6b70ce6d1eb56e712",
   "name": "Single Leg Pin-Loaded Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Pin-loaded leg press",
   "support": null
  },
@@ -15405,14 +15387,12 @@
   "id": "1ac5c6f170d88096a00cda012fa6cad7",
   "name": "Single Leg Pin-Loaded Leg Press Calf Raise",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Pin-loaded leg press",
   "support": null
  },
@@ -15435,14 +15415,12 @@
   "id": "3895c6f170d88062aee4dcdb24332442",
   "name": "Single Leg Plate-Loaded Horizontal Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Plate-loaded horizontal leg press",
   "support": null
  },
@@ -15558,14 +15536,12 @@
   "id": "3895c6f170d880dcbc39fedb90a94a74",
   "name": "Single Leg Vertical Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Vertical leg press",
   "support": null
  },
@@ -18186,14 +18162,12 @@
   "id": "2fe5c6f170d880ffb230ffceb58e711c",
   "name": "Vertical Leg Press",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "seated-leg-press"
   ],
   "props": [],
-  "missing": [
-   "seated-leg-press"
-  ],
+  "missing": [],
   "resistance": "Vertical leg press",
   "support": null
  },

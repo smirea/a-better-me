@@ -327,6 +327,10 @@ export function createBody(height = 1.78, mass = 80): Body {
     anchor(`shinFront_${side}`, `knee_${side}`, [0, -0.34, 0.046]);
     anchor(`shinBack_${side}`, `knee_${side}`, [0, -0.34, -0.046]);
     anchor(`ankleCuff_${side}`, `ankle_${side}`, [0, 0.04, 0]);
+    // The top of the foot, on the hindfoot capsule's upper surface: the instep and the skin over the metatarsal heads,
+    // which rest on a bench or roller when the rear foot is elevated.
+    anchor(`instep_${side}`, `ankle_${side}`, [0, -0.012, 0.06]);
+    anchor(`forefootTop_${side}`, `ankle_${side}`, [-s * 0.003, -0.019, 0.12]);
     // The sole, from MakeHuman's foot: the heel pad and the skin under the first and fifth metatarsal heads ride the
     // hindfoot; the toe pads and the tip of the second toe ride the toes.
     anchor(`heel_${side}`, `ankle_${side}`, [0, -SOLE, -0.05]);
@@ -338,6 +342,8 @@ export function createBody(height = 1.78, mass = 80): Body {
     anchor(`forefoot_${side}`, `toes_${side}`, [0, -SOLE - toes.y / k, 0]);
     for (const [name, [x, y, z]] of Object.entries(TOE_ANCHORS))
       anchor(`${name}_${side}`, `toes_${side}`, [s * x - toes.x / k, y - toes.y / k, z - toes.z / k]);
+    // The top of the toes, on their capsule, for a foot resting on its laces.
+    anchor(`toesTop_${side}`, `toes_${side}`, [-s * 0.01, 0.006, 0.036]);
   }
 
   return {

@@ -40,7 +40,7 @@ Dynamometer norms come from untrained people, so the lower body is scaled up to 
 
 A group whose studies measured one head with a different job from the rest (adductor longus, the long head of the triceps) is shown and not scored.
 
-Across the sixteen measured exercises the model puts 128 of 139 pairs of muscles from different tiers in the measured order.
+Across the twenty measured exercises the model puts 159 of 175 pairs of muscles from different tiers in the measured order.
 
 | Exercise | Order agrees | Where the model differs from the studies |
 |---|---|---|
@@ -58,6 +58,10 @@ Across the sixteen measured exercises the model puts 128 of 139 pairs of muscles
 | Overhand grip lat pulldown, 55 kg | 2 of 2 | Triceps reach 42% at the bottom, which the catalog doesn't list and no study of this grip measured: the same forearm tilt as the wide grip's, below. |
 | Underhand grip lat pulldown, 55 kg | 2 of 2 | Biceps peak at 83% near the bottom, against 20% in the one study that measured them, held at mid-pull. |
 | Neutral grip cable row, 50 kg | 2 of 2 | Lats peak at 99% and the upper back reads 27%, where the one study has the two level at 30 to 37%: the lats lose leverage as the elbows pass behind the torso, and the model leaves the shoulder blades' retractors with little to do. |
+| Barbell Romanian deadlift, 60 kg | 10 of 11 | As the dumbbell version: hamstrings read 44% against glutes at 46%. |
+| Barbell bench press, 60 kg | 13 of 17 | Front delts read 35% beside triceps at 53%, where studies put them level with the chest. Rear delts read 11% and biceps and side delts 1 to 3%, where studies have the rear delts quietest and the other two near 20 to 30%: the model gives no antagonist more than a tenth of the net torque. |
+| Pin-loaded leg press, 80 kg | 5 of 5 | Glutes read 10% against 88%, as on the 45° press. |
+| Dumbbell Bulgarian split squat, 16 kg a hand | 3 of 3 | The one study is at bodyweight. Its rear leg's rectus femoris reads 34%; the model's hip flexors on that side peak at 76%, holding the rear thigh back against the share of weight on the rear foot. |
 
 Lowering reads at 0.6 to 0.75 of lifting for the prime movers, against 0.4 to 0.87 measured. A muscle the model holds still (the spine's) reads the same both ways, where the erectors measure 0.55 to 0.66 in a Romanian deadlift.
 
