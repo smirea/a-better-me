@@ -156,3 +156,15 @@ export function shinLean(body: Body, frame: Frame): number {
   }
   return sum / 2;
 }
+
+const ARM_ANGLES = ["clavicle.elev", "clavicle.prot", "shoulder.elev", "shoulder.plane", "shoulder.twist", "elbow.flex", "forearm.pron", "wrist.flex", "wrist.dev"];
+
+/** Both arms move alike, for a two-armed lift on a stance that isn't symmetric. */
+export function armsAlike(weight: number): Goal {
+  return ({ angles: a, push }) => {
+    for (const key of ARM_ANGLES) {
+      const [joint, motion] = key.split(".");
+      push(weight * (a[`${joint}_L.${motion}`] - a[`${joint}_R.${motion}`]));
+    }
+  };
+}

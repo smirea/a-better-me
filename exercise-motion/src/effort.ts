@@ -46,6 +46,13 @@ const BALANCED = 300;
 const FOOT_POINTS = ["heel_L", "toe_L", "heel_R", "toe_R"];
 /** A foot's point counts as planted this close to the floor, in metres. */
 const PLANTED = 0.03;
+/**
+ * The same under a cable's pull. Its tipping moment changes through the rep as its angle does, by more than a still
+ * body can follow, so the push rolls along the foot the way it does under a lifter's straight-arm pulldown, inside
+ * the foot's middle with a few centimetres to spare at either end.
+ */
+const OVER_FEET_PULLED = 0.1;
+const CENTRED = 100;
 
 /**
  * A standing lifter keeps his weight, and the weight he carries, over the middle of his feet: the bar over the
@@ -57,6 +64,10 @@ const PLANTED = 0.03;
  * from its edges, and leaves where in it to the spec's own cues. Each contact's points count as planted against that
  * contact's lowest point, as the contact forces do, so a foot on a bench is part of the base. The middle of an uneven
  * base is no answer there: it decides how the weight is shared between the feet, which is the instructions' call.
+ *
+ * Strictly it is where the floor pushes back, the centre of pressure, that sits there. With only weight on the body
+ * that is under the centre of mass. A cable also pulls the body forward or up at the height it acts, which moves the
+ * centre of pressure, so the lifter leans against it: a straight-arm pulldown's arms pull him toward the stack.
  */
 export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   // A lifter leaning on a bar's rails has them take the horizontal push the weight's balance would otherwise need.
@@ -65,6 +76,9 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   if (setup.support.kind !== "standing" || setup.support.leanOnRails) return [];
   const contacts = setup.support.contacts?.filter((contact) => contact.kind === "rest").map((contact) => contact.anchors);
   const carried = setup.loads.filter((load) => !load.pulley && !load.direction);
+  const pulled = setup.loads.filter((load) => load.pulley || load.direction);
+  const pull = new Vector3();
+  let weight = 0;
   const part = new Vector3();
   const far = new Vector3();
   const centre = new Vector3();
@@ -87,7 +101,31 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
       centre.addScaledVector(part, load.share * loadKg);
       mass += load.share * loadKg;
     }
+    weight = mass;
     return centre.multiplyScalar(1 / mass);
+  };
+  /** Moves `centre` from under the centre of mass to the centre of pressure, counting each cable's pull. */
+  const underPulls = (frame: Parameters<Goal>[0]["frame"]) => {
+    // Moments about the floor of the weight and each pull, over what the floor pushes up with, in units of g.
+    let up = weight;
+    let momentX = centre.x * weight;
+    let momentZ = centre.z * weight;
+    for (const load of pulled) {
+      const anchor = body.anchors[load.anchor];
+      worldPoint(frame, anchor.joint, anchor.local, part);
+      if (load.with !== undefined) {
+        const other = body.anchors[load.with];
+        part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
+      }
+      if (load.pulley) pull.set(load.pulley[0], load.pulley[1], load.pulley[2]).sub(part).normalize();
+      else pull.set(load.direction![0], load.direction![1], load.direction![2]).normalize();
+      if (load.pulley && load.eye) part.addScaledVector(pull, load.eye);
+      pull.multiplyScalar(load.share * loadKg);
+      up -= pull.y;
+      momentX += part.y * pull.x - part.x * pull.y;
+      momentZ += part.y * pull.z - part.z * pull.y;
+    }
+    if (up > 1e-6) centre.set(momentX / up, 0, momentZ / up);
   };
   const planted = (height: number) => Math.min(1, Math.max(0, (2 * PLANTED - height) / PLANTED));
   if (contacts) {
@@ -119,6 +157,7 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   return [
     ({ frame, push }) => {
       centreOfMass(frame);
+      if (pulled.length) underPulls(frame);
       feet.set(0, 0, 0);
       let down = 0;
       for (const name of FOOT_POINTS) {
@@ -129,13 +168,16 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
         down += share;
       }
       if (down < 1e-6) {
-        push(0);
-        push(0);
+        for (let i = pulled.length ? 4 : 2; i > 0; i--) push(0);
         return;
       }
       feet.multiplyScalar(1 / down);
-      for (const off of [centre.x - feet.x, centre.z - feet.z])
-        push(BALANCED * (Math.max(0, off - OVER_FEET) + Math.min(0, off + OVER_FEET)));
+      const band = pulled.length ? OVER_FEET_PULLED : OVER_FEET;
+      for (const off of [centre.x - feet.x, centre.z - feet.z]) {
+        push(BALANCED * (Math.max(0, off - band) + Math.min(0, off + band)));
+        // Inside the wider band the push still drifts to the middle of the feet when that costs little.
+        if (pulled.length) push(CENTRED * off);
+      }
     },
   ];
 }
