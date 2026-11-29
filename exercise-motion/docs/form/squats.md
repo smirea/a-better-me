@@ -37,6 +37,8 @@ What proper form measures for each exercise in the family, with sources, how the
 
 **Can't.** The hip flexes to 124° at the bottom against a joint range of 125°, so the rep can't lean as far as Fry's mean without rounding; it sits 2 SD below it.
 
+**Camera.** Front three-quarter from the lifter's left, 25° round and 15° up: it looks between the rack's front uprights, so no upright crosses the lifter, and it shows the forward lean, the depth and the knees over the toes. From the side the near plate hides the torso and arms, and from 40–60° round an upright crosses a leg.
+
 ## Smith machine back squat
 
 | Point | Proper form | Source | Rep |
@@ -47,6 +49,8 @@ What proper form measures for each exercise in the family, with sources, how the
 | Moments | Feet forward lowers the knee moment and raises the hip's (a model, not a measurement) | Abelbeck 2002, as quoted by Gutierrez 2009 | Hip 93 against knee 168 N·m: 0.55 |
 
 **Left alone.** Trunk and feet match the studies. No study measured joint moments on a Smith squat, so nothing here sets the hip-to-knee ratio. Tried and reverted: heels 12 cm ahead of the bar left the ratio at 0.53, and a near-vertical shin (knees 1 cm behind the toes) only reached 0.71. **Engine:** on rails the model loads the knee about twice the hip whatever the feet do, which is the opposite of Abelbeck's model.
+
+**Camera.** Three-quarter from the lifter's left, 42° round and 12° up: no rail or upright crosses the lifter, and the depth and knee tracking show. From the side the rails cut across the legs.
 
 ## Dumbbell Bulgarian split squat
 
@@ -59,6 +63,8 @@ What proper form measures for each exercise in the family, with sources, how the
 | Knees and hips | Front knee over the second or third toe, hip bones level | catalog | 3.1 cm off the foot line, 4° pelvic tilt |
 
 **Left alone, with a conflict.** On a 15 cm step more of the weight belongs on the rear foot than Helme's 84% from 40 cm, so 70% isn't wrong for this rep. Holding 80% on the front foot was tried and reverted: the rear toes left the step and the calves held the body forward. **Catalog conflict:** the catalog wants a knee-height support *and* the rear kneecap tapping the floor; from a 40 cm block lifters stop about an ankle's height short (Helme 2020). **Can't:** from a 45 cm bench the rig's rear knee can't reach the floor either, and there is no roller to drape the ankle over, which is why the rep uses the step.
+
+**Camera.** Three-quarter from the front leg's side, 60° round, 10° up, 1.25 times closer: it shows the front knee over the foot, the rear kneecap reaching the floor and the rear foot on the step, with the step in frame.
 
 ## Smith machine split squat (not in the library)
 
@@ -84,6 +90,8 @@ So the engine's even split overloads the rear leg by about 20 points of the load
 
 **Left alone.** Depth stops where the hip runs out of range, which is the catalog's end point. **Engine:** glutes read 8% against quads at 32%, where Da Silva measured gluteus maximus at 81–115% against the vastus lateralis at 81–95% at 80% 1RM. Moving the feet up the plate doesn't change it; see [biomechanics](../biomechanics.md#how-it-compares-with-measured-activity).
 
+**Camera.** Side, 15° up, slightly wider than the fit (0.92) so the footplate stays in frame through the rep. A three-quarter view puts the sled or the frame over the legs.
+
 ## Pin-loaded (seated) leg press
 
 | Point | Proper form | Source | Rep |
@@ -94,3 +102,5 @@ So the engine's even split overloads the rear leg by about 20 points of the load
 | Knees | Over the second or third toe | catalog | 3.1 cm off the line |
 
 **Left alone.** Matches. **Engine:** glutes read 10%, as on the 45° press.
+
+**Camera.** Side, 8° up, 1.1 times closer: the knees, the hips and the soles on the plate are all clear. From a three-quarter view the weight-stack column covers the legs.

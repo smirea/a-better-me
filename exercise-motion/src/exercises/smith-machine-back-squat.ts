@@ -187,7 +187,7 @@ export const spec = composeExercise({
       support: { kind: "standing", rail: true, leanOnRails: true },
       required: soleContacts(),
       checks: checks(body),
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: 42, elevationDeg: 12 },
     };
   },
 });

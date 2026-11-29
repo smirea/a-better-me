@@ -134,7 +134,7 @@ export const spec = composeExercise({
         { label: "Right forefoot", anchor: "ballIn_R", part: "leg-press-45.footplate" },
       ],
       checks: checks(body),
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Side", elevationDeg: 15, zoom: 0.92 },
     };
   },
 });
