@@ -1,0 +1,106 @@
+import Feedback
+import SwiftUI
+
+/// An exercise's rep playing in place of its photo. The photo shows until the first frame is drawn, so a tile never
+/// flashes empty while its rep loads.
+struct MotionClip<Fallback: View>: View {
+    let exerciseID: ExerciseID
+    @ViewBuilder var fallback: Fallback
+    @State private var ready: ExerciseID?
+
+    var body: some View {
+        ZStack {
+            if ready != exerciseID { fallback }
+            // A hosted UIView takes touches SwiftUI would give the row or button this clip sits in.
+            MotionPlayer(exerciseID: exerciseID, onReady: { ready = exerciseID }).allowsHitTesting(false)
+        }
+        .contentShape(.rect)
+        .accessibilityElement()
+        .accessibilityLabel("3D rep")
+        .accessibilityAddTraits(.isImage)
+    }
+}
+
+/// The rep fullscreen: drag to orbit, pinch to zoom, two fingers to pan, double tap to reset. Display Options holds
+/// the styles, which every player then follows.
+struct MotionFullscreen: View {
+    let exercise: Exercise
+    @Environment(\.dismiss) private var dismiss
+    @State private var playback = MotionPlayback()
+
+    private static let speeds = [0.25, 0.5, 1.0]
+    private static let views = ["Front", "Back", "Side", "Angle", "Top"]
+
+    var body: some View {
+        NavigationStack {
+            MotionPlayer(exerciseID: exercise.id, playback: playback)
+                .ignoresSafeArea()
+                .background(Theme.background)
+                .navigationTitle(exercise.name)
+                .navigationBarTitleDisplayMode(.inline)
+                // The stage runs under the bar and may be white, where a white title would vanish.
+                .toolbar(removing: .title)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close) { dismiss() }
+                    }
+                    ToolbarItem(placement: .primaryAction) { options }
+                }
+                .safeAreaBar(edge: .bottom) { transport }
+        }
+        .feedback(self)
+    }
+
+    private var transport: some View {
+        HStack(spacing: 12) {
+            Button(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill") {
+                playback.isPlaying.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .frame(width: 32, height: 32)
+            Slider(
+                value: Binding(get: { playback.frame }, set: { playback.frame = $0 }),
+                in: 0...Double(max(1, playback.frames - 1))
+            ) { editing in
+                if editing { playback.isPlaying = false }
+            }
+            .accessibilityLabel("Position")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 18)
+        .padding(.vertical, 8)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, Theme.margin)
+        .padding(.bottom, 8)
+        .feedback("Transport", data: (frame: Int(playback.frame), of: playback.frames, playing: playback.isPlaying))
+    }
+
+    @ViewBuilder private var options: some View {
+        let settings = MotionSettings.shared
+        // `frames` is what tells this view the scene, and so the styles, arrived.
+        let styles = playback.frames > 0 ? playback.scene?.shared.styles : nil
+        Menu("Display Options", systemImage: "slider.horizontal.3") {
+            if let styles {
+                Picker("Stage", selection: Binding(get: { styles.stage(settings.stage).id }, set: { settings.stage = $0 })) {
+                    ForEach(styles.stages) { Text($0.label).tag($0.id) }
+                }
+                Picker("Equipment", selection: Binding(get: { styles.skin(settings.skin).id }, set: { settings.skin = $0 })) {
+                    ForEach(styles.skins) { Text($0.label).tag($0.id) }
+                }
+                Picker("Muscles", selection: Binding(get: { settings.tint }, set: { settings.tint = $0 })) {
+                    Text("Engagement").tag(MotionTint.engagement)
+                    Text("Stretch").tag(MotionTint.stretch)
+                    Text("Off").tag(MotionTint.off)
+                }
+                Picker("Speed", selection: Binding(get: { settings.speed }, set: { settings.speed = $0 })) {
+                    ForEach(Self.speeds, id: \.self) { Text("\($0.formatted())×").tag($0) }
+                }
+                Picker("View", selection: Binding(get: { playback.view ?? "" }, set: { playback.show($0) })) {
+                    ForEach(Self.views.filter { styles.views[$0] != nil }, id: \.self) { Text($0).tag($0) }
+                }
+            }
+        }
+        .pickerStyle(.menu)
+        .disabled(styles == nil)
+    }
+}

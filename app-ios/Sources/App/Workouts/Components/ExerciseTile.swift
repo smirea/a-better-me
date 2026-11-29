@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The 2:3 studio photo tile for an exercise, at one of two sizes. Until a photo is on disk, and for custom exercises,
-/// which have none, it shows the name's initials stacked, as in the reference.
+/// The 2:3 tile for an exercise, at one of two sizes: its rep playing when it has one baked, otherwise its studio photo.
+/// Until a photo is on disk, and for custom exercises, which have none, it shows the name's initials stacked, as in
+/// the reference.
 struct ExerciseTile: View {
     enum Size {
         case small, regular
@@ -20,10 +21,16 @@ struct ExerciseTile: View {
     var size = Size.regular
     var badge: Badge?
     var frame = 0
+    /// False where the tile stands for one photo, as the detail sheet's frame thumbnails do.
+    var showsRep = true
 
     var body: some View {
-        AssetImage(path: exercise?.images[safe: frame].map { "ExerciseImages/\($0).webp" }, contentMode: .fill) {
-            initials
+        Group {
+            if showsRep, let exercise, MotionPaths.hasRep(exercise.id) {
+                MotionClip(exerciseID: exercise.id) { photo }
+            } else {
+                photo
+            }
         }
         .frame(width: size.width, height: size.width * 1.5)
         .clipShape(.rect(cornerRadius: Theme.tinyCornerRadius))
@@ -43,6 +50,12 @@ struct ExerciseTile: View {
             case nil:
                 EmptyView()
             }
+        }
+    }
+
+    private var photo: some View {
+        AssetImage(path: exercise?.images[safe: frame].map { "ExerciseImages/\($0).webp" }, contentMode: .fill) {
+            initials
         }
     }
 

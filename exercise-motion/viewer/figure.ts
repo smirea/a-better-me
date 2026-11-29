@@ -17,9 +17,10 @@ import type { HandGrip, HandGripConfig } from "../src/contracts";
 import { clamp, closestSegments, rad, solveCholesky } from "../src/math";
 import { MUSCLES } from "../src/muscles";
 import { decodeLifter, type FingerBone, type LifterAsset } from "./lifter-asset";
+import { FIGURE_LOOK } from "./look";
 
-const BODY = new Color("#2e2e2e");
-const PLATE = new Color("#4a4a4a");
+const BODY = new Color(FIGURE_LOOK.body);
+const PLATE = new Color(FIGURE_LOOK.plate);
 
 /** What a hand closes on, in the wrist's own frame: the palm faces -sX, the fingers run down -Y, a bar runs along Z. */
 type HandShape =
@@ -580,128 +581,49 @@ interface Rest {
   rotation: Quaternion;
 }
 
-export class Figure {
-  readonly group = new Group();
-  private readonly asset: LifterAsset;
-  private readonly mesh: Mesh;
+/**
+ * The lifter's skin transforms for one pose: every rig joint and finger bone as posed times rest inverse, which is
+ * all the skinning shader reads. It has no renderer in it, so the app's export bakes the same numbers the viewer draws.
+ */
+export class SkinPose {
   private readonly bind: Rest[];
   private readonly fingerRest: Rest[];
   /** Each finger bone's parent: a rig joint index, or a finger bone's own index past the rig joints. */
   private readonly fingerParent: number[];
   private readonly posed: Rest[];
-  /** Each joint's skin transform, posed times rest inverse: a rotation and the translation after it. */
-  private readonly rotation: Vector4[];
-  private readonly translation: Vector3[];
+  /** Each joint's skin transform: a rotation and the translation after it. */
+  readonly rotation: Vector4[];
+  readonly translation: Vector3[];
   private readonly hands: HandRig;
   private readonly fingerPose = new Map<number, Quaternion>();
   private gripKey = "";
-  private readonly colors = [BODY, ...Array.from({ length: MUSCLES.length * 2 }, () => PLATE.clone())];
   private readonly q = new Quaternion();
   private readonly t = new Vector3();
 
-  constructor(private readonly body: Body) {
-    this.asset = readAsset();
-    const jointCount = body.joints.length + this.asset.fingers.length;
+  constructor(
+    readonly asset: LifterAsset,
+    private readonly body: Body,
+  ) {
+    const jointCount = body.joints.length + asset.fingers.length;
     const rest = (position: number[], rotation: number[]) => ({
       position: new Vector3(...position),
       rotation: new Quaternion(...rotation),
     });
-    this.bind = this.asset.bind.map((frame) => rest(frame.position, frame.rotation));
-    this.fingerRest = this.asset.fingers.map((bone) => rest(bone.position, bone.rotation));
-    this.fingerParent = this.asset.fingers.map((bone) => {
+    this.bind = asset.bind.map((frame) => rest(frame.position, frame.rotation));
+    this.fingerRest = asset.fingers.map((bone) => rest(bone.position, bone.rotation));
+    this.fingerParent = asset.fingers.map((bone) => {
       const rig = body.index[bone.parent];
-      return rig ?? body.joints.length + this.asset.fingers.findIndex((other) => other.name === bone.parent);
+      return rig ?? body.joints.length + asset.fingers.findIndex((other) => other.name === bone.parent);
     });
     this.posed = Array.from({ length: jointCount }, () => ({ position: new Vector3(), rotation: new Quaternion() }));
     this.rotation = Array.from({ length: jointCount }, () => new Vector4(0, 0, 0, 1));
     this.translation = Array.from({ length: jointCount }, () => new Vector3());
-    this.hands = new HandRig(this.asset, body);
+    this.hands = new HandRig(asset, body);
     this.setGrip("hang");
+  }
 
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new BufferAttribute(this.asset.positions, 3));
-    geometry.setAttribute("normal", new BufferAttribute(this.asset.normals, 3));
-    geometry.setAttribute("uv", new BufferAttribute(this.asset.uvs, 2));
-    geometry.setAttribute("rotationCenter", new BufferAttribute(this.asset.centers, 3));
-    geometry.setAttribute("jointIndex", new BufferAttribute(this.asset.skinIndex, 4));
-    geometry.setAttribute("jointWeight", new BufferAttribute(this.asset.skinWeight, 4, true));
-    geometry.setIndex(new BufferAttribute(this.asset.indices, 1));
-
-    // Red is each texel's relief, which also lights the grooves as bump; green names its plate, read exactly.
-    const map = new Texture();
-    map.flipY = true;
-    map.generateMipmaps = false;
-    map.magFilter = NearestFilter;
-    const relief = new Texture();
-    relief.flipY = true;
-    const image = new Image();
-    image.onload = () => {
-      map.image = image;
-      relief.image = image;
-      map.needsUpdate = true;
-      relief.needsUpdate = true;
-    };
-    image.src =
-      preloadedMuscleMapUrl ??
-      `data:image/png;base64,${document.getElementById("muscle-map")?.textContent?.trim()}`;
-    const material = new MeshStandardMaterial({ bumpMap: relief, bumpScale: 1.6, roughness: 0.66, metalness: 0.02 });
-    // Each vertex turns by the blend of its joints' rotations about its own centre of rotation, which the joints carry
-    // as linear blending would. That keeps volume at a deep bend without the bulge dual quaternions leave.
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.jointRotation = { value: this.rotation };
-      shader.uniforms.jointTranslation = { value: this.translation };
-      shader.uniforms.muscleMap = { value: map };
-      shader.uniforms.musclePalette = { value: this.colors };
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          "#include <common>",
-          `#include <common>
-          uniform sampler2D muscleMap;
-          uniform vec3 musclePalette[${this.colors.length}];`,
-        )
-        .replace(
-          "#include <color_fragment>",
-          `ivec2 texel = ivec2(vBumpMapUv * vec2(textureSize(muscleMap, 0)));
-          int plate = int(round(texelFetch(muscleMap, texel, 0).g * 255.0));
-          float rise = smoothstep(0.12, 0.55, texture2D(bumpMap, vBumpMapUv).r);
-          diffuseColor.rgb = mix(musclePalette[0], musclePalette[plate], plate > 0 ? rise : 0.0);`,
-        );
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          "#include <common>",
-          `#include <common>
-          attribute vec4 jointIndex;
-          attribute vec4 jointWeight;
-          attribute vec3 rotationCenter;
-          uniform vec4 jointRotation[${jointCount}];
-          uniform vec3 jointTranslation[${jointCount}];
-          vec3 rotateSkin(vec4 q, vec3 v) {
-            return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
-          }`,
-        )
-        .replace(
-          "#include <beginnormal_vertex>",
-          `vec4 pivot = jointRotation[int(jointIndex.x)];
-          vec4 blended = vec4(0.0);
-          vec3 carried = vec3(0.0);
-          for (int k = 0; k < 4; k++) {
-            float w = jointWeight[k];
-            if (w == 0.0) continue;
-            int j = int(jointIndex[k]);
-            vec4 r = jointRotation[j];
-            blended += (dot(pivot, r) < 0.0 ? -w : w) * r;
-            carried += w * (rotateSkin(r, rotationCenter) + jointTranslation[j]);
-          }
-          vec4 rotation = normalize(blended);
-          vec3 translation = carried - rotateSkin(rotation, rotationCenter);
-          vec3 objectNormal = rotateSkin(rotation, normal);`,
-        )
-        .replace("#include <begin_vertex>", "vec3 transformed = rotateSkin(rotation, position) + translation;");
-    };
-
-    this.mesh = new Mesh(geometry, material);
-    this.mesh.frustumCulled = false;
-    this.group.add(this.mesh);
+  get jointCount() {
+    return this.rotation.length;
   }
 
   /** Poses both hands for a grip, or each hand for its own, closing the fingers on the handle's radius. */
@@ -714,10 +636,6 @@ export class Figure {
       for (const [index, rotation] of this.hands.solve(side, grips[side].grip, grips[side].radius))
         this.fingerPose.set(index, rotation);
     }
-  }
-
-  setPressGrip(enabled: boolean) {
-    this.setGrip(enabled ? "press" : "hang");
   }
 
   pose(frame: Frame) {
@@ -777,6 +695,121 @@ export class Figure {
       box.expandByPoint(p);
     }
     return box;
+  }
+}
+
+export class Figure {
+  readonly group = new Group();
+  private readonly skin: SkinPose;
+  private readonly mesh: Mesh;
+  private readonly colors = [BODY, ...Array.from({ length: MUSCLES.length * 2 }, () => PLATE.clone())];
+
+  constructor(body: Body) {
+    const asset = readAsset();
+    this.skin = new SkinPose(asset, body);
+    const jointCount = this.skin.jointCount;
+
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(asset.positions, 3));
+    geometry.setAttribute("normal", new BufferAttribute(asset.normals, 3));
+    geometry.setAttribute("uv", new BufferAttribute(asset.uvs, 2));
+    geometry.setAttribute("rotationCenter", new BufferAttribute(asset.centers, 3));
+    geometry.setAttribute("jointIndex", new BufferAttribute(asset.skinIndex, 4));
+    geometry.setAttribute("jointWeight", new BufferAttribute(asset.skinWeight, 4, true));
+    geometry.setIndex(new BufferAttribute(asset.indices, 1));
+
+    // Red is each texel's relief, which also lights the grooves as bump; green names its plate, read exactly.
+    const map = new Texture();
+    map.flipY = true;
+    map.generateMipmaps = false;
+    map.magFilter = NearestFilter;
+    const relief = new Texture();
+    relief.flipY = true;
+    const image = new Image();
+    image.onload = () => {
+      map.image = image;
+      relief.image = image;
+      map.needsUpdate = true;
+      relief.needsUpdate = true;
+    };
+    image.src =
+      preloadedMuscleMapUrl ??
+      `data:image/png;base64,${document.getElementById("muscle-map")?.textContent?.trim()}`;
+    const material = new MeshStandardMaterial({
+      bumpMap: relief,
+      bumpScale: FIGURE_LOOK.bumpScale,
+      roughness: FIGURE_LOOK.roughness,
+      metalness: FIGURE_LOOK.metalness,
+    });
+    // Each vertex turns by the blend of its joints' rotations about its own centre of rotation, which the joints carry
+    // as linear blending would. That keeps volume at a deep bend without the bulge dual quaternions leave.
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.jointRotation = { value: this.skin.rotation };
+      shader.uniforms.jointTranslation = { value: this.skin.translation };
+      shader.uniforms.muscleMap = { value: map };
+      shader.uniforms.musclePalette = { value: this.colors };
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          uniform sampler2D muscleMap;
+          uniform vec3 musclePalette[${this.colors.length}];`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `ivec2 texel = ivec2(vBumpMapUv * vec2(textureSize(muscleMap, 0)));
+          int plate = int(round(texelFetch(muscleMap, texel, 0).g * 255.0));
+          float rise = smoothstep(${FIGURE_LOOK.rise[0]}, ${FIGURE_LOOK.rise[1]}, texture2D(bumpMap, vBumpMapUv).r);
+          diffuseColor.rgb = mix(musclePalette[0], musclePalette[plate], plate > 0 ? rise : 0.0);`,
+        );
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          attribute vec4 jointIndex;
+          attribute vec4 jointWeight;
+          attribute vec3 rotationCenter;
+          uniform vec4 jointRotation[${jointCount}];
+          uniform vec3 jointTranslation[${jointCount}];
+          vec3 rotateSkin(vec4 q, vec3 v) {
+            return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+          }`,
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          `vec4 pivot = jointRotation[int(jointIndex.x)];
+          vec4 blended = vec4(0.0);
+          vec3 carried = vec3(0.0);
+          for (int k = 0; k < 4; k++) {
+            float w = jointWeight[k];
+            if (w == 0.0) continue;
+            int j = int(jointIndex[k]);
+            vec4 r = jointRotation[j];
+            blended += (dot(pivot, r) < 0.0 ? -w : w) * r;
+            carried += w * (rotateSkin(r, rotationCenter) + jointTranslation[j]);
+          }
+          vec4 rotation = normalize(blended);
+          vec3 translation = carried - rotateSkin(rotation, rotationCenter);
+          vec3 objectNormal = rotateSkin(rotation, normal);`,
+        )
+        .replace("#include <begin_vertex>", "vec3 transformed = rotateSkin(rotation, position) + translation;");
+    };
+
+    this.mesh = new Mesh(geometry, material);
+    this.mesh.frustumCulled = false;
+    this.group.add(this.mesh);
+  }
+
+  setGrip(config: HandGripConfig) {
+    this.skin.setGrip(config);
+  }
+
+  pose(frame: Frame) {
+    this.skin.pose(frame);
+  }
+
+  bounds() {
+    return this.skin.bounds();
   }
 
   /**

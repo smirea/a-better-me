@@ -1,0 +1,437 @@
+import Metal
+import Observation
+import os
+import QuartzCore
+import SwiftUI
+import UIKit
+import simd
+
+/// Where the baked reps live among the downloaded assets (`exercise-motion/scripts/export-app.ts` writes them).
+@MainActor
+enum MotionPaths {
+    static func url(_ path: String) -> URL? { AssetStore.shared.url("ExerciseMotion/\(path)") }
+
+    /// Whether this exercise has a rep on disk, with the lifter and the look it needs. Dictionary lookups only, and a
+    /// miss re-renders its caller when the assets arrive.
+    static func hasRep(_ exerciseID: ExerciseID) -> Bool {
+        url("reps/\(exerciseID).bin") != nil && sharedURLs != nil
+    }
+
+    static var sharedURLs: MotionShared.URLs? {
+        guard let styles = url("styles.json"), let figure = url("figure.bin"), let map = url("muscle-map.png"),
+              let environment = url("environment.bin") else { return nil }
+        return MotionShared.URLs(styles: styles, figure: figure, muscleMap: map, environment: environment)
+    }
+}
+
+/// How reps are shown, which the owner picks in the fullscreen player and every player follows, across launches.
+@MainActor @Observable
+final class MotionSettings {
+    static let shared = MotionSettings()
+
+    /// A stage or skin id from `styles.json`; empty means its default, so a new default reaches whoever never chose.
+    var stage: String { didSet { defaults.set(stage, forKey: "motion.stage") } }
+    var skin: String { didSet { defaults.set(skin, forKey: "motion.skin") } }
+    var tint: MotionTint { didSet { defaults.set(tint.rawValue, forKey: "motion.tint") } }
+    var speed: Double { didSet { defaults.set(speed, forKey: "motion.speed") } }
+
+    @ObservationIgnored private let defaults = UserDefaults.standard
+
+    private init() {
+        stage = defaults.string(forKey: "motion.stage") ?? ""
+        skin = defaults.string(forKey: "motion.skin") ?? ""
+        tint = defaults.string(forKey: "motion.tint").flatMap(MotionTint.init) ?? .engagement
+        let speed = defaults.double(forKey: "motion.speed")
+        self.speed = speed > 0 ? speed : 1
+    }
+}
+
+/// Loads reps and what they share, each once, off the main thread.
+actor MotionLibrary {
+    static let shared = MotionLibrary()
+
+    struct Player: Sendable {
+        let engine: MotionEngine
+        let scene: MotionScene
+        let buffers: MotionFrameBuffers
+    }
+
+    private var sharedAssets: Task<MotionShared, Error>?
+    private var equipment: [String: Task<MotionEquipment, Error>] = [:]
+    private var scenes: [ExerciseID: Task<MotionScene, Error>] = [:]
+    /// The scenes kept, oldest first. A scene past the limit stays alive only while a player shows it.
+    private var recent: [ExerciseID] = []
+    private static let kept = 24
+    private static let log = Logger(subsystem: "com.stefan.a-better-me", category: "motion")
+
+    /// Nil when the rep or something it needs isn't on disk yet, or the device has no Metal.
+    func player(for exerciseID: ExerciseID) async -> Player? {
+        guard let engine = MotionEngine.shared, let scene = await scene(for: exerciseID, engine: engine),
+              let buffers = MotionFrameBuffers(scene: scene, device: engine.device) else { return nil }
+        return Player(engine: engine, scene: scene, buffers: buffers)
+    }
+
+    private func scene(for exerciseID: ExerciseID, engine: MotionEngine) async -> MotionScene? {
+        recent.removeAll { $0 == exerciseID }
+        recent.append(exerciseID)
+        if recent.count > Self.kept { scenes[recent.removeFirst()] = nil }
+        let task = scenes[exerciseID] ?? Task { try await load(exerciseID, engine: engine) }
+        scenes[exerciseID] = task
+        do {
+            return try await task.value
+        } catch {
+            // A rep whose pack is still downloading is tried again the next time a player asks.
+            scenes[exerciseID] = nil
+            if case MotionError.missing = error { return nil }
+            Self.log.error("Rep \(exerciseID, privacy: .public) failed to load: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    private func load(_ exerciseID: ExerciseID, engine: MotionEngine) async throws -> MotionScene {
+        let shared = try await assets(engine: engine)
+        guard let url = await MotionPaths.url("reps/\(exerciseID).bin") else { throw MotionError.missing(exerciseID) }
+        let (file, header) = try await Self.read(url)
+        var meshes: [String: MotionEquipment] = [:]
+        for asset in Set(MotionScene.assets(of: header)) {
+            meshes[asset] = try await mesh(asset, slots: shared.styles.slots, engine: engine)
+        }
+        return try await Self.build(file: file, header: header, shared: shared, equipment: meshes, device: engine.device)
+    }
+
+    private func assets(engine: MotionEngine) async throws -> MotionShared {
+        if let sharedAssets { return try await sharedAssets.value }
+        guard let urls = await MotionPaths.sharedURLs else { throw MotionError.missing("shared") }
+        let task = Task { try await Self.shared(urls: urls, engine: engine) }
+        sharedAssets = task
+        do {
+            return try await task.value
+        } catch {
+            sharedAssets = nil
+            throw error
+        }
+    }
+
+    private func mesh(_ asset: String, slots: [String], engine: MotionEngine) async throws -> MotionEquipment {
+        if let task = equipment[asset] { return try await task.value }
+        guard let url = await MotionPaths.url("equipment/\(asset).bin") else { throw MotionError.missing(asset) }
+        let task = Task { try await Self.equipment(url, slots: slots, device: engine.device) }
+        equipment[asset] = task
+        do {
+            return try await task.value
+        } catch {
+            equipment[asset] = nil
+            throw error
+        }
+    }
+
+    @concurrent nonisolated private static func shared(urls: MotionShared.URLs, engine: MotionEngine) async throws -> MotionShared {
+        try MotionShared(urls: urls, device: engine.device, queue: engine.commands)
+    }
+
+    @concurrent nonisolated private static func read(_ url: URL) async throws -> (MotionFile, MotionRepHeader) {
+        let file = try MotionFile(contentsOf: url)
+        return (file, try file.header(MotionRepHeader.self))
+    }
+
+    @concurrent nonisolated private static func equipment(_ url: URL, slots: [String], device: MTLDevice) async throws -> MotionEquipment {
+        let file = try MotionFile(contentsOf: url)
+        return try MotionEquipment(file: file, header: file.header(MotionMeshHeader.self), device: device, slots: slots)
+    }
+
+    @concurrent nonisolated private static func build(
+        file: MotionFile, header: MotionRepHeader, shared: MotionShared, equipment: [String: MotionEquipment], device: MTLDevice
+    ) async throws -> MotionScene {
+        try MotionScene(file: file, header: header, shared: shared, equipment: equipment, device: device)
+    }
+}
+
+/// The fullscreen player's transport and camera. An inline player has none: it loops on the wall clock, so every
+/// inline player of one exercise is in step and scrolling one off screen and back costs nothing.
+@MainActor @Observable
+final class MotionPlayback {
+    var frame = 0.0
+    var isPlaying = true
+    private(set) var frames = 0
+    /// The view the camera was last put to, until a gesture moves it.
+    private(set) var view: String?
+
+    @ObservationIgnored var camera: MotionCamera?
+    @ObservationIgnored private(set) var scene: MotionScene?
+
+    func attach(_ scene: MotionScene, startingAt frame: Double) {
+        self.scene = scene
+        frames = scene.frames
+        self.frame = frame
+        show(scene.fit.view)
+    }
+
+    func show(_ view: String) {
+        guard let scene else { return }
+        camera = MotionCamera(view: view, scene: scene)
+        self.view = view
+    }
+
+    func cameraMoved() {
+        if view != nil { view = nil }
+    }
+}
+
+/// One display link for every player on screen.
+@MainActor
+final class MotionClock: NSObject {
+    static let shared = MotionClock()
+
+    private var link: CADisplayLink?
+    private let players = NSHashTable<MotionPlayerView>.weakObjects()
+
+    func add(_ player: MotionPlayerView) {
+        players.add(player)
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    func remove(_ player: MotionPlayerView) {
+        players.remove(player)
+        guard players.count == 0 else { return }
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        for player in players.allObjects { player.tick(now: link.targetTimestamp) }
+    }
+}
+
+/// A Metal layer showing one exercise's rep. The main thread only decides what frame to draw; `MotionEngine` draws it.
+final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    var exerciseID: ExerciseID? {
+        didSet { if exerciseID != oldValue { reload() } }
+    }
+
+    var playback: MotionPlayback?
+    var onReady: (() -> Void)?
+    /// The asset store's phase when this player last tried to load, so a finished download retries.
+    var assetPhase = AssetPhase.off {
+        didSet { if assetPhase != oldValue, player == nil { reload() } }
+    }
+
+    private var player: MotionLibrary.Player?
+    private var loading: Task<Void, Never>?
+    private var inlineCamera: MotionCamera?
+    private var inFlight = 0
+    private var lastDraw: CFTimeInterval = 0
+    private var lastTick: CFTimeInterval = 0
+    private var lastFrame: MotionFrame?
+    private var reported = false
+
+    private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+
+    init(interactive: Bool) {
+        super.init(frame: .zero)
+        metalLayer.pixelFormat = MotionEngine.colorFormat
+        metalLayer.framebufferOnly = true
+        metalLayer.isOpaque = false
+        isUserInteractionEnabled = interactive
+        guard interactive else { return }
+        let orbit = UIPanGestureRecognizer(target: self, action: #selector(orbit))
+        orbit.maximumNumberOfTouches = 1
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(pan))
+        pan.minimumNumberOfTouches = 2
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch))
+        let reset = UITapGestureRecognizer(target: self, action: #selector(resetCamera))
+        reset.numberOfTapsRequired = 2
+        for recognizer in [orbit, pan, pinch, reset] {
+            recognizer.delegate = self
+            addGestureRecognizer(recognizer)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func reload() {
+        loading?.cancel()
+        player = nil
+        inlineCamera = nil
+        reported = false
+        lastFrame = nil
+        guard let exerciseID else { return }
+        loading = Task { [weak self] in
+            let player = await MotionLibrary.shared.player(for: exerciseID)
+            guard let self, !Task.isCancelled, self.exerciseID == exerciseID, let player else { return }
+            self.metalLayer.device = player.engine.device
+            self.player = player
+            var view = player.scene.fit.view
+            #if DEBUG
+            view = Self.frozenView ?? view
+            #endif
+            self.inlineCamera = MotionCamera(view: view, scene: player.scene)
+            self.playback?.attach(player.scene, startingAt: self.loopFrame(player.scene, now: CACurrentMediaTime()))
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { MotionClock.shared.remove(self) } else { MotionClock.shared.add(self) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The viewer caps its pixel ratio at 2; a small tile is cheap enough to draw at the screen's own.
+        let scale = bounds.width > 200 ? min(traitCollection.displayScale, 2) : traitCollection.displayScale
+        metalLayer.contentsScale = scale
+        metalLayer.drawableSize = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+    }
+
+    private func loopFrame(_ scene: MotionScene, now: CFTimeInterval) -> Double {
+        #if DEBUG
+        if let frozen = Self.frozenFrame { return min(frozen, Double(scene.frames - 1)) }
+        #endif
+        return (now * scene.fps * MotionSettings.shared.speed).truncatingRemainder(dividingBy: Double(scene.frames))
+    }
+
+    #if DEBUG
+    /// `-motionFrame 54 -motionView Angle` at launch holds every inline player on one frame and view, to compare a rep
+    /// with the web viewer at the same frame and camera (`exercise-motion/AGENTS.md`).
+    private static let frozenFrame = UserDefaults.standard.object(forKey: "motionFrame") as? Double
+        ?? (UserDefaults.standard.string(forKey: "motionFrame")).flatMap(Double.init)
+    private static let frozenView = UserDefaults.standard.string(forKey: "motionView")
+    #endif
+
+    fileprivate func tick(now: CFTimeInterval) {
+        let elapsed = min(0.1, max(0, now - lastTick))
+        lastTick = now
+        guard let player, let window, !isHidden, inFlight < 2 else { return }
+        let size = metalLayer.drawableSize
+        guard size.width >= 1, size.height >= 1, convert(bounds, to: nil).intersects(window.bounds) else { return }
+        let scene = player.scene
+        let settings = MotionSettings.shared
+
+        let position: Double
+        if let playback {
+            if playback.isPlaying {
+                playback.frame = (playback.frame + elapsed * scene.fps * settings.speed).truncatingRemainder(dividingBy: Double(scene.frames))
+            }
+            position = playback.frame
+        } else {
+            // An inline player draws at the rep's own rate, half the display's.
+            guard now - lastDraw > 1 / scene.fps - 0.004 else { return }
+            position = loopFrame(scene, now: now)
+        }
+        guard let camera = playback?.camera ?? inlineCamera else { return }
+        let aspect = Float(size.width / size.height)
+        let frame = MotionFrame(
+            position: position, eye: camera.eye(scene: scene, aspect: aspect), target: camera.target,
+            width: Int(size.width), height: Int(size.height),
+            stage: settings.stage, skin: settings.skin, tint: settings.tint, underside: camera.underside
+        )
+        guard frame != lastFrame else { return }
+        lastFrame = frame
+        lastDraw = now
+        let opaque = scene.shared.styles.stage(settings.stage).background != nil
+        if metalLayer.isOpaque != opaque { metalLayer.isOpaque = opaque }
+
+        inFlight += 1
+        let layer = Unchecked(metalLayer)
+        let view = Unchecked(self)
+        player.engine.queue.async {
+            player.engine.draw(frame, scene: scene, buffers: player.buffers, into: layer.value) {
+                DispatchQueue.main.async { MainActor.assumeIsolated { view.value.drawn() } }
+            }
+        }
+    }
+
+    private func drawn() {
+        inFlight -= 1
+        guard !reported else { return }
+        reported = true
+        onReady?()
+    }
+
+    // The viewer's OrbitControls: a drag turns the camera about its target by a full turn per view height, two
+    // fingers slide the target across the view, and a pinch moves the camera along its line of sight.
+
+    private func withCamera(_ change: (inout MotionCamera, MotionScene) -> Void) {
+        guard let playback, let scene = player?.scene, var camera = playback.camera else { return }
+        change(&camera, scene)
+        playback.camera = camera
+        playback.cameraMoved()
+    }
+
+    @objc private func orbit(_ recognizer: UIPanGestureRecognizer) {
+        let moved = recognizer.translation(in: self)
+        recognizer.setTranslation(.zero, in: self)
+        withCamera { camera, _ in
+            let turn = 2 * Float.pi / Float(max(bounds.height, 1))
+            camera.azimuth -= Float(moved.x) * turn
+            camera.polar = min(camera.polarLimit, max(0.01, camera.polar - Float(moved.y) * turn))
+        }
+    }
+
+    @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
+        let moved = recognizer.translation(in: self)
+        recognizer.setTranslation(.zero, in: self)
+        withCamera { camera, scene in
+            let aspect = Float(bounds.width / max(bounds.height, 1))
+            let fov = scene.shared.styles.camera.fov * .pi / 180
+            let perPoint = 2 * camera.distance(scene: scene, aspect: aspect) * tan(fov / 2) / Float(max(bounds.height, 1))
+            let forward = -camera.direction
+            var right = simd_cross(forward, SIMD3(0, 1, 0))
+            right = simd_length(right) < 1e-5 ? SIMD3(1, 0, 0) : simd_normalize(right)
+            let up = simd_cross(right, forward)
+            camera.target += (-right * Float(moved.x) + up * Float(moved.y)) * perPoint
+        }
+    }
+
+    @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
+        let scale = Float(recognizer.scale)
+        recognizer.scale = 1
+        guard scale > 0 else { return }
+        withCamera { camera, scene in
+            let limits = scene.shared.styles.camera
+            let fit = MotionCamera.fitDistance(scene: scene, aspect: Float(bounds.width / max(bounds.height, 1)))
+            camera.zoom = min(limits.maxDistance / fit, max(limits.minDistance / fit, camera.zoom / scale))
+        }
+    }
+
+    @objc private func resetCamera() {
+        guard let playback, let scene = player?.scene else { return }
+        playback.show(scene.fit.view)
+    }
+
+    func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {
+        // Two fingers slide and pinch at once; one finger only ever orbits.
+        first.numberOfTouches != 1 && second.numberOfTouches != 1
+    }
+}
+
+/// A reference handed to the render queue, which only ever reads the layer or calls back onto main.
+private struct Unchecked<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+}
+
+/// An exercise's rep as a looping 3D clip. It follows the owner's saved stage, skin, tint and speed. With `playback`
+/// it also takes orbit, pan and pinch gestures and plays from that transport.
+struct MotionPlayer: UIViewRepresentable {
+    let exerciseID: ExerciseID
+    var playback: MotionPlayback?
+    var onReady: (() -> Void)?
+
+    func makeUIView(context: Context) -> MotionPlayerView {
+        MotionPlayerView(interactive: playback != nil)
+    }
+
+    func updateUIView(_ view: MotionPlayerView, context: Context) {
+        view.playback = playback
+        view.onReady = onReady
+        view.assetPhase = AssetStore.shared.phase
+        view.exerciseID = exerciseID
+    }
+}

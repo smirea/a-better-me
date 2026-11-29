@@ -60,39 +60,65 @@ struct ExerciseDetailSheet: View {
 }
 
 /// The poster frames stand in for MF's video, which it streams behind Firebase App Check (see docs/decisions/workouts.md).
-/// The thumbnails on the right switch frames the way MF's switch camera angles.
+/// The thumbnails on the right switch frames the way MF's switch camera angles. An exercise with a baked rep
+/// (docs/decisions/exercise-motion.md) leads with it playing; a tap opens it fullscreen.
 private struct InstructionsTab: View {
     let exercise: Exercise
     @Environment(ExerciseCatalog.self) private var catalog
     @State private var frame = 0
+    @AppStorage("workouts.instructions.showsRep") private var prefersRep = true
+    @State private var isFullscreen = false
     @State private var content: InstructionSource.Content?
 
     var body: some View {
+        let hasRep = MotionPaths.hasRep(exercise.id)
+        let showsRep = hasRep && (prefersRep || exercise.images.isEmpty)
         VStack(alignment: .leading, spacing: 20) {
-            if !exercise.images.isEmpty {
-                ExerciseImage(exercise: exercise, frame: frame)
+            if hasRep || !exercise.images.isEmpty {
+                Group {
+                    if showsRep {
+                        Button { isFullscreen = true } label: {
+                            MotionClip(exerciseID: exercise.id) { ExerciseImage(exercise: exercise, frame: frame) }
+                                .overlay(alignment: .bottomLeading) {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .padding(8)
+                                        .glassEffect(in: .circle)
+                                        .padding(10)
+                                        .accessibilityHidden(true)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open 3D Rep")
+                    } else {
+                        ExerciseImage(exercise: exercise, frame: frame)
+                    }
+                }
                     .frame(maxWidth: .infinity)
                     .frame(height: 420)
                     .clipped()
                     .overlay(alignment: .topTrailing) {
-                        if exercise.images.count > 1 {
+                        if exercise.images.count + (hasRep ? 1 : 0) > 1 {
                             VStack(spacing: 8) {
+                                if hasRep {
+                                    thumbnail("3D rep", isSelected: showsRep, tile: ExerciseTile(exercise: exercise)) { prefersRep = true }
+                                }
                                 ForEach(exercise.images.indices, id: \.self) { index in
-                                    Button { frame = index } label: {
-                                        ExerciseTile(exercise: exercise, frame: index)
-                                            .overlay {
-                                                RoundedRectangle(cornerRadius: Theme.tinyCornerRadius)
-                                                    .strokeBorder(index == frame ? Theme.textPrimary : .clear, lineWidth: 2)
-                                            }
+                                    thumbnail(
+                                        "Frame \(index + 1)", isSelected: !showsRep && index == frame,
+                                        tile: ExerciseTile(exercise: exercise, frame: index, showsRep: false)
+                                    ) {
+                                        frame = index
+                                        prefersRep = false
                                     }
-                                    .accessibilityLabel("Frame \(index + 1)")
                                 }
                             }
                             .padding(10)
                         }
                     }
                     .clipShape(.rect(cornerRadius: Theme.smallCornerRadius))
-                    .feedback("Photo", data: (frame: frame, of: exercise.images.count))
+                    .feedback(showsRep ? "3D Rep" : "Photo", data: (frame: frame, of: exercise.images.count))
+                    .fullScreenCover(isPresented: $isFullscreen) { MotionFullscreen(exercise: exercise) }
             }
             if let content = content?.source == source ? content : nil {
                 if content.sections.isEmpty && exercise.articleIDs.isEmpty {
@@ -105,6 +131,16 @@ private struct InstructionsTab: View {
         .padding(Theme.margin)
         .task(id: source) { content = await source.load() }
         .feedback(self)
+    }
+
+    private func thumbnail(_ label: String, isSelected: Bool, tile: ExerciseTile, select: @escaping () -> Void) -> some View {
+        Button(action: select) {
+            tile.overlay {
+                RoundedRectangle(cornerRadius: Theme.tinyCornerRadius)
+                    .strokeBorder(isSelected ? Theme.textPrimary : .clear, lineWidth: 2)
+            }
+        }
+        .accessibilityLabel(label)
     }
 
     private var source: InstructionSource {
