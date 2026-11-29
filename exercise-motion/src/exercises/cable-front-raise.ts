@@ -8,6 +8,7 @@ import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, single
 import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const LOAD_KG = 15;
 /** Shoulder-width heels, this far either side of the midline. */
@@ -229,6 +230,7 @@ export const spec = composeExercise({
         ]),
         end: SIDES.map((side) => within(({ frame }) => armRaise(body, frame, side) / 57, 85 / 57, 95 / 57, 300)),
       },
+      tempo: hypertrophyTempo("toEnd"),
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => anchorPoint(body, frame, "grip_L").y,
       ground: "heel_L",
@@ -247,8 +249,8 @@ export const spec = composeExercise({
           surfaceY: 0,
         })),
       ),
-      checks,
-      cameraHint: { view: "Side" },
+      checks: [...checks, checkControlledLowering("While you do not need to perform an extremely slow lowering phase, avoid letting the cable’s resistance abruptly yank your arms downward.", "toEnd")],
+      cameraHint: { view: "Angle", azimuthDeg: -62, elevationDeg: 10 },
     };
   },
 });

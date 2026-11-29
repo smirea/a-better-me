@@ -9,6 +9,7 @@ import { POSTURE_HINTS } from "../postures";
 import type { PropDef } from "../equipment";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, plantFootOnToeBreak, within, type Goal } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 /**
  * Heavy for a pin, as cable crunches are loaded: leaning 45° forward, the torso's own weight bends the spine
@@ -251,6 +252,7 @@ export const spec = composeExercise({
         // The whole back rounds, the chest's part as well as the lower back's.
         end: [angleWithin(body, "lumbar.flex", 30, 42, 200), angleWithin(body, "thoracic.flex", 26, 34, 200)],
       },
+      tempo: hypertrophyTempo("toEnd"),
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => frame.pos[body.index.neck].z - frame.pos[body.index.neck].y,
       ground: "kneeFront_L",
@@ -281,8 +283,8 @@ export const spec = composeExercise({
         { label: `${side === "L" ? "Left" : "Right"} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
         { label: `${side === "L" ? "Left" : "Right"} toes`, anchor: `toe_${side}`, surfaceY: 0 },
       ]),
-      checks,
-      cameraHint: { view: "Side" },
+      checks: [...checks, checkControlledLowering("Without moving your hips or arms, arch your back in a controlled manner through the range of motion that feels comfortable to your lower back.", "toEnd")],
+      cameraHint: { view: "Side", azimuthDeg: -70, elevationDeg: 10 },
     };
   },
 });

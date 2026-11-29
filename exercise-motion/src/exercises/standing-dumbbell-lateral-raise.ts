@@ -7,6 +7,7 @@ import { dumbbellProp, propHandles } from "../machines";
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering } from "./_tempo";
 import {
   bothWithin,
   dumbbellsClearOfBody,
@@ -24,7 +25,7 @@ const LEAN = [5, 18] as const;
 /** "Slightly bent elbows", in degrees. */
 const ELBOW = [8, 20] as const;
 /** "Close to parallel with the ground": how far the upper arm may finish from level, in degrees. */
-const LEVEL = 12;
+const LEVEL = 6;
 /** "Out and away from your sides": how far forward of straight out to the side the arm may rise, in degrees. */
 const PLANE = [0, 30] as const;
 
@@ -112,6 +113,20 @@ const checks: FormCheck[] = [
     },
   },
   {
+    // Coratella et al. 2020: turning the upper arm in moves the work to the rear delts, turning it out to the front
+    // delts; the standard raise keeps it neutral, the slight elbow bend pointing the hands forward.
+    id: "neutral-rotation",
+    label: "Upper arms stay in neutral rotation",
+    cue: "Raise the dumbbells out and away from your sides until your upper arms are close to parallel with the ground.",
+    evaluate: (context) =>
+      everyFrame(
+        context,
+        (frame) => Math.max(...SIDES.map((side) => Math.abs(elbowHingeForward(context.body, frame, side)))),
+        15,
+        "° of the elbow's hinge off pointing forward",
+      ),
+  },
+  {
     id: "back-to-sides",
     label: "Lowers back to the sides",
     cue: "Reverse the motion by lowering the dumbbells in a controlled manner back to your sides.",
@@ -192,8 +207,8 @@ export const spec = composeExercise({
       tempo: { lower: 1.4, bottom: 0.3, raise: 1.8, top: 0.35 },
       phaseLabels: ["Raise", "Top", "Lower", "Bottom"],
       required: solesOnFloor(),
-      checks,
-      cameraHint: { view: "Front" },
+      checks: [...checks, checkControlledLowering("Reverse the motion by lowering the dumbbells in a controlled manner back to your sides.", "toEnd")],
+      cameraHint: { view: "Front", azimuthDeg: -28, elevationDeg: 12, zoom: 1.15 },
     };
   },
 });

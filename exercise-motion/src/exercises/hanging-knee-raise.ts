@@ -8,6 +8,7 @@ import { dipPullupStationMachine } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 /**
  * Half the grip: about shoulder width, inside the range the instructions give. Wider, the arms hang slanted out
@@ -89,6 +90,24 @@ const checks: FormCheck[] = [
     evaluate: ({ angles, top, bottom }) => {
       const more = deg(angles[bottom]["knee_L.flex"] - angles[top]["knee_L.flex"]);
       return { pass: more >= 15, measured: `knees bend ${more.toFixed(0)}° more at the top than in the hang` };
+    },
+  },
+  {
+    id: "no-back-swing",
+    label: "Legs don't swing back past the start",
+    cue: "Actively lower your legs throughout the descent rather than letting gravity rapidly pull you back down, which could result in your legs swinging back behind the starting position as momentum takes over.",
+    evaluate: ({ body, frames, top }) => {
+      const forward = (frame: Frame) =>
+        Math.min(
+          ...SIDES.map((side) => {
+            const hip = frame.pos[body.index[`hip_${side}`]];
+            const knee = frame.pos[body.index[`knee_${side}`]];
+            return deg(Math.atan2(knee.z - hip.z, hip.y - knee.y));
+          }),
+        );
+      const start = forward(frames[top]);
+      const back = start - Math.min(...frames.map(forward));
+      return { pass: back <= 3, measured: `thighs swing ${back.toFixed(1)}° back past where the rep starts` };
     },
   },
   {
@@ -195,6 +214,7 @@ export const spec = composeExercise({
           ...SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, 90, 130, 40)),
         ],
       },
+      tempo: hypertrophyTempo("toEnd"),
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => frame.pos[body.index.knee_L].y,
       ground: "grip_L",
@@ -203,8 +223,8 @@ export const spec = composeExercise({
       support: { kind: "hanging" },
       required: [],
       phaseLabels: ["Raise", "Top", "Lower", "Hang"],
-      checks,
-      cameraHint: { view: "Side" },
+      checks: [...checks, checkControlledLowering("Actively lower your legs throughout the descent rather than letting gravity rapidly pull you back down, which could result in your legs swinging back behind the starting position as momentum takes over.", "toEnd")],
+      cameraHint: { view: "Angle", azimuthDeg: -35, elevationDeg: 5 },
     };
   },
 });
