@@ -282,7 +282,8 @@ export const spec = composeExercise({
         })),
       ),
       checks,
-      cameraHint: { view: "Angle" },
+      // From behind, between the turned machine's columns: the angled view looks through a column and its stack.
+      cameraHint: { view: "Back" },
     };
   },
 });

@@ -4,7 +4,7 @@ import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
 import { deg, rad } from "../math";
-import { cableAttachment, cableEyeAt, cableTether, propHandles, singleCableTowerMachine } from "../machines";
+import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, singleCableTowerMachine } from "../machines";
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, within, type Goal } from "../solver";
@@ -21,7 +21,10 @@ const STATION_DEG = 110;
 const STATION_DISTANCE = 1.15;
 /** Elbow height with the arms at the sides. */
 const PULLEY_Y = 1.07;
-const REST_CABLE = 1.05;
+/** Cable paid out with the stack on its pin: short of where the rep starts, so the stack is lifted throughout. */
+const REST_CABLE = 0.88;
+/** The D-handle's cable eye, ahead of the fist toward the pulley. */
+const EYE = new Vector3(...cableEye("prop-d-handle")).length();
 const STANCE_X = 0.12;
 
 const handle = cableAttachment("handle", "prop-d-handle");
@@ -287,7 +290,7 @@ export const spec = composeExercise({
       tethers: [cable.def],
       tetherState: (frame, extras, propStates) => [cable.state(frame, extras, propStates)],
       // A 2:1 pulley: the hand feels the pinned weight times the cable's travel ratio.
-      loads: [{ anchor: "grip_R", share: machine.pulleys!.pulley.travelRatio ?? 1, grip: "hang", pulley, rest: REST_CABLE }],
+      loads: [{ anchor: "grip_R", share: machine.pulleys!.pulley.travelRatio ?? 1, grip: "hang", pulley, eye: EYE, rest: REST_CABLE }],
       support: { kind: "standing" },
       required: SIDES.flatMap((side) =>
         (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
