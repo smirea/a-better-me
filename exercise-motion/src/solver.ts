@@ -710,17 +710,22 @@ export function balance(
   };
 }
 
+const LEG_JOINTS = /^(hip|knee|ankle|toes)_/;
+
 /**
  * Holds a two-sided lift symmetric: each right joint mirrors its left twin and the spine stays in the midline.
  * Without it the two arms can settle on different answers wherever a pose leaves the elbow free to swivel.
+ * `legs: false` leaves the legs to a staggered stance; the hips stay square and centred either way.
  */
-export function mirrored(body: Body, weight: number): Goal {
+export function mirrored(body: Body, weight: number, options: { legs?: boolean } = {}): Goal {
+  const { legs = true } = options;
   const pairs: [number, number, number][] = [];
   const zero: number[] = [0, 4, 5];
   for (const joint of body.joints) {
     if (joint.side === null && joint.kind === "ball")
       zero.push(joint.dofStart + 1, joint.dofStart + 2);
     if (joint.side !== "L") continue;
+    if (!legs && LEG_JOINTS.test(joint.name)) continue;
     const twin = body.joints[body.index[`${joint.name.slice(0, -2)}_R`]];
     if (joint.kind === "ball") {
       pairs.push(

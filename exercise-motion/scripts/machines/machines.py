@@ -320,6 +320,28 @@ def dual_adjustable_pulley():
     return m
 
 
+def cable_crossover():
+    m = Machine(
+        "cable-crossover",
+        "Cable Crossover",
+        facing="Lifter stands between the stations facing +Z; pulleys face +Z and swivel toward the handle.",
+        notes="Two cable stations a long wingspan apart under one frame, as in a gym crossover: cables pulled from that wide come in at a steep enough angle to pass outside the arms of a fly.",
+    )
+    hx = 1.70
+    h = 2.40
+    cols = {}
+    for sx, tag in ((1, "L"), (-1, "R")):
+        cols[tag] = _cable_column(m, sx * hx, 0.0, 1, tag, h, stack_side=sx)
+    m.beam((-hx, h - 0.03, 0), (hx, h - 0.03, 0), 0.08, 0.08, part="top_beam")
+    m.beam((-hx, 0.042, -0.48), (hx, 0.042, -0.48), 0.08, 0.06, part="base_rear")
+    for tag, sx in (("L", 1), ("R", -1)):
+        c = cols[tag]
+        m.pulley(f"pulley_{tag}", c["exit"], c["exit_dir"], node=f"pulley_{tag}", stack=f"stack_{tag}", ratio=0.5, stack_travel=c["travel"])
+        m.rail(f"carriage_{tag}", c["exit"], (0, 1, 0), c["min_exit"] - c["exit"].y, c["max_exit"] - c["exit"].y, node=f"carriage_{tag}")
+    m.params.update({"halfWidth": hx, "bindExitY": cols["L"]["exit"].y, "stackTravel": cols["L"]["travel"]})
+    return m
+
+
 def single_cable_tower():
     m = Machine(
         "single-cable-tower",
@@ -1417,6 +1439,7 @@ MACHINES = [
     power_rack,
     olympic_incline_bench,
     dual_adjustable_pulley,
+    cable_crossover,
     single_cable_tower,
     lat_pulldown,
     seated_cable_row,

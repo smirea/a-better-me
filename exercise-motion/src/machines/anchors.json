@@ -718,6 +718,313 @@
   }
  },
  {
+  "id": "cable-crossover",
+  "name": "Cable Crossover",
+  "kind": "machine",
+  "file": "machines/cable-crossover",
+  "facing": "Lifter stands between the stations facing +Z; pulleys face +Z and swivel toward the handle.",
+  "notes": "Two cable stations a long wingspan apart under one frame, as in a gym crossover: cables pulled from that wide come in at a steep enough angle to pass outside the arms of a fly.",
+  "bounds": {
+   "min": [
+    -1.9,
+    0.0,
+    -0.525
+   ],
+   "max": [
+    1.9,
+    2.445,
+    0.345
+   ]
+  },
+  "tris": 13296,
+  "bytes": 396460,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_plate",
+   "mat_rubber",
+   "mat_stack"
+  ],
+  "params": {
+   "halfWidth": 1.7,
+   "bindExitY": 1.147999882698059,
+   "stackTravel": 1.0579999999999998
+  },
+  "nodes": {
+   "stack_L": {
+    "pivot": [
+     1.7,
+     0.802,
+     -0.3
+    ],
+    "parent": null
+   },
+   "carriage_L": {
+    "pivot": [
+     1.7,
+     1.29,
+     0.08
+    ],
+    "parent": null
+   },
+   "pulley_L": {
+    "pivot": [
+     1.7,
+     1.22,
+     0.125
+    ],
+    "parent": "carriage_L"
+   },
+   "stack_R": {
+    "pivot": [
+     -1.7,
+     0.802,
+     -0.3
+    ],
+    "parent": null
+   },
+   "carriage_R": {
+    "pivot": [
+     -1.7,
+     1.29,
+     0.08
+    ],
+    "parent": null
+   },
+   "pulley_R": {
+    "pivot": [
+     -1.7,
+     1.22,
+     0.125
+    ],
+    "parent": "carriage_R"
+   }
+  },
+  "parts": [
+   {
+    "id": "column_L",
+    "shape": "box",
+    "size": [
+     0.09,
+     2.328,
+     0.09
+    ],
+    "pos": [
+     1.7,
+     1.236,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "stack_guard_L",
+    "shape": "box",
+    "size": [
+     0.4,
+     2.4,
+     0.18
+    ],
+    "pos": [
+     1.7,
+     1.2,
+     -0.3
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "column_R",
+    "shape": "box",
+    "size": [
+     0.09,
+     2.328,
+     0.09
+    ],
+    "pos": [
+     -1.7,
+     1.236,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "stack_guard_R",
+    "shape": "box",
+    "size": [
+     0.4,
+     2.4,
+     0.18
+    ],
+    "pos": [
+     -1.7,
+     1.2,
+     -0.3
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "top_beam",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     3.4
+    ],
+    "pos": [
+     0.0,
+     2.37,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "base_rear",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.06,
+     3.4
+    ],
+    "pos": [
+     0.0,
+     0.042,
+     -0.48
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "pulleys": {
+    "pulley_L": {
+     "pos": [
+      1.7,
+      1.148,
+      0.21
+     ],
+     "exitDir": [
+      0.0,
+      -0.98178,
+      -0.190022
+     ],
+     "nodeName": "pulley_L",
+     "stackNode": "stack_L",
+     "travelRatio": 0.5,
+     "stackTravel": 1.058
+    },
+    "pulley_R": {
+     "pos": [
+      -1.7,
+      1.148,
+      0.21
+     ],
+     "exitDir": [
+      0.0,
+      -0.98178,
+      -0.190022
+     ],
+     "nodeName": "pulley_R",
+     "stackNode": "stack_R",
+     "travelRatio": 0.5,
+     "stackTravel": 1.058
+    }
+   },
+   "rails": {
+    "carriage_L": {
+     "origin": [
+      1.7,
+      1.148,
+      0.21
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.868,
+     "maxTravel": 0.952,
+     "nodeName": "carriage_L"
+    },
+    "carriage_R": {
+     "origin": [
+      -1.7,
+      1.148,
+      0.21
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.868,
+     "maxTravel": 0.952,
+     "nodeName": "carriage_R"
+    }
+   },
+   "points": {
+    "exit_L": {
+     "pos": [
+      1.7,
+      1.148,
+      0.21
+     ],
+     "node": "pulley_L"
+    },
+    "exit_R": {
+     "pos": [
+      -1.7,
+      1.148,
+      0.21
+     ],
+     "node": "pulley_R"
+    }
+   }
+  }
+ },
+ {
   "id": "chest-press-machine",
   "name": "Chest Press Machine",
   "kind": "machine",
@@ -7582,6 +7889,46 @@
   }
  },
  {
+  "id": "prop-ankle-cuff",
+  "name": "Ankle Cuff",
+  "kind": "prop",
+  "file": "machines/prop-ankle-cuff",
+  "facing": "Strap around the shin with its axis along Y; the D-ring faces forward (+Z), tilted up the shin.",
+  "notes": "Sized for the lifter's lower shin, just above the ankle.",
+  "bounds": {
+   "min": [
+    -0.06,
+    -0.035,
+    -0.06
+   ],
+   "max": [
+    0.06,
+    0.051,
+    0.099
+   ]
+  },
+  "tris": 1068,
+  "bytes": 28432,
+  "materials": [
+   "mat_chrome",
+   "mat_pad"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [],
+  "anchors": {
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      0.045,
+      0.088
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-axle-bar",
   "name": "Axle Bar",
   "kind": "prop",
@@ -7916,6 +8263,90 @@
      "radius": 0.0145,
      "length": 1.31,
      "grip": "bar"
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-cable-ball",
+  "name": "Cable Ball Stop",
+  "kind": "prop",
+  "file": "machines/prop-cable-ball",
+  "facing": "Ball centred at the origin; the cable enters it on top (+Y), which turns to face the pulley.",
+  "notes": "The rubber stop on a bare cable end, held with no attachment clipped on.",
+  "bounds": {
+   "min": [
+    -0.022,
+    -0.022,
+    -0.022
+   ],
+   "max": [
+    0.022,
+    0.022,
+    0.022
+   ]
+  },
+  "tris": 1064,
+  "bytes": 20380,
+  "materials": [
+   "mat_rubber"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.022,
+     0.044,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.022,
+     "length": 0.044,
+     "grip": "ball-stop"
+    }
+   },
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      0.022,
+      0.0
+     ]
     }
    }
   }

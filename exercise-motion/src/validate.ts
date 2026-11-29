@@ -531,6 +531,7 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
       const a = kin.angles[f];
       for (const key of Object.keys(a)) {
         if (!key.includes("_L.")) continue;
+        if (sequence.support.stance === "staggered" && /^(hip|knee|ankle|toes)_/.test(key)) continue;
         const difference = Math.abs(deg(a[key] - a[key.replace("_L.", "_R.")]));
         // Arm direction is ill-defined while the arm hangs, so it isn't compared there. The frontal and sagittal
         // angles of an arm are ill-defined where it points along the other axis: reaching straight ahead has no

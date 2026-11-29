@@ -1,12 +1,12 @@
 import type { Muscle } from "./muscles";
 
 const DETAIL_TO_GROUP: [RegExp, Muscle][] = [
-  [/pectoralis major|pectoralis minor/i, "chest"],
+  [/pectoralis major|pectoralis minor|subscapularis/i, "chest"],
   [/deltoid anterior|anterior deltoid/i, "front_delts"],
   [/deltoid lateral|lateral deltoid|deltoid middle|supraspinatus/i, "side_delts"],
-  [/deltoid posterior|posterior deltoid|infraspinatus|teres minor/i, "rear_delts"],
+  [/deltoid posterior|posterior deltoid/i, "rear_delts"],
   [/latissimus|teres major/i, "lats"],
-  [/rhomboid|middle trapezius|lower trapezius/i, "upper_back"],
+  [/rhomboid|middle trapezius|lower trapezius|infraspinatus|teres minor/i, "upper_back"],
   [/upper trapezius|levator scapulae/i, "upper_traps"],
   [/serratus anterior/i, "serratus"],
   [/biceps brachii|brachialis/i, "biceps"],

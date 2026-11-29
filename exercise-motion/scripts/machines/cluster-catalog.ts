@@ -91,7 +91,7 @@ function support(label: string, ex: ExerciseContext): Resolved {
 }
 
 const tierOf = (ids: CanonicalId[]) => (ids.some((i) => tier3.has(i)) ? 3 : ids.every((i) => built.has(i)) ? 1 : 2);
-const CABLE = new Set<string>(["dual-adjustable-pulley", "single-cable-tower", "lat-pulldown", "seated-cable-row"]);
+const CABLE = new Set<string>(["dual-adjustable-pulley", "cable-crossover", "single-cable-tower", "lat-pulldown", "seated-cable-row"]);
 
 const rows = exercises.map((ex) => {
   const rOpts = ex.resistanceEquipment.length ? ex.resistanceEquipment.map((l) => ({ label: l, ...resistance(l, ex) })) : [{ label: "Bodyweight only", ids: [], substitute: false }];

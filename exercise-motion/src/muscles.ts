@@ -252,14 +252,16 @@ export function createActuators(): Actuator[] {
       [j("shoulder", "abd"), -65, raised([[0, 0.75], [30, 0.95], [60, 1], [90, 0.8], [120, 0.5], [150, 0.3], [180, 0.15]])],
     ]);
     // Turning the upper arm about its own length. Inward, subscapularis does about half and the pecs, the lats
-    // with teres major, and the front delts share the rest; outward it is infraspinatus, teres minor and the rear
-    // delts, which the app shows together. The totals (65 N·m in, 42 out) and the shares are estimates from each
-    // muscle's size and leverage, not read from a study. The app has no group for subscapularis.
-    add(null, [[j("shoulder", "irot"), 30]]);
+    // with teres major, and the front delts share the rest; outward it is infraspinatus and teres minor, with a
+    // little from the rear delts. The totals (65 N·m in, 42 out) and the shares are estimates from each muscle's
+    // size and leverage, not read from a study. The rotator cuff shows where the catalog files it: subscapularis
+    // with the chest, infraspinatus and teres minor with the upper back. Outward rotation stays one actuator:
+    // splitting off the rear delts' share made it cheaper and moved the solve of every lift.
+    add("chest", [[j("shoulder", "irot"), 30]]);
     add("chest", [[j("shoulder", "irot"), 15]]);
     add("lats", [[j("shoulder", "irot"), 15]]);
     add("front_delts", [[j("shoulder", "irot"), 5]]);
-    add("rear_delts", [[j("shoulder", "irot"), -42]]);
+    add("upper_back", [[j("shoulder", "irot"), -42]]);
     add("lats", [[j("shoulder", "flex"), -110, lats(pullDown)]]);
     add("lats", [[j("shoulder", "abd"), -110, lats(pullIn)]]);
     add("lats", [[j("clavicle", "elev"), -50]]);

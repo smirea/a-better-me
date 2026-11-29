@@ -326,7 +326,8 @@ export function createBody(height = 1.78, mass = 80): Body {
     anchor(`kneeBack_${side}`, `knee_${side}`, [0, -0.01, -0.056]);
     anchor(`shinFront_${side}`, `knee_${side}`, [0, -0.34, 0.046]);
     anchor(`shinBack_${side}`, `knee_${side}`, [0, -0.34, -0.046]);
-    anchor(`ankleCuff_${side}`, `ankle_${side}`, [0, 0.04, 0]);
+    // Strapped round the shin just above the ankle: its pull loads the knee and hip, not the ankle.
+    anchor(`ankleCuff_${side}`, `knee_${side}`, [0, -0.398, 0]);
     // The top of the foot, on the hindfoot capsule's upper surface: the instep and the skin over the metatarsal heads,
     // which rest on a bench or roller when the rear foot is elevated.
     anchor(`instep_${side}`, `ankle_${side}`, [0, -0.012, 0.06]);

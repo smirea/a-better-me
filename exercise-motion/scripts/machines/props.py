@@ -332,6 +332,28 @@ def prop_ab_wheel():
     return m
 
 
+def prop_cable_ball():
+    m = Machine("prop-cable-ball", "Cable Ball Stop", kind="prop", facing="Ball centred at the origin; the cable enters it on top (+Y), which turns to face the pulley.", notes="The rubber stop on a bare cable end, held with no attachment clipped on.")
+    r = 0.022
+    m.revolve((0, 0, 0), (0, 1, 0), _sphere_profile(r, 20), "mat_rubber", None, 28)
+    m.point("eye", (0, r, 0))
+    m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), r, 2 * r, "ball-stop")
+    return m
+
+
+def prop_ankle_cuff():
+    m = Machine("prop-ankle-cuff", "Ankle Cuff", kind="prop", facing="Strap around the shin with its axis along Y; the D-ring faces forward (+Z), tilted up the shin.", notes="Sized for the lifter's lower shin, just above the ankle.")
+    r, h = 0.048, 0.07
+    m.revolve((0, 0, 0), (0, 1, 0), [(r, -h / 2), (r + 0.01, -h / 2), (r + 0.012, -h / 2 + 0.006), (r + 0.012, h / 2 - 0.006), (r + 0.01, h / 2), (r, h / 2)], "mat_pad", None, 40, cap_start=False, cap_end=False, closed=True)
+    m.box((0, 0.01, r + 0.016), (0.03, 0.04, 0.008), "mat_chrome", bevel=0.002)
+    # The D-ring hangs from its mount tilted up the shin, so it faces a cable running forward whether the shin hangs
+    # straight down or is curled back level.
+    m.torus((0, 0.03, r + 0.03), (1, 0, 0), 0.017, 0.004, "mat_chrome", None, 24, 10)
+    m.point("eye", (0, 0.045, r + 0.04))
+    return m
+
+
+
 PROPS = [
     prop_barbell,
     *[(lambda kg=kg, rr=rr, t=t: prop_plate(kg, rr, t)) for kg, rr, t in PLATES],
@@ -351,4 +373,6 @@ PROPS = [
     prop_axle_bar,
     prop_stability_ball,
     prop_ab_wheel,
+    prop_cable_ball,
+    prop_ankle_cuff,
 ]

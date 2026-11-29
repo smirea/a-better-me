@@ -44,6 +44,11 @@ export function handsAlongLoads(body: Body, loads: LoadAttachment[]): Goal[] {
 const OVER_FEET = 0.02;
 const BALANCED = 300;
 const FOOT_POINTS = ["heel_L", "toe_L", "heel_R", "toe_R"];
+/**
+ * A staggered stance is taken to brace a pull from in front or behind: the lifter presses through whichever foot
+ * braces it, so along the stance the pressure may sit anywhere in this share of the stagger either side of centre.
+ */
+const STAGGER_ROOM = 0.1;
 /** A foot's point counts as planted this close to the floor, in metres. */
 const PLANTED = 0.03;
 /**
@@ -77,6 +82,7 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   const contacts = setup.support.contacts?.filter((contact) => contact.kind === "rest").map((contact) => contact.anchors);
   const carried = setup.loads.filter((load) => !load.pulley && !load.direction);
   const pulled = setup.loads.filter((load) => load.pulley || load.direction);
+  const staggered = setup.support.stance === "staggered";
   const pull = new Vector3();
   let weight = 0;
   const part = new Vector3();
@@ -173,11 +179,21 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
       }
       feet.multiplyScalar(1 / down);
       const band = pulled.length ? OVER_FEET_PULLED : OVER_FEET;
-      for (const off of [centre.x - feet.x, centre.z - feet.z]) {
-        push(BALANCED * (Math.max(0, off - band) + Math.min(0, off + band)));
+      let along = band;
+      if (staggered) {
+        const toeL = body.anchors.toe_L;
+        const toeR = body.anchors.toe_R;
+        const ahead = worldPoint(frame, toeL.joint, toeL.local, part).z - worldPoint(frame, toeR.joint, toeR.local, far).z;
+        along += STAGGER_ROOM * Math.abs(ahead);
+      }
+      [
+        [centre.x - feet.x, band],
+        [centre.z - feet.z, along],
+      ].forEach(([off, room]) => {
+        push(BALANCED * (Math.max(0, off - room) + Math.min(0, off + room)));
         // Inside the wider band the push still drifts to the middle of the feet when that costs little.
         if (pulled.length) push(CENTRED * off);
-      }
+      });
     },
   ];
 }

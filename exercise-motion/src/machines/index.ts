@@ -5,7 +5,7 @@ import { chestPressMachine } from "./chest-press-machine";
 import { declineBenchMachine } from "./decline-bench";
 import { SPECS } from "./core";
 import { dipPullupStationMachine } from "./dip-pullup-station";
-import { dualAdjustablePulleyMachine } from "./dual-adjustable-pulley";
+import { cableCrossoverMachine, dualAdjustablePulleyMachine } from "./dual-adjustable-pulley";
 import { ghdMachine } from "./ghd";
 import { landmineMachine } from "./landmine";
 import { latPulldownMachine } from "./lat-pulldown";
@@ -31,6 +31,7 @@ export {
   adjustableBenchMachine,
   aerobicStepMachine,
   backExtensionBenchMachine,
+  cableCrossoverMachine,
   chestPressMachine,
   declineBenchMachine,
   dipPullupStationMachine,
@@ -61,6 +62,7 @@ export const MACHINES = {
   "power-rack": () => powerRackMachine(),
   "olympic-incline-bench": () => olympicInclineBenchMachine(),
   "dual-adjustable-pulley": () => dualAdjustablePulleyMachine(),
+  "cable-crossover": () => cableCrossoverMachine(),
   "single-cable-tower": () => singleCableTowerMachine(),
   "lat-pulldown": () => latPulldownMachine(),
   "seated-cable-row": () => seatedCableRowMachine(),

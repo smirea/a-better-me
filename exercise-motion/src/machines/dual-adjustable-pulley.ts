@@ -16,8 +16,9 @@ export interface DualAdjustablePulleyState {
   swivelR: number;
 }
 
-const build = defineMachine<DualAdjustablePulleyState>({
-  id: "dual-adjustable-pulley",
+/** The dual pulley and the crossover are the same two columns, the crossover's set a long wingspan apart. */
+const rig = (id: "dual-adjustable-pulley" | "cable-crossover") => defineMachine<DualAdjustablePulleyState>({
+  id,
   defaults: { pulleyY: 1.21, stackL: 0, stackR: 0, swivelL: 0, swivelR: 0 },
   normalize(s, spec) {
     const travel = specParam(spec, "stackTravel");
@@ -45,8 +46,11 @@ const build = defineMachine<DualAdjustablePulleyState>({
       stack_R: slideY(s.stackR),
     };
   },
-  contacts: (p) => ({ [`${p}.grip_`]: HANDS }),
+  // Only the dual pulley carries a chin-up bar to hold.
+  contacts: (p) => (id === "dual-adjustable-pulley" ? { [`${p}.grip_`]: HANDS } : {}),
 });
+const builds = { "dual-adjustable-pulley": rig("dual-adjustable-pulley"), "cable-crossover": rig("cable-crossover") };
+type Build = (typeof builds)["dual-adjustable-pulley"];
 
 export type HandleTracker = (frame: Frame, extras: number[], propStates: PropState[]) => { L?: Vec3; R?: Vec3 };
 
@@ -54,13 +58,23 @@ export type HandleTracker = (frame: Frame, extras: number[], propStates: PropSta
  * Dual pulley whose swivels turn toward the handles and whose stacks lift with the cable paid out
  * past `restCable` (the cable length at the rep's start, measured from each exit).
  */
-export function dualAdjustablePulleyMachine(
-  options: Partial<DualAdjustablePulleyState> & Parameters<typeof build>[0] & { handles?: HandleTracker; restCable?: number } = {},
-): MachineInstance<DualAdjustablePulleyState> {
+export function dualAdjustablePulleyMachine(options: RigOptions = {}): MachineInstance<DualAdjustablePulleyState> {
+  return driven("dual-adjustable-pulley", options);
+}
+
+/** A gym cable crossover: the dual pulley's columns 3.4 m apart, wide enough for a fly's cables to clear the arms. */
+export function cableCrossoverMachine(options: RigOptions = {}): MachineInstance<DualAdjustablePulleyState> {
+  return driven("cable-crossover", options);
+}
+
+type RigOptions = Partial<DualAdjustablePulleyState> & Parameters<Build>[0] & { handles?: HandleTracker; restCable?: number };
+
+function driven(id: keyof typeof builds, options: RigOptions): MachineInstance<DualAdjustablePulleyState> {
+  const build = builds[id];
   const { handles, restCable = 0.3, ...rest } = options;
   if (!handles) return build(rest);
   const probe = build(rest);
-  const travel = specParam(machineSpec("dual-adjustable-pulley"), "stackTravel");
+  const travel = specParam(machineSpec(id), "stackTravel");
   return build({
     ...rest,
     drive: (frame, extras, props) => {

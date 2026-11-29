@@ -12,6 +12,7 @@ export const BUILT_MACHINES = [
   "power-rack",
   "olympic-incline-bench",
   "dual-adjustable-pulley",
+  "cable-crossover",
   "single-cable-tower",
   "lat-pulldown",
   "seated-cable-row",
@@ -54,6 +55,8 @@ export const BUILT_PROPS = [
   "prop-rope",
   "prop-straight-bar",
   "prop-medicine-ball",
+  "prop-cable-ball",
+  "prop-ankle-cuff",
 ] as const;
 
 /** Clusters named here but not modelled: each would be one more canonical GLB. */
@@ -88,7 +91,6 @@ export const TIER2 = [
   "prop-belt",
   "prop-wrist-roller",
   "prop-bench-board",
-  "prop-ankle-cuff",
   "prop-rings",
   "prop-small-tools",
 ] as const;
@@ -123,8 +125,9 @@ const PLATES: CanonicalId[] = ["prop-plates"];
 /** First match wins, so specific labels come before general ones. */
 export const RESISTANCE_RULES: Rule[] = [
   { match: /^Bodyweight only$/, ids: [] },
-  // Cable: every dual-column variant is one articulated rig.
-  { match: /cable crossover|functional trainer|dual handle cable tower|Motorized dual cable|Total quad\/hip dual cable/i, ids: ["dual-adjustable-pulley"] },
+  // Cable: a crossover's stations stand a long wingspan apart; every other dual-column variant is one compact rig.
+  { match: /cable crossover/i, ids: ["cable-crossover"] },
+  { match: /functional trainer|dual handle cable tower|Motorized dual cable|Total quad\/hip dual cable/i, ids: ["dual-adjustable-pulley"] },
   { match: /single cable machine|Single digital cable trainer|high\/low pulley|high pulley cable system|lat pulldown\/low row rack attachment/i, ids: ["single-cable-tower"] },
   { match: /^Seated (dual )?cable row$/i, ids: ["seated-cable-row"] },
   { match: /lat pulldown/i, ids: ["lat-pulldown"], note: "Pin/plate/dual-cable/fixed/front pulldowns share one station." },
