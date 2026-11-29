@@ -8,6 +8,7 @@ import { cableAttachment, cableEyeAt, cableTether, dualAdjustablePulleyMachine, 
 import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const LOAD_KG = 5;
 /** A little above shoulder height. */
@@ -257,6 +258,7 @@ export const spec = composeExercise({
         ],
         end: SIDES.map((side) => within(({ frame }) => armForward(body, frame, side) / 57, -8 / 57, 8 / 57, 300)),
       },
+      tempo: hypertrophyTempo("toEnd"),
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -(armForward(body, frame, "L") + armForward(body, frame, "R")),
       ground: "heel_L",
@@ -281,7 +283,7 @@ export const spec = composeExercise({
           surfaceY: 0,
         })),
       ),
-      checks,
+      checks: [...checks, checkControlledLowering("Reverse the motion by bringing your arms inward and toward each other in a controlled manner until your arms have crossed and returned to their starting position.", "toEnd")],
       // From behind, between the turned machine's columns: the angled view looks through a column and its stack.
       cameraHint: { view: "Back" },
     };

@@ -9,6 +9,7 @@ import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import type { PropDef } from "../equipment";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const LOAD_KG = 10;
 /** Near chest height. */
@@ -303,6 +304,7 @@ export const spec = composeExercise({
           ]),
         ],
       },
+      tempo: hypertrophyTempo("toEnd"),
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -(armForward(body, frame, "L") + armForward(body, frame, "R")),
       ground: "heel_L",
@@ -332,7 +334,7 @@ export const spec = composeExercise({
           surfaceY: 0,
         })),
       ),
-      checks,
+      checks: [...checks, checkControlledLowering("You do not have to perform this step with an extremely slow tempo, but you should actively control it the entire time rather than letting the cable abruptly pull your arms forward.", "toEnd")],
       cameraHint: { view: "Side" },
     };
   },

@@ -7,6 +7,7 @@ import { dumbbellProp, propHandles } from "../machines";
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering } from "./_tempo";
 import {
   bothWithin,
   dumbbellsClearOfBody,
@@ -112,6 +113,20 @@ const checks: FormCheck[] = [
     },
   },
   {
+    // Coratella et al. 2020: turning the upper arm in moves the work to the rear delts, turning it out to the front
+    // delts; the standard raise keeps it neutral, the slight elbow bend pointing the hands forward.
+    id: "neutral-rotation",
+    label: "Upper arms stay in neutral rotation",
+    cue: "Raise the dumbbells out and away from your sides until your upper arms are close to parallel with the ground.",
+    evaluate: (context) =>
+      everyFrame(
+        context,
+        (frame) => Math.max(...SIDES.map((side) => Math.abs(elbowHingeForward(context.body, frame, side)))),
+        15,
+        "° of the elbow's hinge off pointing forward",
+      ),
+  },
+  {
     id: "back-to-sides",
     label: "Lowers back to the sides",
     cue: "Reverse the motion by lowering the dumbbells in a controlled manner back to your sides.",
@@ -192,7 +207,7 @@ export const spec = composeExercise({
       tempo: { lower: 1.4, bottom: 0.3, raise: 1.8, top: 0.35 },
       phaseLabels: ["Raise", "Top", "Lower", "Bottom"],
       required: solesOnFloor(),
-      checks,
+      checks: [...checks, checkControlledLowering("Reverse the motion by lowering the dumbbells in a controlled manner back to your sides.", "toEnd")],
       cameraHint: { view: "Front" },
     };
   },

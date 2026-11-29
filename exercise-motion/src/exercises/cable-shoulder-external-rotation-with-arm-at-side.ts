@@ -8,15 +8,17 @@ import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, single
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, within, type Goal } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const LOAD_KG = 7.5;
 /**
- * The station sits this many degrees round from where the chest faces, on the left: behind and to the side. The
+ * The station sits this many degrees round from where the chest faces, on the left: just behind side-on. The
  * instructions say near 135°, but from a hand held in front of the abdomen a cable that far behind runs straight
- * through the near flank, which a real cable would wrap round and drag on. 110° is the most it can be and still
- * clear the flank and the resting arm through the whole outward turn.
+ * through the near flank. The further behind the station stands, the sooner the turning hand's cable meets the
+ * abdomen: at 110° the turn stops at 25° outward, short of the 60 to 90° a healthy shoulder turns at the side.
+ * Standing near side-on, as coaching sources set it up, lets the forearm turn about 50° out with the cable clear.
  */
-const STATION_DEG = 110;
+const STATION_DEG = 95;
 /** Pulley to the working elbow, in the floor plane. */
 const STATION_DISTANCE = 1.15;
 /** Elbow height with the arms at the sides. */
@@ -154,6 +156,16 @@ const checks: FormCheck[] = [
     },
   },
   {
+    // A healthy shoulder turns 60 to 90° outward at the side (AAOS); a loaded rep reaches well past straight ahead.
+    id: "turns-past-forward",
+    label: "Forearm turns well out past pointing forward",
+    cue: "Rotate your forearm outward by pulling the handle away from the cable station while moving through your shoulder's available range of motion as you continue to keep your upper arm positioned slightly in front of your side.",
+    evaluate: ({ angles, bottom }) => {
+      const out = -deg(angles[bottom]["shoulder_R.twist"]);
+      return { pass: out >= 40 && out <= 75, measured: `the forearm finishes ${out.toFixed(0)}° outward of pointing forward` };
+    },
+  },
+  {
     id: "upright",
     label: "Stands upright and still",
     cue: "All of this movement should occur from shoulder rotation, and your upper arm should not raise away from your torso.",
@@ -234,14 +246,14 @@ export const spec = composeExercise({
     return {
       hints: {
         start: inward,
-        end: { ...inward, "shoulder_R.twist": -30 },
+        end: { ...inward, "shoulder_R.twist": -50 },
       },
       goals: [
         ...plantBothFeet(body, STANCE_X, -0.05, 0.15, 0, 140),
         within(({ frame }) => upperArm(body, frame).forward, 12, 24, 6),
         // The elbow is the clock's centre: it holds its place by the side through the rep.
-        within(({ frame }) => frame.pos[body.index.elbow_R].x, -0.305, -0.285, 300),
-        within(({ frame }) => frame.pos[body.index.elbow_R].z, 0.125, 0.145, 300),
+        within(({ frame }) => frame.pos[body.index.elbow_R].x, -0.305, -0.285, 900),
+        within(({ frame }) => frame.pos[body.index.elbow_R].z, 0.125, 0.145, 900),
         within(({ frame }) => frame.pos[body.index.elbow_R].y, 1.105, 1.125, 300),
         // Palm facing backward with the forearm across the body is a thumb-up hand, held that way through the turn.
         angleWithin(body, "forearm_R.pron", -12, 12, 60),
@@ -276,11 +288,12 @@ export const spec = composeExercise({
       ],
       keyGoals: {
         start: [
-          within(({ frame }) => forearmHeading(body, frame), -0.1, 0.45, 300),
+          within(({ frame }) => forearmHeading(body, frame), -0.1, 0.6, 300),
           within(({ frame }) => palmOffBack(body, frame) / 57, 0, 30 / 57, 300),
         ],
-        end: [angleWithin(body, "shoulder_R.twist", -40, -25, 200)],
+        end: [angleWithin(body, "shoulder_R.twist", -60, -45, 200)],
       },
+      tempo: hypertrophyTempo("toEnd"),
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => forearmHeading(body, frame),
       ground: "heel_L",
@@ -299,7 +312,7 @@ export const spec = composeExercise({
           surfaceY: 0,
         })),
       ),
-      checks,
+      checks: [...checks, checkControlledLowering("Reverse the motion by rotating your forearm inward across your body as you bring the handle closer toward the cable station in a controlled manner until you have returned to the starting position.", "toEnd")],
       cameraHint: { view: "Front" },
     };
   },

@@ -9,6 +9,7 @@ import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { kneeBend, legsAlike, shinLean } from "./_standing-cable";
 import { angleWithin, lockAngle, within, type Goal } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const LOAD_KG = 7.5;
 /**
@@ -296,6 +297,7 @@ export const spec = composeExercise({
           within(({ frame }) => palmOffBack(body, frame) / 57, 0, 30 / 57, 300),
         ],
       },
+      tempo: hypertrophyTempo("toEnd"),
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -forearmHeading(body, frame),
       ground: "heel_L",
@@ -314,7 +316,7 @@ export const spec = composeExercise({
           surfaceY: 0,
         })),
       ),
-      checks,
+      checks: [...checks, checkControlledLowering("Reverse the motion by rotating your forearm outward as you bring the handle closer toward the cable station in a controlled manner until you have returned to the starting position.", "toEnd")],
       cameraHint: { view: "Front" },
     };
   },
