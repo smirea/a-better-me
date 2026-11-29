@@ -88,3 +88,15 @@ What each rep in this family is held to, with sources. The catalog's instruction
 | Tempo | Shrug in 1.2 s, brief hold, lower under control in 1.8 s | catalog ("avoid letting the weight abruptly yank you downward"); Schoenfeld 2015 | not checked |
 
 **Changed:** only the tempo, for the same reason as the leg curl. The shrug-specific EMG work found (unilateral and 30°-abduction shrugs) studies variations the catalog doesn't ask for and reports no elevation angles to hold this rep to.
+
+## Opening cameras
+
+The app shows only the camera a rep opens on (`cameraHint`), checked with `render-3d.ts <slug> --app` at the start, middle and peak.
+
+- **Barbell RDL**: front three-quarter, azimuth −55°, 10° up. From the side, the near plate covers the hands, the bar and the shins.
+- **Dumbbell RDL**: side. Nothing is in the way, and the hinge, the dumbbells' path down the legs and the flat feet are clearest in profile.
+- **Smith RDL**: front three-quarter, −40°, 10° up, zoom 1.15. From the side, the near rail runs down the bar and the hands. At −55° the front post cuts through the hips.
+- **Smith good morning**: rear three-quarter, −140°, 14° up, zoom 1.15. From behind, the bar on the upper back, the hands, the hips sitting back and the hamstrings show between the rail and the rear post. From the side the rail covers the bar and back.
+- **Standing cable leg curl**: side, from the working leg's side. The curl, the cuff and the cable line to the pulley, the step and the hands on the column are all in profile.
+- **Standing dumbbell calf raise**: side. The ankle's range and the heel rise read only in profile.
+- **Smith shrug**: front three-quarter, −30°, 8° up, zoom 1.15. The shoulders rising toward the ears read from the front. From the side the rail and the column cover the lifter.

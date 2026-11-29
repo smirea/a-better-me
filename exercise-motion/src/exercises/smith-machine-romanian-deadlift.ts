@@ -244,7 +244,7 @@ export const spec = composeExercise({
       },
       required: soleContacts(),
       checks: checks(body),
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -40, elevationDeg: 10, zoom: 1.15 },
     };
   },
 });

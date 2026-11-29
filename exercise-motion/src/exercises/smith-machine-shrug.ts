@@ -166,7 +166,7 @@ export const spec = composeExercise({
       },
       required: soleContacts(),
       checks: checks(body),
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -30, elevationDeg: 8, zoom: 1.15 },
     };
   },
 });
