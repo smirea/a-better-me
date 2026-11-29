@@ -5,33 +5,41 @@ import { spec as ex1 } from "./45-deg-leg-press";
 import { spec as ex2 } from "./barbell-back-squat";
 import { spec as ex3 } from "./barbell-bench-press";
 import { spec as ex4 } from "./barbell-romanian-deadlift";
-import { spec as ex5 } from "./chest-supported-dumbbell-row-elbows-out";
-import { spec as ex6 } from "./chest-supported-overhand-grip-t-bar-row";
-import { spec as ex7 } from "./dumbbell-bulgarian-split-squat";
-import { spec as ex8 } from "./dumbbell-romanian-deadlift";
-import { spec as ex9 } from "./ez-bar-skull-crusher";
-import { spec as ex10 } from "./hanging-knee-raise";
-import { spec as ex11 } from "./incline-dumbbell-biceps-curl";
-import { spec as ex12 } from "./low-incline-dumbbell-press";
-import { spec as ex13 } from "./neutral-grip-cable-row";
-import { spec as ex14 } from "./neutral-grip-dumbbell-bench-press";
-import { spec as ex15 } from "./neutral-grip-plate-loaded-machine-row";
-import { spec as ex16 } from "./overhand-grip-cable-lat-pulldown";
-import { spec as ex17 } from "./pin-loaded-leg-press";
-import { spec as ex18 } from "./push-up";
-import { spec as ex19 } from "./seated-dumbbell-overhead-press";
-import { spec as ex20 } from "./smith-machine-back-squat";
-import { spec as ex21 } from "./smith-machine-bench-press";
-import { spec as ex22 } from "./smith-machine-good-morning";
-import { spec as ex23 } from "./smith-machine-overhead-press";
-import { spec as ex24 } from "./smith-machine-romanian-deadlift";
-import { spec as ex25 } from "./smith-machine-shrug";
-import { spec as ex26 } from "./standing-dumbbell-biceps-curl";
-import { spec as ex27 } from "./standing-dumbbell-calf-raise";
-import { spec as ex28 } from "./standing-dumbbell-hammer-curl";
-import { spec as ex29 } from "./standing-dumbbell-lateral-raise";
-import { spec as ex30 } from "./underhand-grip-cable-lat-pulldown";
-import { spec as ex31 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex5 } from "./cable-bar-straight-arm-lat-pulldown";
+import { spec as ex6 } from "./cable-rope-overhead-triceps-extension";
+import { spec as ex7 } from "./cable-rope-straight-arm-lat-pulldown";
+import { spec as ex8 } from "./cable-rope-triceps-pushdown";
+import { spec as ex9 } from "./cable-straight-bar-biceps-curl";
+import { spec as ex10 } from "./cable-straight-bar-triceps-pushdown";
+import { spec as ex11 } from "./chest-supported-dumbbell-row-elbows-out";
+import { spec as ex12 } from "./chest-supported-overhand-grip-t-bar-row";
+import { spec as ex13 } from "./dumbbell-bulgarian-split-squat";
+import { spec as ex14 } from "./dumbbell-romanian-deadlift";
+import { spec as ex15 } from "./ez-bar-skull-crusher";
+import { spec as ex16 } from "./hanging-knee-raise";
+import { spec as ex17 } from "./incline-dumbbell-biceps-curl";
+import { spec as ex18 } from "./low-incline-dumbbell-press";
+import { spec as ex19 } from "./low-pulley-dual-cable-biceps-curl";
+import { spec as ex20 } from "./neutral-grip-cable-row";
+import { spec as ex21 } from "./neutral-grip-dumbbell-bench-press";
+import { spec as ex22 } from "./neutral-grip-plate-loaded-machine-row";
+import { spec as ex23 } from "./overhand-grip-cable-lat-pulldown";
+import { spec as ex24 } from "./pin-loaded-leg-press";
+import { spec as ex25 } from "./push-up";
+import { spec as ex26 } from "./seated-dumbbell-overhead-press";
+import { spec as ex27 } from "./single-arm-underhand-grip-cable-triceps-pushdown";
+import { spec as ex28 } from "./smith-machine-back-squat";
+import { spec as ex29 } from "./smith-machine-bench-press";
+import { spec as ex30 } from "./smith-machine-good-morning";
+import { spec as ex31 } from "./smith-machine-overhead-press";
+import { spec as ex32 } from "./smith-machine-romanian-deadlift";
+import { spec as ex33 } from "./smith-machine-shrug";
+import { spec as ex34 } from "./standing-dumbbell-biceps-curl";
+import { spec as ex35 } from "./standing-dumbbell-calf-raise";
+import { spec as ex36 } from "./standing-dumbbell-hammer-curl";
+import { spec as ex37 } from "./standing-dumbbell-lateral-raise";
+import { spec as ex38 } from "./underhand-grip-cable-lat-pulldown";
+import { spec as ex39 } from "./wide-grip-cable-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -66,4 +74,12 @@ export const EXERCISES: ExerciseSpec[] = [
   ex29,
   ex30,
   ex31,
+  ex32,
+  ex33,
+  ex34,
+  ex35,
+  ex36,
+  ex37,
+  ex38,
+  ex39,
 ];

@@ -69,9 +69,9 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91
 | `t-bar-row` | 1.20 × 0.92 × 2.77 | 5,148 | `lever` (0–30° off its stop, about the front upright's pivot) |
 | `row-machine` | 1.48 × 1.31 × 1.41 | 5,728 | `lever_L/R` (−10–50°, each about its own low front pivot), `seat` (height) |
 
-Props: `prop-barbell` (20 kg Olympic), `prop-plate-25/20/15/10/5/2_5/1_25` (the same sizes as `platesFor`), `prop-ez-bar`, `prop-trap-bar`, `prop-safety-squat-bar`, `prop-axle-bar`, `prop-dumbbell` (hex, 22.5 kg), `prop-kettlebell` (16 kg), `prop-d-handle`, `prop-lat-bar`, `prop-v-bar`, `prop-rope`, `prop-medicine-ball`, `prop-stability-ball`, `prop-ab-wheel`. Bands have no GLB: the engine draws them as `band` tethers.
+Props: `prop-barbell` (20 kg Olympic), `prop-plate-25/20/15/10/5/2_5/1_25` (the same sizes as `platesFor`), `prop-ez-bar`, `prop-trap-bar`, `prop-safety-squat-bar`, `prop-axle-bar`, `prop-dumbbell` (hex, 22.5 kg), `prop-kettlebell` (16 kg), `prop-d-handle`, `prop-lat-bar`, `prop-v-bar`, `prop-rope`, `prop-straight-bar` (a 0.6 m cable bar on a swivel), `prop-rope-knot` and `prop-rope-end` (the spreading rope, see `cableRope`), `prop-medicine-ball`, `prop-stability-ball`, `prop-ab-wheel`. Bands have no GLB: the engine draws them as `band` tethers.
 
-All 45 GLBs together are 5.0 MB, none over 14k triangles.
+All 48 GLBs together are 5.0 MB, none over 14k triangles.
 
 ## Design
 

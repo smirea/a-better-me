@@ -52,6 +52,7 @@ export const BUILT_PROPS = [
   "prop-lat-bar",
   "prop-v-bar",
   "prop-rope",
+  "prop-straight-bar",
   "prop-medicine-ball",
 ] as const;
 
@@ -234,7 +235,8 @@ export const PIECE_RULES: Rule[] = [
 export function cableAttachmentFor(ex: ExerciseContext): CanonicalId {
   const n = ex.name.toLowerCase();
   if (/rope|face pull/.test(n)) return "prop-rope";
-  if (/pulldown|pull-down|straight-arm|lat pull/.test(n)) return "prop-lat-bar";
+  if (/straight bar|straight-bar|straight[- ]arm/.test(n)) return "prop-straight-bar";
+  if (/pulldown|pull-down|lat pull/.test(n)) return "prop-lat-bar";
   if (/close[- ]grip|v-bar|v-handle|seated cable row|seated row/.test(n)) return "prop-v-bar";
   return "prop-d-handle";
 }

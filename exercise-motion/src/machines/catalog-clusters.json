@@ -2926,7 +2926,7 @@
    "single-cable-tower"
   ],
   "props": [
-   "prop-lat-bar"
+   "prop-straight-bar"
   ],
   "missing": [],
   "resistance": "Pin-loaded single cable machine",
@@ -3390,7 +3390,7 @@
    "single-cable-tower"
   ],
   "props": [
-   "prop-d-handle"
+   "prop-straight-bar"
   ],
   "missing": [],
   "resistance": "Pin-loaded single cable machine",
@@ -3405,7 +3405,7 @@
    "single-cable-tower"
   ],
   "props": [
-   "prop-d-handle"
+   "prop-straight-bar"
   ],
   "missing": [],
   "resistance": "Pin-loaded single cable machine",
@@ -3420,7 +3420,7 @@
    "single-cable-tower"
   ],
   "props": [
-   "prop-d-handle"
+   "prop-straight-bar"
   ],
   "missing": [],
   "resistance": "Pin-loaded single cable machine",
@@ -6763,7 +6763,7 @@
    "single-cable-tower"
   ],
   "props": [
-   "prop-d-handle"
+   "prop-straight-bar"
   ],
   "missing": [],
   "resistance": "Pin-loaded single cable machine",
@@ -7684,7 +7684,7 @@
    "single-cable-tower"
   ],
   "props": [
-   "prop-lat-bar"
+   "prop-straight-bar"
   ],
   "missing": [],
   "resistance": "Pin-loaded single cable machine",
@@ -18053,7 +18053,7 @@
    "single-cable-tower"
   ],
   "props": [
-   "prop-d-handle"
+   "prop-straight-bar"
   ],
   "missing": [],
   "resistance": "Pin-loaded single cable machine",

@@ -62,7 +62,43 @@ export const SOURCES = {
   saeterbakken2021: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8296276",
   wojdala2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7589754",
   aguileraCastells2019: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6709890",
+  muyor2022: "https://www.mdpi.com/2076-3417/12/21/11138",
 } as const;
+
+/**
+ * Muyor et al. (2022): 20 active adults, eight reps at 30% of body mass (about 22 kg) with a bar on a high pulley,
+ * standing upright, the bar swept from earlobe height to the navel, at shoulder width and at one and a half times it.
+ * Levels are the whole rep, read off the paper's Figure 2 for the two grip widths; lowering over lifting is from
+ * its Tables 3 and 4, which give microvolts by phase.
+ */
+const STRAIGHT_ARM_PULLDOWN = (attachment: string): MeasuredExercise => ({
+  load: `30% of body mass, about 22 kg, on a bar, torso upright${attachment === "rope" ? "; nothing measures the rope" : ""}`,
+  muscles: {
+    lats: {
+      tier: "prime",
+      lifting: [17, 19],
+      lowering: [0.61, 0.69],
+      sources: ["muyor2022"],
+      caveat: "One study, read off a chart.",
+    },
+    triceps: {
+      tier: "prime",
+      lifting: [19, 20],
+      lowering: [0.53, 0.58],
+      sources: ["muyor2022"],
+      caveat: "One study, read off a chart. With the elbows straight it is the long head pulling the arm down.",
+    },
+    chest: {
+      tier: "moderate",
+      lifting: [3.5, 8],
+      lowering: [0.5, 0.62],
+      sources: ["muyor2022"],
+      caveat: "Lower, middle and upper fibres measured apart; the lower work hardest.",
+    },
+    abs: { tier: "moderate", lifting: [7, 7], lowering: [0.52, 0.59], sources: ["muyor2022"] },
+    front_delts: { tier: "quiet", lifting: [1.2, 1.3], lowering: [0.74, 0.76], sources: ["muyor2022"] },
+  },
+});
 
 /**
  * Measured muscle activity for the exercises that have been studied, keyed by exercise id. `scripts/measured.ts`
@@ -594,4 +630,6 @@ export const MEASURED: Record<string, MeasuredExercise> = {
       biceps: { tier: "synergist", lifting: [18, 20], sources: ["lehman2004"], caveat: "One study, held at mid-pull." },
     },
   },
+  "cable-bar-straight-arm-lat-pulldown": STRAIGHT_ARM_PULLDOWN("bar"),
+  "cable-rope-straight-arm-lat-pulldown": STRAIGHT_ARM_PULLDOWN("rope"),
 };
