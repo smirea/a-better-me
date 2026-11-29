@@ -1957,11 +1957,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "props": [],
   "missing": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "resistance": "Standing T-bar row (without chest support)",
   "support": null
@@ -1985,11 +1985,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "props": [],
   "missing": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "resistance": "Standing T-bar row (without chest support)",
   "support": null
@@ -2013,11 +2013,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Bent-over plate-loaded row",
   "support": null
@@ -2028,11 +2028,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Bent-over plate-loaded row",
   "support": null
@@ -2043,11 +2043,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "props": [],
   "missing": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "resistance": "Standing T-bar row (without chest support)",
   "support": null
@@ -2058,11 +2058,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "props": [],
   "missing": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "resistance": "Standing T-bar row (without chest support)",
   "support": null
@@ -2087,11 +2087,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "props": [],
   "missing": [
-   "t-bar-row"
+   "standing-t-bar-row"
   ],
   "resistance": "Standing T-bar row (without chest support)",
   "support": null
@@ -3484,7 +3484,7 @@
   "category": "freeWeights",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "seal-row-bench"
   ],
   "props": [
    "prop-specialty-bar",
@@ -3492,7 +3492,7 @@
   ],
   "missing": [
    "prop-specialty-bar",
-   "row-machine"
+   "seal-row-bench"
   ],
   "resistance": "Cambered bench press bar and weight plates",
   "support": "Seal row bench"
@@ -3650,14 +3650,12 @@
   "id": "1a15c6f170d880e58105e80545e3f035",
   "name": "Chest-Supported Neutral Grip T-Bar Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "t-bar-row"
   ],
   "props": [],
-  "missing": [
-   "t-bar-row"
-  ],
+  "missing": [],
   "resistance": "Chest-supported T-bar row",
   "support": null
  },
@@ -3665,14 +3663,12 @@
   "id": "1a15c6f170d880a2ac20d8a1281d1d37",
   "name": "Chest-Supported Overhand Grip T-Bar Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "t-bar-row"
   ],
   "props": [],
-  "missing": [
-   "t-bar-row"
-  ],
+  "missing": [],
   "resistance": "Chest-supported T-bar row",
   "support": null
  },
@@ -3680,14 +3676,12 @@
   "id": "1a15c6f170d8803bb4dbc83c2279dbcf",
   "name": "Chest-Supported Semi-Neutral Grip T-Bar Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "t-bar-row"
   ],
   "props": [],
-  "missing": [
-   "t-bar-row"
-  ],
+  "missing": [],
   "resistance": "Chest-supported T-bar row",
   "support": null
  },
@@ -3695,14 +3689,12 @@
   "id": "1d05c6f170d880048a3bffc3b3c53e52",
   "name": "Chest-Supported Underhand Grip T-Bar Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "t-bar-row"
   ],
   "props": [],
-  "missing": [
-   "t-bar-row"
-  ],
+  "missing": [],
   "resistance": "Chest-supported T-bar row",
   "support": null
  },
@@ -3712,11 +3704,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Chest-supported pin-loaded row",
   "support": null
@@ -3725,14 +3717,12 @@
   "id": "2ad5c6f170d880f5acc9e563df86b423",
   "name": "Chest-Supported Wide Grip T-Bar Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "t-bar-row"
   ],
   "props": [],
-  "missing": [
-   "t-bar-row"
-  ],
+  "missing": [],
   "resistance": "Chest-supported T-bar row",
   "support": null
  },
@@ -4376,11 +4366,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Pin-loaded row (no chest support)",
   "support": null
@@ -8401,11 +8391,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded low row",
   "support": null
@@ -8674,11 +8664,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded D.Y. row",
   "support": null
@@ -9636,11 +9626,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Pin-loaded incline row",
   "support": null
@@ -9666,11 +9656,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Chest-supported pin-loaded row",
   "support": null
@@ -9709,14 +9699,12 @@
   "id": "1a15c6f170d8809eabb9d8ff10141916",
   "name": "Neutral Grip Plate-Loaded Machine Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "row-machine"
   ],
   "props": [],
-  "missing": [
-   "row-machine"
-  ],
+  "missing": [],
   "resistance": "Chest-supported plate-loaded row",
   "support": null
  },
@@ -10134,11 +10122,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Pin-loaded incline row",
   "support": null
@@ -10164,11 +10152,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Chest-supported pin-loaded row",
   "support": null
@@ -10192,14 +10180,12 @@
   "id": "1a15c6f170d8808386aac1a5806962b0",
   "name": "Overhand Grip Plate-Loaded Machine Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "row-machine"
   ],
   "props": [],
-  "missing": [
-   "row-machine"
-  ],
+  "missing": [],
   "resistance": "Chest-supported plate-loaded row",
   "support": null
  },
@@ -10968,11 +10954,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Pin-loaded high row",
   "support": null
@@ -11178,11 +11164,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Chest-supported pin-loaded row",
   "support": null
@@ -11447,11 +11433,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded high row",
   "support": null
@@ -11743,14 +11729,12 @@
   "id": "2925c6f170d880aeaa8bd29ff96d84d1",
   "name": "Plate-Loaded Row Machine Kelso Shrug",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "row-machine"
   ],
   "props": [],
-  "missing": [
-   "row-machine"
-  ],
+  "missing": [],
   "resistance": "Chest-supported plate-loaded row",
   "support": null
  },
@@ -12312,13 +12296,11 @@
   "id": "2ed5c6f170d88006b245eb0b2d2f328d",
   "name": "Rowing",
   "category": "cardio",
-  "tier": 2,
-  "machines": [
-   "row-machine"
-  ],
+  "tier": 3,
+  "machines": [],
   "props": [],
   "missing": [
-   "row-machine"
+   "cardio"
   ],
   "resistance": "Rowing machine",
   "support": null
@@ -14684,11 +14666,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded low row",
   "support": null
@@ -14699,11 +14681,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded D.Y. row",
   "support": null
@@ -14860,11 +14842,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded high row",
   "support": null
@@ -14987,11 +14969,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded low row",
   "support": null
@@ -17488,14 +17470,12 @@
   "id": "2915c6f170d880ccb3f2c234859d384a",
   "name": "T-Bar Kelso Shrug",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "t-bar-row"
   ],
   "props": [],
-  "missing": [
-   "t-bar-row"
-  ],
+  "missing": [],
   "resistance": "Chest-supported T-bar row",
   "support": null
  },
@@ -18124,11 +18104,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "lever-row"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "lever-row"
   ],
   "resistance": "Plate-loaded low row",
   "support": null
@@ -18920,11 +18900,11 @@
   "category": "machines",
   "tier": 2,
   "machines": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "props": [],
   "missing": [
-   "row-machine"
+   "pin-row-machine"
   ],
   "resistance": "Chest-supported pin-loaded row",
   "support": null
@@ -18948,14 +18928,12 @@
   "id": "2ae5c6f170d880d3959cd70b4a714957",
   "name": "Wide Grip Plate-Loaded Machine Row",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "row-machine"
   ],
   "props": [],
-  "missing": [
-   "row-machine"
-  ],
+  "missing": [],
   "resistance": "Chest-supported plate-loaded row",
   "support": null
  },

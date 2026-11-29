@@ -11,13 +11,13 @@ The catalog's 1,345 exercises name 350 distinct equipment labels: 236 resistance
 | | Count |
 |---|---|
 | Raw equipment labels | **350** (236 resistance + 114 support) |
-| Canonical ids they collapse to | **68** |
-| Built (GLB + factory, or drawn by the engine) | **33**: 21 machines, 11 prop families (bars, plates, dumbbell, kettlebell, cable attachments, balls, ab wheel), band tethers |
-| Tier 1: every piece built | **1,012 exercises (75.2%)** |
-| Tier 2: needs one canonical not yet modelled | 325 (24.2%) |
-| Tier 3: out of scope (cardio, pool, partner) | 8 (0.6%) |
+| Canonical ids they collapse to | **72** |
+| Built (GLB + factory, or drawn by the engine) | **35**: 23 machines, 11 prop families (bars, plates, dumbbell, kettlebell, cable attachments, balls, ab wheel), band tethers |
+| Tier 1: every piece built | **1,022 exercises (76.0%)** |
+| Tier 2: needs one canonical not yet modelled | 314 (23.3%) |
+| Tier 3: out of scope (cardio, pool, partner) | 9 (0.7%) |
 
-Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 242/274 (88.3%), machines 230/500 (46.0%). Two Tier-1 exercises are substitutes: a couch, chair, or bed drawn as the bench, and a staircase drawn as the step.
+Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91.6%), machines 240/500 (48.0%). Two Tier-1 exercises are substitutes: a couch, chair, or bed drawn as the bench, and a staircase drawn as the step.
 
 ### The largest collapses
 
@@ -36,7 +36,7 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 242/274 (88
 
 ### What would raise coverage next (Tier 2, exercises unblocked)
 
-`arm-machine` 31 (selectorized curl, triceps, lateral raise, pullover), `row-machine` 25 (chest-supported and plate-loaded rows, seal row), `press-machine` 21 (shoulder, incline, decline, seated dip), `prop-small-tools` 11, `hack-squat` 18, `calf-raise-machine` 18, `multi-hip` 18, `hip-abductor-adductor` 16, `pec-deck` 15, `assisted-dip-chin` 14, `prop-specialty-bar` 13 (cambered, swiss, log, farmer's handles), `seated-leg-press` 13. The first three alone would put Tier 1 near 81%.
+`arm-machine` 31 (selectorized curl, triceps, lateral raise, pullover), `press-machine` 21 (shoulder, incline, decline, seated dip), `prop-small-tools` 11, `hack-squat` 18, `calf-raise-machine` 18, `multi-hip` 18, `hip-abductor-adductor` 16, `pec-deck` 15, `assisted-dip-chin` 14, `prop-specialty-bar` 13 (cambered, swiss, log, farmer's handles), `seated-leg-press` 13, `lever-row` 10 (plate-loaded low, high, D.Y. and bent-over rows), `pin-row-machine` 9 (selectorized rows). The first three alone would put Tier 1 near 81%.
 
 ## Built library
 
@@ -65,10 +65,12 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 242/274 (88
 | `plyo-box` | 0.76 × 0.51 × 0.61 | 996 | — (rests on any face: 0.51, 0.61, 0.76 m) |
 | `aerobic-step` | 0.92 × 0.15 × 0.38 | 888 | — |
 | `slant-board` | 0.46 × 0.23 × 0.50 | 656 | — |
+| `t-bar-row` | 1.20 × 0.92 × 2.77 | 5,148 | `lever` (0–30° off its stop, about the front upright's pivot) |
+| `row-machine` | 1.48 × 1.31 × 1.41 | 5,728 | `lever_L/R` (−10–50°, each about its own low front pivot), `seat` (height) |
 
 Props: `prop-barbell` (20 kg Olympic), `prop-plate-25/20/15/10/5/2_5/1_25` (the same sizes as `platesFor`), `prop-ez-bar`, `prop-trap-bar`, `prop-safety-squat-bar`, `prop-axle-bar`, `prop-dumbbell` (hex, 22.5 kg), `prop-kettlebell` (16 kg), `prop-d-handle`, `prop-lat-bar`, `prop-v-bar`, `prop-rope`, `prop-medicine-ball`, `prop-stability-ball`, `prop-ab-wheel`. Bands have no GLB: the engine draws them as `band` tethers.
 
-All 42 GLBs together are 4.4 MB, none over 14k triangles.
+All 44 GLBs together are 4.7 MB, none over 14k triangles.
 
 ## Design
 
@@ -90,6 +92,8 @@ All 42 GLBs together are 4.4 MB, none over 14k triangles.
 ## Limits
 
 - The dumbbell and kettlebell mesh is one size (22.5 kg and 16 kg); colliders follow the load.
+- `t-bar-row` and `row-machine` carry plate horns but no plates, like the leg press. Specs read their plate load as a share of the logged weight along a fixed line: the hands meet a lever's pull within 15–25° of it over the arcs these machines swing through, and the engine has no lever load yet.
+- `row-machine` is the chest-supported seated row. Standing, high, low and D.Y. rows and the seal row bench share its cluster in the catalog but not its shape.
 - The chest press uses overhead pendulum arms, which gives a flat horizontal press path. Converging plate-loaded presses that pivot low behind the seat are a separate Tier-2 `press-machine`.
 - The aerobic step is fixed at 0.15 m. The plyo box changes height by resting on another face, not by scaling.
 - Static cable runs inside the columns are fixed geometry; the working cable from pulley exit to attachment is the exercise's tether.

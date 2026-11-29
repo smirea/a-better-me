@@ -410,10 +410,12 @@ def seated_cable_row():
     )
     seat_top = 0.44
     m.params["seatTopY"] = seat_top
-    m.pad((0, seat_top - 0.035, -0.50), (0.32, 0.07, 0.80), part="seat_pad")
-    m.box((0, seat_top - 0.076, -0.50), (0.26, 0.012, 0.74), "mat_frame", bevel=0.002)
+    # A short pad under the hips, as on the catalog's machine: a bench running on to the footplates sits under the
+    # calves of a lifter whose knees are only mildly bent.
+    m.pad((0, seat_top - 0.035, -0.64), (0.32, 0.07, 0.52), part="seat_pad")
+    m.box((0, seat_top - 0.076, -0.64), (0.26, 0.012, 0.46), "mat_frame", bevel=0.002)
     m.surface("seat", (0, seat_top, -0.80), (0, 1, 0), (0, 0, 1))
-    for z in (-0.80, -0.22):
+    for z in (-0.80, -0.48):
         m.beam((0, 0.07, z), (0, seat_top - 0.08, z), 0.07, 0.07, up=(0, 0, 1))
     A.floor_beam_z(m, 0, -0.95, 0.85, w=0.10)
     m.beam((-0.28, 0.042, -0.90), (0.28, 0.042, -0.90), 0.07, 0.06)
@@ -1159,6 +1161,166 @@ def slant_board():
     return m
 
 
+# ---------------------------------------------------------------------------
+# Plate-loaded rows: chest-supported T-bar row and the iso-lateral row machine
+# ---------------------------------------------------------------------------
+
+
+def t_bar_row():
+    m = Machine(
+        "t-bar-row",
+        "Chest-Supported T-Bar Row",
+        facing="Lifter stands on the rear footplate facing +Z, inclined forward with the chest on the pad; the lever pivots at the front upright.",
+        notes="`lever` turns about world X at its pivot; positive X rotation lifts the handles. Bind rests the lever on its stop with the arms hanging straight.",
+    )
+    # Body line from the feet to the shoulders rises about 35°, the chest pad square to it; the pivot sits level with
+    # the handles at the top of the row, so they rise up and a little back.
+    a = math.radians(35)
+    along = Vector((0, math.sin(a), math.cos(a)))
+    nrm = Vector((0, math.cos(a), -math.sin(a)))
+    pad_top = Vector((0, 0.93, 0.48))
+    pad_len = 0.42
+    pad_c = pad_top - along * (pad_len / 2) - nrm * 0.035
+    m.pad(pad_c, (0.28, 0.07, pad_len), rot=frame_quat(along, nrm), radius=0.026, part="chest_pad")
+    m.box(pad_c - nrm * 0.042, (0.22, 0.012, pad_len - 0.05), "mat_frame", rot=frame_quat(along, nrm), bevel=0.002)
+    m.surface("chest", pad_top - along * pad_len, nrm, along)
+    under = pad_c - nrm * 0.06
+    m.beam((0, 0.07, 0.12), under, 0.07, 0.07, up=(0, 0, 1), part="pad_post")
+    # Footplate: a low wedge under the feet, heels high and toes down 35°, where the line of a body leaning on the pad
+    # meets the floor; flat footplates would ask the ankles to bend past their range.
+    fa = math.radians(35)
+    f_up = Vector((0, -math.sin(fa), math.cos(fa)))
+    f_n = Vector((0, math.cos(fa), math.sin(fa)))
+    f0 = Vector((0, 0.24, -0.80))
+    q = frame_quat(f_up, f_n)
+    f_c = f0 + f_up * 0.16
+    m.box(f_c - f_n * 0.015, (0.50, 0.03, 0.34), "mat_frame", rot=q, bevel=0.006, part="footplate")
+    m.box(f_c - f_n * 0.0005, (0.46, 0.003, 0.30), "mat_tread", rot=q, bevel=0.001)
+    m.footplate("feet", f0, f_n, f_up, 0.46, 0.0, 0.32)
+    m.beam((0, 0.07, -0.80), f_c - f_n * 0.04 - f_up * 0.08, 0.06, 0.06, up=(1, 0, 0))
+    # Base and the front upright carrying the pivot.
+    A.floor_beam_z(m, 0, -0.98, 1.70, w=0.09)
+    for z in (-0.98, 1.62):
+        m.beam((-0.30, 0.042, z), (0.30, 0.042, z), 0.07, 0.06)
+        for x in (0.30, -0.30):
+            A.floor_foot(m, x, z, 0.07, 0.08)
+    pivot = Vector((0, 0.72, 1.56))
+    for s in (1, -1):
+        m.beam((s * 0.09, 0.07, 1.62), (s * 0.09, pivot.y + 0.06, pivot.z), 0.06, 0.06, up=(0, 0, 1), part=f"upright_{'L' if s > 0 else 'R'}")
+    m.tube((-0.13, pivot.y, pivot.z), (0.13, pivot.y, pivot.z), 0.018, "mat_chrome", None, 16)
+    # Lever stop under the handle end, low enough for straight arms with the shoulder blades let apart.
+    hand = Vector((0, 0.24, 0.45))
+    stop = Vector((0, 0.07, 0.62))
+    m.beam((0, 0.07, stop.z), stop, 0.06, 0.06, up=(0, 0, 1))
+    m.disc(stop + Vector((0, 0.012, 0)), (0, 1, 0), 0.035, 0.024, "mat_rubber", None, 20)
+    # Lever: a beam from the pivot back to a cross yoke carrying the handles and the plate horns.
+    m.node("lever", pivot)
+    m.disc(pivot, (1, 0, 0), 0.05, 0.05, "mat_frame", "lever", 28, chamfer=0.004)
+    yoke = hand + Vector((0, 0.05, 0.08))
+    m.beam(pivot, yoke, 0.06, 0.05, node="lever", up=(1, 0, 0), part="lever")
+    m.beam(yoke + Vector((0, 0, -0.02)), stop + Vector((0, 0.10, 0)), 0.04, 0.04, node="lever", up=(1, 0, 0))
+    m.beam((-0.40, yoke.y, yoke.z), (0.40, yoke.y, yoke.z), 0.05, 0.05, node="lever", up=(0, 0, 1), part="yoke")
+    lever_dir = (hand - pivot).normalized()
+    for sx, tag in ((1, "L"), (-1, "R")):
+        # Overhand: horizontal grips out at the yoke's ends, mildly outside the shoulders.
+        g0 = Vector((sx * 0.20, hand.y, hand.z))
+        g1 = Vector((sx * 0.34, hand.y, hand.z))
+        m.beam((sx * 0.38, yoke.y, yoke.z), (sx * 0.38, hand.y, hand.z), 0.03, 0.03, node="lever", up=(0, 0, 1))
+        m.beam((sx * 0.365, hand.y, hand.z), (sx * 0.395, hand.y, hand.z), 0.03, 0.03, node="lever", up=(0, 0, 1))
+        m.tube(g0 - Vector((sx * 0.01, 0, 0)), g1 + Vector((sx * 0.03, 0, 0)), 0.011, "mat_chrome", "lever", 12)
+        m.tube(g0, g1, 0.016, "mat_grip", "lever", 18, chamfer=0.003)
+        m.disc(g1 + Vector((sx * 0.012, 0, 0)), (1, 0, 0), 0.022, 0.012, "mat_rubber", "lever", 18)
+        m.handle(f"overhand_{tag}", (g0 + g1) / 2, (1, 0, 0), (0, 0, -1), 0.016, 0.14, "bar", node="lever")
+        # Neutral: grips along the lever under the yoke, palms facing in.
+        n_c = Vector((sx * 0.11, hand.y - 0.01, hand.z + 0.02))
+        m.beam((sx * 0.11, yoke.y, yoke.z), n_c + lever_dir * 0.07 + Vector((0, 0.03, 0)), 0.025, 0.025, node="lever", up=(1, 0, 0))
+        m.tube(n_c - lever_dir * 0.07, n_c + lever_dir * 0.07, 0.016, "mat_grip", "lever", 18, chamfer=0.003)
+        m.handle(f"neutral_{tag}", n_c, lever_dir, (-sx, 0, 0), 0.016, 0.14, "neutral", node="lever")
+        # Plate horns past the yoke's ends, forward of the hands.
+        horn = Vector((sx * 0.36, yoke.y + 0.04, yoke.z + 0.22))
+        m.beam((sx * 0.20, yoke.y, yoke.z), horn - Vector((sx * 0.04, 0.0, 0)), 0.04, 0.04, node="lever", up=(0, 1, 0))
+        m.disc(horn, (1, 0, 0), 0.045, 0.02, "mat_frame", "lever", 24, chamfer=0.003)
+        m.tube(horn, horn + Vector((sx * 0.24, 0, 0)), 0.025, "mat_chrome", "lever", 22, chamfer=0.003)
+        m.point(f"horn_{tag}", horn + Vector((sx * 0.06, 0, 0)), node="lever")
+    m.pivot("lever", pivot, (1, 0, 0), 0, 30, node="lever")
+    m.params["pivot"] = list(pivot)
+    return m
+
+
+def row_machine():
+    m = Machine(
+        "row-machine",
+        "Chest-Supported Plate-Loaded Row",
+        facing="Lifter sits facing +Z with the chest on the upright pad; each lever pivots low in front and swings its handles back and a little down.",
+        notes="`lever_L/R` turn about world X at their pivots; negative X rotation draws the handles back toward the lifter. Bind holds the levers upright, handles at full reach. `seat` slides in Y.",
+    )
+    seat_top = 0.48
+    m.params["seatTopY"] = seat_top
+    m.node("seat", (0, seat_top, -0.30))
+    m.pad((0, seat_top - 0.035, -0.30), (0.36, 0.07, 0.34), node="seat", part="seat_pad")
+    m.box((0, seat_top - 0.076, -0.30), (0.30, 0.012, 0.30), "mat_frame", node="seat", bevel=0.002)
+    m.beam((0, seat_top - 0.08, -0.30), (0, 0.30, -0.30), 0.06, 0.06, node="seat", up=(0, 0, 1))
+    m.surface("seat", (0, seat_top, -0.47), (0, 1, 0), (0, 0, 1), node="seat")
+    m.rail("seat", (0, seat_top, -0.30), (0, 1, 0), -0.08, 0.10, node="seat")
+    m.box((0, 0.21, -0.30), (0.08, 0.26, 0.08), "mat_frame", bevel=0.006, part="seat_sleeve")
+    A.pop_pin(m, (0, 0.30, -0.255), (0, 0, 1))
+    # Chest pad, leaning 8° toward the lifter at the top.
+    ca = math.radians(8)
+    c_up = Vector((0, math.cos(ca), -math.sin(ca)))
+    c_n = Vector((0, -math.sin(ca), -math.cos(ca)))
+    c_low = Vector((0, 0.80, -0.10))
+    c_len = 0.34
+    c_c = c_low + c_up * (c_len / 2) - c_n * 0.035
+    # Narrow, so the arms pass either side of it as the elbows come back tucked.
+    m.pad(c_c, (0.22, 0.07, c_len), rot=frame_quat(c_up, c_n), radius=0.026, part="chest_pad")
+    m.box(c_c - c_n * 0.042, (0.16, 0.012, c_len - 0.05), "mat_frame", rot=frame_quat(c_up, c_n), bevel=0.002)
+    m.surface("chest", c_low, c_n, c_up)
+    m.beam((0, 0.07, 0.02), c_c - c_n * 0.06 - c_up * 0.10, 0.07, 0.07, up=(0, 0, 1), part="pad_post")
+    # Base.
+    A.floor_beam_z(m, 0, -0.62, 0.70, w=0.09)
+    for z in (-0.62, 0.62):
+        m.beam((-0.46, 0.042, z), (0.46, 0.042, z), 0.07, 0.06)
+        for x in (0.46, -0.46):
+            A.floor_foot(m, x, z, 0.07, 0.08)
+    for sx in (1, -1):
+        A.floor_beam_z(m, sx * 0.46, -0.62, 0.62, w=0.07, feet=False)
+    # Levers: each pivots on a bearing ahead of the knees, under the handles at full reach, so the handles arc back and
+    # down to the lower chest as they are drawn in.
+    py, pz, px = 0.45, 0.36, 0.40
+    for sx, tag in ((1, "L"), (-1, "R")):
+        n = f"lever_{tag}"
+        pivot = Vector((sx * px, py, pz))
+        m.beam((sx * 0.46, 0.07, pz), (sx * 0.46, py + 0.05, pz), 0.07, 0.07, up=(0, 0, 1))
+        m.tube((sx * 0.43, py, pz), (sx * 0.50, py, pz), 0.02, "mat_chrome", None, 16)
+        m.node(n, pivot)
+        m.disc(pivot, (1, 0, 0), 0.055, 0.05, "mat_frame", n, 28, chamfer=0.004)
+        top = Vector((sx * 0.32, 1.19, pz))
+        m.beam(pivot, top, 0.06, 0.05, node=n, up=(0, 0, 1), part=f"lever_{tag}")
+        # Neutral grip: a vertical handle hung from the lever top on the inside, open below so the forearm leaves the
+        # fist without meeting the frame.
+        g = Vector((sx * 0.22, 1.10, pz + 0.02))
+        m.beam(top + Vector((0, -0.02, 0)), Vector((sx * 0.22, 1.23, pz + 0.02)), 0.03, 0.03, node=n, up=(0, 0, 1))
+        m.tube(g + Vector((0, -0.11, 0)), g + Vector((0, 0.12, 0)), 0.016, "mat_grip", n, 18, chamfer=0.003)
+        m.disc(g + Vector((0, -0.115, 0)), (0, 1, 0), 0.022, 0.012, "mat_rubber", n, 18)
+        m.handle(f"neutral_{tag}", g, (0, 1, 0), (-sx, 0, 0), 0.016, 0.20, "neutral", node=n)
+        # Overhand grip: a horizontal bar above it.
+        o0 = Vector((sx * 0.14, 1.29, pz + 0.02))
+        o1 = Vector((sx * 0.28, 1.29, pz + 0.02))
+        m.beam(Vector((sx * 0.30, 1.19, pz)), Vector((sx * 0.30, 1.29, pz + 0.02)), 0.03, 0.03, node=n, up=(0, 0, 1))
+        m.tube(o0, o1, 0.016, "mat_grip", n, 18, chamfer=0.003)
+        m.disc(o0 - Vector((sx * 0.01, 0, 0)), (1, 0, 0), 0.022, 0.012, "mat_rubber", n, 18)
+        m.handle(f"overhand_{tag}", (o0 + o1) / 2, (1, 0, 0), (0, -1, 0), 0.016, 0.14, "bar", node=n)
+        # Plate horn on a forward arm from the pivot: drawing the handles back lifts it.
+        horn = Vector((sx * 0.52, py, pz + 0.32))
+        m.beam(pivot + Vector((sx * 0.03, 0, 0)), horn - Vector((sx * 0.04, 0, 0)), 0.05, 0.05, node=n, up=(0, 1, 0))
+        m.disc(horn, (1, 0, 0), 0.045, 0.02, "mat_frame", n, 24, chamfer=0.003)
+        m.tube(horn, horn + Vector((sx * 0.22, 0, 0)), 0.025, "mat_chrome", n, 22, chamfer=0.003)
+        m.point(f"horn_{tag}", horn + Vector((sx * 0.06, 0, 0)), node=n)
+        m.pivot(n, pivot, (1, 0, 0), -50, 10, node=n)
+    m.params.update({"leverPivot": [px, py, pz]})
+    return m
+
+
 MACHINES = [
     adjustable_bench,
     power_rack,
@@ -1181,4 +1343,6 @@ MACHINES = [
     decline_bench,
     ghd,
     slant_board,
+    t_bar_row,
+    row_machine,
 ]

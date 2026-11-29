@@ -96,9 +96,11 @@ async function main() {
       console.log(
         `${ok ? "PASS" : "FAIL"}  ${slug.padEnd(46)} err=${errors.length} warn=${issues.length - errors.length} glb=${glbIssues.length} checks=${checks.length - failedChecks.length}/${checks.length}`,
       );
-      for (const e of errors) console.log(`        ERR [${e.code}] ${e.title}: ${e.detail}`);
+      const at = (i: (typeof issues)[number]) =>
+        explainAll ? ` (frames ${i.frames.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(", ")})` : "";
+      for (const e of errors) console.log(`        ERR [${e.code}] ${e.title}: ${e.detail}${at(e)}`);
       for (const w of issues.filter((i) => i.severity === "warning"))
-        console.log(`        WRN [${w.code}] ${w.title}: ${w.detail}`);
+        console.log(`        WRN [${w.code}] ${w.title}: ${w.detail}${at(w)}`);
       for (const c of failedChecks) console.log(`        CHK FAIL ${c.label}: ${c.measured}`);
       if (explainAll) {
         for (const c of checks.filter((c) => c.pass)) console.log(`        CHK ok   ${c.label}: ${c.measured}`);

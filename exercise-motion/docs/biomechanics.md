@@ -40,7 +40,7 @@ Dynamometer norms come from untrained people, so the lower body is scaled up to 
 
 A group whose studies measured one head with a different job from the rest (adductor longus, the long head of the triceps) is shown and not scored.
 
-Across the eleven measured exercises the model puts 96 of 105 pairs of muscles from different tiers in the measured order.
+Across the sixteen measured exercises the model puts 128 of 139 pairs of muscles from different tiers in the measured order.
 
 | Exercise | Order agrees | Where the model differs from the studies |
 |---|---|---|
@@ -55,6 +55,9 @@ Across the eleven measured exercises the model puts 96 of 105 pairs of muscles f
 | 45° incline dumbbell press, 20 kg a hand | 2 of 3 | Chest reads 46% beside front delts at 46%, where a barbell study at 45° has the front delts ahead. Side delts read 33%; no study measured them. |
 | Low incline dumbbell press, 22.5 kg a hand | 2 of 2 | Serratus reads 44%; no study measured it. |
 | Seated dumbbell overhead press, 16 kg a hand | 2 of 3 | Side delts read 67% against front delts at 25%, where a seated barbell press measured 28% and 33%. Flaring the elbows less, inside the 60° to 75° the instructions give, did not move it: the shoulder's swing is still read on axes fixed to the chest. |
+| Overhand grip lat pulldown, 55 kg | 2 of 2 | Triceps reach 42% at the bottom, which the catalog doesn't list and no study of this grip measured: the same forearm tilt as the wide grip's, below. |
+| Underhand grip lat pulldown, 55 kg | 2 of 2 | Biceps peak at 83% near the bottom, against 20% in the one study that measured them, held at mid-pull. |
+| Neutral grip cable row, 50 kg | 2 of 2 | Lats peak at 99% and the upper back reads 27%, where the one study has the two level at 30 to 37%: the lats lose leverage as the elbows pass behind the torso, and the model leaves the shoulder blades' retractors with little to do. |
 
 Lowering reads at 0.6 to 0.75 of lifting for the prime movers, against 0.4 to 0.87 measured. A muscle the model holds still (the spine's) reads the same both ways, where the erectors measure 0.55 to 0.66 in a Romanian deadlift.
 

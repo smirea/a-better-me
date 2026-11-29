@@ -3,22 +3,28 @@ import type { ExerciseSpec } from "../exercise";
 import { spec as ex0 } from "./45-deg-incline-dumbbell-press";
 import { spec as ex1 } from "./45-deg-leg-press";
 import { spec as ex2 } from "./barbell-back-squat";
-import { spec as ex3 } from "./dumbbell-romanian-deadlift";
-import { spec as ex4 } from "./incline-dumbbell-biceps-curl";
-import { spec as ex5 } from "./low-incline-dumbbell-press";
-import { spec as ex6 } from "./neutral-grip-dumbbell-bench-press";
-import { spec as ex7 } from "./push-up";
-import { spec as ex8 } from "./seated-dumbbell-overhead-press";
-import { spec as ex9 } from "./smith-machine-back-squat";
-import { spec as ex10 } from "./smith-machine-bench-press";
-import { spec as ex11 } from "./smith-machine-good-morning";
-import { spec as ex12 } from "./smith-machine-overhead-press";
-import { spec as ex13 } from "./smith-machine-romanian-deadlift";
-import { spec as ex14 } from "./smith-machine-shrug";
-import { spec as ex15 } from "./standing-dumbbell-biceps-curl";
-import { spec as ex16 } from "./standing-dumbbell-hammer-curl";
-import { spec as ex17 } from "./standing-dumbbell-lateral-raise";
-import { spec as ex18 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex3 } from "./chest-supported-dumbbell-row-elbows-out";
+import { spec as ex4 } from "./chest-supported-overhand-grip-t-bar-row";
+import { spec as ex5 } from "./dumbbell-romanian-deadlift";
+import { spec as ex6 } from "./incline-dumbbell-biceps-curl";
+import { spec as ex7 } from "./low-incline-dumbbell-press";
+import { spec as ex8 } from "./neutral-grip-cable-row";
+import { spec as ex9 } from "./neutral-grip-dumbbell-bench-press";
+import { spec as ex10 } from "./neutral-grip-plate-loaded-machine-row";
+import { spec as ex11 } from "./overhand-grip-cable-lat-pulldown";
+import { spec as ex12 } from "./push-up";
+import { spec as ex13 } from "./seated-dumbbell-overhead-press";
+import { spec as ex14 } from "./smith-machine-back-squat";
+import { spec as ex15 } from "./smith-machine-bench-press";
+import { spec as ex16 } from "./smith-machine-good-morning";
+import { spec as ex17 } from "./smith-machine-overhead-press";
+import { spec as ex18 } from "./smith-machine-romanian-deadlift";
+import { spec as ex19 } from "./smith-machine-shrug";
+import { spec as ex20 } from "./standing-dumbbell-biceps-curl";
+import { spec as ex21 } from "./standing-dumbbell-hammer-curl";
+import { spec as ex22 } from "./standing-dumbbell-lateral-raise";
+import { spec as ex23 } from "./underhand-grip-cable-lat-pulldown";
+import { spec as ex24 } from "./wide-grip-cable-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -40,4 +46,10 @@ export const EXERCISES: ExerciseSpec[] = [
   ex16,
   ex17,
   ex18,
+  ex19,
+  ex20,
+  ex21,
+  ex22,
+  ex23,
+  ex24,
 ];
