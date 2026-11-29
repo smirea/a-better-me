@@ -10,6 +10,8 @@ export const spec = dumbbellPress({
   flare: [60, 75],
   seatAlong: 0.12,
   heelZ: 0.53,
+  // Nearly front on: both elbows' flare and the dumbbells over the shoulders.
+  camera: { view: "Angle", azimuthDeg: -35, elevationDeg: 10, zoom: 1.25 },
   cues: {
     lower: "Reverse the movement by lowering the dumbbells in a controlled manner as your elbows progressively bend while simultaneously moving outward and downward until you have returned to the starting position with the dumbbells by the sides of your shoulders.",
     feet: "After doing so, your feet should be flat on the ground, approximately shoulder width apart from each other, in a stable position stacked under your bent knees.",

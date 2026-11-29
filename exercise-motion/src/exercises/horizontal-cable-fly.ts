@@ -368,7 +368,8 @@ export const spec = composeExercise({
       // which is the slower half (ACSM 2009). It was the other way round.
       tempo: { lower: 1.8, bottom: 0.3, raise: 2.2, top: 0.35 },
       checks,
-      cameraHint: { view: "Angle" },
+      // Raised over the front: the arms' sweep in the horizontal plane reads from above.
+      cameraHint: { view: "Angle", azimuthDeg: -28, elevationDeg: 30, zoom: 1.3 },
     };
   },
 });

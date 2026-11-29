@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { anchorPoint, SIDES, worldPoint, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
-import type { ExerciseSpec, FormCheck } from "../exercise";
+import type { CameraHint, ExerciseSpec, FormCheck } from "../exercise";
 import { carryProp, graspProp } from "../grasp";
 import { deg } from "../math";
 import { adjustableBenchMachine, dumbbellProp, propHandles } from "../machines";
@@ -43,6 +43,8 @@ export interface DumbbellPress {
     bottom: string;
     lower: string;
   };
+  /** The camera the rep opens on in the app. */
+  camera: CameraHint;
 }
 
 const torsoUp = new Vector3();
@@ -370,7 +372,7 @@ export function dumbbellPress(c: DumbbellPress): ExerciseSpec {
         support: { kind: flat ? "lying" : "seated", passive: ["hip", "knee", "ankle", "lumbar", "thoracic", "neck"] },
         required: benchContacts(seat),
         checks,
-        cameraHint: { view: "Angle" },
+        cameraHint: c.camera,
       };
     },
   });

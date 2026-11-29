@@ -235,7 +235,8 @@ export const spec = composeExercise({
         ),
       ],
       checks: checks(body),
-      cameraHint: { view: "Side" },
+      // From past the feet and above: side on, the rails and plates hid the arms and the bar's touch.
+      cameraHint: { view: "Angle", azimuthDeg: -22, elevationDeg: 45, zoom: 1.2 },
     };
   },
 });

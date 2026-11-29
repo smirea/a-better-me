@@ -107,3 +107,17 @@ None that change a rep. Two points where research is more specific than the cata
 
 - Low incline: the catalog allows up to 30°; research puts the upper chest's peak at 30°. The rep uses 20°.
 - Bench grip: the catalog says "moderately outside shoulder width"; research makes that 1.5 biacromial widths, which the rep now uses.
+
+## Opening cameras
+
+The camera each rep opens on in the app (azimuth from straight in front, positive toward the lifter's left; elevation; zoom), checked with `render-3d --app` at the start, middle and peak.
+
+- **Barbell bench press:** -22°, 45°, 1.15. From past the feet and above, so both arms, the bar and the chest show between the uprights. Side on, the plates and uprights hid the arms.
+- **Smith machine bench press:** -22°, 45°, 1.2. Same reason: side on, the rails and carriage hid the touch on the chest.
+- **45° incline dumbbell press:** -42°, 18°, 1.3. Three-quarter, raised enough to see past the near dumbbell to the chest.
+- **Low incline dumbbell press:** -42°, 22°, 1.3. As the 45° press, a little higher for the lower chest.
+- **Neutral grip dumbbell bench press:** -30°, 40°, 1.25. From past the feet and above, where the tucked elbows and the facing palms read.
+- **Seated dumbbell overhead press:** -35°, 10°, 1.25. Nearly front on: both elbows' flare and the dumbbells over the shoulders.
+- **Smith machine overhead press:** -30°, 12°, 1.2. Three-quarter front, so the arms and bar are clear of the rails. Side on, the rails stood in front of them.
+- **Push-up:** -60°, 22°, 1.1. Three-quarter, a little above: the straight body line, the depth, and the elbows' flare, which the side view hid.
+- **Horizontal cable fly:** -28°, 30°, 1.3. Raised over the front, so the arms' sweep in the horizontal plane reads from above.

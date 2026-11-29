@@ -10,6 +10,8 @@ export const spec = dumbbellPress({
   flare: [45, 75],
   seatAlong: 0.13,
   heelZ: 0.53,
+  // Three-quarter, raised enough to see over the near dumbbell to the chest.
+  camera: { view: "Angle", azimuthDeg: -42, elevationDeg: 18, zoom: 1.3 },
   cues: {
     lower: "There is no need to lower the dumbbells extremely slowly, but you should actively control the entire descent.",
     feet: "Once you are inclined, your feet should be flat on the ground, approximately shoulder width apart from each other, in a stable position stacked under your bent knees.",

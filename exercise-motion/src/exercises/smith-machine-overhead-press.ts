@@ -250,7 +250,8 @@ export const spec = composeExercise({
         ),
       ],
       checks: checks(body),
-      cameraHint: { view: "Side" },
+      // Three-quarter from the front: side on, the rails and carriage stood in front of the arms and the bar.
+      cameraHint: { view: "Angle", azimuthDeg: -30, elevationDeg: 12, zoom: 1.2 },
     };
   },
 });

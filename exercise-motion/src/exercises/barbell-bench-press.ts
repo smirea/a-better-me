@@ -311,7 +311,8 @@ export const spec = composeExercise({
         ),
       ],
       checks,
-      cameraHint: { view: "Side" },
+      // From past the feet and above: both arms, the bar and the chest between the rack's uprights, clear of the plates.
+      cameraHint: { view: "Angle", azimuthDeg: -22, elevationDeg: 45, zoom: 1.15 },
     };
   },
 });

@@ -264,7 +264,8 @@ export const spec = composeExercise({
           8,
         ),
       ],
-      cameraHint: { view: "Side" },
+      // Three-quarter, a little above: the body line and the depth, and the elbows' flare the side view hid.
+      cameraHint: { view: "Angle", azimuthDeg: -60, elevationDeg: 22, zoom: 1.1 },
     };
   },
 });
