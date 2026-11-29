@@ -6,6 +6,7 @@ import { cableAttachment, cableEyeAt, cableTether, propHandles, singleCableTower
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering, checkShouldersSet, checkWristsNeutral, holdShouldersSet, LIFT_FIRST } from "./_arms";
 import { armFromTorso, checkLeanHeld, elbowBend, kneeBend, shinLean, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 const LOAD_KG = 25;
@@ -30,6 +31,9 @@ function meanArm(body: Body, frame: Frame) {
 }
 
 const checks: FormCheck[] = [
+  checkControlledLowering("Reverse the motion by bending your elbows through your available range of motion to raise the bar in a controlled manner until you have returned to the starting position."),
+  checkShouldersSet(SIDES),
+  checkWristsNeutral("Push the bar down with the wrists in line with the forearms, not bent back over the bar.", SIDES),
   checkLeanHeld(
     "Take a step backward and slightly lean forward by hinging at your hips. Maintain this slight torso lean throughout your set.",
     LEAN[0],
@@ -53,7 +57,7 @@ const checks: FormCheck[] = [
     cue: "Pull your upper arms down and back until they are positioned at your sides with your elbows close to fully bent.",
     evaluate: ({ angles, top }) => {
       const elbow = Math.min(deg(angles[top]["elbow_L.flex"]), deg(angles[top]["elbow_R.flex"]));
-      return { pass: elbow >= 110, measured: `elbows bend ${elbow.toFixed(0)}° at the start` };
+      return { pass: elbow >= 130, measured: `elbows bend ${elbow.toFixed(0)}° at the start` };
     },
   },
   {
@@ -144,21 +148,20 @@ export const spec = composeExercise({
         ...SIDES.flatMap((side) => [
           within(({ frame }) => armFromTorso(body, frame, side), 2, AT_SIDES[1] - 4, 4),
           angleWithin(body, `knee_${side}.flex`, 2, 12, 60),
-          angleWithin(body, `wrist_${side}.flex`, -45, 30, 80),
+          angleWithin(body, `wrist_${side}.flex`, -15, 15, 80),
           // Elbows beside the ribs, not flared or pressed into them.
           within(({ frame }) => {
             const s = side === "L" ? 1 : -1;
             return s * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`shoulder_${side}`]].x);
-          }, -0.01, 0.05, 200),
+          }, 0.005, 0.05, 200),
           // Shoulders stay set: the bar clears the thighs with the upper arms a little forward, not by reaching.
-          angleWithin(body, `clavicle_${side}.elev`, -5, 15, 60),
-          angleWithin(body, `clavicle_${side}.prot`, -10, 12, 60),
           // The bar passes in front of the thighs, never into them.
           within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).z - anchorPoint(body, frame, `thighFront_${side}`).z, 0.03, 1, 300),
           angleWithin(body, `forearm_${side}.pron`, 60, 85, 80),
         ]),
         ...holdGrasp(body, gL, ctx.live, { style: "overhand", weight: 90, align: 16, at: GRIP }),
         ...holdGrasp(body, gR, ctx.live, { style: "overhand", weight: 90, align: 16, at: -GRIP }),
+        ...holdShouldersSet(body, SIDES),
         lockAngle(body, "lumbar.flex", 0, 60),
         lockAngle(body, "thoracic.flex", 0, 60),
         lockAngle(body, "neck.flex", -4, 8),
@@ -180,6 +183,8 @@ export const spec = composeExercise({
       },
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -elbowBend(body, frame, "L"),
+      tempo: LIFT_FIRST,
+      phaseLabels: ["Push", "Lockout", "Return", "Stretch"],
       ground: "heel_L",
       props: [bar],
       propState: (frame) => [carryProp(body, frame, bar, [gL, gR], { toward: pulley })],

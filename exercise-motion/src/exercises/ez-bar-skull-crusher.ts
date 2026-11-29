@@ -8,6 +8,7 @@ import { adjustableBenchMachine, loadedEzBar, propHandles } from "../machines";
 import { plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
+import { checkControlledLowering, LOWER_FIRST } from "./_arms";
 
 const LOAD_KG = 25;
 /** Feet set wide, either side of the bench's front foot, which sits right under the knees with the head at the bench's end. */
@@ -49,6 +50,7 @@ const span = (angles: Record<string, number>[], key: string) => {
 };
 
 const checks: FormCheck[] = [
+  checkControlledLowering("While you do not have to perform the lowering phase with an extremely slow tempo, you should be actively controlling the weight the entire way, especially when the bar approaches your head.", false),
   {
     id: "upper-arms-vertical",
     label: "Upper arms stay vertical",
@@ -201,6 +203,7 @@ export const spec = composeExercise({
       },
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -barCentre(body, frame).y,
+      tempo: LOWER_FIRST,
       ground: "pelvisBottom",
       props: loaded.props,
       propState: (frame) => loaded.states(carryProp(body, frame, ez, grasps)),
