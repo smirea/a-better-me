@@ -1,4 +1,4 @@
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import type { ExerciseSpec, FormCheck } from "../exercise";
 import { carryProp, graspProp } from "../grasp";
@@ -11,6 +11,7 @@ import {
   bothWithin,
   dumbbellsClearOfBody,
   elbowHingeYaw,
+  handAcross,
   handleOffAcross,
   solesOnFloor,
   spanOver,
@@ -53,13 +54,6 @@ export interface StandingCurl {
 const ARM_FORWARD = 15;
 /** How far out to the side the upper arm may sit and still be "by your sides", in degrees. */
 const ARM_OUT = 20;
-
-/** How far the hand sits toward the midline from its elbow, in centimetres. */
-function handAcross(body: Body, frame: Frame, side: Side): number {
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const grip = anchorPoint(body, frame, `grip_${side}`);
-  return (side === "L" ? elbow.x - grip.x : grip.x - elbow.x) * 100;
-}
 
 /** A standing two-dumbbell curl with the upper arms pinned at the sides; the grip is what tells the variants apart. */
 export function standingCurl(c: StandingCurl): ExerciseSpec {

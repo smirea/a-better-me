@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, worldPoint, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { CheckContext, FormCheck, RequiredContact } from "../exercise";
 import { deg } from "../math";
@@ -153,4 +153,75 @@ export function elbowHingeYaw(body: Body, frame: Frame, side: Side): number {
 export function elbowHingeForward(body: Body, frame: Frame, side: Side): number {
   hinge.set(1, 0, 0).applyQuaternion(frame.rot[body.index[`elbow_${side}`]]);
   return deg(Math.asin(Math.max(-1, Math.min(1, hinge.z))));
+}
+
+/**
+ * Keeps each dumbbell's inner head at least `halfWidth` out from the midline while the hand is below `belowY`: the
+ * spine and struts of a bench the dumbbells hang beside.
+ */
+export function clearOfMidline(body: Body, halfWidth: number, belowY: number, weight: number): Goal {
+  const grip = new Vector3();
+  return ({ frame, push }) => {
+    for (const side of SIDES) {
+      const s = side === "L" ? 1 : -1;
+      anchorPoint(body, frame, `grip_${side}`, grip);
+      const below = Math.min(1, Math.max(0, (belowY - grip.y) / 0.1));
+      push(weight * below * Math.min(0, s * grip.x - reachInward(body, frame, side) - halfWidth));
+    }
+  };
+}
+
+/** How far the hand sits toward the midline from its elbow, in centimetres: a forearm curling across the body. */
+export function handAcross(body: Body, frame: Frame, side: Side): number {
+  const elbow = frame.pos[body.index[`elbow_${side}`]];
+  const grip = anchorPoint(body, frame, `grip_${side}`);
+  return (side === "L" ? elbow.x - grip.x : grip.x - elbow.x) * 100;
+}
+
+const upperArm = new Vector3();
+const forearm = new Vector3();
+/** The elbow's bend read off the frame, in degrees, for a rep's progress. */
+export function elbowBend(body: Body, frame: Frame, side: Side): number {
+  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
+  const elbow = frame.pos[body.index[`elbow_${side}`]];
+  const wrist = frame.pos[body.index[`wrist_${side}`]];
+  upperArm.subVectors(elbow, shoulder).normalize();
+  forearm.subVectors(wrist, elbow).normalize();
+  return deg(Math.acos(Math.max(-1, Math.min(1, upperArm.dot(forearm)))));
+}
+
+/** Centre of a head from the centre of the handle, along the handle, in metres. */
+const HEAD_CENTRE = 0.113;
+const segA = new Vector3();
+const segB = new Vector3();
+const headAt = new Vector3();
+const toward = new Vector3();
+const closest = new Vector3();
+
+/**
+ * Keeps both heads of each hand-held dumbbell out of the trunk and thighs, measured against the body's own capsules.
+ * The solver's collision term is too soft to hold a dumbbell off the body against goals that place the hands.
+ */
+export function dumbbellsOffTrunk(body: Body, weight: number, parts = ["pelvis", "abdomen", "chest", "thigh_L", "thigh_R"]): Goal {
+  const capsules = body.colliders.filter((c) => parts.includes(c.id));
+  if (capsules.length !== parts.length) throw new Error(`dumbbellsOffTrunk: unknown collider among ${parts.join(", ")}`);
+  const grip = new Vector3();
+  return ({ frame, push }) => {
+    for (const side of SIDES) {
+      anchorPoint(body, frame, `grip_${side}`, grip);
+      handle.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
+      for (const sign of [1, -1]) {
+        headAt.copy(grip).addScaledVector(handle, sign * HEAD_CENTRE);
+        for (const c of capsules) {
+          worldPoint(frame, c.joint, c.a, segA);
+          worldPoint(frame, c.joint, c.b, segB);
+          toward.subVectors(segB, segA);
+          const t = Math.max(0, Math.min(1, closest.subVectors(headAt, segA).dot(toward) / toward.lengthSq()));
+          closest.copy(segA).addScaledVector(toward, t);
+          const radius = c.ra + (c.rb - c.ra) * t;
+          push(weight * Math.min(0, headAt.distanceTo(closest) - radius - HEAD_RADIUS - 0.005));
+        }
+      }
+    }
+  };
 }

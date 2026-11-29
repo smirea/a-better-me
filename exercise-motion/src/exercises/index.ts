@@ -3,11 +3,12 @@ import type { ExerciseSpec } from "../exercise";
 import { spec as ex0 } from "./45-deg-leg-press";
 import { spec as ex1 } from "./barbell-back-squat";
 import { spec as ex2 } from "./dumbbell-romanian-deadlift";
-import { spec as ex3 } from "./push-up";
-import { spec as ex4 } from "./standing-dumbbell-biceps-curl";
-import { spec as ex5 } from "./standing-dumbbell-hammer-curl";
-import { spec as ex6 } from "./standing-dumbbell-lateral-raise";
-import { spec as ex7 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex3 } from "./incline-dumbbell-biceps-curl";
+import { spec as ex4 } from "./push-up";
+import { spec as ex5 } from "./standing-dumbbell-biceps-curl";
+import { spec as ex6 } from "./standing-dumbbell-hammer-curl";
+import { spec as ex7 } from "./standing-dumbbell-lateral-raise";
+import { spec as ex8 } from "./wide-grip-cable-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -18,4 +19,5 @@ export const EXERCISES: ExerciseSpec[] = [
   ex5,
   ex6,
   ex7,
+  ex8,
 ];
