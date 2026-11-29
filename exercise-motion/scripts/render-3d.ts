@@ -216,7 +216,8 @@ async function main() {
 
   try {
     let pageWs = "";
-    for (let i = 0; i < 60; i++) {
+    // Chrome can take several seconds to open its debugging port while other renders or builds load the machine.
+    for (let i = 0; i < 300; i++) {
       try {
         const list = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as {
           type: string;

@@ -1,6 +1,6 @@
 import { defineMachine, FEET } from "./core";
 
-export type AerobicStepState = Record<string, never>;
+export type AerobicStepState = Record<never, never>;
 
 export const aerobicStepMachine = defineMachine<AerobicStepState>({
   id: "aerobic-step",

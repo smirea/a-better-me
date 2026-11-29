@@ -1,6 +1,6 @@
 import { defineMachine, FEET } from "./core";
 
-export type SlantBoardState = Record<string, never>;
+export type SlantBoardState = Record<never, never>;
 
 export const slantBoardMachine = defineMachine<SlantBoardState>({
   id: "slant-board",

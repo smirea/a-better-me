@@ -18,6 +18,7 @@ import { rowMachine } from "./row-machine";
 import { preacherBenchMachine } from "./preacher-bench";
 import { seatedCableRowMachine } from "./seated-cable-row";
 import { seatedLegCurlMachine } from "./seated-leg-curl";
+import { seatedLegPressMachine } from "./seated-leg-press";
 import { singleCableTowerMachine } from "./single-cable-tower";
 import { slantBoardMachine } from "./slant-board";
 import { smithMachineMachine } from "./smith-machine";
@@ -47,6 +48,7 @@ export {
   preacherBenchMachine,
   seatedCableRowMachine,
   seatedLegCurlMachine,
+  seatedLegPressMachine,
   singleCableTowerMachine,
   slantBoardMachine,
   smithMachineMachine,
@@ -64,6 +66,7 @@ export const MACHINES = {
   "seated-cable-row": () => seatedCableRowMachine(),
   "smith-machine": () => smithMachineMachine(),
   "leg-press-45": () => legPress45Machine(),
+  "seated-leg-press": () => seatedLegPressMachine(),
   "leg-extension": () => legExtensionMachine(),
   "seated-leg-curl": () => seatedLegCurlMachine(),
   "chest-press-machine": () => chestPressMachine(),

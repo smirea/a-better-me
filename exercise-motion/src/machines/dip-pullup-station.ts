@@ -1,6 +1,6 @@
 import { BACK_PAD, defineMachine, HANDS } from "./core";
 
-export type DipPullupStationState = Record<string, never>;
+export type DipPullupStationState = Record<never, never>;
 
 export const dipPullupStationMachine = defineMachine<DipPullupStationState>({
   id: "dip-pullup-station",

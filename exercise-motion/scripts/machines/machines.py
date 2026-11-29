@@ -609,6 +609,97 @@ def leg_press_45():
     return m
 
 
+def seated_leg_press():
+    m = Machine(
+        "seated-leg-press",
+        "Seated Leg Press (pin-loaded)",
+        facing="Lifter sits reclined facing +Z, feet on the footplate; the plate's sled rolls away along +Z on two rails.",
+        notes="Selectorized: the sled pulls the weight stack behind the plate one for one. Sled bind is the stack resting on its pin; travel is along `rails.sled`.",
+    )
+    seat_top = 0.48
+    pad_t = 0.07
+    # Reclined 25° from upright, the back of a selectorized seated press: it lets the hips bend past 100° at the bottom
+    # with the knees near 90° and keeps the head on the pad.
+    ba = math.radians(25)
+    back_up = Vector((0, math.cos(ba), -math.sin(ba)))
+    back_n = Vector((0, math.sin(ba), math.cos(ba)))
+    b0 = Vector((0, seat_top + 0.02, -0.20))
+    m.pad((0, seat_top - pad_t / 2, 0.0), (0.42, pad_t, 0.40), part="seat_pad")
+    m.box((0, seat_top - pad_t - 0.008, 0.0), (0.36, 0.014, 0.36), "mat_frame", bevel=0.003)
+    m.surface("seat", (0, seat_top, 0.0), (0, 1, 0), (0, 0, 1))
+    m.pad(b0 + back_up * 0.42 - back_n * pad_t / 2, (0.42, pad_t, 0.84), rot=frame_quat(back_up, back_n), part="back_pad")
+    m.box(b0 + back_up * 0.40 - back_n * (pad_t + 0.008), (0.36, 0.014, 0.76), "mat_frame", rot=frame_quat(back_up, back_n), bevel=0.003)
+    m.surface("back", b0, back_n, back_up)
+    # Seat and back frame.
+    m.beam((0, 0.07, 0.0), (0, seat_top - pad_t - 0.016, 0.0), 0.08, 0.08, up=(0, 0, 1), part="seat_post")
+    for sx in (1, -1):
+        m.beam((sx * 0.16, seat_top - pad_t - 0.03, 0.16), (sx * 0.16, seat_top - pad_t - 0.03, -0.18), 0.05, 0.05)
+        top = b0 + back_up * 0.70 + Vector((sx * 0.16, 0, 0)) - back_n * (pad_t + 0.03)
+        m.beam((sx * 0.16, seat_top - pad_t - 0.03, -0.18), top, 0.05, 0.05, up=(1, 0, 0))
+        m.beam((sx * 0.16, 0.07, -0.62), top - back_up * 0.25, 0.06, 0.06, up=(1, 0, 0))
+    # Side handles beside the hips, leaning forward: a seated hand reaching down and forward meets them square.
+    ha = math.radians(55)
+    axis = Vector((0, math.sin(ha), math.cos(ha)))
+    for sx, tag in ((1, "L"), (-1, "R")):
+        c = Vector((sx * 0.30, 0.44, 0.04))
+        lo, hi = c - axis * 0.11, c + axis * 0.11
+        m.beam((sx * 0.16, seat_top - pad_t - 0.03, lo.z - 0.03), lo - axis * 0.03, 0.04, 0.04)
+        m.tube(lo - axis * 0.03, hi + axis * 0.02, 0.012, "mat_chrome", None, 14)
+        m.tube(lo, hi, 0.016, "mat_grip", None, 18, chamfer=0.003)
+        m.handle(f"handle_{tag}", c, axis, (-sx, 0, 0), 0.016, 0.22, "neutral")
+
+    # Base.
+    for sx in (1, -1):
+        A.floor_beam_z(m, sx * 0.30, -0.66, 1.42, w=0.08)
+    for z in (-0.66, 0.0, 0.42, 1.42):
+        m.beam((-0.30, 0.042, z), (0.30, 0.042, z), 0.08, 0.06)
+
+    # Rails the sled rolls on, level with the floor.
+    rail_y = 0.26
+    r0, r1 = 0.42, 1.36
+    for sx, tag in ((1, "L"), (-1, "R")):
+        x = sx * 0.22
+        m.tube((x, rail_y, r0), (x, rail_y, r1), 0.022, "mat_chrome", None, 20, part=f"rail_{tag}")
+        for z in (r0, r1):
+            m.beam((x, 0.07, z), (x, rail_y - 0.022, z), 0.06, 0.06, up=(0, 0, 1))
+        m.revolve((x, rail_y, r0 + 0.02), (0, 0, 1), [(0.0, 0.0), (0.04, 0.0), (0.04, 0.04), (0.0, 0.04)], "mat_rubber", None, 20)
+
+    # Weight stack beside the sled on the lifter's left, its open face toward the seat. Behind the plate it hides the
+    # lifter from the front; on the right it hides him from the side and angle views the app shows.
+    travel, _ = A.stack_tower(m, 0.62, 1.05, -1, "stack", height=1.50, plates=14, part="stack_tower")
+    m.beam((0.30, 0.042, 1.05), (0.42, 0.042, 1.05), 0.08, 0.06)
+
+    # Sled: the footplate leans back 20° from upright, facing the lifter and a little up.
+    t = math.radians(20)
+    u = Vector((0, math.cos(t), math.sin(t)))
+    nrm = Vector((0, math.sin(t), -math.cos(t)))
+    e0 = Vector((0, 0.36, 0.50))
+    plate_len = 0.56
+    pc = e0 + u * (plate_len / 2)
+    m.node("sled", pc)
+    q = frame_quat(u, nrm)
+    m.box(pc - nrm * 0.012, (0.62, 0.024, plate_len), "mat_frame", node="sled", rot=q, bevel=0.008, part="footplate")
+    m.box(pc + nrm * 0.0015, (0.58, 0.004, plate_len - 0.04), "mat_tread", node="sled", rot=q, bevel=0.002)
+    for k in range(8):
+        m.box(pc + nrm * 0.004 + u * (-0.23 + k * 0.066), (0.56, 0.003, 0.012), "mat_tread", node="sled", rot=q, bevel=0.001)
+    carriage = Vector((0, rail_y + 0.06, e0.z + 0.20))
+    m.box(carriage, (0.52, 0.06, 0.34), "mat_frame", node="sled", bevel=0.01)
+    for sx in (1, -1):
+        x = sx * 0.22
+        m.box((x, rail_y, carriage.z), (0.08, 0.08, 0.30), "mat_frame", node="sled", bevel=0.01)
+        m.beam((x, carriage.y + 0.02, carriage.z + 0.10), pc - nrm * 0.03 + Vector((x, 0, 0)) + u * 0.18, 0.05, 0.05, node="sled", up=(1, 0, 0))
+        m.beam((x, carriage.y + 0.02, carriage.z - 0.12), e0 - nrm * 0.03 + Vector((x, 0, 0)) + u * 0.04, 0.05, 0.05, node="sled", up=(1, 0, 0))
+    m.footplate("sled", e0, nrm, u, 0.58, 0.0, plate_len, node="sled")
+    m.rail("sled", pc, (0, 0, 1), 0.0, 0.48, node="sled")
+    m.params.update({
+        "seatTopY": seat_top,
+        "stackTravel": travel,
+        "stackRatio": 1.0,
+        "asymmetric": "The weight stack stands on the lifter's left; x = 0 is the lifter's midline.",
+    })
+    return m
+
+
 # ---------------------------------------------------------------------------
 # 10/11. Leg extension and seated leg curl
 # ---------------------------------------------------------------------------
@@ -1331,6 +1422,7 @@ MACHINES = [
     seated_cable_row,
     smith_machine,
     leg_press_45,
+    seated_leg_press,
     leg_extension,
     seated_leg_curl,
     chest_press_machine,

@@ -59,6 +59,9 @@ export const SOURCES = {
   rodriguezRidao2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7579505",
   schwanbeck2009: "https://pubmed.ncbi.nlm.nih.gov/19855308/",
   lusk2010: "https://pubmed.ncbi.nlm.nih.gov/20543740/",
+  saeterbakken2021: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8296276",
+  wojdala2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7589754",
+  aguileraCastells2019: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6709890",
 } as const;
 
 /**
@@ -175,6 +178,28 @@ export const MEASURED: Record<string, MeasuredExercise> = {
       },
     },
   },
+  "pin-loaded-leg-press": {
+    load: "40% of a one-rep maximum to a six-rep maximum, mostly on horizontal machines like this one",
+    muscles: {
+      quads: { tier: "prime", lifting: [31, 105], sources: ["martinFuentes2020LegPress", "stien2021"] },
+      glutes: {
+        tier: "synergist",
+        lifting: [88, 88],
+        sources: ["stien2021", "martinFuentes2020LegPress"],
+        caveat:
+          "One study in these units, on one leg at a six-rep maximum. On a 45° sled at 40% load the glutes ran at three quarters of the vasti, each against its own activity at a one-rep maximum.",
+      },
+      hamstrings: { tier: "moderate", lifting: [11, 37], sources: ["martinFuentes2020LegPress", "stien2021"] },
+      calves: { tier: "moderate", lifting: [14, 40], sources: ["martinFuentes2020LegPress"] },
+      adductors: {
+        tier: "quiet",
+        lifting: [7, 7],
+        sources: ["martinFuentes2020LegPress"],
+        caveat: "Adductor longus at a light load, one study. Adductor magnus has not been measured.",
+        oneHead: true,
+      },
+    },
+  },
   "push-up": {
     load: "Bodyweight",
     muscles: {
@@ -270,6 +295,86 @@ export const MEASURED: Record<string, MeasuredExercise> = {
         caveat: "One study, with a spread between lifters as large as the mean.",
       },
       quads: { tier: "quiet", lifting: [6, 14], sources: ["martinFuentes2020Deadlift"] },
+    },
+  },
+  "barbell-romanian-deadlift": {
+    load: "Barbell Romanian and stiff-leg deadlifts at an 8 to 12-rep maximum, about 70 kg",
+    muscles: {
+      hamstrings: {
+        tier: "prime",
+        lifting: [38, 72],
+        lowering: [0.4, 0.6],
+        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+      },
+      lower_back: {
+        tier: "prime",
+        lifting: [69, 100],
+        lowering: [0.55, 0.66],
+        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+      },
+      glutes: {
+        tier: "synergist",
+        lifting: [42, 59],
+        lowering: [0.4, 0.58],
+        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+      },
+      upper_back: {
+        tier: "synergist",
+        lifting: [75, 75],
+        lowering: [0.92, 0.92],
+        sources: ["mccurdy2025"],
+        caveat: "One study, with a spread between lifters as large as the mean.",
+      },
+      lats: {
+        tier: "synergist",
+        lifting: [53, 53],
+        lowering: [0.94, 0.94],
+        sources: ["mccurdy2025"],
+        caveat: "One study, with a spread between lifters as large as the mean.",
+      },
+      quads: { tier: "quiet", lifting: [6, 14], sources: ["martinFuentes2020Deadlift"] },
+    },
+  },
+  "barbell-bench-press": {
+    load: "A six-rep maximum and 70% of a one-rep maximum, moderate grip, trained men",
+    muscles: {
+      chest: {
+        tier: "prime",
+        lifting: [48, 118],
+        sources: ["saeterbakken2021", "wojdala2020"],
+        caveat: "Peak over the whole rep in one study, mean over six reps in the other; neither splits lifting from lowering.",
+      },
+      front_delts: { tier: "prime", lifting: [108, 116], sources: ["saeterbakken2021", "wojdala2020"] },
+      triceps: {
+        tier: "synergist",
+        lifting: [71, 76],
+        sources: ["saeterbakken2021", "wojdala2020"],
+        caveat: "The long head in one study, which also pulls the arm down; the head is not named in the other.",
+      },
+      side_delts: { tier: "moderate", lifting: [29, 29], sources: ["saeterbakken2021"] },
+      lats: { tier: "moderate", lifting: [28, 28], sources: ["saeterbakken2021"] },
+      biceps: { tier: "moderate", lifting: [22, 22], sources: ["saeterbakken2021"] },
+      rear_delts: { tier: "quiet", lifting: [12, 12], sources: ["saeterbakken2021"] },
+    },
+  },
+  "dumbbell-bulgarian-split-squat": {
+    load: "Bodyweight, rear foot on a bench, front foot on the floor, recreationally trained men",
+    muscles: {
+      quads: {
+        tier: "prime",
+        lifting: [65, 72],
+        sources: ["aguileraCastells2019"],
+        caveat: "Vastus medialis and lateralis of the front leg, averaged over whole reps; one study, at bodyweight.",
+      },
+      abductors: { tier: "synergist", lifting: [47, 47], sources: ["aguileraCastells2019"], caveat: "Gluteus medius of the front leg." },
+      hamstrings: { tier: "moderate", lifting: [25, 25], sources: ["aguileraCastells2019"], caveat: "Biceps femoris of the front leg." },
+      hip_flexors: {
+        tier: "moderate",
+        lifting: [34, 34],
+        sources: ["aguileraCastells2019"],
+        caveat: "Rectus femoris of the rear leg, which also straightens the knee; the iliopsoas was not measured.",
+        oneHead: true,
+      },
     },
   },
   "wide-grip-cable-lat-pulldown": {

@@ -5903,6 +5903,386 @@
   }
  },
  {
+  "id": "seated-leg-press",
+  "name": "Seated Leg Press (pin-loaded)",
+  "kind": "machine",
+  "file": "machines/seated-leg-press",
+  "facing": "Lifter sits reclined facing +Z, feet on the footplate; the plate's sled rolls away along +Z on two rails.",
+  "notes": "Selectorized: the sled pulls the weight stack behind the plate one for one. Sled bind is the stack resting on its pin; travel is along `rails.sled`.",
+  "bounds": {
+   "min": [
+    -0.345,
+    0.0,
+    -0.705
+   ],
+   "max": [
+    0.865,
+    1.56,
+    1.465
+   ]
+  },
+  "tris": 10292,
+  "bytes": 293756,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_pad",
+   "mat_rubber",
+   "mat_stack",
+   "mat_tread"
+  ],
+  "params": {
+   "seatTopY": 0.48,
+   "stackTravel": 0.5819999999999999,
+   "stackRatio": 1.0,
+   "asymmetric": "The weight stack stands on the lifter's left; x = 0 is the lifter's midline."
+  },
+  "nodes": {
+   "stack": {
+    "pivot": [
+     0.62,
+     0.718,
+     1.05
+    ],
+    "parent": null
+   },
+   "sled": {
+    "pivot": [
+     0.0,
+     0.623114,
+     0.595766
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "seat_pad",
+    "shape": "box",
+    "size": [
+     0.42,
+     0.07,
+     0.4
+    ],
+    "pos": [
+     0.0,
+     0.445,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "back_pad",
+    "shape": "box",
+    "size": [
+     0.42,
+     0.07,
+     0.84
+    ],
+    "pos": [
+     0.0,
+     0.865858,
+     -0.40922
+    ],
+    "quat": [
+     0.0,
+     0.843391,
+     0.5373,
+     0.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "seat_post",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     0.324
+    ],
+    "pos": [
+     0.0,
+     0.232,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "grip_handle_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.22,
+     0.0
+    ],
+    "pos": [
+     0.3,
+     0.44,
+     0.04
+    ],
+    "quat": [
+     0.0,
+     -0.40558,
+     0.579228,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_handle_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.22,
+     0.0
+    ],
+    "pos": [
+     -0.3,
+     0.44,
+     0.04
+    ],
+    "quat": [
+     0.0,
+     -0.40558,
+     0.579228,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "rail_L",
+    "shape": "cylinder",
+    "size": [
+     0.022,
+     0.94,
+     0.0
+    ],
+    "pos": [
+     0.22,
+     0.26,
+     0.89
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "rail_R",
+    "shape": "cylinder",
+    "size": [
+     0.022,
+     0.94,
+     0.0
+    ],
+    "pos": [
+     -0.22,
+     0.26,
+     0.89
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "stack_tower",
+    "shape": "box",
+    "size": [
+     0.44,
+     1.5,
+     0.3
+    ],
+    "pos": [
+     0.62,
+     0.75,
+     1.05
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "footplate",
+    "shape": "box",
+    "size": [
+     0.62,
+     0.024,
+     0.56
+    ],
+    "pos": [
+     0.0,
+     0.61901,
+     0.607042
+    ],
+    "quat": [
+     -0.573576,
+     0.0,
+     -0.0,
+     0.819152
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "handle_L": {
+     "pos": [
+      0.3,
+      0.44,
+      0.04
+     ],
+     "axis": [
+      0.0,
+      0.819152,
+      0.573576
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.22,
+     "grip": "neutral"
+    },
+    "handle_R": {
+     "pos": [
+      -0.3,
+      0.44,
+      0.04
+     ],
+     "axis": [
+      0.0,
+      0.819152,
+      0.573576
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.22,
+     "grip": "neutral"
+    }
+   },
+   "surfaces": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.48,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "back": {
+     "origin": [
+      0.0,
+      0.5,
+      -0.2
+     ],
+     "normal": [
+      0.0,
+      0.422618,
+      0.906308
+     ],
+     "up": [
+      0.0,
+      0.906308,
+      -0.422618
+     ]
+    },
+    "sled": {
+     "origin": [
+      0.0,
+      0.361197,
+      0.496711
+     ],
+     "normal": [
+      0.0,
+      0.34202,
+      -0.939693
+     ],
+     "up": [
+      0.0,
+      0.939693,
+      0.34202
+     ],
+     "node": "sled"
+    }
+   },
+   "footplates": {
+    "sled": {
+     "surface": "sled",
+     "width": 0.58,
+     "minAlong": 0.0,
+     "maxAlong": 0.56
+    }
+   },
+   "rails": {
+    "sled": {
+     "origin": [
+      0.0,
+      0.623114,
+      0.595766
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "minTravel": 0.0,
+     "maxTravel": 0.48,
+     "nodeName": "sled"
+    }
+   }
+  }
+ },
+ {
   "id": "single-cable-tower",
   "name": "Single Cable Tower",
   "kind": "machine",
@@ -7814,8 +8194,8 @@
     0.0547
    ]
   },
-  "tris": 4060,
-  "bytes": 89012,
+  "tris": 4204,
+  "bytes": 93428,
   "materials": [
    "mat_chrome",
    "mat_grip"
@@ -7875,7 +8255,7 @@
     "id": "grip_inner_L",
     "shape": "cylinder",
     "size": [
-     0.0145,
+     0.0152,
      0.06,
      0.0
     ],
@@ -7941,7 +8321,7 @@
     "id": "grip_inner_R",
     "shape": "cylinder",
     "size": [
-     0.0145,
+     0.0152,
      0.06,
      0.0
     ],
@@ -8020,7 +8400,7 @@
       -1.0,
       0.0
      ],
-     "radius": 0.0145,
+     "radius": 0.0152,
      "length": 0.06,
      "grip": "bar"
     },
@@ -8060,7 +8440,7 @@
       -1.0,
       0.0
      ],
-     "radius": 0.0145,
+     "radius": 0.0152,
      "length": 0.06,
      "grip": "bar"
     }

@@ -1,6 +1,6 @@
 import { BACK_PAD, defineMachine, SEAT_PAD, SHINS, THIGHS } from "./core";
 
-export type DeclineBenchState = Record<string, never>;
+export type DeclineBenchState = Record<never, never>;
 
 export const declineBenchMachine = defineMachine<DeclineBenchState>({
   id: "decline-bench",

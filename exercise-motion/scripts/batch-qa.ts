@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { $ } from "bun";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { analyze } from "../src/biomech";
 import { anchorPoint, type Body } from "../src/body";
@@ -68,7 +68,8 @@ async function main() {
   const explainAll = args.includes("--explain");
   if (slugs.length === 0) throw new Error("Usage: batch-qa.ts <slug>... [--out /tmp/motion-inspect/batch-qa.png] [--explain]");
 
-  const tmpDir = "/tmp/motion-inspect/qa-tiles";
+  // One folder per run: several QA runs at once (parallel agents, one worktree each) would overwrite each other's tiles.
+  const tmpDir = `/tmp/motion-inspect/qa-tiles-${process.pid}`;
   mkdirSync(tmpDir, { recursive: true });
   const tilePngs: string[] = [];
   let failed = 0;
@@ -131,6 +132,7 @@ async function main() {
     await $`magick ${rows} -background "#111" -append ${outPng}`.quiet();
     console.log(`\nQA mosaic: ${outPng} (${tilePngs.length} exercises, ${failed} failed)`);
   }
+  rmSync(tmpDir, { recursive: true, force: true });
   if (failed > 0) process.exit(1);
 }
 
