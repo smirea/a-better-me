@@ -8,7 +8,18 @@ import { rowMachine } from "../machines";
 import { plantBothFeet, POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, within } from "../solver";
-import { armsStraight, bladesApart, bladesTogether, chestOnPad, elbowBehind, elbowsReachTorso, offPad } from "./_rows";
+import {
+  armsStraight,
+  bladesApart,
+  bladesTogether,
+  chestOnPad,
+  controlledReturn,
+  elbowBehind,
+  elbowsReachTorso,
+  offPad,
+  PULL_PHASES,
+  PULL_TEMPO,
+} from "./_rows";
 
 const LOAD_KG = 20;
 /**
@@ -99,6 +110,9 @@ const checks: FormCheck[] = [
   },
   elbowsReachTorso(
     "Pull through your available range of motion, which will typically result in your elbows being level with your torso or slightly behind your torso at the end of the lifting phase.",
+  ),
+  controlledReturn(
+    "While you do not have to perform this step extremely slowly, you should avoid letting the weight abruptly yank your arms forward in an uncontrolled fashion.",
   ),
 ];
 
@@ -194,6 +208,8 @@ export const spec = composeExercise({
           })),
         ),
       ],
+      tempo: PULL_TEMPO,
+      phaseLabels: PULL_PHASES,
       checks,
       cameraHint: { view: "Side" },
     };

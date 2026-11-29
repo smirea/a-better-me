@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { anchorPoint, sideSign, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
-import type { CheckContext, FormCheck } from "../exercise";
+import type { CheckContext, FormCheck, Tempo } from "../exercise";
 import { deg } from "../math";
 
 const fwd = new Vector3();
@@ -107,5 +107,32 @@ export function chestOnPad(cue: string, origin: Vector3, normal: Vector3): FormC
     label: "Chest stays on the pad",
     cue,
     evaluate: (context) => everyFrame(context, (frame) => offPad(context.body, frame, "chestFront", origin, normal), 1.5, " cm off the pad"),
+  };
+}
+
+/**
+ * A pull's tempo: the rep starts at full reach, so the "lower" phase is the pull and "raise" the return. About
+ * one and a half seconds up and two back, with a short squeeze at the contraction (ACSM 2009; Schoenfeld et al. 2015 find
+ * 0.5 to 8 s reps grow muscle alike, so the controlled return is for the catalog's "don't let it yank you", not for
+ * growth).
+ */
+export const PULL_TEMPO: Tempo = { lower: 1.5, bottom: 0.5, raise: 2.2, top: 0.4 };
+export const PULL_PHASES: [string, string, string, string] = ["Pull", "Squeeze", "Return", "Stretch"];
+
+/** The return is controlled: at least 1.5 s, and no quicker than the pull. */
+export function controlledReturn(cue: string): FormCheck {
+  return {
+    id: "controlled-return",
+    label: "Controlled return",
+    cue,
+    evaluate: ({ sequence }) => {
+      const seconds = (name: string) => {
+        const phase = sequence.phases.find((p) => p.name === name)!;
+        return (phase.to - phase.from + 1) / sequence.fps;
+      };
+      const pull = seconds("lower");
+      const back = seconds("raise");
+      return { pass: back >= 1.5 && back >= pull, measured: `pulls in ${pull.toFixed(1)} s, returns in ${back.toFixed(1)} s` };
+    },
   };
 }

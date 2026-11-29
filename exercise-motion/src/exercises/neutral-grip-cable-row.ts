@@ -9,6 +9,7 @@ import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, seated
 import { POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, plantFootFlat, within, type Goal } from "../solver";
+import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
 
 const LOAD_KG = 50;
 /**
@@ -175,6 +176,9 @@ const checks: FormCheck[] = [
         " mm off the footplate",
       ),
   },
+  controlledReturn(
+    "While you do not have to perform this step extremely slowly, you should avoid letting the weight abruptly yank your arms forward in an uncontrolled fashion.",
+  ),
 ];
 
 const machine = seatedCableRowMachine();
@@ -318,6 +322,8 @@ export const spec = composeExercise({
           })),
         ),
       ],
+      tempo: PULL_TEMPO,
+      phaseLabels: PULL_PHASES,
       checks,
       cameraHint: { view: "Side" },
     };

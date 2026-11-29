@@ -13,7 +13,8 @@ import {
 } from "../machines";
 import { plantBothFeet, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
-import { lockAngle, mirrored, restOnPlane, type Goal } from "../solver";
+import { lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
+import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
 
 /** Thigh rollers lowered onto the seated thighs. */
 const THIGH_PAD = -0.05;
@@ -201,6 +202,32 @@ function pulldownChecks(cues: PulldownCues): FormCheck[] {
   ];
 }
 
+/** How far an elbow sits outside its wrist, seen from the front, in metres: negative is tucked inside it. */
+function elbowOutsideWrist(body: Body, frame: Frame, side: "L" | "R") {
+  return (side === "L" ? 1 : -1) * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`wrist_${side}`]].x);
+}
+
+/**
+ * On a wide bar the forearms stay stacked under the hands seen from the front, so they pull along the cable on the
+ * way down and the arms open into the catalog's "Y". Seen from the side they can't: the bar finishes on the chest
+ * with the elbows at the sides, so the forearms slant back at the bottom, as on any pulldown to the chest.
+ */
+function forearmsUnderBar(cue: string): FormCheck {
+  return {
+    id: "forearms-under-bar",
+    label: "Forearms stay under the bar",
+    cue,
+    evaluate: (context) =>
+      everyFrame(
+        context,
+        (frame) =>
+          Math.max(...SIDES.map((side) => Math.abs(elbowOutsideWrist(context.body, frame, side)))) * 100,
+        6,
+        " cm of elbow off the line under the hand",
+      ),
+  };
+}
+
 function frameY(body: Body, frame: Frame, joint: string): number {
   return frame.pos[body.index[joint]].y;
 }
@@ -263,6 +290,8 @@ export interface PulldownOptions {
   /** Half the distance between the hands, in metres, on the straight part of the bar. */
   grip: number;
   style: "overhand" | "underhand";
+  /** Keep the forearms under the hands seen from the front: a wide grip, whose elbows travel out under the bar. */
+  forearmsStacked?: boolean;
   cues: PulldownCues;
   /** Seeds for the top and bottom poses, over the overhand defaults: an underhand grip turns the forearms over. */
   hints?: { up?: PoseHints; down?: PoseHints };
@@ -334,6 +363,9 @@ export function cablePulldown(options: PulldownOptions) {
           lockAngle(body, "lumbar.flex", -3, 20),
           lockAngle(body, "thoracic.flex", -3, 20),
           lockAngle(body, "neck.flex", 0, 6),
+          ...(options.forearmsStacked
+            ? SIDES.map((side) => within(({ frame }) => elbowOutsideWrist(body, frame, side), -0.04, 0.04, 100))
+            : []),
           ...(options.goals?.(body) ?? []),
         ],
         effort: true,
@@ -386,7 +418,16 @@ export function cablePulldown(options: PulldownOptions) {
             })),
           ),
         ],
-        checks: [...pulldownChecks(options.cues), ...(options.checks ?? [])],
+        tempo: PULL_TEMPO,
+        phaseLabels: PULL_PHASES,
+        checks: [
+          ...pulldownChecks(options.cues),
+          controlledReturn(
+            "There is no need to perform this step extremely slowly, but you should avoid letting the machine’s resistance yank your arms up in an uncontrolled fashion.",
+          ),
+          ...(options.forearmsStacked ? [forearmsUnderBar(options.cues.elbowsDown)] : []),
+          ...(options.checks ?? []),
+        ],
       };
     },
   });

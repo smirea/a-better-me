@@ -9,6 +9,7 @@ import { adjustableBenchMachine, dumbbellProp, propHandles } from "../machines";
 import { PAD_RESTING, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, pin, plantFootOnToeBreak, restOnPlane, within } from "../solver";
+import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
 
 const LOAD_KG = 14;
 /** "A low incline angle (e.g., near 30 degrees)". */
@@ -97,7 +98,7 @@ const checks: FormCheck[] = [
     evaluate: ({ body, frames, top }) => {
       const point = SIDES.map((side) => olecranonDeg(body, frames[top], side));
       return {
-        pass: point.every((p) => p >= 20 && p <= 70),
+        pass: point.every((p) => p >= 30 && p <= 60),
         measured: `elbows point ${point.map((p) => p.toFixed(0)).join("° and ")}° out from straight back at the bottom`,
       };
     },
@@ -109,7 +110,7 @@ const checks: FormCheck[] = [
     evaluate: ({ body, frames, bottom }) => {
       const flare = SIDES.map((side) => flareDeg(body, frames[bottom], side));
       const worst = Math.max(...flare.map((f) => Math.abs(f - 45)));
-      return { pass: worst <= 15, measured: `elbows flare ${flare.map((f) => f.toFixed(0)).join("° and ")}° at the top` };
+      return { pass: worst <= 8, measured: `elbows flare ${flare.map((f) => f.toFixed(0)).join("° and ")}° at the top` };
     },
   },
   {
@@ -209,6 +210,9 @@ const checks: FormCheck[] = [
         " mm off the floor",
       ),
   },
+  controlledReturn(
+    "You do not have to perform an extremely slow lowering phase, but you should actively control the entire descent rather than letting the weights pull your arms down rapidly.",
+  ),
 ];
 
 export const spec = composeExercise({
@@ -284,11 +288,11 @@ export const spec = composeExercise({
         start: [
           ...SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 0, 8, 60)),
           ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, 10, 25, 60)),
-          ...SIDES.map((side) => within(({ frame }) => olecranonDeg(body, frame, side), 30, 60, 2)),
+          ...SIDES.map((side) => within(({ frame }) => olecranonDeg(body, frame, side), 38, 52, 2)),
         ],
         end: [
           ...SIDES.map((side) => within(({ frame }) => elbowBehind(body, frame, side), 0, 0.06, 300)),
-          ...SIDES.map((side) => within(({ frame }) => flareDeg(body, frame, side), 38, 52, 3)),
+          ...SIDES.map((side) => within(({ frame }) => flareDeg(body, frame, side), 41, 50, 3)),
           ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, -25, -10, 60)),
         ],
       },
@@ -321,6 +325,8 @@ export const spec = composeExercise({
           { label: `${side === "L" ? "Left" : "Right"} toes`, anchor: `toe_${side}`, surfaceY: 0 },
         ]),
       ],
+      tempo: PULL_TEMPO,
+      phaseLabels: PULL_PHASES,
       checks,
       cameraHint: { view: "Side" },
     };

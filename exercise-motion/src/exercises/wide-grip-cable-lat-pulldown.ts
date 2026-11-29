@@ -11,6 +11,7 @@ export const spec = cablePulldown({
    */
   grip: 0.31,
   style: "overhand",
+  forearmsStacked: true,
   cues: {
     lean: "In the seated position, slightly lean your torso backward at your hips. Maintain this slight backward lean throughout your set, rather than leaning further backward.",
     armsUp:
