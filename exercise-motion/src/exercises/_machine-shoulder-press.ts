@@ -1,14 +1,15 @@
 import { Vector3 } from "three";
-import { anchorPoint, clavicleRhythm, SIDES, type Body, type Frame, type Side } from "./body";
-import { everyFrame } from "./checks";
-import type { ExerciseSpec, FormCheck } from "./exercise";
-import { gripCenter, holdGrasp, type Grasp } from "./grasp";
-import { handOnLever, leverLoad } from "./levers";
-import { deg, rad } from "./math";
-import { hornPlates, type LeverPressState, type MachineInstance } from "./machines";
-import { checkFeetPlanted, checkFlatBack, checkJointWithinAt, checkNeutralNeck, plantBothFeet, restBackOnPad, sitOnSeat } from "./postures";
-import { composeExercise } from "./scene";
-import { angleWithin, lockAngle, mirrored, within } from "./solver";
+import { anchorPoint, clavicleRhythm, SIDES, type Body, type Frame, type Side } from "../body";
+import { everyFrame } from "../checks";
+import type { ExerciseSpec, FormCheck } from "../exercise";
+import { gripCenter, holdGrasp, type Grasp } from "../grasp";
+import { handOnLever, hornLoad, leverLoad } from "../levers";
+import { deg, rad, type Vec3 } from "../math";
+import { hornPlates, machineSpec, type LeverPressState, type MachineInstance } from "../machines";
+import { checkFeetPlanted, checkFlatBack, checkJointWithinAt, checkNeutralNeck, plantBothFeet, restBackOnPad, sitOnSeat } from "../postures";
+import { composeExercise } from "../scene";
+import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 type Press = (options: Partial<LeverPressState> & { drive?: (frame: Frame) => Partial<LeverPressState> }) => MachineInstance<LeverPressState>;
 
@@ -39,10 +40,8 @@ export function seatedLeverShoulderPress(config: {
   name: string;
   defaultLoadKg: number;
   machine: Press;
-  /** Fraction of the logged weight each handle carries. */
-  share: number;
-  /** Plates on each horn of a plate-loaded machine, in kilograms. */
-  platesPerHorn?: number;
+  /** What loads the arms: a pin-loaded stack's share of the logged weight on each handle, or plates on each arm's horn. */
+  load: { stackShare: number } | { plates: true };
   style: "neutral" | "overhand";
   seatOffset: number;
   /** Where the handles sit against the shoulders at the bottom, in metres above them, and the cue that says so. */
@@ -80,7 +79,9 @@ export function seatedLeverShoulderPress(config: {
       const backNormal = new Vector3(...back.normal);
       const grasps = SIDES.map((side) => machine.grasp(side, `handle_${side}`));
       const pressed = press(body, grasps[0]);
-      const plates = config.platesPerHorn ? hornPlates(machine as MachineInstance<LeverPressState>, config.platesPerHorn) : null;
+      const plates = "plates" in config.load ? hornPlates(machine as MachineInstance<LeverPressState>, config.defaultLoadKg / 2) : null;
+      const points = machineSpec(id).anchors.points ?? {};
+      const hornAt = (side: Side) => still.pointAt(points[`horn_${side}`].pos as Vec3, points[`horn_${side}`].node);
       const offPad = (frame: Frame, anchor: string) => anchorPoint(body, frame, anchor).sub(backOrigin).dot(backNormal);
       const checks: FormCheck[] = [
         {
@@ -176,7 +177,12 @@ export function seatedLeverShoulderPress(config: {
         ground: "pelvisBottom",
         grasps,
         ...(plates ? { props: plates.props, propState: plates.states } : {}),
-        loads: grasps.map((g) => leverLoad(g, config.share, pivots[g.side], 1, "press")),
+        // Each arm of a plate-loaded press carries half the plates on its own horn.
+        loads: grasps.map((g) =>
+          "plates" in config.load
+            ? hornLoad(g, 0.5, pivots[g.side], hornAt(g.side), bindHandles[g.side], "press")
+            : leverLoad(g, config.load.stackShare, pivots[g.side], 1, "press"),
+        ),
         support: { kind: "seated", passive: ["hip", "knee", "ankle"], contacts: [{ kind: "rest", anchors: ["upperBack"], normal: back.normal }] },
         required: [
           { label: "Seat", anchor: "pelvisBottom", part: `${id}.seat_pad` },
@@ -186,7 +192,11 @@ export function seatedLeverShoulderPress(config: {
             (["heel", "ballIn"] as const).map((part) => ({ label: `${side === "L" ? "Left" : "Right"} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 })),
           ),
         ],
-        checks,
+        checks: [
+          ...checks,
+          checkControlledLowering("Reverse the movement by lowering the handles in a controlled manner toward the starting position.", "toEnd"),
+        ],
+        tempo: hypertrophyTempo("toEnd"),
         phaseLabels: ["Press", "Lockout", "Lower", "Bottom"],
         cameraHint: { view: "Side" },
       };

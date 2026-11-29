@@ -4,21 +4,25 @@ import { everyFrame } from "../checks";
 import type { PivotSpec } from "../contracts";
 import type { FormCheck } from "../exercise";
 import { gripCenter, holdGrasp, type Grasp } from "../grasp";
-import { handOnLever, leverLoad } from "../levers";
-import { deg, rad } from "../math";
-import { hornPlates, plateLoadedInclinePressMachine } from "../machines";
+import { handOnLever, hornLoad } from "../levers";
+import { deg, rad, type Vec3 } from "../math";
+import { hornPlates, machineSpec, plateLoadedInclinePressMachine } from "../machines";
 import { checkFeetPlanted, checkJointWithinAt, plantBothFeet, restBackOnPad, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const KG = 60;
-/** The horns sit 0.55 of the way out from the axle to the handles (`lever_machines.py`), each with half the plates. */
-const HORN_ARM = 0.55;
 const SEAT = 0;
 
 const still = plateLoadedInclinePressMachine({ seatOffset: SEAT });
 const pivots: Record<Side, PivotSpec> = { L: still.pivots!.arm_L, R: still.pivots!.arm_R };
 const bindHandles = { L: still.handles!.handle_L.pos, R: still.handles!.handle_R.pos };
+const hornPoints = machineSpec("plate-loaded-incline-press").anchors.points!;
+const horns = {
+  L: still.pointAt(hornPoints.horn_L.pos as Vec3, hornPoints.horn_L.node),
+  R: still.pointAt(hornPoints.horn_R.pos as Vec3, hornPoints.horn_R.node),
+};
 
 /** The middle and upper chest, in the thorax's frame: from mid-chest up to just under the collarbones. */
 const CHEST = [new Vector3(0, 0.13, 0.15), new Vector3(0, 0.25, 0.13)];
@@ -170,7 +174,8 @@ export const spec = composeExercise({
       grasps,
       props: plates.props,
       propState: plates.states,
-      loads: grasps.map((g) => leverLoad(g, HORN_ARM / 2, pivots[g.side], 1, "press")),
+      // Each arm carries half the plates on its own horn.
+      loads: grasps.map((g) => hornLoad(g, 0.5, pivots[g.side], horns[g.side], bindHandles[g.side], "press")),
       support: { kind: "seated", passive: ["hip", "knee", "ankle"], contacts: [{ kind: "rest", anchors: ["upperBack"], normal: back.normal }] },
       required: [
         { label: "Seat", anchor: "pelvisBottom", part: "plate-loaded-incline-press.seat_pad" },
@@ -181,7 +186,11 @@ export const spec = composeExercise({
           (["heel", "ballIn"] as const).map((part) => ({ label: `${side === "L" ? "Left" : "Right"} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 })),
         ),
       ],
-      checks,
+      checks: [...checks, checkControlledLowering(
+        "There is no need to perform this step extremely slowly, but you should avoid letting the machine’s weight swing your arms abruptly back in an uncontrolled fashion.",
+        "toEnd",
+      )],
+      tempo: hypertrophyTempo("toEnd"),
       phaseLabels: ["Press", "Lockout", "Return", "Stretch"],
       cameraHint: { view: "Side" },
     };

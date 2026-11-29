@@ -1,9 +1,7 @@
 import { plateLoadedShoulderPressMachine } from "../machines";
-import { seatedLeverShoulderPress } from "../shoulder-press";
+import { seatedLeverShoulderPress } from "./_machine-shoulder-press";
 
 const KG = 60;
-/** The horns sit 0.45 of the way out from the axle to the handles (`lever_machines.py`), each with half the plates. */
-const HORN_ARM = 0.45;
 
 export const spec = seatedLeverShoulderPress({
   id: "plate-loaded-machine-shoulder-press",
@@ -11,8 +9,7 @@ export const spec = seatedLeverShoulderPress({
   name: "Plate-Loaded Machine Shoulder Press",
   defaultLoadKg: KG,
   machine: plateLoadedShoulderPressMachine,
-  share: HORN_ARM / 2,
-  platesPerHorn: KG / 2,
+  load: { plates: true },
   style: "overhand",
   seatOffset: 0.05,
   handleHeight: {

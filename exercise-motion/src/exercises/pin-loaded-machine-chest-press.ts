@@ -9,6 +9,7 @@ import { chestPressMachine } from "../machines";
 import { checkFeetPlanted, checkJointWithinAt, checkNeutralNeck, plantBothFeet, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const LOAD_KG = 70;
 /** The seat raised so the handles meet the lower half of the chest. */
@@ -189,7 +190,11 @@ export const spec = composeExercise({
           })),
         ),
       ],
-      checks,
+      checks: [...checks, checkControlledLowering(
+        "Reverse the movement by allowing the handles to move backward in a controlled manner toward the starting position.",
+        "toEnd",
+      )],
+      tempo: hypertrophyTempo("toEnd"),
       phaseLabels: ["Press", "Lockout", "Return", "Stretch"],
       cameraHint: { view: "Side" },
     };

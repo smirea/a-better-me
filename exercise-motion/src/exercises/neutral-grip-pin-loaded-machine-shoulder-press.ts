@@ -1,5 +1,5 @@
 import { shoulderPressMachine } from "../machines";
-import { seatedLeverShoulderPress } from "../shoulder-press";
+import { seatedLeverShoulderPress } from "./_machine-shoulder-press";
 
 const bind = shoulderPressMachine();
 const pivot = bind.pivots!.arm_L.origin;
@@ -13,7 +13,7 @@ export const spec = seatedLeverShoulderPress({
   name: "Neutral Grip Pin-Loaded Machine Shoulder Press",
   defaultLoadKg: 60,
   machine: shoulderPressMachine,
-  share: LIFT / Math.hypot(handle[1] - pivot[1], handle[2] - pivot[2]) / 2,
+  load: { stackShare: LIFT / Math.hypot(handle[1] - pivot[1], handle[2] - pivot[2]) / 2 },
   style: "neutral",
   seatOffset: 0.05,
   handleHeight: {

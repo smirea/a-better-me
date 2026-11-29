@@ -9,6 +9,7 @@ import { PEC_DECK_LIFT, pecDeckMachine } from "../machines";
 import { checkNeutralNeck, plantBothFeet } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const LOAD_KG = 35;
 const SEAT = -0.02;
@@ -169,7 +170,11 @@ export const spec = composeExercise({
           (["heel", "ballIn"] as const).map((part) => ({ label: `${side === "L" ? "Left" : "Right"} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 })),
         ),
       ],
-      checks,
+      checks: [...checks, checkControlledLowering(
+        "Reverse the motion by bringing the handles forward and toward each other until they have returned to their starting position.",
+        "toEnd",
+      )],
+      tempo: hypertrophyTempo("toEnd"),
       phaseLabels: ["Spread", "Hold", "Return", "Stretch"],
       cameraHint: { view: "Back" },
     };
