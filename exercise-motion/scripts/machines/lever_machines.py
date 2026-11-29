@@ -266,17 +266,18 @@ def preacher_curl_machine():
         notes="`lever` turns about world X through the elbows; negative X rotation curls the handles up toward the lifter.",
     )
     seat_top = 0.52
-    _seat(m, seat_top, -0.46, -0.16, width=0.34, post_z=-0.30)
+    _seat(m, seat_top, -0.34, -0.04, width=0.34, post_z=-0.19)
     a = math.radians(45)
     up = Vector((0, math.sin(a), -math.cos(a)))
     nrm = Vector((0, math.cos(a), math.sin(a)))
-    top = Vector((0, 0.96, 0.0))
+    top = Vector((0, 0.90, 0.02))
     pad_len, pad_w = 0.40, 0.52
-    m.pad(top - up * (pad_len / 2) - nrm * 0.035, (pad_w, 0.07, pad_len), rot=frame_quat(up, nrm), radius=0.028, part="arm_pad")
-    m.box(top - up * (pad_len / 2) - nrm * 0.076, (pad_w - 0.1, 0.012, pad_len - 0.05), "mat_frame", rot=frame_quat(up, nrm), bevel=0.002)
+    # A thin pad with a rounded top lip, which tucks into the armpits with the chest close in behind it.
+    m.pad(top - up * (pad_len / 2) - nrm * 0.025, (pad_w, 0.05, pad_len), rot=frame_quat(up, nrm), radius=0.022, part="arm_pad")
+    m.box(top - up * (pad_len / 2) - nrm * 0.056, (pad_w - 0.1, 0.012, pad_len - 0.05), "mat_frame", rot=frame_quat(up, nrm), bevel=0.002)
     m.surface("arm_pad", top, nrm, -up)
     under = top - up * 0.22 - nrm * 0.09
-    m.beam((0, 0.07, -0.02), under, 0.07, 0.07, up=(0, 0, 1), part="pad_post")
+    m.beam((0, 0.07, 0.30), under, 0.07, 0.07, up=(0, 0, 1), part="pad_post")
     A.floor_beam_z(m, 0, -0.60, 0.70, w=0.09)
     m.beam((-0.40, 0.042, 0.70), (0.40, 0.042, 0.70), 0.07, 0.06)
     m.beam((-0.26, 0.042, -0.60), (0.26, 0.042, -0.60), 0.07, 0.06)
@@ -285,7 +286,7 @@ def preacher_curl_machine():
     for x in (0.26, -0.26):
         A.floor_foot(m, x, -0.60, 0.07, 0.08)
     # The axle runs through the elbows as they rest near the pad's low edge.
-    pivot = top - up * 0.30 + nrm * 0.045
+    pivot = top - up * 0.19 + nrm * 0.045
     hub_x = pad_w / 2 + 0.09
     for sx in (1, -1):
         m.beam((sx * (hub_x + 0.06), 0.07, 0.70), (sx * (hub_x + 0.06), pivot.y, pivot.z), 0.06, 0.06, up=(1, 0, 0))
@@ -293,7 +294,7 @@ def preacher_curl_machine():
         m.beam((sx * (hub_x + 0.06), 0.042, 0.70), (sx * (hub_x + 0.06), 0.042, pivot.z), 0.06, 0.05)
     m.node("lever", pivot)
     forearm = -up
-    reach = 0.34
+    reach = 0.36
     bar = pivot + forearm * reach + nrm * 0.035
     for sx, tag in SIDES:
         hub = Vector((sx * hub_x, pivot.y, pivot.z))

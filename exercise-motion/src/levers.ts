@@ -2,7 +2,7 @@ import type { Body, Frame } from "./body";
 import type { PivotSpec } from "./contracts";
 import type { LoadAttachment } from "./exercise";
 import { gripAnchor, gripCenter, type Grasp } from "./grasp";
-import { leverAngle } from "./machines/core";
+import { leverAngle } from "./lever-force";
 import type { Vec3 } from "./math";
 
 /**
@@ -37,4 +37,20 @@ export function leverLoad(
     grip,
     lever: { pivot: pivot.origin, axis: [falls * a[0], falls * a[1], falls * a[2]] },
   };
+}
+
+/**
+ * What a hand on a plate-loaded arm carries: `share` of the plates' weight, hung on the horn that sits at `horn` while
+ * the handle sits at `handle` (both read from the same still machine). The push follows the plates' moment about the
+ * axle as the arm turns, so it fades where the horn passes over the axle.
+ */
+export function hornLoad(
+  grasp: Grasp,
+  share: number,
+  pivot: PivotSpec,
+  horn: Vec3,
+  handle: Vec3,
+  grip: "hang" | "press" = grasp.grip === "press" ? "press" : "hang",
+): LoadAttachment {
+  return { anchor: gripAnchor(grasp.grip, grasp.side), share, grip, lever: { pivot: pivot.origin, axis: pivot.axis, horn: { at: horn, handle } } };
 }

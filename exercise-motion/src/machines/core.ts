@@ -416,21 +416,6 @@ export function stackLift(pulley: PulleySpec, handle: Vec3, restLength: number, 
 }
 
 /**
- * How far, in radians about `axis` (right-handed), an arm turning about `origin` has to turn to carry a point it
- * holds at `from` round to where `to` lies. Both points are projected onto the plane of the turn, so a hand that
- * sits off the handle's plane still reads the angle it is at. Drives a lever from the hand that holds it.
- */
-export function leverAngle(origin: Vec3, axis: Vec3, from: Vec3, to: Vec3): number {
-  const a = new Vector3(...axis).normalize();
-  const o = new Vector3(...origin);
-  const u = new Vector3(...from).sub(o);
-  const v = new Vector3(...to).sub(o);
-  u.addScaledVector(a, -u.dot(a));
-  v.addScaledVector(a, -v.dot(a));
-  return Math.atan2(a.dot(new Vector3().crossVectors(u, v)), u.dot(v));
-}
-
-/**
  * Yaw (radians about +Y) that turns a swivel pulley housing so its outlet faces `handle`, as the node's absolute angle
  * when `machine` is at swivel 0. Measured in the world about
  * the swivel's own pivot, so it holds for any placement yaw; the outlet sits off the pivot and swings with it.

@@ -2,6 +2,7 @@ import { statics, type Setup } from "./biomech";
 import { worldPoint, type Body } from "./body";
 import { Vector3 } from "three";
 import type { LoadAttachment } from "./exercise";
+import { leverForce, type Lever } from "./lever-force";
 import { jointRanges, limbAlongForce, type Goal } from "./solver";
 
 /** What a muscle group working flat out costs a pose, against a centimetre of miss on a contact or a grasp. */
@@ -19,10 +20,12 @@ const RESTS_STRAIGHT = /^(elbow|knee)_[LR]\.flex$/;
 const HANG = 8;
 const DOWN = new Vector3(0, -1, 0);
 
-/** Which way a lever load pushes a hand at `at`: along the handle's arc, the way the arm falls back. */
-function leverPush(lever: NonNullable<LoadAttachment["lever"]>, at: Vector3, out: Vector3) {
-  const { pivot, axis } = lever;
-  return out.set(axis[0], axis[1], axis[2]).cross(new Vector3(at.x - pivot[0], at.y - pivot[1], at.z - pivot[2])).normalize();
+/** Which way a lever load pushes a hand at `at`: along the handle's arc, the way the arm falls back there. */
+function leverPush(lever: Lever, at: Vector3, out: Vector3) {
+  leverForce(lever, at, 1, 1, out);
+  // Plates straight over the axle push nowhere; the hand still lines up with the arc there.
+  if (out.lengthSq() < 1e-10) leverForce({ pivot: lever.pivot, axis: lever.axis }, at, 1, 1, out);
+  return out.normalize();
 }
 
 /**
