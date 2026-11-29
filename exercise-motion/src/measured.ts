@@ -54,6 +54,8 @@ export const SOURCES = {
   buonsenso2025: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12452428",
   lehman2004: "https://pmc.ncbi.nlm.nih.gov/articles/PMC449729",
   coratella2023Curl: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10054060",
+  coratella2020Raise: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7503819",
+  campos2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7706677",
 } as const;
 
 /**
@@ -260,6 +262,38 @@ export const MEASURED: Record<string, MeasuredExercise> = {
         sources: ["coratella2023Curl"],
         caveat: "One study, read off a chart.",
       },
+    },
+  },
+  "standing-dumbbell-lateral-raise": {
+    load: "Dumbbells at an eight-rep maximum, seated, bodybuilders; and at 60% of a one-rep maximum, trained men",
+    muscles: {
+      side_delts: {
+        tier: "prime",
+        lifting: [30, 53],
+        lowering: [0.64, 0.64],
+        sources: ["coratella2020Raise", "campos2020"],
+      },
+      rear_delts: {
+        tier: "synergist",
+        lifting: [24, 56],
+        lowering: [0.41, 0.41],
+        sources: ["coratella2020Raise", "campos2020"],
+        caveat: "As high as the side delts in one study, a fifth lower in the other.",
+      },
+      front_delts: {
+        tier: "synergist",
+        lifting: [21, 36],
+        lowering: [0.85, 0.85],
+        sources: ["coratella2020Raise", "campos2020"],
+      },
+      upper_traps: {
+        tier: "moderate",
+        lifting: [30, 30],
+        lowering: [0.47, 0.47],
+        sources: ["coratella2020Raise"],
+        caveat: "One study, read off a chart.",
+      },
+      chest: { tier: "quiet", lifting: [10, 10], sources: ["coratella2020Raise"], caveat: "One study, read off a chart." },
     },
   },
 };

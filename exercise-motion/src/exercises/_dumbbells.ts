@@ -145,3 +145,12 @@ export function elbowHingeYaw(body: Body, frame: Frame, side: Side): number {
   hinge.set(1, 0, 0).applyQuaternion(frame.rot[body.index[`elbow_${side}`]]);
   return Math.atan2(-hinge.z, hinge.x);
 }
+
+/**
+ * How far the elbow's hinge tips toward pointing forward, in degrees. Zero means the elbow bends the hand straight
+ * forward, whether the arm hangs or is raised out to the side: the upper arm is in neutral rotation.
+ */
+export function elbowHingeForward(body: Body, frame: Frame, side: Side): number {
+  hinge.set(1, 0, 0).applyQuaternion(frame.rot[body.index[`elbow_${side}`]]);
+  return deg(Math.asin(Math.max(-1, Math.min(1, hinge.z))));
+}

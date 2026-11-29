@@ -6,7 +6,8 @@ import { spec as ex2 } from "./dumbbell-romanian-deadlift";
 import { spec as ex3 } from "./push-up";
 import { spec as ex4 } from "./standing-dumbbell-biceps-curl";
 import { spec as ex5 } from "./standing-dumbbell-hammer-curl";
-import { spec as ex6 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex6 } from "./standing-dumbbell-lateral-raise";
+import { spec as ex7 } from "./wide-grip-cable-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -16,4 +17,5 @@ export const EXERCISES: ExerciseSpec[] = [
   ex4,
   ex5,
   ex6,
+  ex7,
 ];
