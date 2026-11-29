@@ -10,7 +10,7 @@
 4. **Muscle effort.** Each muscle group is a set of torque generators: its peak torque at each joint motion it produces, scaled by a strength curve against joint angle and by a force-velocity factor. At the shoulder the curve runs against how far the arm is raised, and the lats lose leverage as the arm goes behind the body. Shoulder torque is split in two: what swings the upper arm, read on the chest's axes, and what turns it about its own length, read on the arm's and met by the rotators. Two muscles the app has no group for carry their share and show nowhere: subscapularis, which turns the arm inward, and the small rotators under the glutes. A muscle that is being stretched carries up to 1.4 times its isometric force for the same activation, so lowering a weight reads lower than lifting it. A head that crosses two joints (hamstrings, rectus femoris, gastrocnemius, the long heads of biceps and triceps, the pecs across the shoulder girdle) pulls on both at once. Activations between 0 and 1 are chosen to meet every joint's torque with the least total squared activation, together with the contact forces, as one bounded least-squares problem solved exactly. Its answer is unique and moves continuously with the pose, so neighbouring frames cannot disagree about which muscle works.
 5. **Stops.** A straight elbow or knee rests on bone and ligament, so a load that would bend it backward takes no muscle within 3° of straight, fading out by 12°. A held weight can rest against a limb (`support.leans`), which pushes it away square to the limb and is pushed back as hard.
 6. **Co-contraction.** Antagonists give back a tenth of the net torque at each joint. The level is set from the torque, not from a sign test, so it fades to nothing as a torque passes through zero.
-7. **Stretch and tendons.** Each group's length is a linear function of the joint angles it crosses, read from 0 at standing length to 1 at the end of the joint's passive range. Passive tension starts at 60% stretch. Tendon load is active plus passive force, with 4.9% strain at peak isometric force.
+7. **Stretch and tendons.** Each group's length is a linear function of the joint angles it crosses, read from 0 at standing length to 1 at the end of the joint's passive range. The side delts' stretch from pulling the arm across the body counts only while the arm hangs below the shoulder: overhead, that reading wraps to 180° as the hand passes over the shoulder and meant nothing. Passive tension starts at 60% stretch. Tendon load is active plus passive force, with 4.9% strain at peak isometric force.
 
 ## Where the rules come from
 
@@ -40,7 +40,7 @@ Dynamometer norms come from untrained people, so the lower body is scaled up to 
 
 A group whose studies measured one head with a different job from the rest (adductor longus, the long head of the triceps) is shown and not scored.
 
-Across the five exercises the model puts 81 of 86 pairs of muscles from different tiers in the measured order.
+Across the eleven measured exercises the model puts 96 of 105 pairs of muscles from different tiers in the measured order.
 
 | Exercise | Order agrees | Where the model differs from the studies |
 |---|---|---|
@@ -49,6 +49,12 @@ Across the five exercises the model puts 81 of 86 pairs of muscles from differen
 | Push-up | 42 of 44 | Lats read 4% against 11 to 14%. |
 | Dumbbell Romanian deadlift, 12 kg a hand | 10 of 11 | Hamstrings, glutes and lower back all read 28 to 29%, where studies put hamstrings and lower back ahead of the glutes. Least effort bends the knees as far as "mildly" allows, which takes work off the hamstrings. |
 | Wide grip lat pulldown, 50 kg | 9 of 9 | Rear delts read 11% and chest 18% against 48% and 64% in one study. Lower back reads 1% against 20%. |
+| Standing dumbbell curl, 10 kg a hand | 1 of 1 | Front delts read 40% against 17% in a cable curl: the upper arm is held a few degrees forward, which keeps the shoulder from flipping between its flexors and extensors. Forearms read 36%; no study measured them. |
+| Standing hammer curl, 10 kg a hand | 1 of 1 | Forearms peak at 81%, above the biceps' 71%: the wrist's radial deviators hold the dumbbell's moment about the wrist at mid-curl, and the model rates them at 11 N·m. No study measured them. |
+| Standing dumbbell lateral raise, 8 kg a hand | 7 of 9 | Front and rear delts read 14 to 16% against 21 to 56%, below the upper traps: abduction lands on the side delts, which stand in for the whole abducting group. Side delts peak at 90% at 8 kg. |
+| 45° incline dumbbell press, 20 kg a hand | 2 of 3 | Chest reads 46% beside front delts at 46%, where a barbell study at 45° has the front delts ahead. Side delts read 33%; no study measured them. |
+| Low incline dumbbell press, 22.5 kg a hand | 2 of 2 | Serratus reads 44%; no study measured it. |
+| Seated dumbbell overhead press, 16 kg a hand | 2 of 3 | Side delts read 67% against front delts at 25%, where a seated barbell press measured 28% and 33%. Flaring the elbows less, inside the 60° to 75° the instructions give, did not move it: the shoulder's swing is still read on axes fixed to the chest. |
 
 Lowering reads at 0.6 to 0.75 of lifting for the prime movers, against 0.4 to 0.87 measured. A muscle the model holds still (the spine's) reads the same both ways, where the erectors measure 0.55 to 0.66 in a Romanian deadlift.
 

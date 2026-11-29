@@ -53,6 +53,10 @@ export const SOURCES = {
   edelburg2017: "https://minds.wisconsin.edu/bitstream/handle/1793/76924/Edelburg_Holly_Thesis.pdf",
   buonsenso2025: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12452428",
   lehman2004: "https://pmc.ncbi.nlm.nih.gov/articles/PMC449729",
+  coratella2023Curl: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10054060",
+  coratella2020Raise: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7503819",
+  campos2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7706677",
+  rodriguezRidao2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7579505",
 } as const;
 
 /**
@@ -221,6 +225,120 @@ export const MEASURED: Record<string, MeasuredExercise> = {
         caveat: "A held position at mid-pull. No study readable in full reports the biceps through a moving rep.",
       },
       lower_back: { tier: "moderate", lifting: [20, 20], sources: ["edelburg2017"] },
+    },
+  },
+  "standing-dumbbell-biceps-curl": {
+    load: "Cable curl with a straight bar at an eight-rep maximum, upper arms kept at the sides, competitive bodybuilders",
+    muscles: {
+      biceps: {
+        tier: "prime",
+        lifting: [71, 72],
+        lowering: [0.29, 0.56],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, a cable rather than dumbbells; biceps brachii and brachioradialis, read off its charts.",
+      },
+      front_delts: {
+        tier: "moderate",
+        lifting: [17, 17],
+        lowering: [0.4, 0.4],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, read off a chart.",
+      },
+    },
+  },
+  "standing-dumbbell-hammer-curl": {
+    load: "Cable curl with a rope at an eight-rep maximum, upper arms kept at the sides, competitive bodybuilders",
+    muscles: {
+      biceps: {
+        tier: "prime",
+        lifting: [60, 66],
+        lowering: [0.38, 0.52],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, a cable rope rather than dumbbells; biceps brachii and brachioradialis, read off its charts.",
+      },
+      front_delts: {
+        tier: "moderate",
+        lifting: [25, 25],
+        lowering: [0.36, 0.36],
+        sources: ["coratella2023Curl"],
+        caveat: "One study, read off a chart.",
+      },
+    },
+  },
+  "standing-dumbbell-lateral-raise": {
+    load: "Dumbbells at an eight-rep maximum, seated, bodybuilders; and at 60% of a one-rep maximum, trained men",
+    muscles: {
+      side_delts: {
+        tier: "prime",
+        lifting: [30, 53],
+        lowering: [0.64, 0.64],
+        sources: ["coratella2020Raise", "campos2020"],
+      },
+      rear_delts: {
+        tier: "synergist",
+        lifting: [24, 56],
+        lowering: [0.41, 0.41],
+        sources: ["coratella2020Raise", "campos2020"],
+        caveat: "As high as the side delts in one study, a fifth lower in the other.",
+      },
+      front_delts: {
+        tier: "synergist",
+        lifting: [21, 36],
+        lowering: [0.85, 0.85],
+        sources: ["coratella2020Raise", "campos2020"],
+      },
+      upper_traps: {
+        tier: "moderate",
+        lifting: [30, 30],
+        lowering: [0.47, 0.47],
+        sources: ["coratella2020Raise"],
+        caveat: "One study, read off a chart.",
+      },
+      chest: { tier: "quiet", lifting: [10, 10], sources: ["coratella2020Raise"], caveat: "One study, read off a chart." },
+    },
+  },
+  "45-deg-incline-dumbbell-press": {
+    load: "Barbell bench press at 60% of a one-rep maximum on a 45° bench, about 35 kg, trained men; nothing measures dumbbells in the same units",
+    muscles: {
+      front_delts: {
+        tier: "prime",
+        lifting: [34, 34],
+        sources: ["rodriguezRidao2020"],
+        caveat: "One study, a barbell, read off a chart, lifting and lowering together.",
+      },
+      chest: {
+        tier: "synergist",
+        lifting: [8, 25],
+        sources: ["rodriguezRidao2020"],
+        caveat: "The clavicular head at 25%, the sternal and costal heads at 12% and 8%, read off a chart.",
+      },
+      triceps: { tier: "moderate", lifting: [14, 14], sources: ["rodriguezRidao2020"], caveat: "One study, read off a chart." },
+    },
+  },
+  "low-incline-dumbbell-press": {
+    load: "Barbell bench press at 60% of a one-rep maximum on 15° and 30° benches, about 40 kg, trained men; nothing measures dumbbells in the same units",
+    muscles: {
+      chest: {
+        tier: "prime",
+        lifting: [13, 30],
+        sources: ["rodriguezRidao2020"],
+        caveat: "The clavicular head at 28 to 30%, the sternal and costal heads at 13 to 25%, read off a chart.",
+      },
+      front_delts: {
+        tier: "prime",
+        lifting: [31, 33],
+        sources: ["rodriguezRidao2020"],
+        caveat: "One study, a barbell, read off a chart, lifting and lowering together.",
+      },
+      triceps: { tier: "moderate", lifting: [14, 14], sources: ["rodriguezRidao2020"], caveat: "One study, read off a chart." },
+    },
+  },
+  "seated-dumbbell-overhead-press": {
+    load: "Seated barbell shoulder press at 60% of a one-rep maximum, about 33 kg, back against an upright bench, trained men",
+    muscles: {
+      front_delts: { tier: "prime", lifting: [33, 33], sources: ["campos2020"], caveat: "One study, a barbell." },
+      side_delts: { tier: "synergist", lifting: [28, 28], sources: ["campos2020"], caveat: "One study, a barbell." },
+      rear_delts: { tier: "moderate", lifting: [11, 11], sources: ["campos2020"], caveat: "One study, a barbell." },
     },
   },
 };
