@@ -238,7 +238,7 @@ export const spec = composeExercise({
       checks,
       tempo: hypertrophyTempo("toEnd"),
       phaseLabels: ["Crunch", "Squeeze", "Uncurl", "Stretch"],
-      cameraHint: { view: "Side", azimuthDeg: -70, elevationDeg: 10 },
+      cameraHint: { view: "Angle", azimuthDeg: -30, elevationDeg: 10 },
     };
   },
 });

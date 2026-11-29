@@ -198,7 +198,7 @@ export function seatedLeverShoulderPress(config: {
         ],
         tempo: hypertrophyTempo("toEnd"),
         phaseLabels: ["Press", "Lockout", "Lower", "Bottom"],
-        cameraHint: { view: "Side" },
+        cameraHint: { view: "Angle", azimuthDeg: -30, elevationDeg: 10 },
       };
     },
   });
