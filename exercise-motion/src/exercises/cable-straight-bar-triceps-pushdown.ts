@@ -6,7 +6,7 @@ import { cableAttachment, cableEyeAt, cableTether, propHandles, singleCableTower
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
-import { armFromTorso, checkLeanHeld, elbowBend, kneeBend, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
+import { armFromTorso, checkLeanHeld, elbowBend, kneeBend, shinLean, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 const LOAD_KG = 25;
 /** The pulley's outlet in front of the heels: one step back from the column, as in the catalog's photos. */
@@ -164,7 +164,7 @@ export const spec = composeExercise({
         lockAngle(body, "neck.flex", -4, 8),
       ],
       effort: true,
-      steady: [(frame) => torsoLean(body, frame), (frame) => pelvisTilt(body, frame), (frame) => kneeBend(body, frame), (frame) => meanArm(body, frame)],
+      steady: [(frame) => torsoLean(body, frame), (frame) => pelvisTilt(body, frame), (frame) => kneeBend(body, frame), (frame) => shinLean(body, frame), (frame) => meanArm(body, frame)],
       keyGoals: {
         start: [
           ...SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 128, 145, 60)),

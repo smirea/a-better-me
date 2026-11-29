@@ -3,6 +3,7 @@ import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { CheckContext, FormCheck, RequiredContact } from "../exercise";
 import { deg } from "../math";
+import type { Goal } from "../solver";
 
 /** Helpers shared by the standing cable arm exercises. */
 
@@ -124,6 +125,34 @@ export function kneeBend(body: Body, frame: Frame): number {
     thigh.subVectors(frame.pos[body.index[`knee_${side}`]], frame.pos[body.index[`hip_${side}`]]);
     shank.subVectors(frame.pos[body.index[`ankle_${side}`]], frame.pos[body.index[`knee_${side}`]]);
     sum += deg(thigh.angleTo(shank));
+  }
+  return sum / 2;
+}
+
+const LEG_ANGLES = ["hip.flex", "hip.abd", "hip.rot", "knee.flex", "ankle.dorsi", "ankle.inv"];
+
+/** Both legs stand alike, for a one-arm exercise where the lifter's stance is still symmetric. */
+export function legsAlike(weight: number): Goal {
+  return ({ angles: a, push }) => {
+    for (const key of LEG_ANGLES) {
+      const [joint, motion] = key.split(".");
+      push(weight * (a[`${joint}_L.${motion}`] - a[`${joint}_R.${motion}`]));
+    }
+  };
+}
+
+const shin = new Vector3();
+
+/**
+ * How far both shins lean forward of vertical on average, in degrees. Held steady with the trunk and knees, it keeps
+ * the whole body from rocking on its ankles toward the stack to change the cable's angle, which least effort
+ * otherwise does and a lifter doesn't.
+ */
+export function shinLean(body: Body, frame: Frame): number {
+  let sum = 0;
+  for (const side of SIDES) {
+    shin.subVectors(frame.pos[body.index[`knee_${side}`]], frame.pos[body.index[`ankle_${side}`]]);
+    sum += deg(Math.atan2(shin.z, shin.y));
   }
   return sum / 2;
 }
