@@ -7,6 +7,7 @@ import { deg } from "../math";
 import { dumbbellProp, propHandles } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, plantFootOnToeBreak, within, type Goal } from "../solver";
 
 const LOAD_KG = 20;
@@ -102,6 +103,25 @@ const checks: FormCheck[] = [
     },
   },
   {
+    id: "upright-bottom",
+    label: "Stands upright at the bottom",
+    cue: "Pick up a pair of dumbbells and stand upright with approximately a shoulder width stance while holding the dumbbells at your sides with extended elbows.",
+    evaluate: ({ angles, top }) => {
+      const ankle = Math.max(deg(angles[top]["ankle_L.dorsi"]), deg(angles[top]["ankle_R.dorsi"]));
+      const hip = Math.max(Math.abs(deg(angles[top]["hip_L.flex"])), Math.abs(deg(angles[top]["hip_R.flex"])));
+      return { pass: ankle <= 8 && hip <= 6, measured: `ankles ${ankle.toFixed(0)}° dorsiflexed, hips ${hip.toFixed(0)}° off straight at the bottom` };
+    },
+  },
+  {
+    id: "body-rise",
+    label: "The body rises through the ankles' range",
+    cue: "Raise your heels into the air through the available range of motion of your ankles",
+    evaluate: ({ body, frames, top, bottom }) => {
+      const rise = Math.min(...SIDES.map((side) => frames[bottom].pos[body.index[`ankle_${side}`]].y - frames[top].pos[body.index[`ankle_${side}`]].y)) * 100;
+      return { pass: rise >= 7, measured: `ankles rise ${rise.toFixed(1)} cm` };
+    },
+  },
+  {
     id: "knees-straight-lowering",
     label: "Knees stay straight on the way down",
     cue: "In a controlled manner, allow your heels to descend toward the ground while continuing to keep your knees straight.",
@@ -155,11 +175,17 @@ export const spec = composeExercise({
       ],
       effort: true,
       keyGoals: {
-        start: SIDES.map((side) => within(({ frame }) => heelHeight(body, frame, side), 0, 0.003, 400)),
+        // Standing upright at the bottom: the shins near vertical, not the whole body tipped forward over the toes.
+        start: SIDES.flatMap((side) => [
+          within(({ frame }) => heelHeight(body, frame, side), 0, 0.003, 400),
+          angleWithin(body, `ankle_${side}.dorsi`, 0, 6, 80),
+          angleWithin(body, `hip_${side}.flex`, -4, 4, 60),
+        ]),
         // "Through the available range of motion of your ankles": the last tenth of plantarflexion before the stop.
         end: SIDES.map((side) => angleWithin(body, `ankle_${side}.dorsi`, -42, -36, 80)),
       },
       stiffness: { default: 0.3, root: 0.3 },
+      tempo: hypertrophyTempo("toEnd"),
       progress: (frame) => anchorPoint(body, frame, "heel_L").y,
       ground: "forefoot_L",
       props,
@@ -182,9 +208,7 @@ export const spec = composeExercise({
         })),
       ),
       phaseLabels: ["Raise", "Top", "Lower", "Bottom"],
-      checks: [
-        ...checks,
-      ],
+      checks: [...checks, checkControlledLowering("In a controlled manner, allow your heels to descend toward the ground while continuing to keep your knees straight.", "toEnd")],
       cameraHint: { view: "Side" },
     };
   },

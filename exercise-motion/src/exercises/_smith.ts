@@ -311,3 +311,10 @@ export function armsMirrored(weight: number): Goal {
     for (const dof of ARM_DOFS) push(weight * (angles[dof.replace("?", "L")] - angles[dof.replace("?", "R")]));
   };
 }
+
+/** The trunk segment's angle forward of vertical, hip joints to shoulder joints, in degrees, as hinge studies report it. */
+export function torsoAngle(body: Body, frame: Frame): number {
+  const hip = new Vector3().addVectors(frame.pos[body.index.hip_L], frame.pos[body.index.hip_R]).multiplyScalar(0.5);
+  const shoulder = new Vector3().addVectors(frame.pos[body.index.shoulder_L], frame.pos[body.index.shoulder_R]).multiplyScalar(0.5);
+  return (Math.atan2(shoulder.z - hip.z, shoulder.y - hip.y) * 180) / Math.PI;
+}

@@ -7,6 +7,7 @@ import { deg } from "../math";
 import { aerobicStepMachine, cableAttachment, cableEyeAt, cableTether, singleCableTowerMachine } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, braceHandOnSurface, lockAngle, plantFootFlat, within } from "../solver";
 
 const LOAD_KG = 25;
@@ -241,6 +242,8 @@ export const spec = composeExercise({
         end: [angleWithin(body, "knee_R.flex", 100, 112, 300)],
       },
       stiffness: { default: 0.3, root: 0.3 },
+      tempo: hypertrophyTempo("toEnd"),
+      phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
       progress: (frame) => anchorPoint(body, frame, "heel_R").y,
       ground: "heel_L",
       props: [cuff],
@@ -271,7 +274,7 @@ export const spec = composeExercise({
         ...(["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `Left ${part}`, anchor: `${part}_L`, surfaceY: STEP_TOP })),
         ...SIDES.map((side) => ({ label: `${side === "L" ? "Left" : "Right"} palm`, anchor: `palm_${side}`, part: "single-cable-tower.column" })),
       ],
-      checks,
+      checks: [...checks, checkControlledLowering("There is no need to use an extremely slow tempo, but you should be actively controlling the weight the entire time, rather than letting the cable abruptly swing your lower leg down.", "toEnd")],
       cameraHint: { view: "Side" },
     };
   },
