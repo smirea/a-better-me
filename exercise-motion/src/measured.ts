@@ -64,6 +64,10 @@ export const SOURCES = {
   aguileraCastells2019: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6709890",
   muyor2022: "https://www.mdpi.com/2076-3417/12/21/11138",
   reinold2004: "https://www.jospt.org/doi/10.2519/jospt.2004.34.7.385",
+  muyor2023: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10203828",
+  coratella2022: "https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2022.825880/full",
+  botton2013: "https://lida.sport-iat.de/ta/Record/4029334",
+  sundstrup2012: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3414069",
 } as const;
 
 /**
@@ -677,6 +681,96 @@ export const MEASURED: Record<string, MeasuredExercise> = {
         lifting: [11, 41],
         sources: ["reinold2004"],
         caveat: "Supraspinatus 41, which the catalog files with the side delts, and middle deltoid 11.",
+      },
+    },
+  },
+  "pin-loaded-machine-chest-press": {
+    load: "60% of a one-rep maximum on a seated machine chest press with an overhand grip, about 48 kg, trained lifters",
+    muscles: {
+      chest: {
+        tier: "prime",
+        lifting: [25, 29],
+        sources: ["muyor2023"],
+        caveat: "One study, read off a chart: the clavicular, sternal and costal heads span the range.",
+      },
+      front_delts: { tier: "prime", lifting: [23, 23], sources: ["muyor2023"], caveat: "One study, read off a chart." },
+      triceps: {
+        tier: "moderate",
+        lifting: [13, 13],
+        sources: ["muyor2023"],
+        caveat: "Long head only, one study, read off a chart.",
+        oneHead: true,
+      },
+    },
+  },
+  "neutral-grip-pin-loaded-machine-shoulder-press": {
+    load: "80% of a one-rep maximum on a seated lever shoulder press with forward-pointing neutral grips, about 76 kg, bodybuilders",
+    muscles: {
+      triceps: {
+        tier: "prime",
+        lifting: [93, 93],
+        lowering: [0.61, 0.61],
+        sources: ["coratella2022"],
+        caveat: "Lateral head only, one study, read off a chart.",
+      },
+      front_delts: { tier: "prime", lifting: [84, 84], lowering: [0.57, 0.57], sources: ["coratella2022"], caveat: "One study, read off a chart." },
+      chest: {
+        tier: "synergist",
+        lifting: [63, 63],
+        lowering: [0.46, 0.46],
+        sources: ["coratella2022"],
+        caveat: "Clavicular head only, one study, read off a chart.",
+      },
+      upper_traps: { tier: "synergist", lifting: [54, 54], lowering: [0.54, 0.54], sources: ["coratella2022"], caveat: "One study, read off a chart." },
+      side_delts: { tier: "synergist", lifting: [42, 42], lowering: [0.62, 0.62], sources: ["coratella2022"], caveat: "One study, read off a chart." },
+      rear_delts: { tier: "moderate", lifting: [22, 22], lowering: [0.77, 0.77], sources: ["coratella2022"], caveat: "One study, read off a chart." },
+    },
+  },
+  "plate-loaded-machine-shoulder-press": {
+    load: "80% of a one-rep maximum on a barbell pressed in front of the head with an overhand grip, about 66 kg, bodybuilders",
+    muscles: {
+      triceps: {
+        tier: "prime",
+        lifting: [90, 90],
+        lowering: [0.72, 0.72],
+        sources: ["coratella2022"],
+        caveat: "Lateral head only, one study, read off a chart. A barbell, the nearest measured press to an overhand lever press.",
+      },
+      front_delts: {
+        tier: "prime",
+        lifting: [86, 86],
+        lowering: [0.53, 0.53],
+        sources: ["coratella2022"],
+        caveat: "One study, read off a chart, on a barbell.",
+      },
+      chest: {
+        tier: "synergist",
+        lifting: [70, 70],
+        lowering: [0.57, 0.57],
+        sources: ["coratella2022"],
+        caveat: "Clavicular head only, one study, read off a chart, on a barbell.",
+      },
+      side_delts: { tier: "synergist", lifting: [58, 58], lowering: [0.55, 0.55], sources: ["coratella2022"], caveat: "One study, read off a chart, on a barbell." },
+      upper_traps: { tier: "synergist", lifting: [53, 53], lowering: [0.53, 0.53], sources: ["coratella2022"], caveat: "One study, read off a chart, on a barbell." },
+      rear_delts: { tier: "moderate", lifting: [29, 29], lowering: [0.83, 0.83], sources: ["coratella2022"], caveat: "One study, read off a chart, on a barbell." },
+    },
+  },
+  "neutral-grip-machine-rear-delt-fly": {
+    load: "Reverse pec deck at a ten-rep maximum, eight strength-trained men",
+    muscles: {
+      rear_delts: { tier: "prime", lifting: [90, 90], sources: ["botton2013"], caveat: "One study, lifting and lowering together." },
+      side_delts: { tier: "moderate", lifting: [48, 48], sources: ["botton2013"], caveat: "One study, lifting and lowering together." },
+    },
+  },
+  "machine-crunch-with-overhead-handles": {
+    load: "Seated crunch machine at a ten-rep maximum, 42 untrained adults",
+    muscles: {
+      abs: { tier: "prime", lifting: [84, 84], sources: ["sundstrup2012"], caveat: "One study, a Technogym machine, lifting and lowering together." },
+      hip_flexors: {
+        tier: "synergist",
+        lifting: [65, 65],
+        sources: ["sundstrup2012"],
+        caveat: "Rectus femoris only; the machine's fixed seat and feet let the hips help, which the floor and ball crunches do far less (27%).",
       },
     },
   },

@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from "three";
 import { SIDES, sideSign, worldPoint, type Anchor, type Angles, type Body, type Frame } from "./body";
 import { footContact, type Contact, type Kinematics, type Sequence } from "./exercise";
 import { solveBounded, type SparseColumn } from "./least-squares";
+import { leverForce } from "./lever-force";
 import { clamp, rotVecFromQuat, type Vec3 } from "./math";
 import {
   createActuators,
@@ -666,6 +667,8 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         if (force.lengthSq() > 1e-8) force.normalize();
         else force.set(0, -1, 0);
         force.multiplyScalar(mass * G * taut);
+      } else if (load?.lever) {
+        leverForce(load.lever, at, mass, G, force);
       } else if (load?.direction) {
         force.set(load.direction[0], load.direction[1], load.direction[2]);
         if (force.lengthSq() > 1e-8) force.normalize();

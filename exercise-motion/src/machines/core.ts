@@ -432,6 +432,11 @@ export function swivelYaw(machine: MachineInstance<object>, pulleyKey: string, h
 }
 
 export const BACK_PAD = { pelvis: 0.03, abdomen: 0.03, chest: 0.03, girdle: 0.03, neck: 0.02, head: 0.025 };
+/**
+ * A backrest on a pressing or flye machine: the back of each shoulder rests on it too once the shoulder blades are
+ * pinched together, as those exercises ask, and the deltoid's soft tissue gives against it like a seat under the thighs.
+ */
+export const PRESS_BACK_PAD = { ...BACK_PAD, upperarm_L: 0.03, upperarm_R: 0.03 };
 export const SEAT_PAD = { pelvis: 0.03, thigh_L: 0.03, thigh_R: 0.03, thighShaft_L: 0.03, thighShaft_R: 0.03 };
 export const HANDS = { hand_L: 0.02, hand_R: 0.02, forearm_L: 0.01, forearm_R: 0.01 };
 export const FEET = { foot_L: 0.02, foot_R: 0.02 };

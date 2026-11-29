@@ -295,3 +295,54 @@ export function stabilityBallProp(id: string): PropDef {
 export function abWheelProp(id: string): PropDef {
   return { id, kind: "glb", glbId: "machines/prop-ab-wheel", colliders: specColliders("prop-ab-wheel", id) };
 }
+
+/**
+ * Plates loaded onto a plate-loaded machine's horns (`horn_*` to `hornTip_*` on a moving arm), `kgPerHorn` on each, as
+ * visual props that ride the arm: list `props` with the exercise's props and return `states(frame)` from its
+ * `propState`. The machine's `drive` must not read prop states, since the plates are placed from it.
+ */
+export function hornPlates(
+  machine: { id: string; atFrame(frame: Frame, extras: number[], propStates: PropState[]): { pointAt(p: Vec3, node?: string): Vec3 } },
+  kgPerHorn: number,
+): { props: PropDef[]; states(frame: Frame, extras: number[]): PropState[] } {
+  const points = machineSpec(machine.id).anchors.points ?? {};
+  const horns = Object.keys(points)
+    .filter((k) => k.startsWith("horn_"))
+    .map((k) => ({ base: points[k], tip: points[`hornTip_${k.slice(5)}`], tag: k.slice(5) }));
+  if (!horns.length) throw new Error(`${machine.id} has no plate horns`);
+  const stack = platesFor(kgPerHorn);
+  const props: PropDef[] = [];
+  const offsets: { horn: number; along: number }[] = [];
+  horns.forEach((horn, h) => {
+    let along = 0;
+    stack.forEach(([kg, , thickness], n) => {
+      props.push({ id: `plates.${horn.tag}${n}`, kind: "glb", glbId: plateGlb(kg), colliders: [] });
+      offsets.push({ horn: h, along: along + thickness / 2 });
+      along += thickness + 0.002;
+    });
+  });
+  return {
+    props,
+    states: (frame, extras) => {
+      const at = machine.atFrame(frame, extras, []);
+      const ends = horns.map((horn) => {
+        const base = at.pointAt(horn.base.pos as Vec3, horn.base.node);
+        const tip = at.pointAt(horn.tip.pos as Vec3, horn.tip.node);
+        const dir = [tip[0] - base[0], tip[1] - base[1], tip[2] - base[2]];
+        const len = Math.hypot(dir[0], dir[1], dir[2]);
+        return { base, dir: dir.map((v) => v / len) as Vec3 };
+      });
+      return offsets.map(({ horn, along }) => {
+        const { base, dir } = ends[horn];
+        // The plate's disc axis is its local X: turn X onto the horn.
+        const w = 1 + dir[0];
+        const q: [number, number, number, number] = w < 1e-6 ? [0, 0, 1, 0] : [0, -dir[2], dir[1], w];
+        const n = Math.hypot(...q);
+        return {
+          pos: [base[0] + dir[0] * along, base[1] + dir[1] * along, base[2] + dir[2] * along],
+          quat: q.map((v) => v / n) as [number, number, number, number],
+        };
+      });
+    },
+  };
+}

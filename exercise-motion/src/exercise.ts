@@ -28,6 +28,7 @@ import {
   type TetherState,
 } from "./equipment";
 import { resolveGrips, type Grasp } from "./grasp";
+import type { Lever } from "./lever-force";
 import { lerp, minJerk, type Vec3 } from "./math";
 import { solve, type Goal, type Obstacle } from "./solver";
 
@@ -66,6 +67,14 @@ export interface LoadAttachment {
   pulley?: Vec3;
   /** Fixed world-space force direction (normalized internally). Overrides gravity when set. */
   direction?: Vec3;
+  /**
+   * A handle on a machine arm that turns about `axis` through `pivot`, in world space. The weight resists the arm's
+   * turn, so it pushes the hand along the handle's arc, `axis × (anchor − pivot)`: the pivot takes every other push.
+   * A stack resists with the logged weight's share whatever the arm's angle; choose `axis`'s sign so that is the way
+   * the arm falls back. Plates on a horn (`horn`) resist with their weight's moment about the axle, which turns with
+   * the arm (`src/lever-force.ts`). Overrides gravity when set.
+   */
+  lever?: Lever;
 }
 
 /**

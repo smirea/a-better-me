@@ -49,7 +49,14 @@ RIG = {
     "leg-press-45": {"sled": ("rail", 0.45)},
     "leg-extension": {"lever_arm": ("rot", -80), "stack": ("off", (0, 0.25, 0))},
     "seated-leg-curl": {"lever_arm": ("rot", 90), "stack": ("off", (0, 0.25, 0))},
-    "chest-press-machine": {"arm_L": ("rot", -27), "arm_R": ("rot", -27), "stack": ("off", (0, 0.3, 0))},
+    "chest-press-machine": {"arm_L": ("rot", -27), "arm_R": ("rot", -27), "stack": ("off", (0, 0.3, 0)), "seat": ("off", (0, 0.1, 0))},
+    "pec-deck": {"arm_L": ("yaw", 90), "arm_R": ("yaw", -90), "stack": ("off", (0, 0.2, 0)), "seat": ("off", (0, 0.08, 0))},
+    "shoulder-press-machine": {"arm_L": ("rot", -35), "arm_R": ("rot", -35), "stack": ("off", (0, 0.25, 0))},
+    "plate-loaded-shoulder-press": {"arm_L": ("rot", -35), "arm_R": ("rot", -35)},
+    "plate-loaded-incline-press": {"arm_L": ("rot", -28), "arm_R": ("rot", -28)},
+    "preacher-curl-machine": {"lever": ("rot", -110)},
+    "seated-dip-machine": {"arm_L": ("rot", 30), "arm_R": ("rot", 30)},
+    "ab-crunch-machine": {"arm": ("rot", 35), "stack": ("off", (0, 0.2, 0))},
     "back-extension-bench": {"hip_pad": ("rail", 0.1)},
 }
 
