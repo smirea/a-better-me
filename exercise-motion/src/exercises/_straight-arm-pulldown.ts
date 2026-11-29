@@ -8,6 +8,7 @@ import { cableAttachment, cableEyeAt, cableRope, cableTether, propHandles, singl
 import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
+import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
 import { handSpan, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 /**
@@ -166,6 +167,9 @@ export function straightArmPulldown(options: {
           },
         },
     checkFlatBack(SET_UP.torso, 8),
+    controlledReturn(
+      "While you do not have to reverse the movement with an extremely slow tempo, you should avoid letting the cable abruptly swing your arms upward in an uncontrolled fashion.",
+    ),
   ];
 
   const up = {
@@ -324,6 +328,8 @@ export function straightArmPulldown(options: {
         ],
         support: { kind: "standing" },
         required: soleContacts(),
+        tempo: PULL_TEMPO,
+        phaseLabels: PULL_PHASES,
         checks,
         cameraHint: { view: "Side" },
       };

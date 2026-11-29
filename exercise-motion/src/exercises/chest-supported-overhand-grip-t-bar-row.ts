@@ -14,9 +14,12 @@ import {
   bladesApart,
   bladesTogether,
   chestOnPad,
+  controlledReturn,
   elbowBehind,
   elbowsReachTorso,
   flareDeg,
+  PULL_PHASES,
+  PULL_TEMPO,
 } from "./_rows";
 
 const LOAD_KG = 40;
@@ -116,6 +119,18 @@ const checks: FormCheck[] = [
       };
     },
   },
+  {
+    id: "flare-balanced",
+    label: "Elbows halfway between tucked and flared",
+    cue: "During the row, the appropriate grip width should allow your elbows to flare naturally out away from your sides. This should result in a fairly even balance between having them fully tucked by your sides (which can naturally occur with a close grip) and having them fully flared out away from your sides (which can naturally occur with a wide grip).",
+    evaluate: ({ body, frames, bottom }) => {
+      const flare = SIDES.map((side) => flareDeg(body, frames[bottom], side));
+      return {
+        pass: flare.every((f) => f >= 35 && f <= 55),
+        measured: `elbows flare ${flare.map((f) => f.toFixed(0)).join("° and ")}° at the top (45 is halfway)`,
+      };
+    },
+  },
   elbowsReachTorso(
     "Pull through your available range of motion, which will typically result in your elbows being level with your torso or slightly behind your torso at the end of the lifting phase.",
   ),
@@ -124,6 +139,9 @@ const checks: FormCheck[] = [
   ),
   bladesApart(
     "In this bottom position, allow the weight to pull your shoulder blades apart from one another, which will likely prompt you to feel a stretching sensation in your upper back.",
+  ),
+  controlledReturn(
+    "While you do not have to lower the bar extremely slowly, you should avoid letting the bar drop abruptly in an uncontrolled fashion.",
   ),
 ];
 
@@ -193,7 +211,8 @@ export const spec = composeExercise({
         ],
         end: [
           ...SIDES.map((side) => within(({ frame }) => elbowBehind(body, frame, side), 0, 0.06, 300)),
-          ...SIDES.map((side) => within(({ frame }) => flareDeg(body, frame, side), 30, 60, 3)),
+          // Halfway between tucked (0°) and a T (90°): extension and horizontal extension shared about evenly.
+          ...SIDES.map((side) => within(({ frame }) => flareDeg(body, frame, side), 40, 50, 3)),
           ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, -25, -10, 60)),
         ],
       },
@@ -219,6 +238,8 @@ export const spec = composeExercise({
           })),
         ),
       ],
+      tempo: PULL_TEMPO,
+      phaseLabels: PULL_PHASES,
       checks,
       cameraHint: { view: "Side" },
     };
