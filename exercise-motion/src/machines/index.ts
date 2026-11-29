@@ -10,6 +10,7 @@ import { ghdMachine } from "./ghd";
 import { landmineMachine } from "./landmine";
 import { abCrunchMachine, preacherCurlMachine, seatedDipMachine } from "./lever-arms";
 import { plateLoadedInclinePressMachine, plateLoadedShoulderPressMachine, shoulderPressMachine } from "./lever-press";
+export type { LeverPressState } from "./lever-press";
 import { latPulldownMachine } from "./lat-pulldown";
 import { legExtensionMachine } from "./leg-extension";
 import { legPress45Machine } from "./leg-press-45";

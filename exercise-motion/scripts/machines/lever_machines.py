@@ -16,7 +16,11 @@ SIDES = ((1, "L"), (-1, "R"))
 
 
 def _seat(m, seat_top, z0, z1, width=0.38, post_z=None, travel=(-0.08, 0.12)):
-    """Seat pad on a telescoping post: the pad and the inner post ride the `seat` node, the sleeve stays put."""
+    """Seat pad on a telescoping post: the pad and the inner post ride the `seat` node, the sleeve stays put.
+
+    Pressing machines keep the seat about 30 cm deep: raised for a tall lifter, a deeper one meets the thighs as they
+    slope down to the knees.
+    """
     zc = (z0 + z1) / 2
     pz = zc if post_z is None else post_z
     m.node("seat", (0, seat_top, zc))
@@ -153,44 +157,52 @@ def _shoulder_press(mid, name, plate):
         notes="`arm_L/R` turn about world X at the rear axles; negative X rotation lifts the handles.",
     )
     seat_top = 0.44
-    _seat(m, seat_top, -0.10, 0.28, post_z=0.12)
-    _back_pad(m, (0, 0.48, -0.12), 80, 0.92, width=0.40)
+    _seat(m, seat_top, -0.10, 0.20, post_z=0.06)
+    _back_pad(m, (0, 0.48, -0.12), 80, 0.92, width=0.26)
     m.beam((0, 0.07, -0.42), (0, 1.25, -0.42), 0.08, 0.08, up=(0, 0, 1), part="back_post")
     m.beam((0, 1.2, -0.42), (0, 1.2, -0.30), 0.06, 0.06)
     m.beam((0, 0.6, -0.42), (0, 0.6, -0.24), 0.06, 0.06)
-    px, py, pz = 0.42, 1.36, -0.86
-    _floor_frame(m, px + 0.08, -1.05, 0.30, cross=(0.30, -1.05))
-    m.beam((0, 0.042, 0.30), (0, 0.042, -1.05), 0.07, 0.06)
+    # The handles travel over the shoulders of a lifter sitting back against the pad with the shoulder blades drawn
+    # in, not in front of them, where the press would turn into a front raise.
+    px, py, pz = 0.42, 1.36, -0.92
+    _floor_frame(m, px + 0.08, -1.17, 0.30, cross=(0.30, -1.17))
+    m.beam((0, 0.042, 0.30), (0, 0.042, -1.17), 0.07, 0.06)
     _press_frame(m, py, pz, px)
-    hy = 1.13
+    hy = 1.07
     for sx, tag in SIDES:
         pivot = Vector((sx * px, py, pz))
         if plate:
             # Overhand: the grip runs inward from the arm, out to the sides of the head.
-            mount = Vector((sx * px, hy, -0.04))
+            mount = Vector((sx * px, hy, -0.10))
             n = _press_lever(m, tag, sx, pivot, mount, px)
-            g0 = Vector((sx * (px - 0.03), hy, -0.04))
-            g1 = Vector((sx * 0.19, hy, -0.04))
+            g0 = Vector((sx * (px - 0.03), hy, -0.10))
+            g1 = Vector((sx * 0.19, hy, -0.10))
             m.tube(g0, g1, 0.017, "mat_grip", n, 18, chamfer=0.003)
             m.disc(g1, (1, 0, 0), 0.024, 0.012, "mat_rubber", n, 18)
             m.handle(f"handle_{tag}", (g0 + g1) / 2, (1, 0, 0), (0, 0, 1), 0.017, (g0 - g1).length, "press", node=n)
             _horn(m, n, pivot.lerp(mount, 0.45) + Vector((sx * 0.035, 0, 0)), (sx, 0, 0), tag)
         else:
-            # Neutral: a grip pointing forward, hung off a cross bar at its front end.
-            mount = Vector((sx * px, hy, 0.08))
+            # Neutral: a grip pointing forward, hung off a cross bar at its front end. It tilts with the arm, so it is
+            # mounted nose-down by half the press: level halfway up, and never far off the line of the hand.
+            tilt = math.radians(20)
+            along = Vector((0, -math.sin(tilt), math.cos(tilt)))
+            c = Vector((sx * 0.27, hy, -0.08))
+            g0 = c + along * 0.0875
+            g1 = c - along * 0.0875
+            mount = Vector((sx * px, g0.y, g0.z + 0.015))
             n = _press_lever(m, tag, sx, pivot, mount, px)
-            m.beam(mount, (sx * 0.25, hy, 0.08), 0.04, 0.04, node=n)
-            g0 = Vector((sx * 0.27, hy, 0.065))
-            g1 = Vector((sx * 0.27, hy, -0.11))
+            m.beam(mount, (sx * 0.25, g0.y, g0.z + 0.015), 0.04, 0.04, node=n)
             m.tube(g0, g1, 0.017, "mat_grip", n, 18, chamfer=0.003)
-            m.disc(g1, (0, 0, 1), 0.024, 0.012, "mat_rubber", n, 18)
-            m.handle(f"handle_{tag}", (g0 + g1) / 2, (0, 0, 1), (-sx, 0, 0), 0.017, (g0 - g1).length, "neutral", node=n)
+            m.disc(g1, along, 0.024, 0.012, "mat_rubber", n, 18)
+            # Pressed on the heel of the hand, the palm faces in and a little up.
+            palm = (-sx * math.cos(math.radians(30)), math.sin(math.radians(30)), 0)
+            m.handle(f"handle_{tag}", c, along, palm, 0.017, (g0 - g1).length, "neutral", node=n)
             # Cam stub behind the axle, cabled to the stack.
             m.beam(pivot, pivot + Vector((0, 0.10, -0.16)), 0.05, 0.04, node=n, up=(1, 0, 0))
         m.pivot(f"arm_{tag}", pivot, (1, 0, 0), -60, 12, node=f"arm_{tag}")
     if not plate:
-        travel, _ = A.stack_tower(m, 0, -1.30, 1, "stack", height=1.75, plates=14, part="stack_tower")
-        m.sweep([(px, py + 0.12, pz - 0.18), (0.1, py + 0.25, -1.1), (0, 1.80, -1.30)], 0.004, "mat_cable", None, 8)
+        travel, _ = A.stack_tower(m, 0, -1.42, 1, "stack", height=1.75, plates=14, part="stack_tower")
+        m.sweep([(px, py + 0.12, pz - 0.18), (0.1, py + 0.25, -1.22), (0, 1.80, -1.42)], 0.004, "mat_cable", None, 8)
         m.params["stackTravel"] = travel
     m.params.update({"seatTopY": seat_top, "handleY": hy})
     return m
@@ -212,8 +224,8 @@ def plate_loaded_incline_press():
         notes="`arm_L/R` turn about world X at the high rear axles; negative X rotation presses the handles forward and up.",
     )
     seat_top = 0.44
-    _seat(m, seat_top, -0.10, 0.28, post_z=0.12)
-    _back_pad(m, (0, 0.48, -0.13), 75, 0.86, width=0.40)
+    _seat(m, seat_top, -0.10, 0.20, post_z=0.06)
+    _back_pad(m, (0, 0.48, -0.13), 75, 0.86, width=0.30)
     m.beam((0, 0.07, -0.40), (0, 1.12, -0.40), 0.08, 0.08, up=(0, 0, 1), part="back_post")
     m.beam((0, 1.05, -0.40), (0, 1.05, -0.32), 0.06, 0.06)
     m.beam((0, 0.6, -0.40), (0, 0.6, -0.20), 0.06, 0.06)
@@ -314,7 +326,7 @@ def seated_dip_machine():
         notes="`arm_L/R` are see-saws on axles behind the seat: positive X rotation pushes the grips down and lifts the plate horns at the back.",
     )
     seat_top = 0.44
-    _seat(m, seat_top, -0.10, 0.28, post_z=0.10)
+    _seat(m, seat_top, -0.10, 0.20, post_z=0.06)
     _back_pad(m, (0, 0.48, -0.12), 86, 0.52, width=0.30)
     m.beam((0, 0.07, -0.30), (0, 0.98, -0.30), 0.07, 0.07, up=(0, 0, 1), part="back_post")
     m.beam((0, 0.9, -0.30), (0, 0.9, -0.20), 0.05, 0.05)
@@ -362,7 +374,7 @@ def ab_crunch_machine():
         notes="`arm` turns about world X at the side axles; positive X rotation carries the handles and elbow pads forward and down.",
     )
     seat_top = 0.44
-    _seat(m, seat_top, -0.10, 0.28, post_z=0.12)
+    _seat(m, seat_top, -0.10, 0.20, post_z=0.06)
     _back_pad(m, (0, 0.50, -0.13), 86, 0.46, width=0.34)
     m.beam((0, 0.07, -0.30), (0, 0.92, -0.30), 0.07, 0.07, up=(0, 0, 1), part="back_post")
     m.beam((0, 0.80, -0.30), (0, 0.80, -0.20), 0.05, 0.05)
