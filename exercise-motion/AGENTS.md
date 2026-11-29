@@ -5,6 +5,7 @@ Generates a replayable 3D rep for an exercise from its instructions, with the mu
 ## Commands
 
 - How the muscle numbers are computed, with sources: [`docs/biomechanics.md`](docs/biomechanics.md).
+- What proper form is for each movement family, measured and sourced, with what each rep was changed to match: [`docs/form/`](docs/form/).
 - `bun run motion` (`scripts/build.ts`) builds the lazy-loaded library (`dist/library/`) and single-file viewers (`dist/exercise-motion.html`), running parametric, load, and 3D GLB BVH validators plus form checks. Pass `--library-only` for fast incremental viewer rebuilds. Each exercise is cached in `.cache/motion-build/` under a hash of the engine, its spec and its catalog entry; uncached exercises build in parallel, one process each.
 - `bun run motion:serve` (`scripts/serve.ts`) builds the library, serves the live viewer at `http://localhost:6162/` on a pure white stage (`studio-light`) with live skin swapping, and rebuilds whenever `src/`, `viewer/`, `scripts/` or the app catalog change; the open viewer reloads itself within 3 s of a build.
 - Scripts that need a generated rep (`measured.ts`, `review.ts`, `batch-qa.ts`, `render-3d.ts`, `sheet.ts`) take it from the build cache through `generated()` (`scripts/motion-cache.ts`), building what is missing in parallel, so a script over cached exercises runs in under a second.
