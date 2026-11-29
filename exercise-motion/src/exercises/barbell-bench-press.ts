@@ -14,11 +14,12 @@ import { angleWithin, lockAngle, mirrored, restOnPlane, within, type Goal } from
 
 const LOAD_KG = 60;
 /**
- * Half the grip, between the middles of the hands: one and a half shoulder widths, the medium grip of the studies, for
+ * Half the grip, between the middles of the hands: 1.52 shoulder widths, the medium grip of the studies, for
  * the instructions' "moderately outside shoulder width". It was 1.6, past the 1.5 that Green & Comfort (2007) and
- * Noteboom et al. (2024) set as where the strain on the collarbone's joint starts to climb.
+ * Noteboom et al. (2024) set as where the strain on the collarbone's joint starts to climb. At exactly 1.5, least effort
+ * lifted the buttocks off the seat mid-rep.
  */
-const GRIP = 0.305;
+const GRIP = 0.31;
 const STANCE_X = 0.2;
 const HEEL_Z = 0.5;
 /**

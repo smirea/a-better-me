@@ -15,13 +15,13 @@ What each rep in this family is held to, with sources. "Check" names the `FormCh
 
 | Point | Form | Source | Check |
 |---|---|---|---|
-| Grip | 1.4 to 1.6 shoulder widths (rep: 61 cm, 1.50) | above | `grip-width` |
+| Grip | 1.4 to 1.6 shoulder widths (rep: 62 cm, 1.52) | above | `grip-width` |
 | Touch | Lower chest, lightly | Catalog; Madsen & McLaughlin, 1984, [Kinematic factors influencing performance and injury risk in the bench press](https://pubmed.ncbi.nlm.nih.gov/6493018/) | `touch-lower-chest` |
 | Bar path | Arcs from the lower chest at the bottom back to over the shoulders at lockout (rep: 19 cm). Expert lifters keep the bar closer to the shoulders than novices and press up and back off the chest. | Madsen & McLaughlin, 1984 | `bar-arcs`, `lockout` |
 | Wrists | Bar in the heels of the hands, wrists reasonably straight (rep: 27° of extension at most) | Catalog | `straight-wrists` |
 | Tempo | 1.8 s down, 1.5 s up | above | `controlled-lowering` |
 
-**Changed:** the grip narrowed from 1.58 to 1.50 shoulder widths. The bottom keeps 63° of elbow flare and vertical forearms.
+**Changed:** the grip narrowed from 1.58 to 1.52 shoulder widths. At exactly 1.50 the reworked shoulder model's least-effort solve lifted the buttocks 1.2 cm off the seat mid-rep, so the rep sits just above it. The bottom keeps about 60° of elbow flare and vertical forearms.
 
 **Left:** the pelvis sits 1.4 cm into the seat pad, a warning on master before this change.
 
@@ -45,7 +45,7 @@ What each rep in this family is held to, with sources. "Check" names the `FormCh
 | Shoulders on the bench | The backs of the upper arms pass beside the 29 cm backrest, not into it | Geometry | `equipment-clip` (validator) |
 | Tempo | 2.2 s down, 2 s up | above | `controlled-lowering` |
 
-**Changed:** the upper arms sank 0.8 to 1.1 cm into the backrest's edges early in the descent and late in the press, as the retracted shoulders swung the elbows past it. A goal (`upperArmsOffPad`, `src/exercises/_bench.ts`) now holds them out, as the decisions file's rule for limbs that must not sink asks; all three reps lost the warning and kept every other measure. The 45° press's model now ranks front delts (48%) just ahead of the chest (47%), as the one 45° study does.
+**Changed:** the upper arms sank 0.8 to 1.1 cm into the backrest's edges early in the descent and late in the press, as the retracted shoulders swung the elbows past it. A goal (`upperArmsOffPad`, `src/exercises/_bench.ts`) now holds them out, as the decisions file's rule for limbs that must not sink asks; all three reps lost the warning and kept every other measure.
 
 **Left:** the low incline stays at 20°. Research favours about 30° for the upper chest, but both are inside the catalog's range and 15 to 30° are all called low incline. The low incline's pelvis sits 1.1 cm into the seat pad, a warning on master before this change.
 
@@ -60,7 +60,7 @@ What each rep in this family is held to, with sources. "Check" names the `FormCh
 
 **Changed:** the backrest from 85°, the bench's old limit, to 90°, the catalog's "fully upright setting" (the adjustable bench now goes to 90°).
 
-**Left:** side delts read 68% against front delts' 26%, where the seated press study has the front delts leading. Known shoulder-model limit, not a pose fault.
+**Left:** on the reworked shoulder model side delts read 58% against front delts' 27%, where the seated press study has the front delts leading. The model's, not a pose fault: flaring less inside the catalog's 60 to 75° did not move it.
 
 ## Smith machine overhead press
 
@@ -99,7 +99,7 @@ What each rep in this family is held to, with sources. "Check" names the `FormCh
 
 **Changed:** the tempo was the wrong way round: the squeeze took 2.2 s and the controlled return 1.8 s. Swapped.
 
-**Left:** biceps read 30% holding the elbow bend against the cable, and the side delts work hardest waiting at the stretch: both warnings on master, both the shoulder model's (see `docs/decisions/exercise-motion.md`, "Shoulder muscles whose pull follows the arm"). No study measures a cable fly in the same units, so there is no measured tier for it.
+**Left:** biceps read 30% holding the elbow bend against the cable, a `muscle-mismatch` warning also on master. The reworked shoulder model cleared the side delts' warning at the stretch. No study measures a cable fly in the same units, so there is no measured tier for it.
 
 ## Catalog conflicts
 
