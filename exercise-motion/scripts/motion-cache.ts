@@ -21,12 +21,6 @@ for (const f of ["build.ts", "catalog-io.ts", "motion-cache.ts"]) engineHash.upd
 /** One fingerprint over the engine's sources, so any engine edit invalidates every cached exercise. */
 const ENGINE_SIG = engineHash.digest("hex").slice(0, 12);
 
-// Helpers shared by several specs (`src/exercises/_*.ts`) are part of every spec that imports them.
-const helpersHash = createHash("sha256");
-for (const f of readdirSync(join(MOTION_ROOT, "src", "exercises")).sort())
-  if (f.startsWith("_") && f.endsWith(".ts")) helpersHash.update(readFileSync(join(MOTION_ROOT, "src", "exercises", f)));
-const HELPERS_SIG = helpersHash.digest("hex").slice(0, 12);
-
 /** Where an exercise's build is cached, or null for a spec that lives outside `src/exercises/`. */
 export function cachePathFor(spec: ExerciseSpec): string | null {
   const srcPath = join(MOTION_ROOT, "src", "exercises", `${spec.id}.ts`);
@@ -34,7 +28,6 @@ export function cachePathFor(spec: ExerciseSpec): string | null {
   const entry = loadAppCatalog().find((exercise) => exercise.id === spec.catalogId) ?? null;
   const specSig = createHash("sha256")
     .update(ENGINE_SIG)
-    .update(HELPERS_SIG)
     .update(readFileSync(srcPath))
     .update(JSON.stringify(entry))
     .digest("hex")
