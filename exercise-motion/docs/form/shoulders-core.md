@@ -28,6 +28,8 @@ Sources: [Coratella et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC750381
 
 **Changed:** "close to parallel" now allows 6° short of level, not 12°; least effort had stopped every rep 10° short. New check `neutral-rotation`. **Measured EMG:** 7 of 9 muscle pairs in order, unchanged.
 
+**Camera:** front three-quarter from the right (−28°, 12° up, 1.15× closer), so both arms rise level and the slight forward plane shows.
+
 ## Cable front raise
 
 | Point | Form | Rep (QA) |
@@ -38,6 +40,8 @@ Sources: [Coratella et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC750381
 | Torso, legs | Still; very mild hip hinge | under 1° sway |
 
 Sources: [ExRx cable bar front raise](https://exrx.net/WeightExercises/DeltoidAnterior/CBBarFrontRaise) (to or just past horizontal); [Coratella et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7503819). **Changed:** tempo only.
+
+**Camera:** three-quarter from the right, nearer the side (−62°, 10° up), so the straight-armed arc reads almost in profile, with the tower behind the lifter, clear of him.
 
 ## Cable face pull and low pulley cable face pull
 
@@ -55,6 +59,8 @@ Sources: [NSCA Kinetic Select, face pull](https://www.nsca.com/education/article
 
 **Changed:** "approximately parallel" upper arms now 86 to 95°, not 80 to 95°; least effort sat at 80. **Catalog conflict:** the catalog sets the high pulley "near chest height" (the rep's is 1.30 m); coaching sources put it at forehead height or above, so the cable pulls up and back rather than level.
 
+**Camera:** both face pulls from behind-right (−135°, 15° up). From the side the fists hid behind the head at the finish; from here the T, the hands above the elbows and the shoulder blades show, with the tower ahead.
+
 ## Overhand grip cable rear delt fly
 
 | Point | Form | Rep (QA) |
@@ -66,6 +72,8 @@ Sources: [NSCA Kinetic Select, face pull](https://www.nsca.com/education/article
 | Torso | Upright, still | under 5° tilt |
 
 Sources: [Schoenfeld et al. 2013](https://pubmed.ncbi.nlm.nih.gov/23302754/) (reverse fly: neutral grip beat pronated for posterior deltoid). **Catalog conflict:** the catalog's variant is overhand; that study found a neutral grip activates the rear delts more. **Changed:** tempo only. The four `asymmetric` warnings are on master too: the X has one arm over the other.
+
+**Camera:** behind-right (−150°, 12° up), between the columns. Shows the crossed X and the T with both cables; from straight behind the crossed start hid behind the back.
 
 ## Cable shoulder external rotation with arm at side
 
@@ -82,6 +90,8 @@ Sources: [Reinold et al. 2004](https://pubmed.ncbi.nlm.nih.gov/15296366/); [ExRx
 
 **Catalog conflict:** the catalog says to face about 135° away from the station. From a hand in front of the abdomen, a cable that far behind runs through the flank, and the turn can't pass forward. **Couldn't:** reach 60° or more outward; the cable meets the abdomen.
 
+**Camera:** front-right, looking down (−20°, 30° up, 1.1×), so the forearm's sweep across the waist reads as a clock hand, with the cable clear to the station.
+
 ## Cable shoulder internal rotation with arm at side
 
 | Point | Form | Rep (QA) |
@@ -91,6 +101,8 @@ Sources: [Reinold et al. 2004](https://pubmed.ncbi.nlm.nih.gov/15296366/); [ExRx
 | Station | Side-on in coaching sources; the catalog says 135° | 50° round, in front of side-on |
 
 Sources: [ExRx standing internal rotation](https://exrx.net/WeightExercises/Subscapularis/CBStandingInternalRotation); [Decker et al. 2003](https://pubmed.ncbi.nlm.nih.gov/12531769/) (subscapularis in internal rotation at 0° abduction). **Left as is** apart from tempo. **Catalog conflict:** 135° and side-on both send the cable from the finish across the abdomen back along the forearm and through the elbow; only a station in front of side-on clears it. **Couldn't:** start further turned out: with the station in front, the cable then lines up with the forearm and stops loading it.
+
+**Camera:** front-left, looking down (15°, 30° up, 1.1×), so the forearm's sweep into the abdomen shows. The station stays out of the frame: from its side it fills the foreground.
 
 ## Kneeling cable crunch
 
@@ -104,6 +116,8 @@ Sources: [ExRx standing internal rotation](https://exrx.net/WeightExercises/Subs
 
 Sources: [ExRx kneeling cable crunch](https://exrx.net/WeightExercises/RectusAbdominis/CBKneelingCrunch); [Troke et al. 2005](https://research.brighton.ac.uk/en/publications/a-normative-database-of-lumbar-spine-ranges-of-motion/) (lumbar flexion 73 to 40° across adult ages). **Facing the station is right:** ExRx and the catalog photos both kneel facing it. **Catalog conflict:** the text says "stand under the rope with your back facing the cable station" before kneeling. **Changed:** tempo only. **Engine:** lats, biceps and hip flexors read 38 to 45% against abs at 57% (`muscle-mismatch`), as on master: the arms hold the rope against the cable through the shoulders.
 
+**Camera:** right side, slightly forward (−70°, 10° up), so the spine's curl and the still hips read in profile, with the rope beside the head.
+
 ## Hanging knee raise
 
 | Point | Form | Rep (QA) |
@@ -114,6 +128,8 @@ Sources: [ExRx kneeling cable crunch](https://exrx.net/WeightExercises/RectusAbd
 | Torso | Not leaning back | 14° at most |
 
 Sources: [Escamilla et al. 2006](https://pubmed.ncbi.nlm.nih.gov/16649890/) (hanging knee-up among the highest rectus abdominis and oblique activity). **Changed:** tempo, and check `no-back-swing`. **Engine:** lats and upper back read above the abs (`muscle-mismatch`), as on master: a dead hang loads the shoulders.
+
+**Camera:** front three-quarter from the right (−35°, 5° up). From the side, the dip station's handle crossed the hips; from here the knees rise beside it, clear.
 
 ## Standing cable crunch (draft, research only)
 

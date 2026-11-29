@@ -285,7 +285,7 @@ export const spec = composeExercise({
       ),
       checks: [...checks, checkControlledLowering("Reverse the motion by bringing your arms inward and toward each other in a controlled manner until your arms have crossed and returned to their starting position.", "toEnd")],
       // From behind, between the turned machine's columns: the angled view looks through a column and its stack.
-      cameraHint: { view: "Back" },
+      cameraHint: { view: "Back", azimuthDeg: -150, elevationDeg: 12 },
     };
   },
 });

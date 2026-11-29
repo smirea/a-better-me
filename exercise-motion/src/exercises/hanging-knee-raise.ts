@@ -224,7 +224,7 @@ export const spec = composeExercise({
       required: [],
       phaseLabels: ["Raise", "Top", "Lower", "Hang"],
       checks: [...checks, checkControlledLowering("Actively lower your legs throughout the descent rather than letting gravity rapidly pull you back down, which could result in your legs swinging back behind the starting position as momentum takes over.", "toEnd")],
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -35, elevationDeg: 5 },
     };
   },
 });

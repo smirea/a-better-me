@@ -335,7 +335,7 @@ export const spec = composeExercise({
         })),
       ),
       checks: [...checks, checkControlledLowering("You do not have to perform this step with an extremely slow tempo, but you should actively control it the entire time rather than letting the cable abruptly pull your arms forward.", "toEnd")],
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Side", azimuthDeg: -135, elevationDeg: 15 },
     };
   },
 });

@@ -313,7 +313,7 @@ export const spec = composeExercise({
         })),
       ),
       checks: [...checks, checkControlledLowering("Reverse the motion by rotating your forearm inward across your body as you bring the handle closer toward the cable station in a controlled manner until you have returned to the starting position.", "toEnd")],
-      cameraHint: { view: "Front" },
+      cameraHint: { view: "Front", azimuthDeg: -20, elevationDeg: 30, zoom: 1.1 },
     };
   },
 });

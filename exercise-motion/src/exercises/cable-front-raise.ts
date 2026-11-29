@@ -250,7 +250,7 @@ export const spec = composeExercise({
         })),
       ),
       checks: [...checks, checkControlledLowering("While you do not need to perform an extremely slow lowering phase, avoid letting the cable’s resistance abruptly yank your arms downward.", "toEnd")],
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -62, elevationDeg: 10 },
     };
   },
 });

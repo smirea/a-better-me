@@ -284,7 +284,7 @@ export const spec = composeExercise({
         { label: `${side === "L" ? "Left" : "Right"} toes`, anchor: `toe_${side}`, surfaceY: 0 },
       ]),
       checks: [...checks, checkControlledLowering("Without moving your hips or arms, arch your back in a controlled manner through the range of motion that feels comfortable to your lower back.", "toEnd")],
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Side", azimuthDeg: -70, elevationDeg: 10 },
     };
   },
 });

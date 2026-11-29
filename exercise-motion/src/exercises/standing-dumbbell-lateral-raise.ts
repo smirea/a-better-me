@@ -208,7 +208,7 @@ export const spec = composeExercise({
       phaseLabels: ["Raise", "Top", "Lower", "Bottom"],
       required: solesOnFloor(),
       checks: [...checks, checkControlledLowering("Reverse the motion by lowering the dumbbells in a controlled manner back to your sides.", "toEnd")],
-      cameraHint: { view: "Front" },
+      cameraHint: { view: "Front", azimuthDeg: -28, elevationDeg: 12, zoom: 1.15 },
     };
   },
 });
