@@ -8,6 +8,7 @@ import { closestSegments, deg } from "../math";
 import { loadedBarbell, propHandles } from "../machines";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { midfoot, torsoAngle } from "./_smith";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 
 const LOAD_KG = 60;
@@ -142,6 +143,28 @@ const checks: FormCheck[] = [
     },
   },
   {
+    id: "to-end-range",
+    label: "Hinges to the hamstrings' end range",
+    cue: "Continue hinging at your hips through the full range of motion in which you can comfortably move.",
+    evaluate: ({ body, frames, angles, bottom }) => {
+      const hip = Math.min(deg(angles[bottom]["hip_L.flex"]), deg(angles[bottom]["hip_R.flex"]));
+      const lean = torsoAngle(body, frames[bottom]);
+      return { pass: hip >= 85 && lean >= 65, measured: `hips flex ${hip.toFixed(0)}°, torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
+    },
+  },
+  {
+    id: "bar-over-midfoot",
+    label: "Bar travels over the middle of the feet",
+    cue: "In a near hip-width stance, stand with the middle of your feet under the middle of the bar.",
+    evaluate: (context) =>
+      everyFrame(
+        context,
+        (frame) => Math.abs(barCentre(context.body, frame).z - midfoot(context.body, frame).z) * 100,
+        5,
+        " cm off the middle of the feet",
+      ),
+  },
+  {
     id: "soles-planted",
     label: "Feet stay planted",
     cue: "Throughout the set, keep your feet fully planted on the ground and your neck near a neutral position, as when you are normally standing upright and looking straight ahead.",
@@ -269,9 +292,9 @@ export const spec = composeExercise({
           ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, 0, 12, 60)),
           within(({ frame }) => stack(body, frame).hipCm, 0, 3, 3),
         ],
-        // The rep ends where the cue says it may: the bar below the knees.
+        // Into the upper shin, where the hamstrings reach the end of their passive range (docs/form/hinges.md).
         end: SIDES.map((side) =>
-          within(({ frame }) => frame.pos[body.index[`knee_${side}`]].y - barCentre(body, frame).y, 0.05, 0.2, 300),
+          within(({ frame }) => frame.pos[body.index[`knee_${side}`]].y - barCentre(body, frame).y, 0.12, 0.16, 300),
         ),
       },
       stiffness: { default: 0.3, root: 0.3 },

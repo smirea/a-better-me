@@ -241,6 +241,9 @@ export const spec = composeExercise({
         end: [angleWithin(body, "knee_R.flex", 100, 112, 300)],
       },
       stiffness: { default: 0.3, root: 0.3 },
+      // The first phase is the lift: lift in 1.2 s, hold the top briefly, and lower under control in 1.8 s (docs/form/hinges.md).
+      tempo: { lower: 1.2, bottom: 0.5, raise: 1.8, top: 0.4 },
+      phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
       progress: (frame) => anchorPoint(body, frame, "heel_R").y,
       ground: "heel_L",
       props: [cuff],

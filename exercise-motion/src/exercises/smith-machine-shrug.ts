@@ -152,6 +152,9 @@ export const spec = composeExercise({
         end: SIDES.map((side) => angleWithin(body, `clavicle_${side}.elev`, 28, 34, 60)),
       },
       stiffness: { default: 0.3, root: 0.3 },
+      // The first phase is the lift: lift in 1.2 s, hold the top briefly, and lower under control in 1.8 s (docs/form/hinges.md).
+      tempo: { lower: 1.2, bottom: 0.5, raise: 1.8, top: 0.4 },
+      phaseLabels: ["Shrug", "Top", "Lower", "Bottom"],
       progress: (frame) => shrug(body, frame),
       ground: "heel_L",
       grasps,

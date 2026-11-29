@@ -23,6 +23,7 @@ import {
   solesPlanted,
   stack,
   stackedTop,
+  torsoAngle,
 } from "./_smith";
 
 const LOAD_KG = 60;
@@ -37,7 +38,7 @@ const CLEAR_OF_LEG = 0.02;
 /** How far off the thigh's axis the hand sits with the bar against the front of the thigh. */
 const AGAINST_THIGH = 0.15;
 const TOP_BAR = 0.72;
-const BOTTOM_BAR = 0.38;
+const BOTTOM_BAR = 0.31;
 
 const machine = smithCarriage({ pos: [0, 0, RAIL_Z], safetyY: 0.2 });
 
@@ -85,6 +86,16 @@ const checks = (body: Body): FormCheck[] => [
       const bar = barCentre(context, context.bottom).y;
       const gap = Math.min(...SIDES.map((side) => frame.pos[body.index[`knee_${side}`]].y - bar)) * 100;
       return { pass: gap >= 0, measured: `bar finishes ${gap.toFixed(1)} cm below the knees` };
+    },
+  },
+  {
+    id: "to-end-range",
+    label: "Hinges to the hamstrings' end range",
+    cue: "Continue hinging at your hips through the full range of motion in which you can comfortably move.",
+    evaluate: ({ body, frames, angles, bottom }) => {
+      const hip = Math.min(deg(angles[bottom]["hip_L.flex"]), deg(angles[bottom]["hip_R.flex"]));
+      const lean = torsoAngle(body, frames[bottom]);
+      return { pass: hip >= 85 && lean >= 65, measured: `hips flex ${hip.toFixed(0)}°, torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
     },
   },
   {
@@ -216,7 +227,7 @@ export const spec = composeExercise({
         // The rep ends where the cue says it may: the bar below the knees.
         end: [
           ...SIDES.map((side) =>
-            within(({ frame, q }) => frame.pos[body.index[`knee_${side}`]].y - q[body.dofCount], 0.05, 0.2, 300),
+            within(({ frame, q }) => frame.pos[body.index[`knee_${side}`]].y - q[body.dofCount], 0.12, 0.16, 300),
           ),
           barNear(body, BOTTOM_BAR),
         ],

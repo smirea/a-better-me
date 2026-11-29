@@ -21,6 +21,7 @@ import {
   solesPlanted,
   stack,
   stackedTop,
+  torsoAngle,
   trunkLean,
 } from "./_smith";
 
@@ -30,7 +31,8 @@ const STANCE_X = 0.16;
  * The heels sit this far behind the rails' plane, which puts the middle of the feet under the bar, a few centimetres
  * behind it. A free bar drifts forward over the toes as the torso tips; on vertical rails it can't, so with the
  * shins vertical and the knees soft the hips can only sit back so far behind a bar over the midfoot, and the
- * torso tips about 30 to 40° at most. The further back the feet, the further it goes.
+ * torso tips about 45° at most, against the near-horizontal torso of a free-bar good morning (docs/form/hinges.md).
+ * The further back the feet, the further it goes.
  */
 const HEEL_Z = -0.15;
 const RAIL_Z = -0.03;
@@ -49,7 +51,7 @@ const ARM = {
   "wrist.dev": -5,
 } as const;
 const TOP_BAR = 1.41;
-const BOTTOM_BAR = 1.3;
+const BOTTOM_BAR = 1.27;
 
 /** The safety stops sit at the bottom of the hinge, where a lifter can tap them. */
 const machine = smithCarriage({ pos: [0, 0, RAIL_Z], safetyY: BOTTOM_BAR - 0.08 });
@@ -78,9 +80,9 @@ const checks = (body: Body): FormCheck[] => [
     label: "Torso tips toward horizontal",
     cue: "While you hinge at your hips, the bar will naturally descend, and your torso will transition to an angle that is closer to horizontal.",
     evaluate: ({ frames, bottom }) => {
-      const lean = trunkLean(body, frames[bottom]);
-      // As far as vertical rails let it go (see `HEEL_Z`): well forward of the upright start.
-      return { pass: lean >= 30, measured: `torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
+      const lean = torsoAngle(body, frames[bottom]);
+      // As far as vertical rails and a bar over the midfoot let it go (see `HEEL_Z`).
+      return { pass: lean >= 43, measured: `torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
     },
   },
   solesPlanted("Keep the soles of your feet fully planted on the ground the entire time."),
@@ -124,7 +126,7 @@ export const spec = composeExercise({
     return {
       hints: {
         start: tall,
-        end: { ...tall, "root.z": -0.26, "root.y": 0.86, "root.pitch": 38, "hip.flex": 55, "knee.flex": 20, "neck.flex": 4 },
+        end: { ...tall, "root.z": -0.34, "root.y": 0.84, "root.pitch": 48, "hip.flex": 75, "knee.flex": 24, "neck.flex": 4 },
       },
       extras: 1,
       extraStart: [TOP_BAR],
@@ -142,9 +144,11 @@ export const spec = composeExercise({
           }),
           // The elbows stay down along the back, holding the bar to it. With the torso tipped, the cheapest place for
           // a hanging arm is under it, which swung the elbows over the head and twisted the shoulders past their stops.
-          angleWithin(body, `shoulder_${side}.elev`, 20, 60, 60),
-          angleWithin(body, `knee_${side}.flex`, 4, 24, 60),
-          within(({ frame }) => shinLean(body, frame, side), -0.03, 0.03, 300),
+          angleWithin(body, `shoulder_${side}.elev`, 28, 60, 60),
+          // Shoulder blades set down and back under the bar, not shrugged up to reach it as the torso tips.
+          angleWithin(body, `clavicle_${side}.elev`, -10, 6, 60),
+          angleWithin(body, `knee_${side}.flex`, 4, 28, 60),
+          within(({ frame }) => shinLean(body, frame, side), -0.045, 0.03, 300),
         ]),
         lockAngle(body, "lumbar.flex", -2, 22),
         lockAngle(body, "thoracic.flex", -2, 20),
@@ -159,8 +163,9 @@ export const spec = composeExercise({
           // Not leaning back: the shoulders no further behind the hips than the check allows.
           within(({ frame }) => stack(body, frame).behindCm, -8, 0, 3),
         ],
-        // Down as far as the hips can sit back behind a bar held over the midfoot (see `HEEL_Z`).
-        end: [within(({ frame }) => trunkLean(body, frame), 32, 50, 3), barNear(body, BOTTOM_BAR)],
+        // Down as far as the hips can sit back behind a bar held over the midfoot (see `HEEL_Z`): the hamstrings would
+        // let a free bar go to near horizontal, so the rails, not flexibility, set the end of this range.
+        end: [within(({ frame }) => torsoAngle(body, frame), 45, 70, 300), barNear(body, BOTTOM_BAR)],
       },
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -anchorY(body, frame),
