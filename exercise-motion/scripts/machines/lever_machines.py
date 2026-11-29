@@ -322,6 +322,9 @@ def preacher_curl_machine():
 # ---------------------------------------------------------------------------
 
 
+GRIP_TILT = 55
+
+
 def seated_dip_machine():
     m = Machine(
         "seated-dip-machine",
@@ -344,6 +347,10 @@ def seated_dip_machine():
         m.beam((x, 0.07, pz + 0.35), (x, py * 0.6, pz + 0.04), 0.05, 0.05, up=(1, 0, 0))
         m.beam((x, py, pz), (sx * (px + 0.04), py, pz), 0.05, 0.05)
     hy, hz = 0.94, -0.03
+    # The forearm turns from pointing back at the bottom of the dip to plumb at lockout, so the grips tilt nose-up to
+    # the middle of that sweep and the wrist deviates no further either way than it can.
+    gx, tilt = 0.24, math.radians(GRIP_TILT)
+    along = Vector((0, math.sin(tilt), math.cos(tilt)))
     for sx, tag in SIDES:
         n = f"arm_{tag}"
         pivot = Vector((sx * px, py, pz))
@@ -352,13 +359,14 @@ def seated_dip_machine():
         front = Vector((sx * px, hy + 0.02, hz + 0.10))
         back = pivot + (pivot - front).normalized() * 0.45
         m.beam(back, front, 0.06, 0.05, node=n, up=(1, 0, 0))
-        m.beam(front, Vector((sx * 0.245, hy + 0.02, hz + 0.10)), 0.04, 0.04, node=n)
-        g0 = Vector((sx * 0.26, hy, hz + 0.085))
-        g1 = Vector((sx * 0.26, hy, hz - 0.09))
-        m.beam(Vector((sx * 0.26, hy + 0.02, hz + 0.10)), Vector((sx * 0.26, hy + 0.005, hz + 0.09)), 0.035, 0.03, node=n)
+        c = Vector((sx * gx, hy, hz - 0.0025))
+        g0 = c + along * 0.0875
+        g1 = c - along * 0.0875
+        m.beam(front, Vector((sx * (gx - 0.015), hy + 0.02, hz + 0.10)), 0.04, 0.04, node=n)
+        m.beam(Vector((sx * gx, hy + 0.02, hz + 0.10)), g0 + along * 0.012, 0.035, 0.03, node=n)
         m.tube(g0, g1, 0.017, "mat_grip", n, 18, chamfer=0.003)
-        m.disc(g1, (0, 0, 1), 0.024, 0.012, "mat_rubber", n, 18)
-        m.handle(f"handle_{tag}", (g0 + g1) / 2, (0, 0, 1), (-sx, 0, 0), 0.017, (g0 - g1).length, "neutral", node=n)
+        m.disc(g1, along, 0.024, 0.012, "mat_rubber", n, 18)
+        m.handle(f"handle_{tag}", (g0 + g1) / 2, tuple(along), (-sx, 0, 0), 0.017, (g0 - g1).length, "press", node=n)
         _horn(m, n, back + Vector((sx * 0.035, 0, 0)), (sx, 0, 0), tag)
         m.pivot(n, pivot, (1, 0, 0), -12, 40, node=n)
     m.params.update({"seatTopY": seat_top, "handleArm": (Vector((px, hy, hz)) - Vector((px, py, pz))).length, "hornArm": 0.45})
