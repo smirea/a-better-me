@@ -14,12 +14,14 @@ import { legPress45Machine } from "./leg-press-45";
 import { olympicInclineBenchMachine } from "./olympic-incline-bench";
 import { plyoBoxMachine } from "./plyo-box";
 import { powerRackMachine, rackHeightsFor } from "./power-rack";
+import { rowMachine } from "./row-machine";
 import { preacherBenchMachine } from "./preacher-bench";
 import { seatedCableRowMachine } from "./seated-cable-row";
 import { seatedLegCurlMachine } from "./seated-leg-curl";
 import { singleCableTowerMachine } from "./single-cable-tower";
 import { slantBoardMachine } from "./slant-board";
 import { smithMachineMachine } from "./smith-machine";
+import { tBarRowMachine } from "./t-bar-row";
 
 export * from "./core";
 export * from "./free-weights";
@@ -41,12 +43,14 @@ export {
   plyoBoxMachine,
   powerRackMachine,
   rackHeightsFor,
+  rowMachine,
   preacherBenchMachine,
   seatedCableRowMachine,
   seatedLegCurlMachine,
   singleCableTowerMachine,
   slantBoardMachine,
   smithMachineMachine,
+  tBarRowMachine,
 };
 
 /** Every canonical machine's default instance, keyed by id (also the GLB file name under `models/machines/`). */
@@ -72,6 +76,8 @@ export const MACHINES = {
   "decline-bench": () => declineBenchMachine(),
   ghd: () => ghdMachine(),
   "slant-board": () => slantBoardMachine(),
+  "t-bar-row": () => tBarRowMachine(),
+  "row-machine": () => rowMachine(),
 } as const;
 
 export type MachineId = keyof typeof MACHINES;
