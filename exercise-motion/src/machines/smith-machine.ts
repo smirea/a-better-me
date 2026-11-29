@@ -20,6 +20,9 @@ export const smithMachineMachine = defineMachine<SmithMachineState>({
     const ds = s.safetyY - specParam(spec, "safetyY");
     return { carriage: slideY(s.barY - specParam(spec, "barY")), safety_L: slideY(ds), safety_R: slideY(ds) };
   },
-  contacts: (p) => ({ [`${p}.bar`]: { ...HANDS, girdle: 0.03, neck: 0.01, chest: 0.02 },
-    [`${p}.grip_`]: HANDS }),
+  // The knurled grip collider runs the bar's whole length, so it rests on the traps or taps the chest as the bar does.
+  contacts: (p) => {
+    const bar = { ...HANDS, girdle: 0.03, neck: 0.01, chest: 0.02 };
+    return { [`${p}.bar`]: bar, [`${p}.grip_`]: bar };
+  },
 });

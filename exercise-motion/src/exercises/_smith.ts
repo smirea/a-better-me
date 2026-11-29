@@ -4,6 +4,7 @@ import { everyFrame } from "../checks";
 import type { CheckContext, FormCheck, RequiredContact } from "../exercise";
 import { smithMachineMachine } from "../machines";
 import type { Vec3 } from "../math";
+import type { HandGrip } from "../contracts";
 import type { Grasp } from "../grasp";
 import type { Goal } from "../solver";
 
@@ -17,9 +18,10 @@ export const BAR_SEAT = BAR_R + 0.006;
  * A Smith machine whose bar height is the rep's one extra unknown, solved with the pose. The bar rides vertical
  * rails in the plane `z = pos[2]`, so only its height moves; the machine stops it at the ends of its rails.
  */
-export function smithCarriage(options: { pos?: Vec3; safetyY: number }) {
+export function smithCarriage(options: { pos?: Vec3; yawDeg?: number; safetyY: number }) {
   return smithMachineMachine({
     pos: options.pos ?? [0, 0, 0],
+    yawDeg: options.yawDeg ?? 0,
     safetyY: options.safetyY,
     drive: (_frame, extras) => ({ barY: extras[0] }),
   });
@@ -163,8 +165,8 @@ export function heelsAheadOfBar(cue: string, lo: number, hi: number, sides: Side
  * A hand on the Smith bar. The bar turns freely in its carriage's hooks the way a free bar rolls in the hands, so
  * the palm faces whichever way the hold needs, not the machine's default of down onto the bar.
  */
-export function barGrasp(machine: ReturnType<typeof smithCarriage>, side: Side): Grasp {
-  return { ...machine.grasp(side, "bar"), orient: false };
+export function barGrasp(machine: ReturnType<typeof smithCarriage>, side: Side, grip: HandGrip = "bar"): Grasp {
+  return { ...machine.grasp(side, "bar", grip), orient: false };
 }
 
 /** The middle of both feet: the heels and second toes averaged. */
@@ -283,4 +285,28 @@ export function trunkLean(body: Body, frame: Frame): number {
   const hip = new Vector3().addVectors(frame.pos[body.index.hip_L], frame.pos[body.index.hip_R]).multiplyScalar(0.5);
   const traps = anchorPoint(body, frame, "traps");
   return (Math.atan2(traps.z - hip.z, traps.y - hip.y) * 180) / Math.PI;
+}
+
+/** Where along the bar a hand sits `x` metres to the lifter's left, whichever way round the machine stands. */
+export function alongBar(machine: ReturnType<typeof smithCarriage>, x: number): number {
+  return x * Math.sign(machine.handles!.bar.axis[0]);
+}
+
+const ARM_DOFS = [
+  "clavicle_?.prot",
+  "clavicle_?.elev",
+  "shoulder_?.elev",
+  "shoulder_?.plane",
+  "shoulder_?.twist",
+  "elbow_?.flex",
+  "forearm_?.pron",
+  "wrist_?.flex",
+  "wrist_?.dev",
+];
+
+/** Both arms hold the bar the same way, for a stance that isn't mirrored as a whole. */
+export function armsMirrored(weight: number): Goal {
+  return ({ angles, push }) => {
+    for (const dof of ARM_DOFS) push(weight * (angles[dof.replace("?", "L")] - angles[dof.replace("?", "R")]));
+  };
 }
