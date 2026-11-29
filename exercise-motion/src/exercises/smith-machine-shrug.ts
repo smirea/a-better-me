@@ -5,6 +5,7 @@ import { holdGrasp } from "../grasp";
 import { deg } from "../math";
 import { checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { barCentre, barGrasp, elbowsStraight, gripWidth, smithCarriage, soleContacts, stack } from "./_smith";
 
@@ -152,8 +153,7 @@ export const spec = composeExercise({
         end: SIDES.map((side) => angleWithin(body, `clavicle_${side}.elev`, 28, 34, 60)),
       },
       stiffness: { default: 0.3, root: 0.3 },
-      // The first phase is the lift: lift in 1.2 s, hold the top briefly, and lower under control in 1.8 s (docs/form/hinges.md).
-      tempo: { lower: 1.2, bottom: 0.5, raise: 1.8, top: 0.4 },
+      tempo: hypertrophyTempo("toEnd"),
       phaseLabels: ["Shrug", "Top", "Lower", "Bottom"],
       progress: (frame) => shrug(body, frame),
       ground: "heel_L",
@@ -165,7 +165,7 @@ export const spec = composeExercise({
         leans: SIDES.map((side) => ({ anchor: `grip_${side}`, on: `hip_${side}`, within: AGAINST_THIGH })),
       },
       required: soleContacts(),
-      checks: checks(body),
+      checks: [...checks(body), checkControlledLowering("While you do not have to perform the lowering phase with an extremely slow tempo, you should avoid letting the weight abruptly yank you downward.", "toEnd")],
       cameraHint: { view: "Angle", azimuthDeg: -30, elevationDeg: 8, zoom: 1.15 },
     };
   },

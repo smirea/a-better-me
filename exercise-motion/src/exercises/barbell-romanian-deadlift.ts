@@ -8,6 +8,7 @@ import { closestSegments, deg } from "../math";
 import { loadedBarbell, propHandles } from "../machines";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { midfoot, torsoAngle } from "./_smith";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 
@@ -298,6 +299,7 @@ export const spec = composeExercise({
         ),
       },
       stiffness: { default: 0.3, root: 0.3 },
+      tempo: hypertrophyTempo("toStart"),
       progress: (frame) => -barCentre(body, frame).y,
       ground: "heel_L",
       props: loaded.props,
@@ -319,6 +321,7 @@ export const spec = composeExercise({
       ),
       checks: [
         ...checks,
+        checkControlledLowering("While you do not need to perform an extremely slow lowering phase, you should clearly be in control of the entire descent.", "toStart"),
         checkNeutralNeck(
           "Throughout the set, keep your feet fully planted on the ground and your neck near a neutral position, as when you are normally standing upright and looking straight ahead.",
         ),

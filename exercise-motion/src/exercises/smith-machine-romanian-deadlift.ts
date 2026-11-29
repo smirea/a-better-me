@@ -6,6 +6,7 @@ import { holdGrasp } from "../grasp";
 import { deg } from "../math";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import {
   barCentre,
@@ -233,6 +234,7 @@ export const spec = composeExercise({
         ],
       },
       stiffness: { default: 0.3, root: 0.3 },
+      tempo: hypertrophyTempo("toStart"),
       progress: (frame) => -anchorPoint(body, frame, "grip_L").y,
       ground: "heel_L",
       grasps,
@@ -243,7 +245,7 @@ export const spec = composeExercise({
         leans: SIDES.map((side) => ({ anchor: `grip_${side}`, on: `hip_${side}`, within: AGAINST_THIGH })),
       },
       required: soleContacts(),
-      checks: checks(body),
+      checks: [...checks(body), checkControlledLowering("While you do not need to perform an extremely slow lowering phase, you should clearly be in control of the entire descent.", "toStart")],
       cameraHint: { view: "Angle", azimuthDeg: -40, elevationDeg: 10, zoom: 1.15 },
     };
   },

@@ -7,6 +7,7 @@ import { deg } from "../math";
 import { dumbbellProp, propHandles } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, plantFootOnToeBreak, within, type Goal } from "../solver";
 
 const LOAD_KG = 20;
@@ -184,8 +185,7 @@ export const spec = composeExercise({
         end: SIDES.map((side) => angleWithin(body, `ankle_${side}.dorsi`, -42, -36, 80)),
       },
       stiffness: { default: 0.3, root: 0.3 },
-      // The first phase is the lift: lift in 1.2 s, hold the top briefly, and lower under control in 1.8 s (docs/form/hinges.md).
-      tempo: { lower: 1.2, bottom: 0.5, raise: 1.8, top: 0.4 },
+      tempo: hypertrophyTempo("toEnd"),
       progress: (frame) => anchorPoint(body, frame, "heel_L").y,
       ground: "forefoot_L",
       props,
@@ -208,9 +208,7 @@ export const spec = composeExercise({
         })),
       ),
       phaseLabels: ["Raise", "Top", "Lower", "Bottom"],
-      checks: [
-        ...checks,
-      ],
+      checks: [...checks, checkControlledLowering("In a controlled manner, allow your heels to descend toward the ground while continuing to keep your knees straight.", "toEnd")],
       cameraHint: { view: "Side" },
     };
   },

@@ -3,6 +3,7 @@ import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import {
   barCentre,
@@ -168,6 +169,7 @@ export const spec = composeExercise({
         end: [within(({ frame }) => torsoAngle(body, frame), 45, 70, 300), barNear(body, BOTTOM_BAR)],
       },
       stiffness: { default: 0.3, root: 0.3 },
+      tempo: hypertrophyTempo("toStart"),
       progress: (frame) => -anchorY(body, frame),
       ground: "heel_L",
       grasps,
@@ -176,7 +178,7 @@ export const spec = composeExercise({
       // back the lifter's weight goes behind the feet and the rails hold the bar where it is.
       support: { kind: "standing", rail: true, leanOnRails: true },
       required: soleContacts(),
-      checks: checks(body),
+      checks: [...checks(body), checkControlledLowering("While allowing your knees to bend mildly, sit your buttocks backward to hinge at your hips through your available range of motion in a controlled manner.", "toStart")],
       cameraHint: { view: "Back", azimuthDeg: -140, elevationDeg: 14, zoom: 1.15 },
     };
   },

@@ -25,9 +25,9 @@ What each rep in this family is held to, with sources. The catalog's instruction
 | Depth | To the hamstrings' passive end range: the bar 12–16 cm below the knee (upper shin), hips flexed about 92–95°, torso 72–74° | Lee 2018 (hip 80° with a tilting pelvis, to the floor); catalog ("full range ... at least below the knees") | `to-end-range` (hip ≥ 85°, torso ≥ 65°), `below-knees` |
 | Spine and neck | Neutral and held still | catalog | `checkFlatBack`, `checkNeutralNeck` |
 | Lockout | Shoulders, hips and midfoot stacked, no lean back | catalog | `stacked-top` |
-| Tempo | About 1.8 s down and 1.5 s up, both controlled (the default) | catalog ("not extremely slow, clearly in control"); Schoenfeld 2015 | not checked |
+| Tempo | 2 s down, 1.5 s up, a 0.4 s pause standing tall (`hypertrophyTempo`) | catalog ("not extremely slow, clearly in control"); Schoenfeld 2015 | `controlled-lowering` |
 
-**Changed:** the rep went from the bar 5 cm below the knee (hip 82°, torso 63°) to the end of the hamstrings' passive range (hip 92–95°, torso 72–74°). Going deeper (bar 14+ cm below the knee) put the barbell rep's hamstrings past the model's passive range (`overstretch`), so the window stops there. Added `to-end-range` to all three and `bar-over-midfoot` (whole rep) to the barbell rep.
+**Changed:** the rep went from the bar 5 cm below the knee (hip 82°, torso 63°) to the end of the hamstrings' passive range (hip 92–95°, torso 72–74°). Going deeper (bar 14+ cm below the knee) put the barbell rep's hamstrings past the model's passive range (`overstretch`), so the window stops there. Added `to-end-range` to all three and `bar-over-midfoot` (whole rep) to the barbell rep. The tempo moved from the engine default (1.8 s down, 1.5 s up) to the shared `hypertrophyTempo`.
 
 **Can't do:** the floor-touch depth in Lee 2018 needs more hamstring length than the model has, or lumbar flexion, which the catalog forbids.
 
@@ -43,6 +43,7 @@ What each rep in this family is held to, with sources. The catalog's instruction
 | Depth | Free bar: the torso goes to near parallel with the floor, as far as the hamstrings allow | NSCA Coach 11.4; catalog | `toward-horizontal` (torso ≥ 43°) |
 | Shoulder blades | Set and still under the bar, not shrugged as the torso tips | bar seating, catalog | goal only |
 | Spine and neck | Neutral | catalog | `checkFlatBack`, `checkNeutralNeck` |
+| Tempo | 2 s down, 1.5 s up, a 0.4 s pause standing tall (`hypertrophyTempo`) | catalog ("in a controlled manner"); Schoenfeld 2015 | `controlled-lowering` |
 
 **Changed:** the torso now reaches 45° (hip 87°, knee 28°), up from 32°. The shoulder blades are held down (clavicle elevation −10 to 6°): without that, the deeper solve shrugged them up to reach the bar and twisted the grips. The check now measures the trunk segment from hips to shoulders, which reads about 12° more than hips to traps.
 
@@ -57,9 +58,9 @@ What each rep in this family is held to, with sources. The catalog's instruction
 | Hip | Neutral, thigh vertical and still (within 10°) | catalog | `thigh-vertical`, `hips-level` |
 | Ankle | Dorsiflexed and held there | catalog | `toes-up` |
 | Range | From a fully straight knee (≤ 10°) to at least 90° (the rep reaches 100°) | catalog | `straight-start`, `past-90` |
-| Tempo | Curl in about 1.2 s, short squeeze, lower under control in 1.8 s | catalog ("controlled", "not abruptly"); Schoenfeld 2015 | not checked |
+| Tempo | Curl in 1.5 s, 0.4 s squeeze, lower under control in 2 s (`hypertrophyTempo`) | catalog ("controlled", "not abruptly"); Schoenfeld 2015 | `controlled-lowering` |
 
-**Changed:** only the tempo. The default tempo times its first phase as a lowering, so this rep curled in 1.8 s and lowered in 1.5 s, faster down than up, against the catalog's controlled lowering. Phases are now labelled Curl, Top, Lower, Bottom.
+**Changed:** only the tempo. The default tempo times its first phase as a lowering, so this rep curled in 1.8 s and lowered in 1.5 s, faster down than up, against the catalog's controlled lowering. It now uses the shared `hypertrophyTempo`, and its phases are labelled Curl, Top, Lower, Bottom.
 
 **Left alone:** the range. With the pulley low and in front, by this rig's geometry the cable's line passes through the knee at about 115° of flexion, so the cable loads the curl only up to about 105°. 100° is where the resistance fades. The standing hip (thigh vertical) is what the catalog asks for. Maeo 2021 found more hamstring growth with the hip flexed (seated) than with it straight, which is a reason to choose the seated curl, not a fault in this one.
 
@@ -72,7 +73,7 @@ What each rep in this family is held to, with sources. The catalog's instruction
 | Bottom | Upright with the shins near vertical (ankle ≤ 8° dorsiflexed, hips straight), heels touching | catalog ("stand upright", "after your heels touch the ground") | `upright-bottom`, `heels-down` |
 | Top | Through the ankles' range: about 39° of plantarflexion, so the body rises 8 cm (median 9.3 cm) | catalog; calf raise app norms 2025 | `full-raise`, `body-rise` (≥ 7 cm) |
 | Knees and trunk | Straight and upright | catalog | `knees-straight`, `trunk-upright` |
-| Tempo | Rise in 1.2 s, hold 0.5 s, lower under control in 1.8 s | catalog; Schoenfeld 2015 | not checked |
+| Tempo | Rise in 1.5 s, hold 0.4 s, lower under control in 2 s (`hypertrophyTempo`) | catalog; Schoenfeld 2015 | `controlled-lowering` |
 
 **Changed:** at the bottom, the rep stood with its ankles 13° dorsiflexed and its hips 9° hyperextended: the whole body tipped forward over the balls of the feet. It now starts upright (ankle 6°, hip −2°). Tempo is fixed as for the leg curl: it rose in 1.8 s and lowered in 1.5 s.
 
@@ -85,7 +86,7 @@ What each rep in this family is held to, with sources. The catalog's instruction
 | Grip | Overhand, slightly outside shoulder width; elbows straight | catalog | `grip-width`, `elbows-straight` |
 | Range | From a little below rest (−7°) to as high as the shoulders go (+28°): a 35° rise straight up, no rolling | catalog | `shrug-range`, `stretched-bottom` |
 | Body | Still and upright, bar just in front of the thighs | catalog | `body-still`, `bar-before-legs` |
-| Tempo | Shrug in 1.2 s, brief hold, lower under control in 1.8 s | catalog ("avoid letting the weight abruptly yank you downward"); Schoenfeld 2015 | not checked |
+| Tempo | Shrug in 1.5 s, 0.4 s hold, lower under control in 2 s (`hypertrophyTempo`) | catalog ("avoid letting the weight abruptly yank you downward"); Schoenfeld 2015 | `controlled-lowering` |
 
 **Changed:** only the tempo, for the same reason as the leg curl. The shrug-specific EMG work found (unilateral and 30°-abduction shrugs) studies variations the catalog doesn't ask for and reports no elevation angles to hold this rep to.
 
