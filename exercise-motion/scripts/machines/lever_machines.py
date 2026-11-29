@@ -401,16 +401,20 @@ def ab_crunch_machine():
     travel, _ = A.stack_tower(m, 0, -0.80, 1, "stack", height=1.60, plates=12, part="stack_tower")
     m.sweep([(rail_x, py, pz - 0.05), (0.2, 1.2, -0.5), (0, 1.64, -0.80)], 0.004, "mat_cable", None, 8)
     m.node("arm", (0, py, pz))
-    hy, hx = 1.24, 0.165
-    elbow = Vector((0.19, 0.90, 0.30))
+    # Fitted to the seated lifter: elbows on the pads a little below the shoulders and in front of the chest, forearms
+    # near plumb up to grips beside the head.
+    hy, hx = 1.32, 0.165
+    gz0, gz1 = 0.07, 0.235
+    elbow = Vector((0.19, 0.99, 0.27))
     for sx, tag in SIDES:
         pivot = Vector((sx * px, py, pz))
         _hub(m, "arm", pivot, (1, 0, 0), r=0.055)
         m.beam(pivot, Vector((sx * px, hy + 0.04, pz)), 0.05, 0.05, node="arm", up=(0, 0, 1))
         m.beam(Vector((sx * px, hy + 0.04, pz)), Vector((sx * (hx + 0.01), hy + 0.04, pz)), 0.04, 0.04, node="arm")
-        g0 = Vector((sx * hx, hy, pz + 0.005))
-        g1 = Vector((sx * hx, hy, pz + 0.17))
-        m.beam(Vector((sx * hx, hy + 0.04, pz)), g0 + Vector((0, 0.0, -0.005)), 0.03, 0.03, node="arm", up=(0, 0, 1))
+        g0 = Vector((sx * hx, hy, gz0))
+        g1 = Vector((sx * hx, hy, gz1))
+        m.beam(Vector((sx * hx, hy + 0.04, pz)), Vector((sx * hx, hy + 0.04, gz0 - 0.03)), 0.03, 0.03, node="arm")
+        m.beam(Vector((sx * hx, hy + 0.04, gz0 - 0.03)), g0 + Vector((0, 0.0, -0.005)), 0.03, 0.03, node="arm", up=(1, 0, 0))
         m.tube(g0, g1, 0.017, "mat_grip", "arm", 18, chamfer=0.003)
         m.disc(g1, (0, 0, 1), 0.024, 0.012, "mat_rubber", "arm", 18)
         m.handle(f"handle_{tag}", (g0 + g1) / 2, (0, 0, 1), (-sx, 0, 0), 0.017, (g1 - g0).length, "neutral", node="arm")
