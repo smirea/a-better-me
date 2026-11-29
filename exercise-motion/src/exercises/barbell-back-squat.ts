@@ -8,6 +8,7 @@ import { loadedBarbell, powerRackMachine, propHandles, rackHeightsFor } from "..
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { kneeOffFootLine, lockAngle, mirrored, within } from "../solver";
+import { hipKneeMomentRatio, hipShoulderLean, trunkLeanAtBottom } from "./_squat";
 
 const LOAD_KG = 60;
 const BAR_R = 0.0145;
@@ -36,7 +37,7 @@ const ARM = {
  * Underside of the shaft once the rep is solved: standing, then the bottom.
  * `rackHeightsFor` puts the J-hook lips just under the standing bar and the safeties just under the bottom.
  */
-const RACK = rackHeightsFor(1.433, 0.959);
+const RACK = rackHeightsFor(1.45, 0.972);
 
 const stand = POSTURE_HINTS.standing;
 
@@ -181,8 +182,8 @@ export const spec = composeExercise({
           }),
           within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
         ]),
-        lockAngle(body, "lumbar.flex", -4, 16),
-        lockAngle(body, "thoracic.flex", -4, 14),
+        lockAngle(body, "lumbar.flex", -4, 60),
+        lockAngle(body, "thoracic.flex", -4, 60),
         lockAngle(body, "neck.flex", 0, 8),
       ],
       effort: true,
@@ -190,7 +191,10 @@ export const spec = composeExercise({
         start: [lockAngle(body, "knee_L.flex", 6, 60), lockAngle(body, "knee_R.flex", 6, 60)],
         // The rep ends where the cue says it may: thighs "fairly close to parallel", the hip within a few
         // centimetres above the knee or just below it.
-        end: SIDES.map((side) => within(({ frame }) => thighAboveParallel(body, frame, side), -0.02, 0.04, 300)),
+        end: [
+          ...SIDES.map((side) => within(({ frame }) => thighAboveParallel(body, frame, side), -0.02, 0.04, 300)),
+          within(({ frame }) => hipShoulderLean(body, frame), 35, 50, 30),
+        ],
       },
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -frame.pos[body.index.hip_L].y,
@@ -209,6 +213,9 @@ export const spec = composeExercise({
       ),
       checks: [
         ...checks,
+        // A high-bar squat's trunk sits 46 ± 5° above horizontal at the bottom (Fry et al., 1993).
+        trunkLeanAtBottom("Let your torso naturally lean forward at your hips to maintain your balance, but avoid letting your lower back round or chest cave down.", 34, 53),
+        hipKneeMomentRatio("Initiate the descent by starting to sit your buttocks back.", 0.85, 1.7),
         checkNeutralNeck(
           "Keep your neck near a neutral position, like when you are normally looking straight ahead while standing upright.",
         ),
