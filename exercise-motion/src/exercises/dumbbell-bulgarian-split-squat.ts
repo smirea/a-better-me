@@ -316,7 +316,7 @@ export const spec = composeExercise({
         { label: "Rear toes", anchor: "toesTop_R", part: "aerobic-step.deck", allowSlide: true },
       ],
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Side", azimuthDeg: 60, elevationDeg: 10, zoom: 1.25 },
     };
   },
 });
