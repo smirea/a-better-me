@@ -40,7 +40,7 @@ Dynamometer norms come from untrained people, so the lower body is scaled up to 
 
 A group whose studies measured one head with a different job from the rest (adductor longus, the long head of the triceps) is shown and not scored.
 
-Across the fourteen measured exercises the model puts 102 of 111 pairs of muscles from different tiers in the measured order.
+Across the sixteen measured exercises the model puts 128 of 139 pairs of muscles from different tiers in the measured order.
 
 | Exercise | Order agrees | Where the model differs from the studies |
 |---|---|---|
