@@ -50,4 +50,4 @@ The Mac runs many jobs at once, and each booted simulator slows all of them. Cli
 ## After the merge
 
 - Post-merge run: a merge that touched `app-ios/` also waits on master's TestFlight run (`testflight.yml`) for your merge.
-- A Worker secret goes on the Worker with `bun scripts/secrets.ts push` after its `env-manager up`. If master's deploy already failed on `secrets verify`, `gh run rerun --failed <run>` then check `gh run view <run> --json status,conclusion` in foreground calls until `status` is `completed`. Report `merged` only once its `conclusion` is `success`; a failed deploy is `blocked` with the run link.
+- A Worker secret goes on the Worker with `bun run secrets:push` after its `env-manager up`. If master's deploy already failed on `verify-secrets`, `gh run rerun --failed <run>` then check `gh run view <run> --json status,conclusion` in foreground calls until `status` is `completed`. Report `merged` only once its `conclusion` is `success`; a failed deploy is `blocked` with the run link.

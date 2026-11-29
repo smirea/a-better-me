@@ -6,14 +6,14 @@
  *   bun scripts/assets.ts upload    upload the missing packs, then the manifest; a no-op when the bucket has this version
  *
  * CI runs `upload` on every change to the assets, with the Cloudflare credentials in its environment. Locally they come
- * from env-manager prod, which needs this Mac's AWS access.
+ * from env-manager prod, which needs this Mac's storage credentials.
  *
  * Never prints a credential: it logs counts and sizes only.
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { ASSETS_DIR, buildAssets, type Manifest } from "../server/src/assets";
-import { readEnv } from "./lib";
+import { envValues } from "./lib";
 
 const XCCONFIG_PATH = new URL("../app-ios/Config/Assets.xcconfig", import.meta.url).pathname;
 const BUCKET = "a-better-me-assets";
@@ -47,11 +47,9 @@ async function bucket(): Promise<Bun.S3Client> {
   const values =
     process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN
       ? process.env
-      : readEnv("prod");
-  const account = values.CLOUDFLARE_ACCOUNT_ID;
-  const token = values.CLOUDFLARE_API_TOKEN;
-  if (!account || !token)
-    throw new Error("Not set in env-manager prod: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN");
+      : envValues("prod", ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]);
+  const account = values.CLOUDFLARE_ACCOUNT_ID!;
+  const token = values.CLOUDFLARE_API_TOKEN!;
   const response = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
     headers: { authorization: `Bearer ${token}` },
   });

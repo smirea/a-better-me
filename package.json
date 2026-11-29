@@ -26,11 +26,11 @@
     "gym:fetch": "bun exercise-motion/scripts/gym-fetch.ts",
     "gym:debrand": "bun exercise-motion/scripts/gym-debrand.ts",
     "gym:serve": "bun exercise-motion/scripts/gym-serve.ts",
-    "env:ios": "bun scripts/secrets.ts ios",
+    "env:ios": "env-manager run --env prod -- bun scripts/ios-env.ts",
     "assets": "bun scripts/assets.ts",
-    "secrets:push": "bun scripts/secrets.ts push",
-    "secrets:github": "bun scripts/secrets.ts github",
-    "secrets:check": "bun scripts/secrets.ts check"
+    "secrets:push": "env-manager sync cloudflare prod",
+    "secrets:github": "env-manager sync github prod",
+    "secrets:check": "env-manager sync cloudflare prod --check && env-manager sync github prod --check"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.222.0",
