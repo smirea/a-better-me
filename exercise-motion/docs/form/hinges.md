@@ -27,7 +27,7 @@ What each rep in this family is held to, with sources. The catalog's instruction
 | Lockout | Shoulders, hips and midfoot stacked, no lean back | catalog | `stacked-top` |
 | Tempo | 2 s down, 1.5 s up, a 0.4 s pause standing tall (`hypertrophyTempo`) | catalog ("not extremely slow, clearly in control"); Schoenfeld 2015 | `controlled-lowering` |
 
-**Changed:** the rep went from the bar 5 cm below the knee (hip 82°, torso 63°) to the end of the hamstrings' passive range (hip 92–95°, torso 72–74°). Going deeper (bar 14+ cm below the knee) put the barbell rep's hamstrings past the model's passive range (`overstretch`), so the window stops there. Added `to-end-range` to all three and `bar-over-midfoot` (whole rep) to the barbell rep. The tempo moved from the engine default (1.8 s down, 1.5 s up) to the shared `hypertrophyTempo`.
+**Changed:** the rep went from the bar 5 cm below the knee (hip 82°, torso 63°) to the end of the hamstrings' passive range (hip 92–95°, torso 72–74°). Going deeper (bar 14+ cm below the knee) put the barbell rep's hamstrings past the model's passive range (`overstretch`), so the window stops there. Added `to-end-range` to all three and `bar-over-midfoot` (whole rep) to the barbell rep. The tempo moved from the engine default (1.8 s down, 1.5 s up) to the shared `hypertrophyTempo`. The barbell rep's elbows are held at 3–8° like the Smith rep's: with shoes gripping at 0.8, the solve had hung them on the joint's stop for 44% of the rep.
 
 **Can't do:** the floor-touch depth in Lee 2018 needs more hamstring length than the model has, or lumbar flexion, which the catalog forbids.
 

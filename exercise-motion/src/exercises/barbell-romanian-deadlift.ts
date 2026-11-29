@@ -278,7 +278,8 @@ export const spec = composeExercise({
             align: 6,
             wrist: 1,
           }),
-          angleWithin(body, `elbow_${side}.flex`, 0, 8, 60),
+          // Straight, not hung on the joint's stop, as on the Smith RDL.
+          angleWithin(body, `elbow_${side}.flex`, 3, 8, 60),
           angleWithin(body, `knee_${side}.flex`, 9, 20, 60),
           within(({ frame }) => frame.pos[body.index[`knee_${side}`]].z - frame.pos[body.index[`ankle_${side}`]].z, -0.03, 0.03, 300),
         ]),
