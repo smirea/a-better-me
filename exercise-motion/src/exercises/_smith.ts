@@ -292,6 +292,26 @@ export function alongBar(machine: ReturnType<typeof smithCarriage>, x: number): 
   return x * Math.sign(machine.handles!.bar.axis[0]);
 }
 
+
+const ARM_DOFS = [
+  "clavicle_?.prot",
+  "clavicle_?.elev",
+  "shoulder_?.elev",
+  "shoulder_?.plane",
+  "shoulder_?.twist",
+  "elbow_?.flex",
+  "forearm_?.pron",
+  "wrist_?.flex",
+  "wrist_?.dev",
+];
+
+/** Both arms hold the bar the same way, for a stance that isn't mirrored as a whole. */
+export function armsMirrored(weight: number): Goal {
+  return ({ angles, push }) => {
+    for (const dof of ARM_DOFS) push(weight * (angles[dof.replace("?", "L")] - angles[dof.replace("?", "R")]));
+  };
+}
+
 /** The trunk segment's angle forward of vertical, hip joints to shoulder joints, in degrees, as hinge studies report it. */
 export function torsoAngle(body: Body, frame: Frame): number {
   const hip = new Vector3().addVectors(frame.pos[body.index.hip_L], frame.pos[body.index.hip_R]).multiplyScalar(0.5);
