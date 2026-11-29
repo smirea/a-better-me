@@ -25,7 +25,7 @@ const LEAN = [5, 18] as const;
 /** "Slightly bent elbows", in degrees. */
 const ELBOW = [8, 20] as const;
 /** "Close to parallel with the ground": how far the upper arm may finish from level, in degrees. */
-const LEVEL = 12;
+const LEVEL = 6;
 /** "Out and away from your sides": how far forward of straight out to the side the arm may rise, in degrees. */
 const PLANE = [0, 30] as const;
 

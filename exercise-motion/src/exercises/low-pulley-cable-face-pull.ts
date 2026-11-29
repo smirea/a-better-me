@@ -129,7 +129,7 @@ const checks: FormCheck[] = [
       const raise = SIDES.map((side) => armRaise(body, frames[bottom], side));
       const forward = SIDES.map((side) => armForward(body, frames[bottom], side));
       return {
-        pass: raise.every((r) => r >= 72 && r <= 100) && forward.every((f) => Math.abs(f) <= 15),
+        pass: raise.every((r) => r >= 82 && r <= 100) && forward.every((f) => Math.abs(f) <= 15),
         measured: `upper arms ${Math.min(...raise).toFixed(0)}° up from hanging, ${Math.max(...forward.map(Math.abs)).toFixed(0)}° off the chest's side line`,
       };
     },
@@ -292,7 +292,7 @@ export const spec = composeExercise({
         end: [
           within(({ frame }) => (anchorPoint(body, frame, "grip_L").y + anchorPoint(body, frame, "grip_R").y) / 2 - eyeLevel(body, frame), -0.06, 0.06, 300),
           ...SIDES.flatMap((side) => [
-            within(({ frame }) => armRaise(body, frame, side) / 57, 80 / 57, 95 / 57, 300),
+            within(({ frame }) => armRaise(body, frame, side) / 57, 86 / 57, 95 / 57, 300),
             within(({ frame }) => armForward(body, frame, side) / 57, -8 / 57, 8 / 57, 300),
             within(({ frame }) => handAheadOfElbow(body, frame, side), -0.05, 0.01, 300),
             angleWithin(body, `elbow_${side}.flex`, 80, 115, 200),
