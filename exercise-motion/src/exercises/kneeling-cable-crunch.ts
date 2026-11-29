@@ -242,6 +242,7 @@ export const spec = composeExercise({
         (frame) => frame.pos[body.index.pelvis].z,
         (frame) => 3 * handFromChest(body, frame, "L", hold).y,
         (frame) => 3 * handFromChest(body, frame, "L", hold).z,
+        (frame) => 3 * handFromChest(body, frame, "L", hold).x,
       ],
       keyGoals: {
         start: [

@@ -162,7 +162,7 @@ describe("exercise-motion framework invariants", () => {
     const kin = kinematics(body, base);
     const downDemands = analyze(body, downward, kin, 40).demands[0];
     const upDemands = analyze(body, overheadPulley, kin, 40).demands[0];
-    expect(Math.sign(upDemands["shoulder_L.abd"])).not.toBe(Math.sign(downDemands["shoulder_L.abd"]));
+    expect(Math.sign(upDemands["shoulder_L.z"])).not.toBe(Math.sign(downDemands["shoulder_L.z"]));
   });
 
   test("signed distance reports negative inside and positive outside for spheres and capsules", () => {

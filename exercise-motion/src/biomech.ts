@@ -126,6 +126,17 @@ interface Motion {
   shaft?: number;
 }
 
+/**
+ * The ways a muscle turns the upper arm, as its strengths are given (`muscles.ts`): swinging it forward, out to the
+ * side or across the chest, each about one of the ribcage's axes with the part along the upper arm taken out, and
+ * turning it inward about its own length. A swing's axis shrinks to nothing as the arm lines up with it (an arm
+ * hanging has no "across the chest"), so each muscle's pull is one direction that moves smoothly with the arm.
+ */
+const TURNS = ["flex", "abd", "hadd", "irot"] as const;
+type Turn = (typeof TURNS)[number];
+const TURN = /^shoulder_([LR])\.(flex|abd|hadd|irot)$/;
+const SHOULDER_AXES = ["x", "y", "z"];
+
 interface Push {
   anchor: string;
   point: Anchor;
@@ -245,15 +256,14 @@ function motionsOf(body: Body, rows: Map<string, number>, isPassive: (name: stri
         add("abd", joint.index, [0, 0, s], joint.parent);
         add("rot", joint.index, [0, s, 0], joint.parent);
       } else if (joint.name.startsWith("shoulder")) {
-        // Read against the thorax, not the moving collarbone, as the shoulder's angles are. Swinging the arm
-        // forward, sideways or across is read on the thorax's axes, and turning it about its own length on the
-        // upper arm's. Without the split the thorax's axes change meaning as the arm rises: about the chest's
-        // side-to-side axis a hanging arm swings forward, and an arm held out to the side only turns outward.
+        // The shoulder's torque is held whole, on the ribcage's three axes, read against the ribcage and not the
+        // moving collarbone, as the shoulder's angles are. What each muscle adds to it is a direction of its own
+        // (`TURNS`), so no row has to mean flexion or abduction: those stop being different things as the arm
+        // rises or passes the body, and a row apiece for them asked for the same torque twice in between.
         const thorax = body.index.thoracic;
-        add("flex", thorax, [-1, 0, 0], thorax, 1, joint.index);
-        add("abd", thorax, [0, 0, s], thorax, 1, joint.index);
-        add("hadd", thorax, [0, -s, 0], thorax, 1, joint.index);
-        add("irot", joint.index, [0, -s, 0], thorax);
+        add("x", thorax, [1, 0, 0], thorax);
+        add("y", thorax, [0, 1, 0], thorax);
+        add("z", thorax, [0, 0, 1], thorax);
       } else {
         add("flex", joint.parent, [1, 0, 0], joint.parent);
         add("bend", joint.parent, [0, 0, -1], joint.parent);
@@ -374,17 +384,23 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   const isPassive = (name: string) => passive.has(name) || passive.has(name.replace(/_[LR]$/, ""));
 
   const rowIndex = new Map<string, number>();
+  // A turn of the upper arm lands on the shoulder's three rows; every other strength has a row of its own.
+  const rowsOf = (dof: string) => {
+    const turn = TURN.exec(dof);
+    return turn ? SHOULDER_AXES.map((axis) => `shoulder_${turn[1]}.${axis}`) : [dof];
+  };
   for (const actuator of ACTUATORS)
     for (const entry of actuator.entries)
-      if (!rowIndex.has(entry.dof)) rowIndex.set(entry.dof, rowIndex.size);
+      for (const dof of rowsOf(entry.dof)) if (!rowIndex.has(dof)) rowIndex.set(dof, rowIndex.size);
   const rowNames = [...rowIndex.keys()];
   const torqueRows = rowNames.length;
   const rowScale = new Float64Array(torqueRows);
   for (const actuator of ACTUATORS)
-    for (const entry of actuator.entries) {
-      const row = rowIndex.get(entry.dof)!;
-      rowScale[row] = Math.max(rowScale[row], Math.abs(entry.capacity));
-    }
+    for (const entry of actuator.entries)
+      for (const dof of rowsOf(entry.dof)) {
+        const row = rowIndex.get(dof)!;
+        rowScale[row] = Math.max(rowScale[row], Math.abs(entry.capacity));
+      }
   const secondary = rowNames.map((name) => SECONDARY_MOTION.test(name));
   const motions = motionsOf(body, rowIndex, isPassive);
   const held = new Uint8Array(torqueRows);
@@ -498,10 +514,34 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   const firstStop = ACTUATORS.length + pushes.length;
   const n = firstStop + stops.length;
   const columns: SparseColumn[] = [];
-  for (const actuator of ACTUATORS) {
-    const rows = Int32Array.from(actuator.entries, (entry) => rowIndex.get(entry.dof)!);
-    columns.push({ rows, values: new Float64Array(rows.length) });
-  }
+  // Where each of an actuator's strengths goes in its column: its own slot, or the three its shoulder turns share.
+  const shapes = ACTUATORS.map((actuator) => {
+    const rows: number[] = [];
+    let shoulder = -1;
+    const slots = actuator.entries.map((entry) => {
+      const turn = TURN.exec(entry.dof);
+      if (!turn) return { at: rows.push(rowIndex.get(entry.dof)!) - 1, turn: null };
+      if (shoulder < 0) {
+        shoulder = rows.length;
+        for (const dof of rowsOf(entry.dof)) rows.push(rowIndex.get(dof)!);
+      }
+      return { at: shoulder, turn: turn[2] as Turn };
+    });
+    columns.push({ rows: Int32Array.from(rows), values: new Float64Array(rows.length) });
+    return slots;
+  });
+  // Per side, the shoulder's three rows and where each actuator that turns the upper arm keeps its share of them.
+  const shoulders = SIDES.map((side) => ({
+    rows: SHOULDER_AXES.map((axis) => rowIndex.get(`shoulder_${side}.${axis}`)!),
+    turners: shapes.flatMap((slots, i) => {
+      const slot = ACTUATORS[i].side === side ? slots.find(({ turn }) => turn) : undefined;
+      return slot ? [{ actuator: i, at: slot.at }] : [];
+    }),
+  }));
+  const shoulderRow = new Uint8Array(torqueRows);
+  for (const { rows } of shoulders) for (const row of rows) shoulderRow[row] = 1;
+  const turnAxes = SIDES.map(() => TURNS.map(() => new Vector3()));
+  const turnRate = SIDES.map(() => new Float64Array(TURNS.length));
   const peakCapacity = ACTUATORS.map((actuator) =>
     Math.max(...actuator.entries.map((entry) => Math.abs(entry.capacity))),
   );
@@ -540,9 +580,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   for (const stop of stops)
     columns.push({ rows: Int32Array.of(stop.row), values: Float64Array.of(STOP_TORQUE) });
   const opposers: { actuator: number; entry: number }[][] = rowNames.map(() => []);
-  ACTUATORS.forEach((actuator, i) =>
-    actuator.entries.forEach((entry, e) => opposers[rowIndex.get(entry.dof)!].push({ actuator: i, entry: e })),
-  );
+  ACTUATORS.forEach((_, i) => columns[i].rows.forEach((row, e) => opposers[row].push({ actuator: i, entry: e })));
 
   const target = new Float64Array(rowCount);
   const rowWeight = new Float64Array(rowCount);
@@ -654,13 +692,41 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         known[rowIndex.get(`grip_${side}`)!] += (load.grip === "hang" ? 1 : PRESS_GRIP) * force.length();
     });
 
+    SIDES.forEach((side, n) => {
+      const s = sideSign(side);
+      const shoulder = body.index[`shoulder_${side}`];
+      const ribs = frame.rot[body.index.thoracic];
+      arm.set(0, 1, 0).applyQuaternion(frame.rot[shoulder]);
+      const [forward, outward, across, inward] = turnAxes[n];
+      forward.set(-1, 0, 0).applyQuaternion(ribs);
+      outward.set(0, 0, s).applyQuaternion(ribs);
+      across.set(0, -s, 0).applyQuaternion(ribs);
+      for (const swing of [forward, outward, across]) swing.addScaledVector(arm, -swing.dot(arm));
+      inward.copy(arm).multiplyScalar(-s);
+      if (motion) moment.subVectors(motion.spin[shoulder], motion.spin[body.index.thoracic]);
+      turnAxes[n].forEach((axis, k) => (turnRate[n][k] = motion ? moment.dot(axis) : 0));
+    });
     ACTUATORS.forEach((actuator, i) => {
+      const { rows, values } = columns[i];
+      const slots = shapes[i];
+      const n = actuator.side === "L" ? 0 : 1;
       let speed = 0;
-      actuator.entries.forEach((entry, e) => (speed += entry.capacity * rate[columns[i].rows[e]]));
+      actuator.entries.forEach((entry, e) => {
+        const { at, turn } = slots[e];
+        speed += entry.capacity * (turn ? turnRate[n][TURNS.indexOf(turn)] : rate[rows[at]]);
+      });
       const factor = speedFactor(speed / peakCapacity[i]);
-      actuator.entries.forEach(
-        (entry, e) => (columns[i].values[e] = entry.capacity * (entry.scale?.(angles) ?? 1) * factor),
-      );
+      values.fill(0);
+      actuator.entries.forEach((entry, e) => {
+        const { at, turn } = slots[e];
+        const torque = entry.capacity * (entry.scale?.(angles) ?? 1) * factor;
+        if (!turn) {
+          values[at] = torque;
+          return;
+        }
+        const axis = turnAxes[n][TURNS.indexOf(turn)];
+        for (let k = 0; k < 3; k++) values[at + k] += torque * axis.dot(axes[rows[at + k]]);
+      });
     });
 
     contacts.forEach((contact, c) => {
@@ -803,8 +869,28 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     lo.fill(0, 0, ACTUATORS.length);
     solveBounded(problem, x, state);
     settle();
+    // At the shoulder an antagonist is a muscle whose pull opposes the torque as a whole, not one that happens to
+    // oppose it on one of the ribcage's axes, and it joins in as far as it squarely opposes: a muscle that crosses
+    // from helping to opposing as the arm moves fades in, where a threshold would switch it on.
+    for (const { rows, turners } of shoulders) {
+      if (!held[rows[0]]) continue;
+      const size = Math.hypot(demand[rows[0]], demand[rows[1]], demand[rows[2]]);
+      if (size < 1e-6) continue;
+      let against = 0;
+      const opposing = turners.map(({ actuator, at }) => {
+        const { values } = columns[actuator];
+        const along = (values[at] * demand[rows[0]] + values[at + 1] * demand[rows[1]] + values[at + 2] * demand[rows[2]]) / size;
+        const whole = Math.hypot(values[at], values[at + 1], values[at + 2]);
+        const squarely = whole > 1e-9 ? clamp(-along / (0.5 * whole), 0, 1) : 0;
+        against += squarely * -Math.min(0, along);
+        return squarely;
+      });
+      if (against === 0) continue;
+      const level = Math.min(0.5, (COCONTRACTION * size) / against);
+      turners.forEach(({ actuator }, k) => (lo[actuator] = Math.max(lo[actuator], level * opposing[k])));
+    }
     for (let row = 0; row < torqueRows; row++) {
-      if (!held[row] || secondary[row] || rowNames[row].startsWith("grip")) continue;
+      if (!held[row] || secondary[row] || shoulderRow[row] || rowNames[row].startsWith("grip")) continue;
       let against = 0;
       for (const { actuator, entry } of opposers[row]) {
         const capacity = columns[actuator].values[entry];

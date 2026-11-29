@@ -1,0 +1,4 @@
+{
+	"title": "3D reps: shoulder muscles are solved as one torque that follows the arm",
+	"description": "Muscle colouring around the shoulder no longer double-counts between forward, sideways and across-the-chest work, so it changes smoothly as the arm moves."
+}
