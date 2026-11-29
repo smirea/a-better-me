@@ -896,6 +896,7 @@ function draw(now: number) {
 
 async function init() {
   await preloadFigureAssets(".");
+  applyActiveSkin();
 
   const settingSelect = $<HTMLSelectElement>("setting");
   settingSelect.innerHTML = SETTINGS.map(

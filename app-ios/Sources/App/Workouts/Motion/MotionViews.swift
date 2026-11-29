@@ -15,9 +15,8 @@ struct MotionClip<Fallback: View>: View {
             MotionPlayer(exerciseID: exerciseID, onReady: { ready = exerciseID }).allowsHitTesting(false)
         }
         .contentShape(.rect)
-        .accessibilityElement()
-        .accessibilityLabel("3D rep")
-        .accessibilityAddTraits(.isImage)
+        // Decorative, as the photo it replaces is: a row or button around it carries the name.
+        .accessibilityHidden(true)
     }
 }
 
@@ -46,33 +45,11 @@ struct MotionFullscreen: View {
                     }
                     ToolbarItem(placement: .primaryAction) { options }
                 }
-                .safeAreaBar(edge: .bottom) { transport }
+                .safeAreaBar(edge: .bottom) { MotionTransport(playback: playback) }
         }
+        // A light stage runs under the status bar, whose text is white in this dark-only app.
+        .statusBarHidden()
         .feedback(self)
-    }
-
-    private var transport: some View {
-        HStack(spacing: 12) {
-            Button(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill") {
-                playback.isPlaying.toggle()
-            }
-            .labelStyle(.iconOnly)
-            .frame(width: 32, height: 32)
-            Slider(
-                value: Binding(get: { playback.frame }, set: { playback.frame = $0 }),
-                in: 0...Double(max(1, playback.frames - 1))
-            ) { editing in
-                if editing { playback.isPlaying = false }
-            }
-            .accessibilityLabel("Position")
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 18)
-        .padding(.vertical, 8)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .padding(.horizontal, Theme.margin)
-        .padding(.bottom, 8)
-        .feedback("Transport", data: (frame: Int(playback.frame), of: playback.frames, playing: playback.isPlaying))
     }
 
     @ViewBuilder private var options: some View {
@@ -102,5 +79,35 @@ struct MotionFullscreen: View {
         }
         .pickerStyle(.menu)
         .disabled(styles == nil)
+    }
+}
+
+/// Play, pause and the scrubber. A view of its own, because the frame it reads changes sixty times a second and only
+/// this bar should be redrawn for it.
+private struct MotionTransport: View {
+    let playback: MotionPlayback
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill") {
+                playback.isPlaying.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .frame(width: 32, height: 32)
+            Slider(
+                value: Binding(get: { playback.frame }, set: { playback.frame = $0 }),
+                in: 0...Double(max(1, playback.frames - 1))
+            ) { editing in
+                if editing { playback.isPlaying = false }
+            }
+            .accessibilityLabel("Position")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 18)
+        .padding(.vertical, 8)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, Theme.margin)
+        .padding(.bottom, 8)
+        .feedback("Transport")
     }
 }

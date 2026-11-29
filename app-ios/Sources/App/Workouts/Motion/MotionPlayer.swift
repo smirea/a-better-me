@@ -99,10 +99,15 @@ actor MotionLibrary {
         return try await Self.build(file: file, header: header, shared: shared, equipment: meshes, device: engine.device)
     }
 
+    // Each of these stores its task before it first suspends. An actor lets another caller in at every await, and a
+    // second caller that found nothing stored would load the lifter or a machine a second time.
+
     private func assets(engine: MotionEngine) async throws -> MotionShared {
         if let sharedAssets { return try await sharedAssets.value }
-        guard let urls = await MotionPaths.sharedURLs else { throw MotionError.missing("shared") }
-        let task = Task { try await Self.shared(urls: urls, engine: engine) }
+        let task = Task {
+            guard let urls = await MotionPaths.sharedURLs else { throw MotionError.missing("shared") }
+            return try await Self.shared(urls: urls, engine: engine)
+        }
         sharedAssets = task
         do {
             return try await task.value
@@ -114,8 +119,10 @@ actor MotionLibrary {
 
     private func mesh(_ asset: String, slots: [String], engine: MotionEngine) async throws -> MotionEquipment {
         if let task = equipment[asset] { return try await task.value }
-        guard let url = await MotionPaths.url("equipment/\(asset).bin") else { throw MotionError.missing(asset) }
-        let task = Task { try await Self.equipment(url, slots: slots, device: engine.device) }
+        let task = Task {
+            guard let url = await MotionPaths.url("equipment/\(asset).bin") else { throw MotionError.missing(asset) }
+            return try await Self.equipment(url, slots: slots, device: engine.device)
+        }
         equipment[asset] = task
         do {
             return try await task.value
@@ -229,6 +236,7 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     private var lastTick: CFTimeInterval = 0
     private var lastFrame: MotionFrame?
     private var reported = false
+    private weak var owner: UIViewController?
 
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
 
@@ -279,6 +287,9 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { MotionClock.shared.remove(self) } else { MotionClock.shared.add(self) }
+        var responder = next
+        while let current = responder, !(current is UIViewController) { responder = current.next }
+        owner = responder as? UIViewController
     }
 
     override func layoutSubviews() {
@@ -307,7 +318,8 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     fileprivate func tick(now: CFTimeInterval) {
         let elapsed = min(0.1, max(0, now - lastTick))
         lastTick = now
-        guard let player, let window, !isHidden, inFlight < 2 else { return }
+        // A player under a sheet or cover keeps its last frame instead of drawing where nobody is looking.
+        guard let player, let window, !isHidden, inFlight < 2, owner?.presentedViewController == nil else { return }
         let size = metalLayer.drawableSize
         guard size.width >= 1, size.height >= 1, convert(bounds, to: nil).intersects(window.bounds) else { return }
         let scene = player.scene
