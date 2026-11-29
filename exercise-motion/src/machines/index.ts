@@ -8,10 +8,13 @@ import { dipPullupStationMachine } from "./dip-pullup-station";
 import { cableCrossoverMachine, dualAdjustablePulleyMachine } from "./dual-adjustable-pulley";
 import { ghdMachine } from "./ghd";
 import { landmineMachine } from "./landmine";
+import { abCrunchMachine, preacherCurlMachine, seatedDipMachine } from "./lever-arms";
+import { plateLoadedInclinePressMachine, plateLoadedShoulderPressMachine, shoulderPressMachine } from "./lever-press";
 import { latPulldownMachine } from "./lat-pulldown";
 import { legExtensionMachine } from "./leg-extension";
 import { legPress45Machine } from "./leg-press-45";
 import { olympicInclineBenchMachine } from "./olympic-incline-bench";
+import { pecDeckMachine } from "./pec-deck";
 import { plyoBoxMachine } from "./plyo-box";
 import { powerRackMachine, rackHeightsFor } from "./power-rack";
 import { rowMachine } from "./row-machine";
@@ -28,6 +31,7 @@ export * from "./core";
 export * from "./free-weights";
 export * from "./skins";
 export {
+  abCrunchMachine,
   adjustableBenchMachine,
   aerobicStepMachine,
   backExtensionBenchMachine,
@@ -42,14 +46,20 @@ export {
   legExtensionMachine,
   legPress45Machine,
   olympicInclineBenchMachine,
+  pecDeckMachine,
+  plateLoadedInclinePressMachine,
+  plateLoadedShoulderPressMachine,
   plyoBoxMachine,
   powerRackMachine,
   rackHeightsFor,
   rowMachine,
   preacherBenchMachine,
+  preacherCurlMachine,
   seatedCableRowMachine,
+  seatedDipMachine,
   seatedLegCurlMachine,
   seatedLegPressMachine,
+  shoulderPressMachine,
   singleCableTowerMachine,
   slantBoardMachine,
   smithMachineMachine,
@@ -83,6 +93,13 @@ export const MACHINES = {
   "slant-board": () => slantBoardMachine(),
   "t-bar-row": () => tBarRowMachine(),
   "row-machine": () => rowMachine(),
+  "pec-deck": () => pecDeckMachine(),
+  "shoulder-press-machine": () => shoulderPressMachine(),
+  "plate-loaded-shoulder-press": () => plateLoadedShoulderPressMachine(),
+  "plate-loaded-incline-press": () => plateLoadedInclinePressMachine(),
+  "preacher-curl-machine": () => preacherCurlMachine(),
+  "seated-dip-machine": () => seatedDipMachine(),
+  "ab-crunch-machine": () => abCrunchMachine(),
 } as const;
 
 export type MachineId = keyof typeof MACHINES;

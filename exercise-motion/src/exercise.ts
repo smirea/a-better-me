@@ -66,6 +66,13 @@ export interface LoadAttachment {
   pulley?: Vec3;
   /** Fixed world-space force direction (normalized internally). Overrides gravity when set. */
   direction?: Vec3;
+  /**
+   * A handle on a machine arm that turns about `axis` through `pivot`, in world space. The weight resists the arm's
+   * turn, so it pushes the hand along the handle's arc, `axis × (anchor − pivot)`, with the logged weight's share
+   * whatever the arm's angle: the pivot takes every other push. Choose `axis`'s sign so that is the way the arm
+   * falls back. Overrides gravity when set.
+   */
+  lever?: { pivot: Vec3; axis: Vec3 };
 }
 
 /**

@@ -12,6 +12,7 @@ from mathutils import Vector
 
 import assemblies as A
 from lib import Machine, frame_quat, quat_from_to
+from lever_machines import LEVER_MACHINES, _seat
 
 S2 = math.sqrt(0.5)
 
@@ -858,21 +859,21 @@ def chest_press_machine():
     )
     seat_top = 0.46
     m.params["seatTopY"] = seat_top
-    m.pad((0, seat_top - 0.035, 0.18), (0.40, 0.07, 0.38), part="seat_pad")
-    m.box((0, seat_top - 0.076, 0.18), (0.32, 0.012, 0.32), "mat_frame", bevel=0.002)
-    m.surface("seat", (0, seat_top, -0.01), (0, 1, 0), (0, 0, 1))
+    # The seat rides a post so the handles can sit level with the lower half of the chest.
+    _seat(m, seat_top, -0.01, 0.29, width=0.40, post_z=0.14, travel=(-0.06, 0.14))
     ba = math.radians(82)
     bu = Vector((0, math.sin(ba), -math.cos(ba)))
     bn = Vector((0, math.cos(ba), math.sin(ba)))
     b0 = Vector((0, seat_top + 0.04, -0.03))
-    m.pad(b0 + bu * 0.37 - bn * 0.04, (0.40, 0.08, 0.72), rot=frame_quat(bu, bn), part="back_pad")
-    m.box(b0 + bu * 0.37 - bn * 0.086, (0.32, 0.012, 0.68), "mat_frame", rot=frame_quat(bu, bn), bevel=0.002)
+    # Narrow enough that elbows drawn back behind the torso pass beside it.
+    m.pad(b0 + bu * 0.37 - bn * 0.04, (0.28, 0.08, 0.72), rot=frame_quat(bu, bn), part="back_pad")
+    m.box(b0 + bu * 0.37 - bn * 0.086, (0.22, 0.012, 0.68), "mat_frame", rot=frame_quat(bu, bn), bevel=0.002)
     m.surface("back", b0, bn, bu)
-    m.beam((0, 0.07, 0.18), (0, seat_top - 0.085, 0.18), 0.08, 0.08, up=(0, 0, 1), part="seat_post")
-    A.floor_beam_z(m, 0, -0.80, 0.52, w=0.09)
-    m.beam((-0.30, 0.042, 0.52), (0.30, 0.042, 0.52), 0.07, 0.06)
+    # The front cross member sits beyond the seated lifter's toes.
+    A.floor_beam_z(m, 0, -0.80, 0.86, w=0.09)
+    m.beam((-0.30, 0.042, 0.86), (0.30, 0.042, 0.86), 0.07, 0.06)
     for x in (0.30, -0.30):
-        A.floor_foot(m, x, 0.52, 0.07, 0.08)
+        A.floor_foot(m, x, 0.86, 0.07, 0.08)
     m.beam((0, 0.07, -0.20), (0, 1.30, -0.20), 0.08, 0.08, up=(0, 0, 1), part="back_post")
     travel, _ = A.stack_tower(m, 0, -0.55, -1, "stack", height=1.90, plates=15, part="stack_tower")
     # Overhead frame with the arm pivots.
@@ -895,7 +896,9 @@ def chest_press_machine():
         m.tube(g0 + Vector((sx * 0.02, 0, 0)), g1 - Vector((sx * 0.015, 0, 0)), 0.016, "mat_grip", n, 18, chamfer=0.003)
         m.tube(g0 + Vector((sx * 0.03, 0, 0)), g0, 0.012, "mat_chrome", n, 12)
         m.disc(g1, (1, 0, 0), 0.022, 0.012, "mat_rubber", n, 18)
-        m.handle(f"handle_{tag}", (g0 + g1) / 2, (1, 0, 0), (0, 0, 1), 0.016, abs(g1.x - g0.x), "press", node=n)
+        # Halfway through the press (15° of arm swing from bind) the palm faces down and a little forward: the wrist
+        # cocked about 25°, so the handle sits on the heel of the hand and the push runs through the wrist.
+        m.handle(f"handle_{tag}", (g0 + g1) / 2, (1, 0, 0), (0, -math.cos(math.radians(10)), math.sin(math.radians(10))), 0.016, abs(g1.x - g0.x), "press", node=n)
         # Neutral grip hanging just behind the horizontal one.
         ng = hand + Vector((0, -0.02, -0.07))
         m.tube(ng + Vector((0, -0.08, 0)), ng + Vector((0, 0.08, 0)), 0.016, "mat_grip", n, 18, chamfer=0.003)
@@ -1460,4 +1463,5 @@ MACHINES = [
     slant_board,
     t_bar_row,
     row_machine,
+    *LEVER_MACHINES,
 ]

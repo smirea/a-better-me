@@ -19,6 +19,12 @@ const RESTS_STRAIGHT = /^(elbow|knee)_[LR]\.flex$/;
 const HANG = 8;
 const DOWN = new Vector3(0, -1, 0);
 
+/** Which way a lever load pushes a hand at `at`: along the handle's arc, the way the arm falls back. */
+function leverPush(lever: NonNullable<LoadAttachment["lever"]>, at: Vector3, out: Vector3) {
+  const { pivot, axis } = lever;
+  return out.set(axis[0], axis[1], axis[2]).cross(new Vector3(at.x - pivot[0], at.y - pivot[1], at.z - pivot[2])).normalize();
+}
+
 /**
  * A hand that hangs from a bar or carries a weight turns at the wrist until it lines up with the pull, the way a
  * hook does. Effort alone finds that only from nearby, because a wrist a long way off is a muscle already flat out
@@ -30,12 +36,14 @@ export function handsAlongLoads(body: Body, loads: LoadAttachment[]): Goal[] {
     const pulley = load.pulley && new Vector3(...load.pulley);
     const fixed = load.direction ? new Vector3(...load.direction) : DOWN;
     const pull = new Vector3();
+    const lever = load.lever;
     return [load.anchor, load.with].flatMap((anchor) => {
       const side = anchor && /^grip_([LR])$/.exec(anchor)?.[1];
       if (!anchor || !side) return [];
       // Two hands on one bar each hang parallel to the cable, not toward the pulley from where they are.
       const toward = (hand: Vector3) => pull.subVectors(pulley!, hand).setX(load.with ? 0 : pull.x);
-      return [limbAlongForce(body, `wrist_${side}`, anchor, pulley ? toward : fixed, HANG)];
+      const along = pulley ? toward : lever ? (hand: Vector3) => leverPush(lever, hand, pull) : fixed;
+      return [limbAlongForce(body, `wrist_${side}`, anchor, along, HANG)];
     });
   });
 }
@@ -80,8 +88,8 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   // move the middle of the planted feet back under it.
   if (setup.support.kind !== "standing" || setup.support.leanOnRails) return [];
   const contacts = setup.support.contacts?.filter((contact) => contact.kind === "rest").map((contact) => contact.anchors);
-  const carried = setup.loads.filter((load) => !load.pulley && !load.direction);
-  const pulled = setup.loads.filter((load) => load.pulley || load.direction);
+  const carried = setup.loads.filter((load) => !load.pulley && !load.direction && !load.lever);
+  const pulled = setup.loads.filter((load) => load.pulley || load.direction || load.lever);
   const staggered = setup.support.stance === "staggered";
   const pull = new Vector3();
   let weight = 0;
@@ -124,6 +132,7 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
         part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
       }
       if (load.pulley) pull.set(load.pulley[0], load.pulley[1], load.pulley[2]).sub(part).normalize();
+      else if (load.lever) leverPush(load.lever, part, pull);
       else pull.set(load.direction![0], load.direction![1], load.direction![2]).normalize();
       if (load.pulley && load.eye) part.addScaledVector(pull, load.eye);
       pull.multiplyScalar(load.share * loadKg);
