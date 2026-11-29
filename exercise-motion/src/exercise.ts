@@ -197,9 +197,19 @@ export interface WaypointSpec {
   hold?: number;
 }
 
+/**
+ * The camera a rep opens on. The named view is the base; the angles and the zoom move it where no named view shows the
+ * exercise's working joints and the path of the load at once.
+ */
 export interface CameraHint {
   view?: "Front" | "Back" | "Side" | "Angle" | "Top";
   target?: Vec3;
+  /** Degrees round the lifter from straight in front, positive toward his left; Angle sits at -42. */
+  azimuthDeg?: number;
+  /** Degrees above level. */
+  elevationDeg?: number;
+  /** How many times closer than the fit that shows the lifter and the equipment whole. */
+  zoom?: number;
 }
 
 export interface Built {

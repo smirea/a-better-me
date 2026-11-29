@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBody } from "../src/body";
 import { generate, type ExerciseSpec, type Generated } from "../src/exercise";
@@ -41,6 +42,42 @@ export function writeCache(path: string, value: unknown) {
   const partial = `${path}.${process.pid}.partial`;
   writeFileSync(partial, JSON.stringify(value));
   renameSync(partial, path);
+}
+
+const SLOT_DIR = join(tmpdir(), "motion-build-slots");
+
+const slotIsStale = (slot: string) => {
+  try {
+    const owner = Number(readFileSync(slot, "utf8"));
+    // A slot is created and then written, so one caught empty is only stale once it has stayed that way.
+    if (!owner) return Date.now() - statSync(slot).mtimeMs > 10_000;
+    process.kill(owner, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+};
+
+/**
+ * Waits for one of the machine's posing slots, as many as there are cores to spare, and returns what gives it back.
+ * A build starts a process per uncached exercise, and several builds at once (a watcher's, a script's, each agent's
+ * checkout) knew nothing of each other: seven of them ran a load of 350 on this machine and every build crawled.
+ */
+export async function poseSlot() {
+  mkdirSync(SLOT_DIR, { recursive: true });
+  const count = Math.max(1, availableParallelism() - 1);
+  for (;;) {
+    for (let i = 0; i < count; i++) {
+      const slot = join(SLOT_DIR, String(i));
+      try {
+        writeFileSync(slot, String(process.pid), { flag: "wx" });
+        return () => rmSync(slot, { force: true });
+      } catch {
+        if (slotIsStale(slot)) rmSync(slot, { force: true });
+      }
+    }
+    await Bun.sleep(200);
+  }
 }
 
 const cacheable = (spec: ExerciseSpec) => EXERCISES.some((exercise) => exercise.id === spec.id) && cachePathFor(spec);

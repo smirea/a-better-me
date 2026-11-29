@@ -170,13 +170,14 @@ final class MotionPlayback {
         self.scene = scene
         frames = scene.frames
         self.frame = frame
-        show(scene.fit.view)
+        show(nil)
     }
 
-    func show(_ view: String) {
+    /// A named view, or with none the camera the rep opens on, which carries a view's name only when it is exactly one.
+    func show(_ view: String?) {
         guard let scene else { return }
         camera = MotionCamera(view: view, scene: scene)
-        self.view = view
+        self.view = view ?? (scene.fit.direction == nil ? scene.fit.view : nil)
     }
 
     func cameraMoved() {
@@ -275,9 +276,9 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
             guard let self, !Task.isCancelled, self.exerciseID == exerciseID, let player else { return }
             self.metalLayer.device = player.engine.device
             self.player = player
-            var view = player.scene.fit.view
+            var view: String?
             #if DEBUG
-            view = Self.frozenView ?? view
+            view = Self.frozenView
             #endif
             self.inlineCamera = MotionCamera(view: view, scene: player.scene)
             self.playback?.attach(player.scene, startingAt: self.loopFrame(player.scene, now: CACurrentMediaTime()))
@@ -413,8 +414,7 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func resetCamera() {
-        guard let playback, let scene = player?.scene else { return }
-        playback.show(scene.fit.view)
+        playback?.show(nil)
     }
 
     func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {

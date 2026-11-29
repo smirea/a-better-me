@@ -421,14 +421,17 @@ struct MotionCamera: Equatable, Sendable {
         SIMD3(sin(polar) * sin(azimuth), cos(polar), sin(polar) * cos(azimuth))
     }
 
-    init(view: String, scene: MotionScene) {
+    /// A named view, or with none the camera the rep opens on.
+    init(view: String?, scene: MotionScene) {
         let fit = scene.fit
-        let offsets = scene.shared.styles.views[view] ?? scene.shared.styles.views[fit.view]
-        let offset = simd_normalize(SIMD3(fit.lying ? offsets?.lying ?? [0, 0, 1] : offsets?.upright ?? [0, 0, 1]))
+        let offsets = scene.shared.styles.views[view ?? fit.view] ?? scene.shared.styles.views[fit.view]
+        let named = simd_normalize(SIMD3(fit.lying ? offsets?.lying ?? [0, 0, 1] : offsets?.upright ?? [0, 0, 1]))
+        let offset = view == nil ? fit.direction ?? named : named
         target = fit.center
         polar = acos(max(-1, min(1, offset.y)))
         azimuth = atan2(offset.x, offset.z)
-        underside = fit.lying && view == "Back"
+        if view == nil { zoom = 1 / fit.zoom }
+        underside = fit.lying && (view ?? fit.view) == "Back"
     }
 
     /// The distance at which the rep fills a view of this shape, as `fitDistance` in the viewer.

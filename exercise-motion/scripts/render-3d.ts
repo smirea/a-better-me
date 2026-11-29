@@ -69,14 +69,16 @@ async function main() {
     return i >= 0 ? args[i + 1] : undefined;
   };
   const VALUE_FLAGS = new Set(["--out", "--views", "--setting", "--skin"]);
+  // The app's inline player: the spec's opening camera in a frame of the detail sheet's shape.
+  const app = args.includes("--app");
   const slug = args.find((a, i) => !a.startsWith("--") && !VALUE_FLAGS.has(args[i - 1] ?? ""));
   if (!slug) {
     throw new Error(
-      "Usage: render-3d.ts <slug> [--out /tmp/render-3d.png] [--views Side,Angle,Front] [--setting studio-light] [--skin graphite] [--closeups]",
+      "Usage: render-3d.ts <slug> [--out /tmp/render-3d.png] [--views Side,Angle,Front] [--setting studio-light] [--skin graphite] [--closeups] [--app]",
     );
   }
   const outPng = flagValue("--out") ?? `/tmp/motion-inspect/3d-${slug}.png`;
-  const views = (flagValue("--views") ?? "Side,Angle,Front").split(",");
+  const views = app ? ["Opening"] : (flagValue("--views") ?? "Side,Angle,Front").split(",");
   const setting = flagValue("--setting") ?? "studio-light";
   const skin = flagValue("--skin") ?? DEFAULT_SKIN_ID;
   const closeups = args.includes("--closeups");
@@ -238,13 +240,13 @@ async function main() {
     await cdp.call("Page.enable");
     await cdp.call("Runtime.enable");
     await cdp.call("Emulation.setDeviceMetricsOverride", {
-      width: 900,
-      height: 600,
-      deviceScaleFactor: 1,
+      width: app ? 362 : 900,
+      height: app ? 420 : 600,
+      deviceScaleFactor: app ? 2 : 1,
       mobile: false,
     });
 
-    const url = `http://127.0.0.1:${server.port}/#id=${encodeURIComponent(sequence.id)}&clean=1&setting=${encodeURIComponent(setting)}&skin=${encodeURIComponent(skin)}&play=0&view=${views[0]}&frame=0`;
+    const url = `http://127.0.0.1:${server.port}/#id=${encodeURIComponent(sequence.id)}&clean=1&setting=${encodeURIComponent(setting)}&skin=${encodeURIComponent(skin)}&play=0${app ? "" : `&view=${views[0]}`}&frame=0`;
     await cdp.call("Page.navigate", { url });
     for (let i = 0; i < 120; i++) {
       const res = await cdp.call("Runtime.evaluate", {
@@ -287,7 +289,7 @@ async function main() {
       for (const [label, frameIdx] of frames) {
         tiles.push(
           await captureTile(
-            { view, frame: frameIdx, focus: "full" },
+            { ...(app ? { opening: true } : { view }), frame: frameIdx, focus: "full" },
             `${view}-${label}`,
             `${view} - ${label} (f${frameIdx})`,
           ),

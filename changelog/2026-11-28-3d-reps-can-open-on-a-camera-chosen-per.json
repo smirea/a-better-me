@@ -1,0 +1,4 @@
+{
+	"title": "3D reps can open on a camera chosen per exercise, and stay in frame through the whole rep",
+	"description": "Each exercise can set its own opening angle and zoom, and the framing now covers the whole movement, not just the start."
+}

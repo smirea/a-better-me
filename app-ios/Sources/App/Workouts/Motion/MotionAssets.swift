@@ -396,6 +396,8 @@ final class MotionScene: @unchecked Sendable {
         let radius: Float
         let view: String
         let lying: Bool
+        let direction: SIMD3<Float>?
+        let zoom: Float
     }
 
     let shared: MotionShared
@@ -443,7 +445,10 @@ final class MotionScene: @unchecked Sendable {
         translations = try vectors3(header.translation, per: header.joints)
         engagement = try file.track(header.engagement, frames: frames, channels: header.plates)
         stretch = try file.track(header.stretch, frames: frames, channels: header.plates)
-        fit = Fit(center: SIMD3(header.camera.center), radius: header.camera.radius, view: header.camera.view, lying: header.camera.lying)
+        fit = Fit(
+            center: SIMD3(header.camera.center), radius: header.camera.radius, view: header.camera.view, lying: header.camera.lying,
+            direction: header.camera.direction.map { SIMD3($0) }, zoom: header.camera.zoom ?? 1
+        )
         let inline = try header.inline.map { try MotionEquipment(file: file, header: $0, device: device, slots: shared.styles.slots) }
         instances = try header.instances.map { instance in
             let mesh = instance.asset.flatMap { equipment[$0] } ?? instance.inline.flatMap { inline.indices.contains($0) ? inline[$0] : nil }

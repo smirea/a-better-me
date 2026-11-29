@@ -34,6 +34,7 @@ import {
   TETHER_RADIUS,
   TETHER_SIDES,
   VIEW_OFFSETS,
+  openingCamera,
   VIEWS,
 } from "./look";
 import { SETTINGS, StageEnvironment, type SettingId } from "./settings";
@@ -142,7 +143,7 @@ const state = {
   speed: Number(params.get("speed") ?? 1),
   mode: (params.get("mode") ?? "Engagement") as (typeof MODES)[number],
   tab: (params.get("tab") ?? "Muscles") as (typeof TABS)[number],
-  view: (params.get("view") ?? "Angle") as (typeof VIEWS)[number],
+  view: (VIEWS.find((view) => view === params.get("view")) ?? "Angle") as (typeof VIEWS)[number],
   setting: SETTINGS.some((s) => s.id === initialSetting) ? initialSetting : ("studio-light" as SettingId),
   skin: MACHINE_SKINS.some((s) => s.id === initialSkin) ? initialSkin : DEFAULT_SKIN_ID,
   loadKg: 0,
@@ -442,11 +443,26 @@ function setView(view: (typeof VIEWS)[number]) {
   select("views", view);
 }
 
+/** The camera the spec opens on, which is what the app's inline player shows. */
+function showOpening() {
+  const lying = sequence.support.kind === "lying";
+  const opening = openingCamera(sequence.cameraHint, lying);
+  setView(sequence.cameraHint?.view ?? "Angle");
+  if (opening.named) return;
+  camera.position.copy(fit.center).addScaledVector(new Vector3(...opening.direction), fitDistance() / opening.zoom);
+  controls.update();
+  select("views", "");
+}
+
 const fit = new Sphere();
 
 function measureFit() {
-  figure.pose(kin.frames[0]);
-  const lifterBox = figure.bounds();
+  // Frames spread over the rep, so the fit holds the whole movement and not only where it starts.
+  const lifterBox = new Box3();
+  for (let i = 0; i <= 8; i++) {
+    figure.pose(kin.frames[Math.round((i * (kin.frames.length - 1)) / 8)]);
+    lifterBox.union(figure.bounds());
+  }
   const lifter = lifterBox.getBoundingSphere(new Sphere());
   const allBox = lifterBox.clone();
   if (equipment.children.length > 0) allBox.union(new Box3().setFromObject(equipment));
@@ -525,7 +541,8 @@ function applyLoadedExercise(resetLoad: boolean) {
     $("stage-title").textContent = sequence.name;
   }
   measureFit();
-  setView(params.get("view") ? state.view : (sequence.cameraHint?.view ?? state.view));
+  if (VIEWS.some((view) => view === params.get("view"))) setView(state.view);
+  else showOpening();
   renderLoad();
   renderPanel();
   void Promise.all([propsPromise, glbPromise]).then(() => {
@@ -1116,6 +1133,7 @@ async function init() {
     mode?: (typeof MODES)[number];
     tab?: (typeof TABS)[number];
     focus?: "full" | "hands" | "handL" | "handR" | "feet";
+    opening?: boolean;
   }) => {
     if (opts.id && opts.id !== state.exerciseId) await selectExerciseById(opts.id, true);
     if (opts.setting) {
@@ -1143,6 +1161,7 @@ async function init() {
       renderPlay();
     }
     if (opts.view) setView(opts.view);
+    if (opts.opening) showOpening();
     if (opts.focus && opts.focus !== "full" && activeExercise) {
       const fIdx = Math.min(sequence.poses.length - 1, Math.max(0, Math.round(state.frame)));
       const fr = kin.frames[fIdx];

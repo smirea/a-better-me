@@ -106,6 +106,10 @@ struct MotionRepHeader: Decodable, Sendable {
         let radius: Float
         let view: String
         let lying: Bool
+        /// The spec's own opening camera, where no named view shows the exercise best: the unit direction from the
+        /// centre to the camera, and how many times closer than the fit.
+        let direction: [Float]?
+        let zoom: Float?
     }
 
     struct Finger: Decodable, Sendable {

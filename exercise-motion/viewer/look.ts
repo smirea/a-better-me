@@ -67,6 +67,25 @@ export const VIEW_OFFSETS: Record<View, { upright: Offset; lying: Offset }> = {
   Top: { upright: [0, 1, 0.02], lying: [0, 1, 0.02] },
 };
 
+export interface Opening {
+  view?: View;
+  azimuthDeg?: number;
+  elevationDeg?: number;
+  zoom?: number;
+}
+
+/** A rep's opening camera: the unit direction from the fit centre to the camera, and how many times closer than the fit. */
+export function openingCamera(hint: Opening | undefined, lying: boolean) {
+  const [x, y, z] = VIEW_OFFSETS[hint?.view ?? "Angle"][lying ? "lying" : "upright"];
+  const azimuth = hint?.azimuthDeg === undefined ? Math.atan2(x, z) : (hint.azimuthDeg * Math.PI) / 180;
+  const elevation = hint?.elevationDeg === undefined ? Math.asin(y / Math.hypot(x, y, z)) : (hint.elevationDeg * Math.PI) / 180;
+  return {
+    direction: [Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth)] as Offset,
+    zoom: hint?.zoom ?? 1,
+    named: hint?.azimuthDeg === undefined && hint?.elevationDeg === undefined && (hint?.zoom ?? 1) === 1,
+  };
+}
+
 export type SettingId = "studio-dark" | "studio-light" | "gym-floor" | "turf-arena" | "warm-loft" | "transparent";
 
 export type StageTexture = "rubber" | "turf" | "wood";

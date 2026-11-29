@@ -13,7 +13,7 @@ import { resolveGlbPath, validateGlbMotion } from "../src/glb-collision";
 import { MUSCLES, type Muscle } from "../src/muscles";
 import { runChecks, validateLoad, validateMotion } from "../src/validate";
 import { listedMuscles, loadAppCatalog, MOTION_ROOT, REPO_ROOT } from "./catalog-io";
-import { cachePathFor, writeCache } from "./motion-cache";
+import { cachePathFor, poseSlot, writeCache } from "./motion-cache";
 
 const dist = join(MOTION_ROOT, "dist");
 const libraryDir = join(dist, "library");
@@ -163,8 +163,15 @@ for (const spec of specsToBuild) {
     continue;
   }
 
+  const release = await poseSlot();
   const started = performance.now();
-  const { body, built, sequence } = generate(spec);
+  const { body, built, sequence } = (() => {
+    try {
+      return generate(spec);
+    } finally {
+      release();
+    }
+  })();
   const seconds = (performance.now() - started) / 1000;
   const kin = kinematics(body, sequence);
   const analysis = analyze(body, sequence, kin);

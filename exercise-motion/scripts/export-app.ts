@@ -28,6 +28,7 @@ import {
   DEFAULT_STAGE,
   ENGAGE_STOPS,
   FIGURE_LOOK,
+  openingCamera,
   PART_MATERIALS,
   partGeometry,
   STAGE_LIGHTS,
@@ -363,8 +364,7 @@ function poseTrack(file: Container, frames: number, at: (frame: number) => { pos
   return { position: file.track(positions, frames, 3, maxAbs(positions)), rotation: file.track(rotations, frames, 4, 1) };
 }
 
-function fitCamera(sequence: Sequence, skin: SkinPose) {
-  const lifterBox = skin.bounds();
+function fitCamera(sequence: Sequence, lifterBox: Box3) {
   const lifterSphere = lifterBox.getBoundingSphere(new Sphere());
   const all = lifterBox.clone();
   const matrix = new Matrix4();
@@ -378,11 +378,14 @@ function fitCamera(sequence: Sequence, skin: SkinPose) {
   const everything = all.getBoundingSphere(new Sphere());
   const center = lifterSphere.center.clone().lerp(everything.center, 0.25);
   if (sequence.cameraHint?.target) center.set(...sequence.cameraHint.target);
+  const lying = sequence.support.kind === "lying";
+  const opening = openingCamera(sequence.cameraHint, lying);
   return {
     center: center.toArray(),
     radius: Math.max(lifterSphere.radius * 1.12, everything.radius * 0.62),
     view: sequence.cameraHint?.view ?? "Angle",
-    lying: sequence.support.kind === "lying",
+    lying,
+    ...(opening.named ? {} : { direction: opening.direction, zoom: opening.zoom }),
   };
 }
 
@@ -429,8 +432,14 @@ async function writeRep(body: Parameters<typeof kinematics>[0], sequence: Sequen
       throw new Error(`${sequence.id}: finger bone ${bone.name} moves against its wrist, so it needs frames of its own`);
     return { parent: wrist, rotation: first.rotation.toArray(), translation: first.translation.toArray() };
   });
+  // The fit holds the whole rep, as the viewer's does.
+  const lifterBox = new Box3();
+  for (let i = 0; i <= 8; i++) {
+    skin.pose(kin.frames[Math.round((i * (frames - 1)) / 8)]);
+    lifterBox.union(skin.bounds());
+  }
   skin.pose(kin.frames[0]);
-  const camera = fitCamera(sequence, skin);
+  const camera = fitCamera(sequence, lifterBox);
 
   // The viewer's tint: engagement against the hardest-working muscle of the rep, stretch as it is.
   const hardest = Math.max(0.3, ...Object.values(analysis.peak).map((peak) => peak.activation));
