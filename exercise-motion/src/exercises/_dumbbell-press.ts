@@ -9,7 +9,7 @@ import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored } from "../solver";
 import { benchContacts, lieOnBench, stayOnBenchCheck, upperArmsOffPad, type BenchSeat } from "./_bench";
-import { controlledLowering } from "./_form";
+import { checkControlledLowering } from "./_tempo";
 import { bothWithin, dumbbellsClearOfBody, dumbbellsOffTrunk, feetFlatCheck, worstOver } from "./_dumbbells";
 
 export interface DumbbellPress {
@@ -216,7 +216,7 @@ export function dumbbellPress(c: DumbbellPress): ExerciseSpec {
 
       const checks: FormCheck[] = [
         stayOnBenchCheck(c.cues.bench, seat),
-        controlledLowering(c.cues.lower),
+        checkControlledLowering(c.cues.lower, "toStart"),
         feetFlatCheck(c.cues.feet),
         checkFlatBack(c.cues.back, 8),
         {

@@ -8,7 +8,8 @@ import { clamp, deg } from "../math";
 import { adjustableBenchMachine, loadedBarbell, powerRackMachine, propHandles, rackHeightsFor } from "../machines";
 import { PAD_RESTING, plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
-import { controlledLowering, gripWidthCheck } from "./_form";
+import { gripWidthCheck } from "./_form";
+import { checkControlledLowering } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
 
 const LOAD_KG = 60;
@@ -98,7 +99,7 @@ function barOnLowerChest(body: Body, weight: number): Goal {
 
 const checks: FormCheck[] = [
   gripWidthCheck("Firmly grasp the bar with your palms facing forward (resulting in an overhand grip) with your hands moderately outside shoulder width.", 1.4, 1.6),
-  controlledLowering("Lower the bar toward your lower chest in a controlled manner."),
+  checkControlledLowering("Lower the bar toward your lower chest in a controlled manner.", "toStart"),
   {
     id: "lockout",
     label: "Elbows straight, bar over the shoulders",

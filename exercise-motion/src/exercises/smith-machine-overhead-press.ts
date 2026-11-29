@@ -8,7 +8,8 @@ import { adjustableBenchMachine } from "../machines";
 import { checkFeetPlanted, plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
-import { controlledLowering, gripWidthCheck } from "./_form";
+import { gripWidthCheck } from "./_form";
+import { checkControlledLowering } from "./_tempo";
 import { alongBar, barCentre, barGrasp, barNear, smithCarriage } from "./_smith";
 
 const LOAD_KG = 40;
@@ -144,7 +145,7 @@ const checks = (body: Body): FormCheck[] => [
       ),
   },
   gripWidthCheck("Situating your index fingers directly outside the outer aspects of your shoulders is generally an effective approach", 1.15, 1.5),
-  controlledLowering("You do not have to perform an extremely slow lowering phase, but you should actively control the bar the entire way down."),
+  checkControlledLowering("You do not have to perform an extremely slow lowering phase, but you should actively control the bar the entire way down.", "toStart"),
   checkFeetPlanted("Firmly place your feet flat on the ground approximately shoulder-width apart with your knees bent."),
 ];
 

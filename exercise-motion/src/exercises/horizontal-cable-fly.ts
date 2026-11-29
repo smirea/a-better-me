@@ -7,7 +7,7 @@ import { deg } from "../math";
 import { cableAttachment, cableCrossoverMachine, cableEyeAt, cableTether, propHandles } from "../machines";
 import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
-import { controlledLowering } from "./_form";
+import { checkControlledLowering } from "./_tempo";
 import { pelvisTilt, torsoLean } from "./_standing-cable";
 import { angleWithin, lockAngle, mirrored, plantFoot, within } from "../solver";
 
@@ -119,9 +119,9 @@ function bendsForward(body: Body, frame: Frame, side: Side) {
 }
 
 const checks: FormCheck[] = [
-  controlledLowering(
+  checkControlledLowering(
     "Reverse the movement by allowing your hands to spread apart from each other in a controlled manner as they move backward and out away from your sides in line with the resistance from the cables",
-    "raise",
+    "toEnd",
   ),
   {
     id: "elbows-mild",

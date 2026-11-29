@@ -5,7 +5,7 @@ import { footContact, palmContact, type FormCheck } from "../exercise";
 import { deg } from "../math";
 import { checkFlatBack, checkNeutralNeck, plantBothToes, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
-import { controlledLowering } from "./_form";
+import { checkControlledLowering } from "./_tempo";
 import { angleWithin, keepAbove, lockAngle, mirrored, palmOnFloor, within } from "../solver";
 
 /**
@@ -249,7 +249,7 @@ export const spec = composeExercise({
       ],
       checks: [
         elbowsStraight,
-        controlledLowering("There is no need to lower yourself extremely slowly, but you should actively control the entire descent, rather than dropping in an uncontrolled fashion."),
+        checkControlledLowering("There is no need to lower yourself extremely slowly, but you should actively control the entire descent, rather than dropping in an uncontrolled fashion.", "toStart"),
         chestTouches,
         elbowFlare,
         legsStraight,
