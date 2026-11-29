@@ -229,11 +229,13 @@ def plate_loaded_incline_press():
     m.beam((0, 0.07, -0.40), (0, 1.12, -0.40), 0.08, 0.08, up=(0, 0, 1), part="back_post")
     m.beam((0, 1.05, -0.40), (0, 1.05, -0.32), 0.06, 0.06)
     m.beam((0, 0.6, -0.40), (0, 0.6, -0.20), 0.06, 0.06)
-    px, py, pz = 0.44, 1.92, -0.58
-    _floor_frame(m, px + 0.08, -0.95, 0.30, cross=(0.30, -0.95))
-    m.beam((0, 0.042, 0.30), (0, 0.042, -0.95), 0.07, 0.06)
+    # The handles start just in front of the chest of a lifter leaning back on the pad and climb at 30-60°, so the
+    # arms lock out pointing 35-40° above level rather than reaching it low on the arc.
+    px, py, pz = 0.44, 1.92, -0.70
+    _floor_frame(m, px + 0.08, -1.07, 0.30, cross=(0.30, -1.07))
+    m.beam((0, 0.042, 0.30), (0, 0.042, -1.07), 0.07, 0.06)
     _press_frame(m, py, pz, px)
-    hy, hz = 0.96, 0.05
+    hy, hz = 0.96, -0.07
     for sx, tag in SIDES:
         pivot = Vector((sx * px, py, pz))
         mount = Vector((sx * px, hy, hz))
@@ -242,8 +244,9 @@ def plate_loaded_incline_press():
         g1 = Vector((sx * 0.17, hy, hz))
         m.tube(g0, g1, 0.017, "mat_grip", n, 18, chamfer=0.003)
         m.disc(g1, (1, 0, 0), 0.024, 0.012, "mat_rubber", n, 18)
-        # The palm sits behind the grip, facing the way the handles travel at the start of the press.
-        m.handle(f"handle_{tag}", (g0 + g1) / 2, (1, 0, 0), (0, 0.55, 0.835), 0.017, (g0 - g1).length, "press", node=n)
+        # The palm faces down and forward, the wrist cocked back so the push runs from the heel of the hand into the
+        # forearm, more so as the arm turns up toward lockout.
+        m.handle(f"handle_{tag}", (g0 + g1) / 2, (1, 0, 0), (0, -0.906, 0.423), 0.017, (g0 - g1).length, "press", node=n)
         _horn(m, n, pivot.lerp(mount, 0.55) + Vector((sx * 0.035, 0, 0)), (sx, 0, 0), tag)
         m.pivot(n, pivot, (1, 0, 0), -40, 8, node=n)
     m.params.update({"seatTopY": seat_top, "handleY": hy})
