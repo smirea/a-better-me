@@ -7,6 +7,7 @@ import { deg } from "../math";
 import { cableAttachment, cableCrossoverMachine, cableEyeAt, cableTether, propHandles } from "../machines";
 import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
+import { checkControlledLowering } from "./_tempo";
 import { pelvisTilt, torsoLean } from "./_standing-cable";
 import { angleWithin, lockAngle, mirrored, plantFoot, within } from "../solver";
 
@@ -118,6 +119,10 @@ function bendsForward(body: Body, frame: Frame, side: Side) {
 }
 
 const checks: FormCheck[] = [
+  checkControlledLowering(
+    "Reverse the movement by allowing your hands to spread apart from each other in a controlled manner as they move backward and out away from your sides in line with the resistance from the cables",
+    "toEnd",
+  ),
   {
     id: "elbows-mild",
     label: "Elbows stay mildly bent",
@@ -359,10 +364,12 @@ export const spec = composeExercise({
           surfaceY: 0,
         })),
       ),
-      // A wide sweep of both arms under control: a little slower than the default rep.
-      tempo: { lower: 2.2, bottom: 0.3, raise: 1.8, top: 0.35 },
+      // The rep starts spread, so "lower" is the squeeze and "raise" the controlled return under the cables' pull,
+      // which is the slower half (ACSM 2009). It was the other way round.
+      tempo: { lower: 1.8, bottom: 0.3, raise: 2.2, top: 0.35 },
       checks,
-      cameraHint: { view: "Angle" },
+      // Raised over the front: the arms' sweep in the horizontal plane reads from above.
+      cameraHint: { view: "Angle", azimuthDeg: -28, elevationDeg: 30, zoom: 1.3 },
     };
   },
 });

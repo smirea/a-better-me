@@ -5,12 +5,15 @@ export const spec = dumbbellPress({
   catalogId: "1a05c6f170d88060bbffeeb9acaa3c80",
   name: "Seated Dumbbell Overhead Press",
   loadKg: 16,
-  backAngle: 85,
+  backAngle: 90,
   kind: "overhead",
   flare: [60, 75],
   seatAlong: 0.12,
   heelZ: 0.53,
+  // Nearly front on: both elbows' flare and the dumbbells over the shoulders.
+  camera: { view: "Angle", azimuthDeg: -35, elevationDeg: 10, zoom: 1.25 },
   cues: {
+    lower: "Reverse the movement by lowering the dumbbells in a controlled manner as your elbows progressively bend while simultaneously moving outward and downward until you have returned to the starting position with the dumbbells by the sides of your shoulders.",
     feet: "After doing so, your feet should be flat on the ground, approximately shoulder width apart from each other, in a stable position stacked under your bent knees.",
     bench: "Throughout your set, continue keeping your feet flat on the floor along with your buttocks, upper back, and head in contact with the bench.",
     blades: "Assume a “proud chest” posture that puffs your chest slightly up toward the ceiling, and maintain this posture throughout your set.",

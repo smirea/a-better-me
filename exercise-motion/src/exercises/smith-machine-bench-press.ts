@@ -8,6 +8,8 @@ import { adjustableBenchMachine } from "../machines";
 import { checkFeetPlanted, plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
+import { gripWidthCheck } from "./_form";
+import { checkControlledLowering } from "./_tempo";
 import { alongBar, barCentre, barGrasp, barNear, smithCarriage } from "./_smith";
 
 const LOAD_KG = 60;
@@ -60,6 +62,8 @@ function forearmLean(body: Body, frame: Frame, side: Side): number {
 const barAt = (context: CheckContext, index: number) => barCentre(context, index);
 
 const checks = (body: Body): FormCheck[] => [
+  gripWidthCheck("Firmly grasp the bar with your palms facing forward (resulting in an overhand grip) with your hands moderately outside shoulder width.", 1.4, 1.6),
+  checkControlledLowering("Lower the bar toward your lower chest in a controlled manner", "toStart"),
   {
     id: "touch-lower-chest",
     label: "Bar taps the lower chest",
@@ -232,7 +236,8 @@ export const spec = composeExercise({
         ),
       ],
       checks: checks(body),
-      cameraHint: { view: "Side" },
+      // From past the feet and above: side on, the rails and plates hid the arms and the bar's touch.
+      cameraHint: { view: "Angle", azimuthDeg: -22, elevationDeg: 45, zoom: 1.2 },
     };
   },
 });

@@ -8,11 +8,18 @@ import { clamp, deg } from "../math";
 import { adjustableBenchMachine, loadedBarbell, powerRackMachine, propHandles, rackHeightsFor } from "../machines";
 import { PAD_RESTING, plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
+import { gripWidthCheck } from "./_form";
+import { checkControlledLowering } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
 
 const LOAD_KG = 60;
-/** Half the grip: one and a half times shoulder width measured across the deltoids, the moderate grip the instructions describe. */
-const GRIP = 0.32;
+/**
+ * Half the grip, between the middles of the hands: 1.52 shoulder widths, the medium grip of the studies, for
+ * the instructions' "moderately outside shoulder width". It was 1.6, past the 1.5 that Green & Comfort (2007) and
+ * Noteboom et al. (2024) set as where the strain on the collarbone's joint starts to climb. At exactly 1.5, least effort
+ * lifted the buttocks off the seat mid-rep.
+ */
+const GRIP = 0.31;
 const STANCE_X = 0.2;
 const HEEL_Z = 0.5;
 /**
@@ -92,6 +99,8 @@ function barOnLowerChest(body: Body, weight: number): Goal {
 }
 
 const checks: FormCheck[] = [
+  gripWidthCheck("Firmly grasp the bar with your palms facing forward (resulting in an overhand grip) with your hands moderately outside shoulder width.", 1.4, 1.6),
+  checkControlledLowering("Lower the bar toward your lower chest in a controlled manner.", "toStart"),
   {
     id: "lockout",
     label: "Elbows straight, bar over the shoulders",
@@ -304,7 +313,8 @@ export const spec = composeExercise({
         ),
       ],
       checks,
-      cameraHint: { view: "Side" },
+      // From past the feet and above: both arms, the bar and the chest between the rack's uprights, clear of the plates.
+      cameraHint: { view: "Angle", azimuthDeg: -22, elevationDeg: 45, zoom: 1.15 },
     };
   },
 });

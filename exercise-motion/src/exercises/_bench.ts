@@ -1,9 +1,9 @@
 import { Vector3 } from "three";
 import { anchorPoint, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
-import { pointOnPad, type PadSurface } from "../equipment";
+import { compileParts, pointOnPad, type PadSurface, type Part } from "../equipment";
 import type { FormCheck, RequiredContact } from "../exercise";
-import { pin, restOnPlane, within, type Goal } from "../solver";
+import { capsulesInWorld, newCapsules, obstaclePenetration, pin, restOnPlane, within, type Goal } from "../solver";
 import { plantBothFeet } from "../postures";
 import { solesOnFloor } from "./_dumbbells";
 
@@ -82,5 +82,22 @@ export function stayOnBenchCheck(cue: string, b: Pick<BenchSeat, "seat" | "back"
         2,
         " cm off the pads",
       ),
+  };
+}
+
+/**
+ * Keeps the upper arms out of a pad, to the depth QA allows. The solve's equipment collision is soft, and with the
+ * shoulder blades pulled back the backs of the shoulders sank a centimetre into the backrest's edges as the elbows
+ * passed it; the pad is 29 cm wide, so the arms pass beside it rather than over it.
+ */
+export function upperArmsOffPad(body: Body, equipment: Part[], partId: string, weight: number): Goal {
+  const shapes = compileParts(equipment.filter((p) => p.id === partId));
+  if (!shapes.length) throw new Error(`upperArmsOffPad: no equipment part ${partId}`);
+  const arms = (["L", "R"] as const).map((side) => body.colliders.findIndex((c) => c.id === `upperarm_${side}`));
+  if (arms.some((i) => i < 0)) throw new Error("upperArmsOffPad: no upper arm colliders");
+  const capsules = newCapsules(body);
+  return ({ frame, push }) => {
+    capsulesInWorld(body, frame, capsules);
+    for (const i of arms) for (const shape of shapes) push(weight * Math.max(0, obstaclePenetration(body, capsules, i, shape)));
   };
 }
