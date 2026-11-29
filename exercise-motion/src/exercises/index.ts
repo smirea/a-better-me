@@ -40,8 +40,10 @@ import { spec as ex36 } from "./smith-machine-back-squat";
 import { spec as ex37 } from "./smith-machine-bench-press";
 import { spec as ex38 } from "./smith-machine-good-morning";
 import { spec as ex39 } from "./smith-machine-overhead-press";
+import { spec as ex50 } from "./single-arm-dumbbell-row-elbow-in";
 import { spec as ex40 } from "./smith-machine-romanian-deadlift";
 import { spec as ex41 } from "./smith-machine-shrug";
+import { spec as ex49 } from "./smith-machine-split-squat";
 import { spec as ex42 } from "./standing-cable-leg-curl";
 import { spec as ex43 } from "./standing-dumbbell-biceps-curl";
 import { spec as ex44 } from "./standing-dumbbell-calf-raise";
@@ -100,4 +102,6 @@ export const EXERCISES: ExerciseSpec[] = [
   ex46,
   ex47,
   ex48,
+  ex49,
+  ex50,
 ];

@@ -1,18 +1,12 @@
-/**
- * Not in the library yet: every check passes, but the side delts and the lower back switch on and off as the upper
- * arm passes along the spine at the top of the pull, where the shoulder model's swing axes turn over (see "Rows that
- * pull the elbow along the ribs" in docs/decisions/exercise-motion.md). Move it up to `src/exercises/` once the
- * shoulder's muscles follow the arm.
- */
 import { Vector3 } from "three";
-import { anchorPoint, type Body, type Frame } from "../../body";
-import { everyFrame } from "../../checks";
-import { footContact, palmContact, type CheckContext, type FormCheck } from "../../exercise";
-import { carryProp, graspProp } from "../../grasp";
-import { deg } from "../../math";
-import { adjustableBenchMachine, dumbbellProp, HANDS, propHandles, SHINS, THIGHS } from "../../machines";
-import { checkFlatBack, POSTURE_HINTS } from "../../postures";
-import { composeExercise } from "../../scene";
+import { anchorPoint, type Body, type Frame } from "../body";
+import { everyFrame } from "../checks";
+import { footContact, palmContact, type CheckContext, type FormCheck } from "../exercise";
+import { carryProp, graspProp } from "../grasp";
+import { deg } from "../math";
+import { adjustableBenchMachine, dumbbellProp, HANDS, propHandles, SHINS, THIGHS } from "../machines";
+import { checkFlatBack, POSTURE_HINTS } from "../postures";
+import { composeExercise } from "../scene";
 import {
   angleWithin,
   braceHandOnSurface,
@@ -21,7 +15,7 @@ import {
   pin,
   plantFootFlat,
   within,
-} from "../../solver";
+} from "../solver";
 
 const LOAD_KG = 24;
 /** The bench runs along the lifter's facing, its middle this far to his left: the left knee and hand go on it. */
@@ -286,7 +280,7 @@ export const spec = composeExercise({
         within(({ frame }) => anchorPoint(body, frame, "shinFront_L").y - top, -0.012, 0.005, 200),
         ...braceHandOnSurface(body, "L", top, new Vector3(BENCH_X + 0.03, top, HAND_Z), new Vector3(0, 0, 1), 80),
         ...plantFootFlat(body, "R", 0, new Vector3(FOOT_X, 0, FOOT_Z), 0.25, 80),
-        angleWithin(body, "elbow_L.flex", 0, 10, 60),
+        angleWithin(body, "elbow_L.flex", 3, 10, 60),
         within(({ frame }) => torsoOffLevel(body, frame), 0, 20, 3),
         lockAngle(body, "lumbar.flex", 0, 25),
         lockAngle(body, "thoracic.flex", 0, 25),
@@ -296,10 +290,8 @@ export const spec = composeExercise({
         // "Maintain this neutral grip position throughout your set."
         within(({ frame }) => palmOffIn(body, frame), 0, 20, 2),
         angleWithin(body, "forearm_R.pron", -20, 20, 60),
-        // The shoulder's swing is read on the chest's axes, and the share of it the rotators take turns over where the
-        // upper arm lies along the spine: pulled to the hip, an elbow passing straight back along the ribs crosses
-        // there and the shoulder's muscles flicker. "Tucked fairly close" leaves room to pass a few centimetres out.
-        within(({ frame }) => elbowOut(frame, body), 0.035, 0.075, 300),
+        // "Keep your elbow tucked by your side rather than flaring it outward."
+        within(({ frame }) => elbowOut(frame, body), 0, 0.075, 300),
         keepApart(body, [
           ["upperarm_R", "chest"],
           ["forearm_R", "chest"],
@@ -363,7 +355,8 @@ export const spec = composeExercise({
         })),
       ],
       checks,
-      cameraHint: { view: "Angle" },
+      // From the working arm's side and a little ahead: the dumbbell's arc to the hip, the flat back and the hand and knee on the bench.
+      cameraHint: { view: "Angle", azimuthDeg: -55, elevationDeg: 14, zoom: 1.15 },
     };
   },
 });

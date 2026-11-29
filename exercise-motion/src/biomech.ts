@@ -31,8 +31,13 @@ const SECONDARY_WEIGHT = 0.15;
  * tenth to a quarter of its maximum while the back extensors run near theirs (Aspe & Swinton, 2014).
  */
 const COCONTRACTION = 0.1;
-/** The share of a surface's push that friction can turn sideways before a shoe or a palm slides on it. */
-const FRICTION = 0.5;
+/**
+ * The share of a surface's push that friction can turn sideways before a shoe or a palm slides on it. Sport shoes
+ * on a dry indoor floor hold about 0.8 and more, the figure sports surfacing is built to (shoe and floor tests run
+ * 0.6 to 1.2 dry; under 0.5 is what slip research calls slippery). At 0.5 a foot planted behind the hips couldn't
+ * push along its own leg, and a split squat's trailing hip flexors ran at 92% where 34% is measured.
+ */
+const FRICTION = 0.8;
 /** A contact point this far off its surface, in metres, carries everything it could; `LIFTED` and beyond, nothing. */
 const TOUCHING = 0.01;
 const LIFTED = 0.03;

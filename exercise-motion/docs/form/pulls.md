@@ -81,9 +81,9 @@ Faults a good rep avoids: rocking back to start the pull, pulling behind the nec
 - **Changed:** tempo only.
 - **Left alone:** the load stays at 10 kg. A trained lifter works with 20 kg or more (Muyor measured at about 22 kg), but at 15 kg the bar rep's centre of pressure leaves the feet by 8 cm, and at 20 kg by 19 cm. The rep is posed from its cues rather than by least effort, so the hips can't sit further back to counter a heavier cable. That is an engine limit, reported below. The hip hinge is the catalog's form ("moderately incline your torso") and stays. The warnings from master remain: the front delts holding the arms at the top, and hamstrings and lower back working to hold the hinge.
 
-## Single arm dumbbell row (elbow-in) — draft, research only
+## Single arm dumbbell row (elbow-in)
 
-Catalog id `1a55c6f170d88031b658c6e278a82a88`; the spec stays in `_drafts/` and wasn't touched.
+Catalog id `1a55c6f170d88031b658c6e278a82a88`. In the library since the shoulder's torque is solved whole (`docs/decisions/exercise-motion.md`): the elbow no longer has to pass a few centimetres out of the shoulder's line, and the rep passes every check with no warnings. Opens from the working arm's side, a little ahead: the dumbbell's arc to the hip, the flat back, and the hand and knee on the bench.
 
 - Setup: the knee and hand on the far side on a flat bench (hand under the shoulder, elbow straight), working-side foot on the floor behind the dumbbell, torso near parallel to the floor, lower back flat.
 - Grip neutral, palm facing in, the point of the elbow facing back.

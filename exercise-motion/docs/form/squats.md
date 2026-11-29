@@ -66,9 +66,9 @@ What proper form measures for each exercise in the family, with sources, how the
 
 **Camera.** Three-quarter from the front leg's side, 60° round, 10° up, 1.25 times closer: it shows the front knee over the foot, the rear kneecap reaching the floor and the rear foot on the step, with the step in frame.
 
-## Smith machine split squat (not in the library)
+## Smith machine split squat
 
-Research only, for the engine's load sharing between the feet. The rear foot is on the floor.
+In the library since the floor's friction was set to what a shoe holds (`docs/decisions/exercise-motion.md`): the rep passes every check with no warnings. The rear foot is on the floor. The front foot carries 52 to 55% in the rep, under the 65 to 75% below: the rails hold the bar over the hips, mid-stance. The trailing leg's quads read a little above the front leg's, as Schellenberg's knee moments do, and its hip flexors peak at 44%. Opens from the front leg's side, a little ahead, between the uprights.
 
 | Point | Proper form | Source |
 |---|---|---|

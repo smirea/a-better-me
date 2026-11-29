@@ -278,7 +278,14 @@ export const spec = composeExercise({
         ...holdGrasp(body, gR, ctx.live, { style: "neutral", weight: 90, align: 16, wrist: 1 }),
       ],
       effort: true,
-      steady: [(frame) => rad(torsoLean(body, frame))],
+      // The knees and the hips hold still with the trunk: with shoes that grip the footplate, least effort would
+      // rock on them a little to help the pull.
+      steady: [
+        (frame) => rad(torsoLean(body, frame)),
+        (frame) => 2 * frame.pos[body.index.pelvis].z,
+        (frame) => 2 * frame.pos[body.index.knee_L].y,
+        (frame) => 2 * frame.pos[body.index.knee_R].y,
+      ],
       keyGoals: {
         start: [
           angleWithin(body, "elbow_L.flex", 0, 8, 60),
