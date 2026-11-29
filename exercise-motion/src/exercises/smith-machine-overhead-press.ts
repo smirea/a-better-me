@@ -8,11 +8,12 @@ import { adjustableBenchMachine } from "../machines";
 import { checkFeetPlanted, plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
+import { controlledLowering, gripWidthCheck } from "./_form";
 import { alongBar, barCentre, barGrasp, barNear, smithCarriage } from "./_smith";
 
 const LOAD_KG = 40;
 /** The rails' plane, just in front of the face of a lifter sitting back against the upright backrest. */
-const RAIL_Z = 0.21;
+const RAIL_Z = 0.27;
 /** Index fingers just outside the shoulders. */
 const GRIP = 0.27;
 const STANCE_X = 0.22;
@@ -25,10 +26,10 @@ const SACRUM_ALONG = 0.15;
 /** The safety stops sit just under the bar's lowest point, at the upper chest. */
 const machine = smithCarriage({ pos: [0, 0, RAIL_Z], safetyY: BOTTOM_BAR - 0.06 });
 /**
- * The adjustable bench's most upright setting; the catalog asks for 90°. The seat stays flat: tilted up at the front,
+ * The catalog's 90° backrest. The seat stays flat: tilted up at the front,
  * as the bench sets it by default once the back is raised, it pressed into the thighs of a lifter sitting upright.
  */
-const bench = adjustableBenchMachine({ backAngleDeg: 85, seatTiltDeg: 0 });
+const bench = adjustableBenchMachine({ backAngleDeg: 90, seatTiltDeg: 0 });
 
 /** The top of the chest, just under the collarbones, in the thorax's frame. */
 const UPPER_CHEST = new Vector3(0, 0.245, 0.13);
@@ -130,6 +131,20 @@ const checks = (body: Body): FormCheck[] => [
       return { pass: hi - lo <= 0.01, measured: `hips move ${((hi - lo) * 100).toFixed(1)} cm along the seat` };
     },
   },
+  {
+    id: "wrists-stacked",
+    label: "Wrists stacked over the forearms",
+    cue: "Reach up and firmly grasp the bar with your hands slightly outside shoulder width as your palms are facing forward.",
+    evaluate: (context) =>
+      everyFrame(
+        context,
+        (_frame, angles) => Math.max(...SIDES.map((side) => -deg(angles[`wrist_${side}.flex`]))),
+        35,
+        "° of wrist extension",
+      ),
+  },
+  gripWidthCheck("Situating your index fingers directly outside the outer aspects of your shoulders is generally an effective approach", 1.15, 1.5),
+  controlledLowering("You do not have to perform an extremely slow lowering phase, but you should actively control the bar the entire way down."),
   checkFeetPlanted("Firmly place your feet flat on the ground approximately shoulder-width apart with your knees bent."),
 ];
 
@@ -192,6 +207,11 @@ export const spec = composeExercise({
           }),
           // Shoulder blades off the backrest's edge: pulled back, they pressed the upper arms into it at the bottom.
           angleWithin(body, `clavicle_${side}.prot`, -4, 10, 60),
+          // Bar in the heels of the hands over the forearms, wrists bent back no more than about 30°: left to least
+          // effort they folded back 73° at the bottom, the bar resting in the fingers. Held at one angle, as the dumbbell
+          // presses do: free inside the range, the wrist's torque crossed zero and the forearms flickered.
+          angleWithin(body, `wrist_${side}.flex`, -30, 0, 60),
+          lockAngle(body, `wrist_${side}.flex`, -15, 30),
           // Elbows stacked under the bar, allowed slightly in front of it near the bottom.
           within(({ frame }) => forearmLean(body, frame, side), 0, 10, 3),
         ]),

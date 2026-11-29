@@ -532,7 +532,9 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
       for (const key of Object.keys(a)) {
         if (!key.includes("_L.")) continue;
         if (sequence.support.stance === "staggered" && /^(hip|knee|ankle|toes)_/.test(key)) continue;
-        const difference = Math.abs(deg(a[key] - a[key.replace("_L.", "_R.")]));
+        const raw = deg(a[key] - a[key.replace("_L.", "_R.")]);
+        // An angle that crosses ±180° on one side reads a whole turn from the other.
+        const difference = Math.abs((((raw + 180) % 360) + 360) % 360 - 180);
         // Arm direction is ill-defined while the arm hangs, so it isn't compared there. The frontal and sagittal
         // angles of an arm are ill-defined where it points along the other axis: reaching straight ahead has no
         // frontal angle, and a tenth of a degree reads as ten.

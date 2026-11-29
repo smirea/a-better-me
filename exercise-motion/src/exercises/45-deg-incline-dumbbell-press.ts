@@ -11,6 +11,7 @@ export const spec = dumbbellPress({
   seatAlong: 0.13,
   heelZ: 0.53,
   cues: {
+    lower: "There is no need to lower the dumbbells extremely slowly, but you should actively control the entire descent.",
     feet: "Once you are inclined, your feet should be flat on the ground, approximately shoulder width apart from each other, in a stable position stacked under your bent knees.",
     bench: "Throughout your set, keep your feet flat on the floor and your buttocks, upper back, and head in contact with the bench.",
     blades: "Pull your shoulder blades back together and keep them in this position throughout your set.",

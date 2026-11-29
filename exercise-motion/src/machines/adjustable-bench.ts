@@ -2,7 +2,7 @@ import { clamp, rad } from "../math";
 import { BACK_PAD, defineMachine, rotX, SEAT_PAD, specParam } from "./core";
 
 export interface AdjustableBenchState {
-  /** Backrest above horizontal: 0 flat, 30/45 incline, 80–85 upright. */
+  /** Backrest above horizontal: 0 flat, 30/45 incline, 90 fully upright. */
   backAngleDeg: number;
   /** Seat front raised, 0–20°. Defaults to 12° once the back is inclined past 15°. */
   seatTiltDeg?: number;
@@ -12,7 +12,7 @@ export const adjustableBenchMachine = defineMachine<AdjustableBenchState>({
   id: "adjustable-bench",
   defaults: { backAngleDeg: 0 },
   normalize: (s) => ({
-    backAngleDeg: clamp(s.backAngleDeg, 0, 85),
+    backAngleDeg: clamp(s.backAngleDeg, 0, 90),
     seatTiltDeg: clamp(s.seatTiltDeg ?? (s.backAngleDeg >= 15 ? 12 : 0), 0, 20),
   }),
   nodes(s, spec) {

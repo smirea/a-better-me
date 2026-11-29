@@ -8,7 +8,8 @@ import { adjustableBenchMachine, dumbbellProp, propHandles } from "../machines";
 import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored } from "../solver";
-import { benchContacts, lieOnBench, stayOnBenchCheck, type BenchSeat } from "./_bench";
+import { benchContacts, lieOnBench, stayOnBenchCheck, upperArmsOffPad, type BenchSeat } from "./_bench";
+import { controlledLowering } from "./_form";
 import { bothWithin, dumbbellsClearOfBody, dumbbellsOffTrunk, feetFlatCheck, worstOver } from "./_dumbbells";
 
 export interface DumbbellPress {
@@ -16,7 +17,7 @@ export interface DumbbellPress {
   catalogId: string;
   name: string;
   loadKg: number;
-  /** Backrest above horizontal, in degrees: 0 flat, 85 fully upright. */
+  /** Backrest above horizontal, in degrees: 0 flat, 90 fully upright. */
   backAngle: number;
   /** Bench press (arms angle out from the torso) or overhead press (elbows out under the hands). */
   kind: "bench" | "overhead";
@@ -40,6 +41,7 @@ export interface DumbbellPress {
     handles: string;
     top: string;
     bottom: string;
+    lower: string;
   };
 }
 
@@ -212,6 +214,7 @@ export function dumbbellPress(c: DumbbellPress): ExerciseSpec {
 
       const checks: FormCheck[] = [
         stayOnBenchCheck(c.cues.bench, seat),
+        controlledLowering(c.cues.lower),
         feetFlatCheck(c.cues.feet),
         checkFlatBack(c.cues.back, 8),
         {
@@ -329,6 +332,7 @@ export function dumbbellPress(c: DumbbellPress): ExerciseSpec {
           ...(c.kind === "overhead" ? [flareGoal(c.flare[0] + 4, c.flare[1], 2)] : []),
           dumbbellsClearOfBody(body, 150),
           dumbbellsOffTrunk(body, 300, ["chest", "abdomen"]),
+          upperArmsOffPad(body, ctx.equipment, "adjustable-bench.back_pad", 300),
           lockAngle(body, "lumbar.flex", -4, 20),
           lockAngle(body, "thoracic.flex", -2, 20),
         ],
