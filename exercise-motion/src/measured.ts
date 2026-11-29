@@ -66,6 +66,8 @@ export const SOURCES = {
   reinold2004: "https://www.jospt.org/doi/10.2519/jospt.2004.34.7.385",
   muyor2023: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10203828",
   coratella2022: "https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2022.825880/full",
+  botton2013: "https://lida.sport-iat.de/ta/Record/4029334",
+  sundstrup2012: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3414069",
 } as const;
 
 /**
@@ -751,6 +753,25 @@ export const MEASURED: Record<string, MeasuredExercise> = {
       side_delts: { tier: "synergist", lifting: [58, 58], lowering: [0.55, 0.55], sources: ["coratella2022"], caveat: "One study, read off a chart, on a barbell." },
       upper_traps: { tier: "synergist", lifting: [53, 53], lowering: [0.53, 0.53], sources: ["coratella2022"], caveat: "One study, read off a chart, on a barbell." },
       rear_delts: { tier: "moderate", lifting: [29, 29], lowering: [0.83, 0.83], sources: ["coratella2022"], caveat: "One study, read off a chart, on a barbell." },
+    },
+  },
+  "neutral-grip-machine-rear-delt-fly": {
+    load: "Reverse pec deck at a ten-rep maximum, eight strength-trained men",
+    muscles: {
+      rear_delts: { tier: "prime", lifting: [90, 90], sources: ["botton2013"], caveat: "One study, lifting and lowering together." },
+      side_delts: { tier: "moderate", lifting: [48, 48], sources: ["botton2013"], caveat: "One study, lifting and lowering together." },
+    },
+  },
+  "machine-crunch-with-overhead-handles": {
+    load: "Seated crunch machine at a ten-rep maximum, 42 untrained adults",
+    muscles: {
+      abs: { tier: "prime", lifting: [84, 84], sources: ["sundstrup2012"], caveat: "One study, a Technogym machine, lifting and lowering together." },
+      hip_flexors: {
+        tier: "synergist",
+        lifting: [65, 65],
+        sources: ["sundstrup2012"],
+        caveat: "Rectus femoris only; the machine's fixed seat and feet let the hips help, which the floor and ball crunches do far less (27%).",
+      },
     },
   },
 };
