@@ -206,7 +206,7 @@ export const spec = composeExercise({
       support: { kind: "standing" },
       required: soleContacts(),
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -60, elevationDeg: 12, zoom: 1.2 },
     };
   },
 });

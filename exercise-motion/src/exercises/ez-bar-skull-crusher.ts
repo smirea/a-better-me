@@ -228,7 +228,7 @@ export const spec = composeExercise({
         ),
       ],
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Side", azimuthDeg: -75, elevationDeg: 15, zoom: 1.15 },
     };
   },
 });

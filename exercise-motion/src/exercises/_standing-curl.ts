@@ -218,7 +218,7 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
         phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
         required: solesOnFloor(),
         checks,
-        cameraHint: { view: "Side" },
+        cameraHint: { view: "Angle", azimuthDeg: -40, elevationDeg: 10, zoom: 1.15 },
       };
     },
   });

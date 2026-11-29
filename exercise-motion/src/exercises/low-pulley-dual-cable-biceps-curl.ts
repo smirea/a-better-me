@@ -276,7 +276,7 @@ export const spec = composeExercise({
       phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
       required: soleContacts(),
       checks,
-      cameraHint: { view: "Front" },
+      cameraHint: { view: "Front", azimuthDeg: -20, elevationDeg: 8, zoom: 1.1 },
     };
   },
 });

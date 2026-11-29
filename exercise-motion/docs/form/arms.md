@@ -56,7 +56,7 @@ What a good rep of each arm isolation exercise looks like, measured, with source
 | Wrists | Straight under the rope | ≤15° | `wrists-neutral` (new) |
 
 - **Changed:** the upper arms sat 137° from the trunk; they now sit at 144° and are held there. The wrists bent back 30°; now ≤15°. The rep now declares its staggered stance, which clears six `asymmetric` warnings on the legs.
-- **Could not get:** arms near Maeo's ~180°. The shoulder joint's gimbal straight overhead caps it at 162° in the spec, and past about 150° the cable's line runs into the back of the head. The shoulder blades still swing −24..21° of protraction through the rep.
+- **Not reached:** arms near Maeo's ~180°. Least effort settles at the 140° floor the check sets (144°), and the spec caps elevation at 162° to keep the shoulder out of its gimbal straight overhead; the cable also has to pass behind the head. The shoulder blades still swing −24..21° of protraction through the rep.
 - **Catalog conflict:** none. Stasinaki 2018 found no difference in novices over 6 weeks, so the overhead benefit is likely but not settled.
 
 ## EZ-bar skull crusher
@@ -127,3 +127,15 @@ What a good rep of each arm isolation exercise looks like, measured, with source
 | Wrists | Mostly straight (catalog) | ≤16° | `wrists-straight` |
 
 - **Changed:** the shoulders shrugged up to 29° as the arms curled; they now stay down. The rep declares its staggered stance, clearing three `asymmetric` warnings. Tempo as above.
+
+## Opening cameras
+
+The app's tiles and inline player show only the camera a rep opens on (`cameraHint`), so each is set to keep the working elbow, the load's path and the hands on the equipment in view for the whole rep. Azimuth is measured round the lifter from straight in front, negative toward his right.
+
+- **Pushdowns (rope, bar, single-arm):** front-right three-quarter (azimuth −60°, 12° up, zoom 1.2). A side view hides the far arm and the rope's spread and leaves the tower's column filling half the frame; from here the tower stands behind the hands, and both elbows, the rope or bar and the feet stay in frame.
+- **Overhead extension:** front-right three-quarter (−45°, 10° up, zoom 1.15). Shows the arms overhead, the rope behind the head, the cable back to the low pulley and the staggered feet; the tower sits off to the side instead of behind the lifter.
+- **Skull crusher:** near side, a little above (−75°, 15° up, zoom 1.15). The side shows the upper arms staying vertical and the bar arcing to the forehead; turning 15° off it brings the far arm into view, and the bench reads as a bench.
+- **Cable straight-bar curl:** front-right three-quarter (−60°, 12° up, zoom 1.12). Shows the bar's arc, the diagonal cable and the elbows in front of the hips; the low pulley stays in frame.
+- **Low-pulley dual cable curl:** nearly front-on (−20°, 8° up, zoom 1.1). Both cables, both handles and the elbows pointing back toward the stations are what this curl is about; a little turn gives the arms depth.
+- **Standing dumbbell curls:** front-right three-quarter (−40°, 10° up, zoom 1.15). Both dumbbells and both elbows show; a side view stacked one arm behind the other.
+- **Incline curl:** near side, a little above (−70°, 15° up, zoom 1.1). Shows the arm hanging behind the torso, which is the point of the incline, with the bench and the dumbbell at the bottom in frame.

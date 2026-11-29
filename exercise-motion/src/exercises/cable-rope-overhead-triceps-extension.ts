@@ -256,7 +256,7 @@ export const spec = composeExercise({
       phaseLabels: ["Press", "Lockout", "Return", "Stretch"],
       required: soleContacts(),
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -45, elevationDeg: 10, zoom: 1.15 },
     };
   },
 });

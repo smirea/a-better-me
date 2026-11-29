@@ -206,7 +206,7 @@ export const spec = composeExercise({
       phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
       required: benchContacts(seat),
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Side", azimuthDeg: -70, elevationDeg: 15, zoom: 1.1 },
     };
   },
 });
