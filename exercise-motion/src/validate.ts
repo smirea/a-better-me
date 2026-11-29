@@ -532,10 +532,13 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
       for (const key of Object.keys(a)) {
         if (!key.includes("_L.")) continue;
         const difference = Math.abs(deg(a[key] - a[key.replace("_L.", "_R.")]));
-        // Arm direction is ill-defined while the arm hangs, so it isn't compared there.
+        // Arm direction is ill-defined while the arm hangs, so it isn't compared there. The frontal and sagittal
+        // angles of an arm are ill-defined where it points along the other axis: reaching straight ahead has no
+        // frontal angle, and a tenth of a degree reads as ten.
         if (
           key.endsWith(".plane") ||
-          (key.endsWith(".twist") && a[key.replace(".twist", ".elev")] < 0.3)
+          (key.endsWith(".twist") && a[key.replace(".twist", ".elev")] < 0.3) ||
+          (key.startsWith("shoulder_") && (key.endsWith(".abd") || key.endsWith(".flex")) && armAngleIllDefined(a, key))
         )
           continue;
         if (difference > LIMITS.asymmetry) {
@@ -550,6 +553,18 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
     }
   }
   return collector.issues();
+}
+
+/**
+ * Whether a shoulder's frontal (`abd`) or sagittal (`flex`) angle is too close to undefined to compare: each is an
+ * angle in a plane, and the arm's projection on that plane is nearly a point.
+ */
+function armAngleIllDefined(a: Record<string, number>, key: string) {
+  const joint = key.split(".")[0];
+  const elev = a[`${joint}.elev`];
+  const plane = a[`${joint}.plane`];
+  const across = key.endsWith(".abd") ? Math.cos(plane) : Math.sin(plane);
+  return Math.hypot(Math.sin(elev) * across, Math.cos(elev)) < 0.3;
 }
 
 /** What a given weight makes of the motion: balance lost, a joint asked for more than its muscles have, a tendon overloaded. */

@@ -58,6 +58,7 @@ export const SOURCES = {
   campos2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7706677",
   rodriguezRidao2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7579505",
   schwanbeck2009: "https://pubmed.ncbi.nlm.nih.gov/19855308/",
+  lusk2010: "https://pubmed.ncbi.nlm.nih.gov/20543740/",
 } as const;
 
 /**
@@ -425,6 +426,67 @@ export const MEASURED: Record<string, MeasuredExercise> = {
       front_delts: { tier: "prime", lifting: [33, 33], sources: ["campos2020"], caveat: "One study, a barbell." },
       side_delts: { tier: "synergist", lifting: [28, 28], sources: ["campos2020"], caveat: "One study, a barbell." },
       rear_delts: { tier: "moderate", lifting: [11, 11], sources: ["campos2020"], caveat: "One study, a barbell." },
+    },
+  },
+  "overhand-grip-cable-lat-pulldown": {
+    load: "70% of a one-rep maximum for five reps, and a ten- to twelve-rep load held at mid-pull",
+    muscles: {
+      lats: {
+        tier: "prime",
+        lifting: [26, 62],
+        sources: ["buonsenso2025", "lehman2004"],
+        caveat:
+          "Buonsenso's text gives 45 to 62 for every one of seven grips, the shoulder-width overhand one among them, and finds no effect of grip; Lehman's 26 is a wide overhand grip held at mid-pull.",
+      },
+      upper_back: {
+        tier: "synergist",
+        lifting: [23, 23],
+        sources: ["lehman2004"],
+        caveat: "Middle trapezius and rhomboids on a wide overhand grip; Buonsenso found grip makes no difference to them.",
+      },
+      biceps: {
+        tier: "synergist",
+        lifting: [15, 15],
+        sources: ["lehman2004"],
+        caveat: "A wide overhand grip held at mid-pull, one study.",
+      },
+    },
+  },
+  "underhand-grip-cable-lat-pulldown": {
+    load: "70% of a one-rep maximum for five reps, and a ten- to twelve-rep load held at mid-pull",
+    muscles: {
+      lats: {
+        tier: "prime",
+        lifting: [22, 62],
+        sources: ["lehman2004", "buonsenso2025", "lusk2010"],
+        caveat:
+          "Lehman's 22 is a reverse grip held at mid-pull; Buonsenso's 45 to 62 holds for every grip, the shoulder-width underhand one among them. Lusk found the lats less active underhand than overhand.",
+      },
+      biceps: { tier: "synergist", lifting: [20, 20], sources: ["lehman2004"], caveat: "One study, held at mid-pull." },
+      upper_back: {
+        tier: "synergist",
+        lifting: [21, 21],
+        sources: ["lehman2004"],
+        caveat: "Middle trapezius and rhomboids, one study, held at mid-pull.",
+      },
+    },
+  },
+  "neutral-grip-cable-row": {
+    load: "A ten- to twelve-rep pulldown load, held at mid-pull",
+    muscles: {
+      lats: {
+        tier: "prime",
+        lifting: [30, 37],
+        sources: ["lehman2004"],
+        caveat: "One study, held at mid-pull, with the shoulder blades let forward or drawn back; the handle isn't stated.",
+      },
+      upper_back: {
+        tier: "prime",
+        lifting: [30, 36],
+        sources: ["lehman2004"],
+        caveat: "Middle trapezius and rhomboids, as for the lats.",
+      },
+      biceps: { tier: "synergist", lifting: [18, 20], sources: ["lehman2004"], caveat: "One study, held at mid-pull." },
     },
   },
 };
