@@ -5130,8 +5130,8 @@
       1.0,
       0.0
      ],
-     "minAngleRad": -0.523599,
-     "maxAngleRad": 3.752458,
+     "minAngleRad": -3.752458,
+     "maxAngleRad": 0.523599,
      "nodeName": "arm_R"
     }
    }

@@ -134,11 +134,13 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
         const other = body.anchors[load.with];
         part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
       }
-      if (load.pulley) pull.set(load.pulley[0], load.pulley[1], load.pulley[2]).sub(part).normalize();
-      else if (load.lever) leverPush(load.lever, part, pull);
-      else pull.set(load.direction![0], load.direction![1], load.direction![2]).normalize();
-      if (load.pulley && load.eye) part.addScaledVector(pull, load.eye);
-      pull.multiplyScalar(load.share * loadKg);
+      if (load.lever) leverForce(load.lever, part, load.share * loadKg, 1, pull);
+      else {
+        if (load.pulley) pull.set(load.pulley[0], load.pulley[1], load.pulley[2]).sub(part).normalize();
+        else pull.set(load.direction![0], load.direction![1], load.direction![2]).normalize();
+        if (load.pulley && load.eye) part.addScaledVector(pull, load.eye);
+        pull.multiplyScalar(load.share * loadKg);
+      }
       up -= pull.y;
       momentX += part.y * pull.x - part.x * pull.y;
       momentZ += part.y * pull.z - part.z * pull.y;

@@ -118,7 +118,8 @@ def pec_deck():
         m.disc(g0 - Vector((0, 0.006, 0)), (0, 1, 0), 0.024, 0.012, "mat_rubber", n, 18)
         # The palm faces the way the arm closes: forward in the flye's T, inward when the arms meet in front.
         m.handle(f"handle_{tag}", (g0 + g1) / 2, (0, 1, 0), (-sx, 0, 0), 0.017, grip_len, "neutral", node=n)
-        m.pivot(n, pivot, (0, 1, 0), -30, 215, node=n)
+        # The right arm mirrors the left, turning negatively about +Y to open.
+        m.pivot(n, pivot, (0, 1, 0), *((-30, 215) if sx > 0 else (-215, 30)), node=n)
         # Cable from each axle cam back along the boom to the stack.
         m.sweep([(sx * axle_x, top + 0.05, axle_z), (sx * 0.05, top + 0.05, axle_z - 0.1), (sx * 0.05, top + 0.05, tower_z)], 0.004, "mat_cable", None, 8)
     m.params.update({"stackTravel": travel, "armRadius": radius, "handleY": handle_y, "seatTopY": seat_top})
