@@ -209,7 +209,7 @@ export const spec = composeExercise({
           within(({ frame }) => stack(body, frame).hipCm, 0, 3, 3),
           // Shoulder blades near neutral: pinned back, they pressed the upper arms into the ribs reaching for the bar.
           ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, -10, 10, 40)),
-          // Not leaning back at the top, which the rails would otherwise let the lifter do for free.
+          // Not leaning back at the top: shoulders over the hips.
           within(({ frame }) => stack(body, frame).behindCm, -3, 0, 3),
           barNear(body, TOP_BAR),
         ],
