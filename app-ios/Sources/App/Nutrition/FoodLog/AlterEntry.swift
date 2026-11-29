@@ -134,7 +134,7 @@ struct AlterEntry: View {
     }
 }
 
-/// A recipe ingredient the owner took out: struck through at the recipe's amount, until Restore.
+/// A recipe ingredient the owner took out: red and struck through at the recipe's amount, until Restore.
 private struct RemovedIngredientRow: View {
     let row: AlterDraft.Row
 
@@ -149,7 +149,7 @@ private struct RemovedIngredientRow: View {
         }
         .font(AppFont.rowTitle)
         .strikethrough()
-        .foregroundStyle(Theme.textSecondary)
+        .foregroundStyle(Theme.ratingRed)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Removed \(row.ingredient.value.food.displayName)")
         .accessibilityHint("Swipe to restore")

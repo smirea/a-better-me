@@ -1,0 +1,10 @@
+{
+	"title": "Altered recipes show removed ingredients in red and added ones in green",
+	"description": "On the Food Log tile, Alter, and the entry editor; a changed amount stays yellow.",
+	"tasks": [
+		{
+			"id": "3f08827e-4f0e-48b5-a8a8-f45164ab5a68",
+			"title": "1 Nutrition Feedback: color code added and removed ingredients"
+		}
+	]
+}

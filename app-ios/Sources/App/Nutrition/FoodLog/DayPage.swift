@@ -581,7 +581,7 @@ private struct EntryRow: View {
 /// short name, and no nutrition, since the tile's totals above are what counts. The amounts sit in a column ending at
 /// the icons, so the icons and names line up; the column takes at most 30% of the width and a longer amount ends in an
 /// ellipsis, so the names keep the rest. An altered recipe lists its alterations first and colors only what changed: a
-/// changed amount yellow, an added line green, and a removed one struck through.
+/// changed amount yellow, an added line green, and a removed line red and struck through.
 private struct IngredientLines: View {
     let ingredients: RecipeTileIngredients
 
@@ -593,7 +593,7 @@ private struct IngredientLines: View {
                         .foregroundStyle(Self.amountColor(line.change))
                     FoodIcon(emoji: line.emoji, source: line.source, size: 14)
                     Text(line.change == .added ? "+ \(line.name)" : line.name)
-                        .foregroundStyle(line.change == .added ? Theme.ratingGreen : Theme.textSecondary)
+                        .foregroundStyle(line.change == .changed ? Theme.textSecondary : Self.amountColor(line.change))
                 }
                 .strikethrough(line.change == .removed)
             }
@@ -615,7 +615,8 @@ private struct IngredientLines: View {
         switch change {
         case .added: Theme.ratingGreen
         case .changed: Theme.ratingYellow
-        case .kept, .removed: Theme.textSecondary
+        case .removed: Theme.ratingRed
+        case .kept: Theme.textSecondary
         }
     }
 }
