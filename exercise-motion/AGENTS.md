@@ -14,6 +14,8 @@ Generates a replayable 3D rep for an exercise from its instructions, with the mu
 - `bun exercise-motion/scripts/verify-machines.ts` validates all 42 canonical GLBs (`models/machines/*.glb`), semantic materials, bounds, anchors, and all 21 machine factories + props.
 - `blender -b --factory-startup -P exercise-motion/scripts/machines/build_machines.py` deterministically rebuilds all 42 canonical GLBs and `src/machines/anchors.json` in ~1 s.
 - `scripts/figure-asset.ts` rebuilds `viewer/assets/lifter.bin` and `muscle-map.png` offline from MakeHuman's CC0 assets (~20 s). Run after changing body joints or the body map.
+- `bun run motion:export` (`scripts/export-app.ts`) bakes every exercise in `src/exercises/` into what the iOS app plays, under `app-ios/Assets/ExerciseMotion/`, and refreshes `app-ios/Config/Assets.xcconfig`. It reads reps from the build cache, so it takes about 2 s once they are built. See "Shipping reps to the app" below.
+- `scripts/env-asset.ts` rebakes `viewer/assets/environment.bin`, the app's copy of three's environment lighting, in headless Chrome (~6 s). Run after upgrading three or changing `STAGE_LIGHTS.environmentSigma`.
 
 ## Authoring an exercise (Canonical Scene Composition)
 
@@ -36,6 +38,16 @@ Generates a replayable 3D rep for an exercise from its instructions, with the mu
 5. **Verify numerically AND visually:**
    - Run `bun exercise-motion/scripts/batch-qa.ts <slug>` — must pass with **0 errors**, **0 GLB/cable clips**, and **100% form checks passing**. A `muscle-mismatch` warning means the pose loads a muscle the exercise isn't for: fix the pose.
    - Run `bun exercise-motion/scripts/render-3d.ts <slug> --closeups` and inspect BOTH full views and hand/foot close-ups against the reference frames. Fix any floating/clipping hands, unnatural thumb/wrist twist, heel lift, or misaligned equipment before finishing.
+
+## Shipping reps to the app
+
+The app plays baked reps, never a `Sequence` ([decisions](../docs/decisions/exercise-motion.md#playing-a-rep-in-the-app)). A new or changed exercise reaches it with no app code change:
+
+1. Run `bun run motion:export` and commit `app-ios/Assets/ExerciseMotion/` and `app-ios/Config/Assets.xcconfig` with the exercise. The export covers every exercise the build produces, drops reps and equipment meshes nothing uses any more, and writes the same bytes for the same sources. Pre-commit's `generated` check fails while `Assets.xcconfig` is stale.
+2. Push. CI uploads the new asset packs when the PR merges, and the next TestFlight build downloads them.
+3. Two PRs that both export conflict in `Assets.xcconfig` only. Resolve by taking either side and running `bun run motion:export` again, which rewrites it for the merged tree. When several exercise PRs are in flight, one export on `master` after they merge does the same job.
+
+To see a rep in the app: `bun run start:server`, `app-ios/scripts/run -t "$(agent-simulator udid)" --headless --no-watch`, tap Settings > Assets once, then open the exercise. To check it against the viewer, launch the app with `-motionFrame 54 -motionView Angle` (Debug builds hold every inline player on that frame and view) and open the viewer at `#id=<slug>&frame=54&play=0&view=Angle&clean=1` in a window of the same shape (the detail sheet's player is 362 by 420 points); add `&setting=<stage>&skin=<skin>` for another look. The two should differ by antialiasing only. Anything the look is made of (stages, lights, skins, tint ramps, camera views) lives in `viewer/look.ts`, which the viewer draws from and the export ships, so change it there and export.
 
 ## Conventions
 

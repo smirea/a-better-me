@@ -1,7 +1,5 @@
 import {
   Box3,
-  BoxGeometry,
-  CapsuleGeometry,
   Color,
   CylinderGeometry,
   Euler,
@@ -13,7 +11,6 @@ import {
   Quaternion,
   Scene,
   Sphere,
-  SphereGeometry,
   Vector3,
   WebGLRenderer,
 } from "three";
@@ -28,6 +25,17 @@ import { MUSCLE_NAMES, MUSCLES, TENDON_STRAIN_AT_PEAK, TENDONS, type Muscle } fr
 import { applySkinToObject3D, DEFAULT_SKIN_ID, getSkin, MACHINE_SKINS } from "../src/skin";
 import { validateLoad, validateMotion, type Issue } from "../src/validate";
 import { Figure, preloadFigureAssets } from "./figure";
+import {
+  CAMERA,
+  ENGAGE_STOPS,
+  PART_MATERIALS,
+  partGeometry,
+  STRETCH_STOPS,
+  TETHER_RADIUS,
+  TETHER_SIDES,
+  VIEW_OFFSETS,
+  VIEWS,
+} from "./look";
 import { SETTINGS, StageEnvironment, type SettingId } from "./settings";
 
 interface FaultData {
@@ -114,14 +122,9 @@ glbLoader.setMeshoptDecoder(MeshoptDecoder);
 const params = new URLSearchParams(location.hash.slice(1));
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-// Each ramp starts at the resting plate and climbs in both hue and lightness, so two muscles a fifth apart read as
-// different colours and not two shades of one blue.
-const ENGAGE_STOPS = ["#4a4a4a", "#34508f", "#276ef1", "#35c3ff", "#f1fdff"];
-const STRETCH_STOPS = ["#4a4a4a", "#7c4a2b", "#f0883a", "#ffcb7d", "#fff4dc"];
 const ENGAGE = ENGAGE_STOPS.map((stop) => new Color(stop));
 const STRETCH = STRETCH_STOPS.map((stop) => new Color(stop));
 const TABS = ["Muscles", "Tendons", "Review"] as const;
-const VIEWS = ["Front", "Back", "Side", "Angle", "Top"] as const;
 const MODES = ["Engagement", "Stretch"] as const;
 const SPEEDS = [0.25, 0.5, 1];
 const PHASE_NAMES = { lower: "Lower", bottom: "Bottom", raise: "Lift", top: "Top" };
@@ -171,23 +174,15 @@ function applyStageSetting(id: SettingId) {
 const stageEnv = new StageEnvironment(scene, renderer);
 applyStageSetting(state.setting);
 
-const camera = new PerspectiveCamera(32, 1, 0.1, 60);
+const camera = new PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
-controls.minDistance = 1.0;
-controls.maxDistance = 12;
+controls.minDistance = CAMERA.minDistance;
+controls.maxDistance = CAMERA.maxDistance;
 
-const MATERIALS: Record<Material, MeshStandardMaterial> = {
-  steel: new MeshStandardMaterial({ color: "#444850", roughness: 0.52, metalness: 0.55 }),
-  chrome: new MeshStandardMaterial({ color: "#c4c8cf", roughness: 0.25, metalness: 0.86 }),
-  pad: new MeshStandardMaterial({ color: "#23252a", roughness: 0.88, metalness: 0.04 }),
-  plate: new MeshStandardMaterial({ color: "#191a1e", roughness: 0.58, metalness: 0.22 }),
-  rubber: new MeshStandardMaterial({ color: "#8b4334", roughness: 0.9 }),
-  cable: new MeshStandardMaterial({ color: "#9da6b5", roughness: 0.35, metalness: 0.72 }),
-  band: new MeshStandardMaterial({ color: "#e06d53", roughness: 0.75, metalness: 0.02 }),
-  wood: new MeshStandardMaterial({ color: "#9e7a52", roughness: 0.78, metalness: 0.04 }),
-  accent: new MeshStandardMaterial({ color: "#3b82f6", roughness: 0.48, metalness: 0.3 }),
-};
+const MATERIALS = Object.fromEntries(
+  Object.entries(PART_MATERIALS).map(([name, look]) => [name, new MeshStandardMaterial(look)]),
+) as Record<Material, MeshStandardMaterial>;
 
 const equipment = new Group();
 const glbSlot = new Group();
@@ -196,20 +191,10 @@ const tethersGroup = new Group();
 const figureSlot = new Group();
 scene.add(equipment, glbSlot, props, tethersGroup, figureSlot);
 
-const UNIT_CYL = new CylinderGeometry(1, 1, 1, 12);
+const UNIT_CYL = new CylinderGeometry(1, 1, 1, TETHER_SIDES);
 
 function partMesh(part: Part) {
-  let geometry;
-  if (part.shape === "box") {
-    geometry = new BoxGeometry(...part.size);
-  } else if (part.shape === "sphere") {
-    geometry = new SphereGeometry(part.size[0], 24, 18);
-  } else if (part.shape === "capsule") {
-    geometry = new CapsuleGeometry(part.size[0], part.size[1], 8, 20).rotateZ(Math.PI / 2);
-  } else {
-    geometry = new CylinderGeometry(part.size[0], part.size[0], part.size[1], 32).rotateZ(Math.PI / 2);
-  }
-  const mesh = new Mesh(geometry, MATERIALS[part.material] ?? MATERIALS.steel);
+  const mesh = new Mesh(partGeometry(part), MATERIALS[part.material] ?? MATERIALS.steel);
   mesh.position.set(...part.pos);
   mesh.quaternion.set(...part.quat);
   mesh.userData.partId = part.id;
@@ -280,7 +265,7 @@ function buildTethers() {
   const maxSegs = sequence.tetherStates[0].map((st) => Math.max(1, st.points.length - 1));
   sequence.tethers.forEach((def, tIdx) => {
     const mat = def.kind === "band" ? MATERIALS.band : MATERIALS.cable;
-    const radius = def.radius ?? (def.kind === "band" ? 0.01 : 0.004);
+    const radius = def.radius ?? TETHER_RADIUS[def.kind];
     const meshes: Mesh[] = [];
     for (let s = 0; s < maxSegs[tIdx]; s++) {
       const m = new Mesh(UNIT_CYL, mat);
@@ -450,13 +435,7 @@ function setView(view: (typeof VIEWS)[number]) {
   stageEnv.setUnderside(underside);
   equipment.visible = !underside;
   glbSlot.visible = !underside;
-  const offset = {
-    Front: lying ? new Vector3(0, 0.3, 1) : new Vector3(0, 0, 1),
-    Back: lying ? new Vector3(0, -1, -0.02) : new Vector3(0, 0, -1),
-    Side: new Vector3(-1, 0.06, 0),
-    Angle: lying ? new Vector3(-0.7, 0.45, 0.62) : new Vector3(-0.66, 0.22, 0.72),
-    Top: new Vector3(0, 1, 0.02),
-  }[view];
+  const offset = new Vector3(...VIEW_OFFSETS[view][lying ? "lying" : "upright"]);
   controls.target.copy(fit.center);
   camera.position.copy(fit.center).addScaledVector(offset.normalize(), fitDistance());
   controls.update();
@@ -917,6 +896,7 @@ function draw(now: number) {
 
 async function init() {
   await preloadFigureAssets(".");
+  applyActiveSkin();
 
   const settingSelect = $<HTMLSelectElement>("setting");
   settingSelect.innerHTML = SETTINGS.map(

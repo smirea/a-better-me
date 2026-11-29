@@ -21,6 +21,7 @@
     "motion": "bun exercise-motion/scripts/build.ts",
     "motion:serve": "bun exercise-motion/scripts/serve.ts",
     "motion:sync": "bun exercise-motion/scripts/sync-exercises.ts",
+    "motion:export": "bun exercise-motion/scripts/export-app.ts",
     "gym": "bun exercise-motion/scripts/gym-build.ts",
     "gym:fetch": "bun exercise-motion/scripts/gym-fetch.ts",
     "gym:debrand": "bun exercise-motion/scripts/gym-debrand.ts",

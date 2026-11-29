@@ -18,29 +18,11 @@ import {
   WebGLRenderer,
 } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { STAGE_LIGHTS, STAGES, type SettingId, type StageSurface, type StageTexture } from "./look";
 
-export type SettingId =
-  | "studio-dark"
-  | "studio-light"
-  | "gym-floor"
-  | "turf-arena"
-  | "warm-loft"
-  | "transparent";
-
-export interface SettingMeta {
-  id: SettingId;
-  label: string;
-  lightUi?: boolean;
-}
-
-export const SETTINGS: readonly SettingMeta[] = [
-  { id: "studio-light", label: "Pure White", lightUi: true },
-  { id: "studio-dark", label: "Studio Dark" },
-  { id: "gym-floor", label: "Gym Floor" },
-  { id: "turf-arena", label: "Turf Arena" },
-  { id: "warm-loft", label: "Warm Loft", lightUi: true },
-  { id: "transparent", label: "Transparent" },
-] as const;
+export type { SettingId } from "./look";
+/** The stages a rep can be shown on; their looks are data in `look.ts`, which the app's export shares. */
+export const SETTINGS = STAGES;
 
 function makeRubberTexture(): CanvasTexture {
   const c = document.createElement("canvas");
@@ -62,7 +44,6 @@ function makeRubberTexture(): CanvasTexture {
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.wrapS = tex.wrapT = RepeatWrapping;
-  tex.repeat.set(16, 16);
   return tex;
 }
 
@@ -84,7 +65,6 @@ function makeTurfTexture(): CanvasTexture {
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.wrapS = tex.wrapT = RepeatWrapping;
-  tex.repeat.set(10, 10);
   return tex;
 }
 
@@ -106,8 +86,31 @@ function makeWoodTexture(): CanvasTexture {
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.wrapS = tex.wrapT = RepeatWrapping;
-  tex.repeat.set(10, 10);
   return tex;
+}
+
+const TEXTURES: Record<StageTexture, () => CanvasTexture> = {
+  rubber: makeRubberTexture,
+  turf: makeTurfTexture,
+  wood: makeWoodTexture,
+};
+
+function surfaceMesh(surface: StageSurface): Mesh {
+  const geometry =
+    surface.shape === "circle" ? new CircleGeometry(surface.size[0], surface.size[1]) : new PlaneGeometry(...surface.size);
+  const material = new MeshStandardMaterial({ color: surface.color, roughness: surface.roughness, metalness: surface.metalness });
+  if (surface.texture) {
+    material.map = TEXTURES[surface.texture.name]();
+    material.map.repeat.set(surface.texture.repeat, surface.texture.repeat);
+  }
+  if (surface.emissive) {
+    material.emissive = new Color(surface.emissive.color);
+    material.emissiveIntensity = surface.emissive.intensity;
+  }
+  const mesh = new Mesh(geometry, material);
+  mesh.position.set(...surface.position);
+  mesh.rotation.x = surface.rotationX;
+  return mesh;
 }
 
 /**
@@ -127,8 +130,8 @@ export class StageEnvironment {
     private readonly scene: Scene,
     private readonly renderer: WebGLRenderer,
   ) {
-    this.undersideLight = new DirectionalLight("#ffffff", 1.5);
-    this.undersideLight.position.set(-2, -4, 1.5);
+    this.undersideLight = new DirectionalLight(STAGE_LIGHTS.underside.color, STAGE_LIGHTS.underside.intensity);
+    this.undersideLight.position.set(...STAGE_LIGHTS.underside.position);
     this.undersideLight.visible = false;
     this.scene.add(this.group, this.lights, this.undersideLight);
     this.ensureEnvironment();
@@ -139,7 +142,7 @@ export class StageEnvironment {
     if (this.envApplied) return;
     this.envApplied = true;
     const pmrem = new PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), STAGE_LIGHTS.environmentSigma).texture;
     this.scene.environmentIntensity = 0.45;
     pmrem.dispose();
   }
@@ -155,102 +158,37 @@ export class StageEnvironment {
   }
 
   apply(id: SettingId) {
+    const stage = STAGES.find((item) => item.id === id);
+    if (!stage) throw new Error(`Unknown stage "${id}"`);
     this.currentId = id;
     this.group.clear();
     this.lights.clear();
-    this.scene.fog = null;
-    this.renderer.setClearAlpha(id === "transparent" ? 0 : 1);
+    this.renderer.setClearAlpha(stage.background ? 1 : 0);
+    this.scene.background = stage.background ? new Color(stage.background) : null;
+    this.scene.fog = stage.fog && stage.background ? new Fog(stage.background, stage.fog.near, stage.fog.far) : null;
+    this.scene.environmentIntensity = stage.environmentIntensity;
 
-    const addLight = (hemiSky: string, hemiGnd: string, hemiInt: number, keyInt: number, rimColor: string, rimInt: number) => {
-      this.lights.add(new HemisphereLight(hemiSky, hemiGnd, hemiInt), new AmbientLight("#ffffff", 0.25));
-      const key = new DirectionalLight("#ffffff", keyInt);
-      key.position.set(-2.6, 4.4, 3.6);
-      const rim = new DirectionalLight(rimColor, rimInt);
-      rim.position.set(3, 2.6, -3.5);
-      this.lights.add(key, rim);
-    };
+    const { hemisphere, rim, fill } = stage;
+    this.lights.add(
+      new HemisphereLight(hemisphere.sky, hemisphere.ground, hemisphere.intensity),
+      new AmbientLight(STAGE_LIGHTS.ambient.color, STAGE_LIGHTS.ambient.intensity),
+    );
+    const key = new DirectionalLight(STAGE_LIGHTS.key.color, stage.key);
+    key.position.set(...STAGE_LIGHTS.key.position);
+    const rimLight = new DirectionalLight(rim.color, rim.intensity);
+    rimLight.position.set(...STAGE_LIGHTS.rim.position);
+    this.lights.add(key, rimLight);
+    if (fill) {
+      const fillLight = new DirectionalLight(fill.color, fill.intensity);
+      fillLight.position.set(...fill.position);
+      this.lights.add(fillLight);
+    }
 
-    if (id === "studio-dark") {
-      this.scene.background = new Color("#151414");
-      this.scene.environmentIntensity = 0.4;
-      addLight("#ffffff", "#2a2622", 1.4, 2.0, "#9db8ff", 1.15);
-      const floor = new Mesh(
-        new CircleGeometry(3.4, 64),
-        new MeshStandardMaterial({ color: "#1c1b1b", roughness: 0.96, metalness: 0.04 }),
-      );
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -0.002;
-      const grid = new GridHelper(6, 12, "#2b2929", "#242222");
-      grid.position.y = -0.001;
-      this.group.add(floor, grid);
-    } else if (id === "studio-light") {
-      this.scene.background = new Color("#ffffff");
-      this.scene.environmentIntensity = 0.62;
-      addLight("#ffffff", "#e5e7eb", 1.55, 1.95, "#dbeafe", 1.05);
-      const fill = new DirectionalLight("#f8fafc", 0.55);
-      fill.position.set(2.8, 1.8, 3.0);
-      this.lights.add(fill);
-    } else if (id === "gym-floor") {
-      this.scene.background = new Color("#1c2028");
-      this.scene.fog = new Fog("#1c2028", 9, 24);
-      this.scene.environmentIntensity = 0.55;
-      addLight("#eef4ff", "#252932", 1.25, 2.0, "#7dd3fc", 1.0);
-      const floor = new Mesh(
-        new PlaneGeometry(26, 26),
-        new MeshStandardMaterial({ map: makeRubberTexture(), roughness: 0.88, metalness: 0.06 }),
-      );
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -0.002;
-      const backWall = new Mesh(
-        new PlaneGeometry(26, 7),
-        new MeshStandardMaterial({ color: "#252a34", roughness: 0.9, metalness: 0.05 }),
-      );
-      backWall.position.set(0, 3.5, -5.5);
-      const trim = new Mesh(
-        new PlaneGeometry(26, 0.14),
-        new MeshStandardMaterial({ color: "#14171d", roughness: 0.7 }),
-      );
-      trim.position.set(0, 0.07, -5.49);
-      const lightBar = new Mesh(
-        new PlaneGeometry(5.5, 0.14),
-        new MeshStandardMaterial({ color: "#ffffff", emissive: "#dbeafe", emissiveIntensity: 1.6 }),
-      );
-      lightBar.position.set(0, 4.4, -0.5);
-      lightBar.rotation.x = Math.PI / 2;
-      this.group.add(floor, backWall, trim, lightBar);
-    } else if (id === "turf-arena") {
-      this.scene.background = new Color("#181e1c");
-      this.scene.fog = new Fog("#181e1c", 9, 24);
-      this.scene.environmentIntensity = 0.5;
-      addLight("#f8fafc", "#1d2c22", 1.3, 2.0, "#a7f3d0", 0.95);
-      const floor = new Mesh(
-        new PlaneGeometry(26, 26),
-        new MeshStandardMaterial({ map: makeTurfTexture(), roughness: 0.96, metalness: 0.0 }),
-      );
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -0.002;
-      this.group.add(floor);
-    } else if (id === "warm-loft") {
-      this.scene.background = new Color("#ebe5dc");
-      this.scene.fog = new Fog("#ebe5dc", 9, 24);
-      this.scene.environmentIntensity = 0.6;
-      addLight("#fffaf0", "#b89f82", 1.5, 1.9, "#fde68a", 0.85);
-      const floor = new Mesh(
-        new PlaneGeometry(26, 26),
-        new MeshStandardMaterial({ map: makeWoodTexture(), roughness: 0.72, metalness: 0.04 }),
-      );
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -0.002;
-      const wall = new Mesh(
-        new PlaneGeometry(26, 7),
-        new MeshStandardMaterial({ color: "#e3dcd2", roughness: 0.94 }),
-      );
-      wall.position.set(0, 3.5, -5.5);
-      this.group.add(floor, wall);
-    } else if (id === "transparent") {
-      this.scene.background = null;
-      this.scene.environmentIntensity = 0.5;
-      addLight("#ffffff", "#30343c", 1.45, 2.0, "#9db8ff", 1.1);
+    for (const surface of stage.surfaces) this.group.add(surfaceMesh(surface));
+    if (stage.grid) {
+      const grid = new GridHelper(stage.grid.size, stage.grid.divisions, stage.grid.center, stage.grid.line);
+      grid.position.y = stage.grid.y;
+      this.group.add(grid);
     }
 
     this.group.visible = !this.hiddenForUnderside;
