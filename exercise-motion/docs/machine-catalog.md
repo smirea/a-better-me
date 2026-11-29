@@ -11,13 +11,13 @@ The catalog's 1,345 exercises name 350 distinct equipment labels: 236 resistance
 | | Count |
 |---|---|
 | Raw equipment labels | **350** (236 resistance + 114 support) |
-| Canonical ids they collapse to | **72** |
-| Built (GLB + factory, or drawn by the engine) | **36**: 24 machines, 11 prop families (bars, plates, dumbbell, kettlebell, cable attachments, balls, ab wheel), band tethers |
-| Tier 1: every piece built | **1,035 exercises (77.0%)** |
-| Tier 2: needs one canonical not yet modelled | 301 (22.4%) |
+| Canonical ids they collapse to | **73** |
+| Built (GLB + factory, or drawn by the engine) | **38**: 25 machines, 12 prop families (bars, plates, dumbbell, kettlebell, cable attachments, ankle cuff, balls, ab wheel), band tethers |
+| Tier 1: every piece built | **1,042 exercises (77.5%)** |
+| Tier 2: needs one canonical not yet modelled | 294 (21.9%) |
 | Tier 3: out of scope (cardio, pool, partner) | 9 (0.7%) |
 
-Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91.6%), machines 253/500 (50.6%). Two Tier-1 exercises are substitutes: a couch, chair, or bed drawn as the bench, and a staircase drawn as the step.
+Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91.6%), machines 260/500 (52.0%). Two Tier-1 exercises are substitutes: a couch, chair, or bed drawn as the bench, and a staircase drawn as the step.
 
 ### The largest collapses
 
@@ -28,7 +28,8 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91
 | `adjustable-bench` | 32: flat, adjustable, seated, hip-thrust bench, flat bench station, and their combos |
 | `aerobic-step` | 12: steps, deadlift blocks, calf block, staircase |
 | `landmine` | 10: landmine attachment or wall corner and its combos, jammer |
-| `dual-adjustable-pulley` | 9: crossovers, functional trainers, dual handle towers, motorized dual cable, total quad/hip |
+| `dual-adjustable-pulley` | 7: functional trainers, dual handle towers, motorized dual cable, total quad/hip |
+| `cable-crossover` | 2: pin- and plate-loaded cable crossovers |
 | `plyo-box` | 9: plyo boxes, squat boxes, and their rack/stand combos |
 | `lat-pulldown` | 7: pin, plate, cable, dual-cable, fixed, and front pulldowns |
 | `single-cable-tower` | 6: single cable machines, digital trainer, high/low and high pulley systems, pulldown/row rack attachment |
@@ -49,6 +50,7 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91
 | `olympic-incline-bench` | 1.25 × 1.53 × 1.23 | 4,812 | `jhook_L/R` (upper cradles; lower cradles fixed) |
 | `decline-bench` | 1.21 × 1.27 × 1.61 | 4,824 | `jhook_L/R` |
 | `dual-adjustable-pulley` | 2.00 × 2.29 × 0.87 | 13,752 | `carriage_L/R` (height), `pulley_L/R` (swivel), `stack_L/R`, `pullup_bar` |
+| `cable-crossover` | 3.80 × 2.45 × 0.87 | 13,296 | `carriage_L/R` (height), `pulley_L/R` (swivel), `stack_L/R` |
 | `single-cable-tower` | 0.69 × 2.29 × 0.87 | 7,188 | `carriage`, `pulley`, `stack` |
 | `lat-pulldown` | 0.59 × 2.21 × 1.34 | 8,128 | `thigh_pad` (height), `stack` |
 | `seated-cable-row` | 0.63 × 1.66 × 1.89 | 7,496 | `stack` |
@@ -69,9 +71,9 @@ Tier 1 by catalog category: free weights 523/552 (94.7%), bodyweight 251/274 (91
 | `t-bar-row` | 1.20 × 0.92 × 2.77 | 5,148 | `lever` (0–30° off its stop, about the front upright's pivot) |
 | `row-machine` | 1.48 × 1.31 × 1.41 | 5,728 | `lever_L/R` (−10–50°, each about its own low front pivot), `seat` (height) |
 
-Props: `prop-barbell` (20 kg Olympic), `prop-plate-25/20/15/10/5/2_5/1_25` (the same sizes as `platesFor`), `prop-ez-bar`, `prop-trap-bar`, `prop-safety-squat-bar`, `prop-axle-bar`, `prop-dumbbell` (hex, 22.5 kg), `prop-kettlebell` (16 kg), `prop-d-handle`, `prop-lat-bar`, `prop-v-bar`, `prop-rope`, `prop-straight-bar` (a 0.6 m cable bar on a swivel), `prop-rope-knot` and `prop-rope-end` (the spreading rope, see `cableRope`), `prop-medicine-ball`, `prop-stability-ball`, `prop-ab-wheel`. Bands have no GLB: the engine draws them as `band` tethers.
+Props: `prop-barbell` (20 kg Olympic), `prop-plate-25/20/15/10/5/2_5/1_25` (the same sizes as `platesFor`), `prop-ez-bar`, `prop-trap-bar`, `prop-safety-squat-bar`, `prop-axle-bar`, `prop-dumbbell` (hex, 22.5 kg), `prop-kettlebell` (16 kg), `prop-d-handle`, `prop-lat-bar`, `prop-v-bar`, `prop-rope`, `prop-straight-bar` (a 0.6 m cable bar on a swivel), `prop-rope-knot` and `prop-rope-end` (the spreading rope, see `cableRope`), `prop-cable-ball` (the bare cable's stop), `prop-ankle-cuff`, `prop-medicine-ball`, `prop-stability-ball`, `prop-ab-wheel`. Bands have no GLB: the engine draws them as `band` tethers.
 
-All 48 GLBs together are 5.0 MB, none over 14k triangles.
+All 51 GLBs together are 5.4 MB, none over 14k triangles.
 
 ## Design
 

@@ -135,6 +135,8 @@ export interface Support {
   leanOnRails?: boolean;
   /** Which feet carry standing balance (`["L", "R"]` default; `["L"]` for single-leg standing). */
   feet?: Side[];
+  /** One foot ahead of the other on purpose, so a two-sided lift's legs aren't held to mirror each other. */
+  stance?: "staggered";
   /** Joints carried by a bench, seat, pad, or floor, so their muscles hold no load. */
   passive?: string[];
 }

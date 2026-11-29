@@ -108,6 +108,8 @@ export const CABLE_ATTACHMENTS = [
   "prop-rope",
   "prop-straight-bar",
   "prop-rope-knot",
+  "prop-cable-ball",
+  "prop-ankle-cuff",
 ] as const;
 export type CableAttachment = (typeof CABLE_ATTACHMENTS)[number];
 
@@ -156,6 +158,16 @@ export function cableTether(
 
 /** Clamp to the middle of each fist, along one strand: a 27-inch triceps rope less its stoppers. */
 const ROPE_STRAND = 0.24;
+
+export interface CableRopeOptions {
+  /** Clamp to the middle of each fist, in metres: longer for a long rope, or two ropes each pulled to one side. */
+  strand?: number;
+  /**
+   * Which side of the fist the stopper sits on: under the little finger, the rope leaving past the thumb (a pushdown,
+   * a cable crunch), or against the index finger and thumb, the rope leaving past the little finger (a face pull).
+   */
+  stopper?: "little finger" | "thumb";
+}
 const ROPE_RADIUS = 0.0135;
 
 /** A triceps rope whose two ends spread with the hands; see `cableRope`. */
@@ -175,7 +187,8 @@ export interface CableRope {
   /** Keeps the hands no further apart than the strands reach, with the clamp still clear of the line between them. */
   spanWithin(weight?: number): Goal;
   /**
-   * Turns each fist so the rope leaves it on the thumb side, toward the clamp, with the stopper under the little finger.
+   * Turns each fist so the rope leaves it toward the clamp past the side away from the stopper: past the thumb with the
+   * stopper under the little finger, past the little finger with it against the thumb.
    * The rope bends where it leaves the fist, so the thumb may point up to `maxDeg` off the strand.
    */
   alongStrands(pulley: Vec3 | Vector3, maxDeg?: number, weight?: number): Goal;
@@ -187,17 +200,22 @@ export interface CableRope {
  * Each strand is taut, so the clamp sits on the line from the hands' midpoint to the pulley, a strand's length from
  * each hand: there the cable's pull and the two strands' balance.
  */
-export function cableRope(body: Body, id: string): CableRope {
+export function cableRope(body: Body, id: string, options: CableRopeOptions = {}): CableRope {
+  const { strand = ROPE_STRAND, stopper = "little finger" } = options;
   const knot: PropDef = { id, kind: "glb", glbId: "machines/prop-rope-knot", colliders: specColliders("prop-rope-knot", id) };
   // The hand's own grip collider stays out: the fist closes round it.
   const ends = SIDES.map((side): PropDef => {
     const end = `${id}.${side}`;
     return { id: end, kind: "glb", glbId: "machines/prop-rope-end", colliders: specColliders("prop-rope-end", end).filter((p) => !p.id.endsWith(".grip_grip")) };
   });
-  const handle = propHandles("prop-rope-end").grip;
+  const end = propHandles("prop-rope-end").grip;
+  // A carried prop lays its handle's axis along the thumb, and the end's axis points away from the stopper.
+  const handle = stopper === "little finger" ? end : { ...end, axis: [-end.axis[0], -end.axis[1], -end.axis[2]] as typeof end.axis };
+  /** The way along the thumb that the rope leaves the fist toward the clamp. */
+  const leaves = stopper === "little finger" ? 1 : -1;
   const grasps = SIDES.map((side, i) => graspProp(side, ends[i].id, handle));
   const eyeHeight = new Vector3(...cableEye("prop-rope-knot")).length();
-  const reach = (span: number) => Math.sqrt(Math.max(0, ROPE_STRAND ** 2 - (span / 2) ** 2));
+  const reach = (span: number) => Math.sqrt(Math.max(0, strand ** 2 - (span / 2) ** 2));
   const left = new Vector3();
   const right = new Vector3();
   const mid = new Vector3();
@@ -249,14 +267,14 @@ export function cableRope(body: Body, id: string): CableRope {
         for (const side of SIDES) {
           gripCenter(body, frame, side, "neutral", ROPE_RADIUS, hand);
           strand.set(clamp[0], clamp[1], clamp[2]).sub(hand).normalize();
-          thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
+          thumb.set(0, 0, leaves).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
           push(weight * Math.max(0, thumb.angleTo(strand) - bend));
         }
       };
     },
     spanWithin(weight = 200) {
       // The clamp stays at least a fist's height clear of the hands, so the strands never pull straight sideways.
-      const widest = 2 * Math.sqrt(ROPE_STRAND ** 2 - 0.06 ** 2);
+      const widest = 2 * Math.sqrt(strand ** 2 - 0.06 ** 2);
       return ({ frame, push }) => {
         gripCenter(body, frame, "L", "neutral", ROPE_RADIUS, left);
         gripCenter(body, frame, "R", "neutral", ROPE_RADIUS, right);

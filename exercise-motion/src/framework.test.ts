@@ -186,7 +186,7 @@ describe("exercise-motion framework invariants", () => {
     expect(push).toBeLessThan((body.mass + 40) * 9.81 * 1.02);
   });
 
-  test("turning an arm held out to the side outward is the rear delts' work, not the chest's", () => {
+  test("turning an arm held out to the side outward is the upper back's work (infraspinatus and teres minor), not the chest's", () => {
     const body = sharedBody;
     // Upper arm level and out to the side, forearm pointing forward, a weight in the hand trying to roll it down.
     const pose = makePose(body, { "root.y": 0.947, "shoulder_L.elev": 90, "shoulder_L.plane": 0, "elbow_L.flex": 90 });
@@ -199,7 +199,7 @@ describe("exercise-motion framework invariants", () => {
       5,
     )(fk(body, pose, newFrame(body)), angles(body, pose));
     const left = (muscle: (typeof MUSCLES)[number]) => solved.activation[MUSCLES.indexOf(muscle) * 2];
-    expect(left("rear_delts")).toBeGreaterThan(0.3);
+    expect(left("upper_back")).toBeGreaterThan(0.3);
     expect(left("chest")).toBeLessThan(0.1);
   });
 

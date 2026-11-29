@@ -5,11 +5,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -1733,7 +1731,7 @@
   "id": "2aa5c6f170d8801ea649e3ab0b03eac3",
   "name": "Behind-The-Back Cable Cuffed Y-Raise",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "dual-adjustable-pulley"
   ],
@@ -1741,9 +1739,7 @@
    "prop-ankle-cuff",
    "prop-d-handle"
   ],
-  "missing": [
-   "prop-ankle-cuff"
-  ],
+  "missing": [],
   "resistance": "Motorized dual cable machine",
   "support": "Cuff cable attachments"
  },
@@ -1901,11 +1897,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -2833,13 +2827,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2848,13 +2840,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2863,13 +2853,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2878,13 +2866,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2893,13 +2879,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-v-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2908,13 +2892,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-v-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2923,13 +2905,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-straight-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2938,14 +2918,12 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower",
+   "cable-crossover",
    "dip-pullup-station"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": "Dip/pull-up/belt squat belt"
  },
  {
@@ -2954,11 +2932,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -2969,13 +2945,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2984,13 +2958,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -2999,13 +2971,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3014,85 +2984,71 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
   "id": "2c75c6f170d8808083fdcb7f9392abf4",
   "name": "Cable Glute Kickback",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
   "props": [
-   "prop-ankle-cuff",
-   "prop-d-handle"
-  ],
-  "missing": [
    "prop-ankle-cuff"
   ],
-  "resistance": "Pin-loaded single cable machine",
+  "missing": [],
+  "resistance": "Pin-loaded cable crossover",
   "support": "Cuff cable attachment"
  },
  {
   "id": "1a35c6f170d8806dac95e1ab4fa67605",
   "name": "Cable Hip Abduction (Leg Behind Body)",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
   "props": [
-   "prop-ankle-cuff",
-   "prop-d-handle"
-  ],
-  "missing": [
    "prop-ankle-cuff"
   ],
-  "resistance": "Pin-loaded single cable machine",
+  "missing": [],
+  "resistance": "Pin-loaded cable crossover",
   "support": "Cuff cable attachment"
  },
  {
   "id": "1a35c6f170d8809484d3fbed0a740f30",
   "name": "Cable Hip Abduction (Leg In Front Of Body)",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
   "props": [
-   "prop-ankle-cuff",
-   "prop-d-handle"
-  ],
-  "missing": [
    "prop-ankle-cuff"
   ],
-  "resistance": "Pin-loaded single cable machine",
+  "missing": [],
+  "resistance": "Pin-loaded cable crossover",
   "support": "Cuff cable attachment"
  },
  {
   "id": "2a05c6f170d880a3a7b5c523968fc01b",
   "name": "Cable Hip Adduction",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
   "props": [
-   "prop-ankle-cuff",
-   "prop-d-handle"
-  ],
-  "missing": [
    "prop-ankle-cuff"
   ],
-  "resistance": "Pin-loaded single cable machine",
+  "missing": [],
+  "resistance": "Pin-loaded cable crossover",
   "support": "Cuff cable attachment"
  },
  {
@@ -3101,13 +3057,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3116,13 +3070,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3131,13 +3083,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3146,13 +3096,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3161,13 +3109,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3176,13 +3122,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3191,13 +3135,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3206,13 +3148,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3221,13 +3161,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3236,13 +3174,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3251,13 +3187,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3266,13 +3200,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3281,13 +3213,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3296,13 +3226,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3326,13 +3254,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3341,13 +3267,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3356,13 +3280,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3371,14 +3293,12 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower",
+   "cable-crossover",
    "adjustable-bench"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": "Adjustable bench"
  },
  {
@@ -3387,13 +3307,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-straight-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3402,13 +3320,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-straight-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3417,13 +3333,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-straight-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3432,13 +3346,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -3999,13 +3911,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -4014,11 +3924,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -4403,11 +4311,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Plate-loaded cable crossover",
   "support": null
@@ -4526,11 +4432,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -6313,13 +6217,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6328,13 +6230,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6343,13 +6243,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6358,13 +6256,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6715,13 +6611,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-v-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6730,13 +6624,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6745,13 +6637,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6760,13 +6650,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-straight-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6775,13 +6663,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6790,11 +6676,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -6827,13 +6711,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -6842,11 +6724,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -6857,11 +6737,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -7666,13 +7544,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -7681,13 +7557,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-straight-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -8030,13 +7904,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -8329,13 +8201,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -8344,11 +8214,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -8359,13 +8227,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -8374,11 +8240,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -8563,13 +8427,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -9147,13 +9009,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -9477,11 +9337,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -9492,13 +9350,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -9507,13 +9363,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -9800,13 +9654,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -9988,13 +9840,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "lat-pulldown"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded cable lat pulldown",
+  "resistance": "Plate-loaded cable crossover",
   "support": null
  },
  {
@@ -10003,11 +9853,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": null
@@ -10018,13 +9866,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -10415,13 +10261,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -12412,13 +12256,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "lat-pulldown"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded cable lat pulldown",
+  "resistance": "Plate-loaded cable crossover",
   "support": null
  },
  {
@@ -12594,13 +12436,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -12624,13 +12464,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -12654,15 +12492,13 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower",
+   "cable-crossover",
    "adjustable-bench"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
   "substitute": true,
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": "Chair"
  },
  {
@@ -12671,12 +12507,10 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley",
+   "cable-crossover",
    "adjustable-bench"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": "Seated bench"
@@ -12687,14 +12521,12 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower",
+   "cable-crossover",
    "adjustable-bench"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": "Flat bench"
  },
  {
@@ -12703,14 +12535,12 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower",
+   "cable-crossover",
    "adjustable-bench"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": "Flat bench"
  },
  {
@@ -12719,12 +12549,10 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley",
+   "cable-crossover",
    "adjustable-bench"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Pin-loaded cable crossover",
   "support": "Adjustable bench"
@@ -12735,11 +12563,9 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "dual-adjustable-pulley"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Plate-loaded cable crossover",
   "support": null
@@ -13443,13 +13269,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -13883,13 +13707,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -13898,13 +13720,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -13913,13 +13733,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -13928,13 +13746,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -13943,13 +13759,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -13958,31 +13772,26 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
   "id": "2ab5c6f170d8801cb89dc244cc995c0a",
   "name": "Single Arm Cable Cuffed Lateral Raise",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
   "props": [
-   "prop-ankle-cuff",
-   "prop-d-handle"
-  ],
-  "missing": [
    "prop-ankle-cuff"
   ],
-  "resistance": "Pin-loaded single cable machine",
+  "missing": [],
+  "resistance": "Pin-loaded cable crossover",
   "support": "Cuff cable attachment"
  },
  {
@@ -13991,13 +13800,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-rope"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14006,13 +13813,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14021,13 +13826,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14036,13 +13839,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "lat-pulldown"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded cable lat pulldown",
+  "resistance": "Plate-loaded cable crossover",
   "support": null
  },
  {
@@ -14051,13 +13852,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14066,13 +13865,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14081,13 +13878,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14096,13 +13891,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14111,13 +13904,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14126,13 +13917,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14141,13 +13930,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14156,13 +13943,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14171,13 +13956,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14186,13 +13969,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14474,13 +14255,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14489,13 +14268,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14504,13 +14281,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14519,13 +14294,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14637,13 +14410,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14727,13 +14498,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14755,13 +14524,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -14925,13 +14692,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -16381,31 +16146,26 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
   "id": "2a25c6f170d8807cbb7bfbd8af135b9f",
   "name": "Standing Cable Leg Curl",
   "category": "machines",
-  "tier": 2,
+  "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
   "props": [
-   "prop-ankle-cuff",
-   "prop-d-handle"
-  ],
-  "missing": [
    "prop-ankle-cuff"
   ],
-  "resistance": "Pin-loaded single cable machine",
+  "missing": [],
+  "resistance": "Pin-loaded cable crossover",
   "support": "Cuff cable attachment"
  },
  {
@@ -16414,13 +16174,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -16979,13 +16737,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -17919,13 +17675,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "lat-pulldown"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded cable lat pulldown",
+  "resistance": "Plate-loaded cable crossover",
   "support": null
  },
  {
@@ -18020,13 +17774,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "lat-pulldown"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded cable lat pulldown",
+  "resistance": "Plate-loaded cable crossover",
   "support": null
  },
  {
@@ -18035,13 +17787,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -18050,13 +17800,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-straight-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -18065,13 +17813,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "single-cable-tower"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded single cable machine",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {
@@ -18110,13 +17856,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "lat-pulldown"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded cable lat pulldown",
+  "resistance": "Plate-loaded cable crossover",
   "support": null
  },
  {
@@ -18816,13 +18560,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "lat-pulldown"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-lat-bar"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Pin-loaded cable lat pulldown",
+  "resistance": "Plate-loaded cable crossover",
   "support": null
  },
  {
@@ -18831,13 +18573,11 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "seated-cable-row"
+   "cable-crossover"
   ],
-  "props": [
-   "prop-d-handle"
-  ],
+  "props": [],
   "missing": [],
-  "resistance": "Seated cable row",
+  "resistance": "Pin-loaded cable crossover",
   "support": null
  },
  {

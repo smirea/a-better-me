@@ -63,6 +63,7 @@ export const SOURCES = {
   wojdala2020: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7589754",
   aguileraCastells2019: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6709890",
   muyor2022: "https://www.mdpi.com/2076-3417/12/21/11138",
+  reinold2004: "https://www.jospt.org/doi/10.2519/jospt.2004.34.7.385",
 } as const;
 
 /**
@@ -632,4 +633,51 @@ export const MEASURED: Record<string, MeasuredExercise> = {
   },
   "cable-bar-straight-arm-lat-pulldown": STRAIGHT_ARM_PULLDOWN("bar"),
   "cable-rope-straight-arm-lat-pulldown": STRAIGHT_ARM_PULLDOWN("rope"),
+  "cable-front-raise": {
+    load: "A dumbbell frontal raise at a 10-rep maximum by competitive bodybuilders; nothing measures the cable version",
+    muscles: {
+      front_delts: {
+        tier: "prime",
+        lifting: [95, 95],
+        lowering: [0.11, 0.11],
+        sources: ["coratella2020Raise"],
+        caveat: "One study, read off a chart, with dumbbells.",
+      },
+      chest: {
+        tier: "prime",
+        lifting: [100, 100],
+        lowering: [0.24, 0.24],
+        sources: ["coratella2020Raise"],
+        caveat: "Clavicular head only, which lifts the arm forward where the sternal head does not.",
+        oneHead: true,
+      },
+      upper_traps: { tier: "moderate", lifting: [22, 22], lowering: [0.6, 0.6], sources: ["coratella2020Raise"] },
+      triceps: { tier: "moderate", lifting: [16, 16], sources: ["coratella2020Raise"], caveat: "Read off a chart." },
+      rear_delts: { tier: "moderate", lifting: [14, 14], sources: ["coratella2020Raise"], caveat: "Read off a chart." },
+      side_delts: {
+        tier: "moderate",
+        lifting: [12, 12],
+        sources: ["coratella2020Raise"],
+        caveat: "Middle deltoid only; supraspinatus, which the catalog files with the side delts, was not measured.",
+      },
+    },
+  },
+  "cable-shoulder-external-rotation-with-arm-at-side": {
+    load: "Standing external rotation at 0° of abduction against tubing at a 10-rep maximum, with and without a towel roll",
+    muscles: {
+      upper_back: {
+        tier: "prime",
+        lifting: [34, 50],
+        sources: ["reinold2004"],
+        caveat: "Infraspinatus 40 to 50 and teres minor 34 to 46, the rotator cuff the catalog files with the upper back.",
+      },
+      rear_delts: { tier: "synergist", lifting: [27, 31], sources: ["reinold2004"] },
+      side_delts: {
+        tier: "synergist",
+        lifting: [11, 41],
+        sources: ["reinold2004"],
+        caveat: "Supraspinatus 41, which the catalog files with the side delts, and middle deltoid 11.",
+      },
+    },
+  },
 };
