@@ -4,7 +4,7 @@ import SwiftUI
 /// The meal the logger adds to (`log-04-your-plate.jpg`): every food already logged in this day's section, or the
 /// recipe's ingredients, each with its quantity chip, their nutrition alone or with the day's as four tiles, and every
 /// nutrient on request. A row opens its food detail; its chip edits the amount in place with the quantity keypad, as
-/// MacroFactor's does; a swipe removes it.
+/// MacroFactor's does; a swipe left removes it, with Undo.
 struct MealView: View {
     let session: LoggerSession
     let open: (IngredientList.Item) -> Void
@@ -47,11 +47,13 @@ struct MealView: View {
             Section {
                 ForEach(items) { item in
                     row(item)
-                }
-                .onDelete { offsets in
-                    let removed = offsets.map { items[$0].id }
-                    if let editing, removed.contains(editing) { self.editing = nil }
-                    session.remove(removed)
+                        .swipeActions {
+                            Button("Remove", systemImage: "trash") {
+                                if editing == item.id { editing = nil }
+                                session.remove(item.id, named: item.pick.portion.food.displayName)
+                            }
+                            .tint(Theme.destructive)
+                        }
                 }
             } header: {
                 HStack {

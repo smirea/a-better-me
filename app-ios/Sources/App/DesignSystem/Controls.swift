@@ -255,23 +255,30 @@ struct RoundIconButton: View {
     let systemImage: String
     var size = Size.regular
     var tint: Color?
+    /// The filled circle a toolbar's `.confirm` draws, for a ✓ outside a toolbar (the logger's banner).
+    var prominent = false
     let action: () -> Void
 
-    init(_ title: String, systemImage: String, size: Size = .regular, tint: Color? = nil, action: @escaping () -> Void) {
+    init(_ title: String, systemImage: String, size: Size = .regular, tint: Color? = nil, prominent: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.systemImage = systemImage
         self.size = size
         self.tint = tint
+        self.prominent = prominent
         self.action = action
     }
 
     var body: some View {
         // A fixed glyph frame keeps every circle the same size, whatever the symbol's own width.
-        Button(action: action) {
-            Image(systemName: systemImage).frame(width: glyph, height: glyph).foregroundStyle(tint ?? .primary)
+        let button = Button(action: action) {
+            Image(systemName: systemImage).frame(width: glyph, height: glyph)
+                .foregroundStyle(prominent ? Theme.onPrimary : tint ?? .primary)
         }
         .accessibilityLabel(title)
-        .buttonStyle(.glass)
+        Group {
+            // `.glassProminent` marks the button selected, which VoiceOver reads as "Done, selected".
+            if prominent { button.prominentButton().accessibilityRemoveTraits(.isSelected) } else { button.buttonStyle(.glass) }
+        }
         .buttonBorderShape(.circle)
         .controlSize(size == .small ? .small : .regular)
     }

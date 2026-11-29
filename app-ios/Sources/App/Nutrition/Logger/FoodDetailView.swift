@@ -167,7 +167,7 @@ struct FoodDetailView: View {
                     }
                     if let editing {
                         Button("Remove", systemImage: "trash") {
-                            session.remove([editing])
+                            session.remove(editing, named: food.displayName)
                             dismiss()
                         }
                     }
