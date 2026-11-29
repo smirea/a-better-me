@@ -19,31 +19,38 @@ export interface BenchSeat {
   heelZ: number;
   /** Whether the head rests on the pad too ("the back of your head in contact with the bench"). */
   head: boolean;
+  /**
+   * Lying flat, the sit bones point down the bench, so the sacrum placed `seatAlong` down the back pad locates the
+   * lifter instead.
+   */
+  flat?: boolean;
 }
 
 /** Sit bones on the seat, sacrum, upper back and (optionally) the back of the head on the back pad, feet flat. */
 export function lieOnBench(body: Body, b: BenchSeat): Goal[] {
   const backOrigin = new Vector3(...b.back.origin);
   const backNormal = new Vector3(...b.back.normal);
-  const seatPoint = pointOnPad(b.seat, b.seatAlong, 0.01);
+  const seatPoint = b.flat ? pointOnPad(b.back, b.seatAlong, 0.01) : pointOnPad(b.seat, b.seatAlong, 0.01);
   return [
-    pin(body, "pelvisBottom", () => seatPoint, 300),
-    restOnPlane(body, "sacrum", backOrigin, backNormal, 200, 0.01),
+    b.flat ? pin(body, "sacrum", () => seatPoint, 300) : pin(body, "pelvisBottom", () => seatPoint, 300),
+    ...(b.flat ? [] : [restOnPlane(body, "sacrum", backOrigin, backNormal, 200, 0.01)]),
     restOnPlane(body, "upperBack", backOrigin, backNormal, 300, 0.01),
     ...(b.head ? [restOnPlane(body, "occiput", backOrigin, backNormal, 150, 0.006)] : []),
     ...plantBothFeet(body, b.stanceX, b.heelZ, 0.15, 0, 140),
-    // The thighs rest on a tilted seat rather than sinking into its front edge.
-    ...(["L", "R"] as const).map((side) =>
+    // The thighs rest on the seat rather than sinking into its front edge.
+    ...(b.flat ? [] : (["L", "R"] as const)).map((side) =>
       within(({ frame }) => offPad(body, frame, b.seat, `thighBack_${side}`), -0.012, 0.06, 300),
     ),
   ];
 }
 
-export function benchContacts(head: boolean): RequiredContact[] {
+export function benchContacts(b: Pick<BenchSeat, "head" | "flat">): RequiredContact[] {
   return [
-    { label: "Seat", anchor: "pelvisBottom", part: `${BENCH}.seat_pad` },
+    b.flat
+      ? { label: "Sacrum", anchor: "sacrum", part: `${BENCH}.back_pad` }
+      : { label: "Seat", anchor: "pelvisBottom", part: `${BENCH}.seat_pad` },
     { label: "Upper back", anchor: "upperBack", part: `${BENCH}.back_pad` },
-    ...(head ? [{ label: "Back of the head", anchor: "occiput", part: `${BENCH}.back_pad` }] : []),
+    ...(b.head ? [{ label: "Back of the head", anchor: "occiput", part: `${BENCH}.back_pad` }] : []),
     ...solesOnFloor(),
   ];
 }
@@ -55,7 +62,7 @@ export function offPad(body: Body, frame: Frame, pad: PadSurface, anchor: string
 }
 
 /** The rest of the body stays on the bench: buttocks, upper back and head within a soft-tissue press of its pads. */
-export function stayOnBenchCheck(cue: string, b: Pick<BenchSeat, "seat" | "back" | "head">): FormCheck {
+export function stayOnBenchCheck(cue: string, b: Pick<BenchSeat, "seat" | "back" | "head" | "flat">): FormCheck {
   return {
     id: "on-bench",
     label: "Buttocks, back and head stay on the bench",
@@ -65,7 +72,10 @@ export function stayOnBenchCheck(cue: string, b: Pick<BenchSeat, "seat" | "back"
         context,
         (frame) => {
           const { body } = context;
-          const gaps = [offPad(body, frame, b.back, "upperBack"), offPad(body, frame, b.seat, "pelvisBottom")];
+          const gaps = [
+            offPad(body, frame, b.back, "upperBack"),
+            b.flat ? offPad(body, frame, b.back, "sacrum") : offPad(body, frame, b.seat, "pelvisBottom"),
+          ];
           if (b.head) gaps.push(offPad(body, frame, b.back, "occiput"));
           return Math.max(...gaps.map(Math.abs)) * 100;
         },

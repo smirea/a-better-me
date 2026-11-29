@@ -200,7 +200,7 @@ export const spec = composeExercise({
       support: { kind: "seated", passive: ["hip", "knee", "ankle", "lumbar", "thoracic", "neck"] },
       tempo: { lower: 1.4, bottom: 0.3, raise: 1.8, top: 0.35 },
       phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
-      required: benchContacts(true),
+      required: benchContacts(seat),
       checks,
       cameraHint: { view: "Side" },
     };

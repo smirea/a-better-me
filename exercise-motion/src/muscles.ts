@@ -361,7 +361,12 @@ const STRETCH: Record<Muscle, StretchModel> = {
     full: 0.07 * rad(55) + 0.02 * Math.cos(rad(40)) + 0.01 * rad(60),
   },
   front_delts: { length: (a, side) => 0.04 * armBehind(a, side), full: 0.04 * rad(65) },
-  side_delts: { length: (a, side) => -0.02 * a[`shoulder_${side}.abd`], full: 0.02 * rad(35) },
+  // Adduction stretches the deltoid only while the arm hangs below the shoulder. Raised overhead, the side reading
+  // wraps to ±180° as the hand passes over the shoulder, which is no stretch at all.
+  side_delts: {
+    length: (a, side) => -0.02 * a[`shoulder_${side}.abd`] * Math.max(0, Math.cos(a[`shoulder_${side}.elev`])),
+    full: 0.02 * rad(35),
+  },
   rear_delts: {
     length: (a, side) =>
       0.05 *
