@@ -228,6 +228,8 @@ export const spec = composeExercise({
           // so the arms hold it with little leverage against them.
           within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).distanceTo(anchorPoint(body, frame, `headSide_${side}`)), 0.06, 0.13, 200),
         ]),
+        // A fist either side of the head, not both under the chin with the strands through the face.
+        within(({ frame }) => anchorPoint(body, frame, "grip_L").distanceTo(anchorPoint(body, frame, "grip_R")), 0.2, 0.4, 300),
         // Thighs about upright: the buttocks don't sit back toward the heels.
         within(({ frame }) => frame.pos[body.index.pelvis].z - (anchorPoint(body, frame, "kneeFront_L").z + anchorPoint(body, frame, "kneeFront_R").z) / 2, -0.08, 0.04, 200),
         lockAngle(body, "neck.flex", 10, 30),
