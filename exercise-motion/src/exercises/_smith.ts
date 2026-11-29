@@ -291,22 +291,3 @@ export function trunkLean(body: Body, frame: Frame): number {
 export function alongBar(machine: ReturnType<typeof smithCarriage>, x: number): number {
   return x * Math.sign(machine.handles!.bar.axis[0]);
 }
-
-const ARM_DOFS = [
-  "clavicle_?.prot",
-  "clavicle_?.elev",
-  "shoulder_?.elev",
-  "shoulder_?.plane",
-  "shoulder_?.twist",
-  "elbow_?.flex",
-  "forearm_?.pron",
-  "wrist_?.flex",
-  "wrist_?.dev",
-];
-
-/** Both arms hold the bar the same way, for a stance that isn't mirrored as a whole. */
-export function armsMirrored(weight: number): Goal {
-  return ({ angles, push }) => {
-    for (const dof of ARM_DOFS) push(weight * (angles[dof.replace("?", "L")] - angles[dof.replace("?", "R")]));
-  };
-}
