@@ -22,6 +22,7 @@ import {
   upperArmOut,
   worstOver,
 } from "./_dumbbells";
+import { checkControlledLowering, checkShouldersSet, holdShouldersSet, LIFT_FIRST } from "./_arms";
 
 const LOAD_KG = 8;
 const BACK_ANGLE = 45;
@@ -87,6 +88,7 @@ export const spec = composeExercise({
       "forearm.pron": pron,
     };
     const checks: FormCheck[] = [
+      checkControlledLowering("After your elbows have fully flexed, reverse the motion by lowering the dumbbells in a controlled manner until your elbows have returned to an extended position."),
       stayOnBenchCheck(cues.contact, seat),
       feetFlatCheck(cues.setup),
       {
@@ -152,6 +154,7 @@ export const spec = composeExercise({
             "° out from the sides",
           ),
       },
+      checkShouldersSet(SIDES),
     ];
     return {
       hints: {
@@ -169,6 +172,7 @@ export const spec = composeExercise({
           angleWithin(body, `wrist_${side}.dev`, -12, 5, 60),
           angleWithin(body, `ankle_${side}.inv`, -3, 3, 60),
         ]),
+        ...holdShouldersSet(body, SIDES),
         bothWithin((frame, side) => handleOffAcross(body, frame, side), HANDLE[0] + 3, HANDLE[1] - 3, 3),
         // The arms hang plumb beside the bench, which is what puts the long head of the biceps on stretch.
         bothWithin((frame, side) => upperArmForward(body, frame, side), -4, 6, 3),
@@ -176,7 +180,7 @@ export const spec = composeExercise({
         bothWithin((frame, side) => upperArmOut(body, frame, side), 14, ARM_OUT - 2, 3),
         // The dumbbells' inner heads hang either side of the bench's spine and backrest strut.
         clearOfMidline(body, 0.05, 0.5, 150),
-        dumbbellsOffTrunk(body, 300),
+        dumbbellsOffTrunk(body, 800),
         // A supinated forearm angles out from the elbow (the carrying angle), which carries the dumbbells' inner
         // heads past the hips and belly as the arms curl up beside the trunk.
         bothWithin((frame, side) => handAcross(body, frame, side), -8, -3, 7),
@@ -198,11 +202,11 @@ export const spec = composeExercise({
       grasps,
       loads: SIDES.map((side) => ({ anchor: `grip_${side}`, share: 1, grip: "hang" as const })),
       support: { kind: "seated", passive: ["hip", "knee", "ankle", "lumbar", "thoracic", "neck"] },
-      tempo: { lower: 1.4, bottom: 0.3, raise: 1.8, top: 0.35 },
+      tempo: LIFT_FIRST,
       phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
       required: benchContacts(seat),
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Side", azimuthDeg: -70, elevationDeg: 15, zoom: 1.1 },
     };
   },
 });

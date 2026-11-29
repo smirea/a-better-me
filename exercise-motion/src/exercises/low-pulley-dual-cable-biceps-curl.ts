@@ -8,6 +8,7 @@ import { cableAttachment, cableEyeAt, cableTether, dualAdjustablePulleyMachine, 
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, plantFoot, within, type Goal } from "../solver";
+import { checkControlledLowering, LIFT_FIRST } from "./_arms";
 import { armsAlike, elbowBend, kneeBend, pelvisTilt, shinLean, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 const LOAD_KG = 8;
@@ -85,6 +86,7 @@ export const spec = composeExercise({
     );
     const start: Record<Side, Vector3> = { L: new Vector3(), R: new Vector3() };
     const checks: FormCheck[] = [
+      checkControlledLowering("While you do not have to perform an extremely slow lowering phase, avoid letting the cables abruptly yank the handles back in an uncontrolled manner."),
       {
         id: "cable-angle",
         label: "Cables run 30 to 45° back from the sides",
@@ -128,6 +130,13 @@ export const spec = composeExercise({
             0,
             "° outside an upright torso with the shoulder blades back",
           ),
+      },
+      {
+        id: "shoulders-down",
+        label: "Shoulders stay down",
+        cue: "Pull your shoulder blades back together with a “proud chest” posture: back and down, not shrugged up toward the ears.",
+        evaluate: (context) =>
+          everyFrame(context, (_frame, angles) => Math.max(...SIDES.map((side) => deg(angles[`clavicle_${side}.elev`]))), 10, "° of shrug"),
       },
       {
         id: "arms-still",
@@ -214,8 +223,9 @@ export const spec = composeExercise({
             const s = side === "L" ? 1 : -1;
             return s * (anchorPoint(body, frame, `grip_${side}`).x - anchorPoint(body, frame, `thighOuter_${side}`).x);
           }, 0.06, 1, 300),
-          // "Pull your shoulder blades back together."
+          // "Pull your shoulder blades back together", and down: the proud chest isn't a shrug.
           angleWithin(body, `clavicle_${side}.prot`, -20, -6, 60),
+          angleWithin(body, `clavicle_${side}.elev`, -4, 8, 60),
         ]),
         lockAngle(body, "lumbar.flex", -3, 60),
         lockAngle(body, "thoracic.flex", -4, 60),
@@ -261,10 +271,12 @@ export const spec = composeExercise({
         pulley: [pulleys[side][0], pulleys[side][1], pulleys[side][2]] as [number, number, number],
         rest: REST_CABLE,
       })),
-      support: { kind: "standing" },
+      support: { kind: "standing", stance: "staggered" },
+      tempo: LIFT_FIRST,
+      phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
       required: soleContacts(),
       checks,
-      cameraHint: { view: "Front" },
+      cameraHint: { view: "Front", azimuthDeg: -20, elevationDeg: 8, zoom: 1.1 },
     };
   },
 });

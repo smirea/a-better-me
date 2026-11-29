@@ -6,6 +6,7 @@ import { cableEyeAt, cableRope, cableTether, singleCableTowerMachine } from "../
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, plantFoot, within } from "../solver";
+import { checkControlledLowering, checkWristsNeutral, LIFT_FIRST } from "./_arms";
 import { armsAlike, elbowBend, handSpan, kneeBend, pelvisTilt, shinLean, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 const LOAD_KG = 15;
@@ -35,6 +36,17 @@ function elbowsAbove(body: Body, frame: Frame) {
     ...SIDES.map((side) => frame.pos[body.index[`elbow_${side}`]].y - frame.pos[body.index[`shoulder_${side}`]].y),
   );
 }
+
+/**
+ * How far the upper arm is raised from hanging along the trunk, in degrees: 180 lies beside the head. The long head of
+ * the triceps is stretched by the arm overhead, which is what grows it more than a pushdown (Maeo et al. 2023).
+ */
+function armRaised(body: Body, frame: Frame, side: Side) {
+  return deg(Math.acos(Math.max(-1, Math.min(1, -upperArm(body, frame, side).y))));
+}
+
+/** "Upper arms raised up high": past 140° of shoulder flexion, short of the end of a typical range near 165° (Soucie 2011). */
+const OVERHEAD_DEG = 140;
 
 const HEAD_CENTRE = new Vector3(0, 0.13, 0.02);
 const head = new Vector3();
@@ -74,6 +86,7 @@ export const spec = composeExercise({
     const cable = cableTether("cable", machine as unknown as Parameters<typeof cableTether>[1], "pulley", rope.knot, rope.props);
     const start: Record<Side, Vector3> = { L: new Vector3(), R: new Vector3() };
     const checks: FormCheck[] = [
+      checkControlledLowering("Reverse the motion by bending your elbows through your available range of motion to lower the rope in a controlled manner until you have returned to the starting position."),
       {
         id: "staggered-lean",
         label: "Staggered stance, slight forward lean, held",
@@ -104,6 +117,16 @@ export const spec = composeExercise({
           };
         },
       },
+      {
+        id: "arms-overhead",
+        label: "Upper arms raised beside the head",
+        cue: "Your upper arms are raised up high with your elbows close to being fully bent. How high you can raise your upper arms is influenced by your mobility.",
+        evaluate: (context) => {
+          const { lo } = spanOf(context, (frame) => Math.min(...SIDES.map((side) => armRaised(context.body, frame, side))));
+          return { pass: lo >= OVERHEAD_DEG, measured: `upper arms raised at least ${lo.toFixed(0)}° from the trunk's line` };
+        },
+      },
+      checkWristsNeutral("Press the rope up with the wrists in line with the forearms, not bent back under the rope.", SIDES),
       {
         id: "elbows-straight",
         label: "Elbows straighten, rope above the head",
@@ -163,13 +186,14 @@ export const spec = composeExercise({
         armsAlike(60),
         within(({ frame }) => torsoLean(body, frame), LEAN[0] + 3, LEAN[1] - 3, 4),
         within(({ frame }) => elbowsAbove(body, frame), 0.12, 1, 300),
+        ...SIDES.map((side) => within(({ frame }) => armRaised(body, frame, side), OVERHEAD_DEG + 3, 180, 6)),
         within(({ frame }) => handSpan(body, frame), 0.12, 0.28, 300),
         rope.spanWithin(),
         rope.alongStrands(pulley),
         ...SIDES.flatMap((side) => [
           angleWithin(body, `knee_${side}.flex`, 6, 20, 60),
           angleWithin(body, `forearm_${side}.pron`, -25, 25, 60),
-          angleWithin(body, `wrist_${side}.flex`, -30, 30, 60),
+          angleWithin(body, `wrist_${side}.flex`, -15, 15, 60),
           // Clear of the shoulder's gimbal straight overhead, where its swing has no plane to keep.
           angleWithin(body, `shoulder_${side}.elev`, 90, 162, 80),
           angleWithin(body, `shoulder_${side}.plane`, 85, 100, 80),
@@ -227,10 +251,12 @@ export const spec = composeExercise({
           rest: REST_CABLE,
         },
       ],
-      support: { kind: "standing" },
+      support: { kind: "standing", stance: "staggered" },
+      tempo: LIFT_FIRST,
+      phaseLabels: ["Press", "Lockout", "Return", "Stretch"],
       required: soleContacts(),
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -45, elevationDeg: 10, zoom: 1.15 },
     };
   },
 });

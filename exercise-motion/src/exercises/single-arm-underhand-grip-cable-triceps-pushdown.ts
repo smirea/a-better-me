@@ -8,6 +8,7 @@ import { cableAttachment, cableEyeAt, cableTether, propHandles, singleCableTower
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, within } from "../solver";
+import { checkControlledLowering, checkShouldersSet, holdShouldersSet, LIFT_FIRST } from "./_arms";
 import { armFromTorso, checkLeanHeld, elbowBend, kneeBend, shinLean, legsAlike, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 const LOAD_KG = 12;
@@ -26,6 +27,8 @@ const handle = cableAttachment("handle", "prop-d-handle");
 const grasp = graspProp("R", "handle", propHandles("prop-d-handle").grip);
 
 const checks: FormCheck[] = [
+  checkControlledLowering("Reverse the motion by bending your elbow through your available range of motion to raise the handle in a controlled manner until you have returned to the starting position."),
+  checkShouldersSet(["R"]),
   checkLeanHeld(
     "Take a step backward and slightly lean forward by hinging at your hips. Maintain this slight torso lean throughout your set.",
     LEAN[0],
@@ -49,7 +52,7 @@ const checks: FormCheck[] = [
     cue: "Pull your upper arm down and back until it is positioned at your sides with your elbow being close to fully bent.",
     evaluate: ({ angles, top }) => {
       const elbow = deg(angles[top]["elbow_R.flex"]);
-      return { pass: elbow >= 110, measured: `elbow bends ${elbow.toFixed(0)}° at the start` };
+      return { pass: elbow >= 130, measured: `elbow bends ${elbow.toFixed(0)}° at the start` };
     },
   },
   {
@@ -152,8 +155,7 @@ export const spec = composeExercise({
         angleWithin(body, "forearm_R.pron", -85, -60, 80),
         angleWithin(body, "wrist_R.flex", -WRIST_STRAIGHT + 5, WRIST_STRAIGHT - 5, 80),
         angleWithin(body, "wrist_R.dev", -WRIST_STRAIGHT + 5, WRIST_STRAIGHT - 5, 80),
-        angleWithin(body, "clavicle_R.elev", -5, 15, 60),
-        angleWithin(body, "clavicle_R.prot", -10, 12, 60),
+        ...holdShouldersSet(body, ["R"]),
         // Elbow beside the ribs, not flared or pressed into them.
         within(({ frame }) => frame.pos[body.index.shoulder_R].x - frame.pos[body.index.elbow_R].x, -0.01, 0.05, 200),
         // The free arm hangs relaxed at the side.
@@ -191,7 +193,7 @@ export const spec = composeExercise({
       ],
       keyGoals: {
         start: [
-          angleWithin(body, "elbow_R.flex", 128, 145, 60),
+          angleWithin(body, "elbow_R.flex", 135, 145, 60),
           within(({ frame }) => anchorPoint(body, frame, "grip_R").z - anchorPoint(body, frame, "sternum").z, 0.1, 0.25, 300),
           within(({ frame }) => anchorPoint(body, frame, "grip_R").y - anchorPoint(body, frame, "sternum").y, -0.12, 0.05, 300),
         ],
@@ -199,6 +201,8 @@ export const spec = composeExercise({
       },
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -elbowBend(body, frame, "R"),
+      tempo: LIFT_FIRST,
+      phaseLabels: ["Push", "Lockout", "Return", "Stretch"],
       ground: "heel_L",
       props: [handle],
       propState: (frame) => [carryProp(body, frame, handle, [grasp], { toward: pulley })],
@@ -218,7 +222,7 @@ export const spec = composeExercise({
       support: { kind: "standing" },
       required: soleContacts(),
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -60, elevationDeg: 12, zoom: 1.2 },
     };
   },
 });

@@ -20,6 +20,7 @@ import {
   upperArmOut,
   worstOver,
 } from "./_dumbbells";
+import { checkControlledLowering, checkShouldersSet, holdShouldersSet, LIFT_FIRST } from "./_arms";
 
 export interface StandingCurl {
   id: string;
@@ -58,6 +59,7 @@ const ARM_OUT = 20;
 /** A standing two-dumbbell curl with the upper arms pinned at the sides; the grip is what tells the variants apart. */
 export function standingCurl(c: StandingCurl): ExerciseSpec {
   const checks: FormCheck[] = [
+    checkControlledLowering("After your elbows have fully flexed, reverse the motion by lowering the dumbbells in a controlled manner until your elbows have returned to an extended position."),
     {
       id: "upright-stance",
       label: "Stands upright",
@@ -124,7 +126,7 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
       cue: c.cues.extended,
       evaluate: ({ angles, top }) => {
         const flex = Math.max(deg(angles[top]["elbow_L.flex"]), deg(angles[top]["elbow_R.flex"]));
-        return { pass: flex <= 12, measured: `elbows ${flex.toFixed(0)}° bent at the bottom` };
+        return { pass: flex <= 8, measured: `elbows ${flex.toFixed(0)}° bent at the bottom` };
       },
     },
     {
@@ -139,6 +141,7 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
           "° out from the sides",
         ),
     },
+    checkShouldersSet(SIDES),
   ];
 
   return composeExercise({
@@ -169,7 +172,7 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
           end: { ...hang, "shoulder.elev": 10, "shoulder.plane": 70, "elbow.flex": c.fullFlexDeg + 4 },
         },
         goals: [
-          ...plantBothFeet(body, c.stanceX, -0.04, 0.12, 0, 140),
+          ...plantBothFeet(body, c.stanceX, -0.04, 0.12, 0, 400),
           mirrored(body, 80),
           ...SIDES.flatMap((side) => [
             angleWithin(body, `forearm_${side}.pron`, c.pronation[0] + 2, c.pronation[1] - 2, 80),
@@ -183,6 +186,7 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
             lockAngle(body, `wrist_${side}.flex`, 0, 10),
             angleWithin(body, `wrist_${side}.dev`, -12, 5, 60),
           ]),
+          ...holdShouldersSet(body, SIDES),
           bothWithin((frame, side) => handleOffAcross(body, frame, side), c.handle[0] + 3, c.handle[1] - 3, 3),
           dumbbellsClearOfBody(body, 150),
           bothWithin((frame, side) => upperArmForward(body, frame, side), 4, 7, 3),
@@ -198,7 +202,8 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
         // "Upper arms fixed": the arm keeps its turn about its own length, which otherwise drifts with the load.
         steady: SIDES.map((side) => (frame: Frame) => elbowHingeYaw(body, frame, side)),
         keyGoals: {
-          start: SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 3, 9, 60)),
+          // All the way down: the stretched end of a curl is where it grows the arm most (Pedrosa 2023).
+          start: SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 3, 7, 60)),
           end: SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, c.fullFlexDeg + 2, 148, 60)),
         },
         stiffness: { default: 0.3, root: 0.3 },
@@ -209,11 +214,11 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
         grasps,
         loads: SIDES.map((side) => ({ anchor: `grip_${side}`, share: 1, grip: "hang" as const })),
         support: { kind: "standing" },
-        tempo: { lower: 1.4, bottom: 0.3, raise: 1.8, top: 0.35 },
+        tempo: LIFT_FIRST,
         phaseLabels: ["Curl", "Top", "Lower", "Bottom"],
         required: solesOnFloor(),
         checks,
-        cameraHint: { view: "Side" },
+        cameraHint: { view: "Angle", azimuthDeg: -40, elevationDeg: 10, zoom: 1.15 },
       };
     },
   });

@@ -5,6 +5,7 @@ import { cableEyeAt, cableRope, cableTether, singleCableTowerMachine } from "../
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { checkControlledLowering, checkShouldersSet, checkWristsNeutral, holdShouldersSet, LIFT_FIRST, SHOULDERS_SET, type ShouldersSet } from "./_arms";
 import { armFromTorso, checkLeanHeld, elbowBend, kneeBend, shinLean, handSpan, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
 
 const LOAD_KG = 25;
@@ -22,7 +23,17 @@ function sideArms(body: Body, frame: Frame) {
   return SIDES.map((side) => armFromTorso(body, frame, side));
 }
 
+/**
+ * No shrug and no rolling forward over the rope at lockout, but the shoulder blades may draw back further than on a bar:
+ * held as tight as a bar's through the push, the solve crosses the forearms as the fists part, so the rep still draws
+ * them back about 25° early in the push (see `docs/form/arms.md`).
+ */
+const ROPE_SHOULDERS: ShouldersSet = { elev: SHOULDERS_SET.elev, prot: [-27, 16] };
+
 const checks: FormCheck[] = [
+  checkControlledLowering("Reverse the motion by bending your elbows to raise the rope in a controlled manner as your hands move closer to each other until you have returned to the starting position."),
+  checkShouldersSet(SIDES, ROPE_SHOULDERS),
+  checkWristsNeutral("Push the rope down with the wrists in line with the forearms, not bent back over the rope or curled under it.", SIDES),
   checkLeanHeld(
     "Take a step backward and slightly lean forward by hinging at your hips. Maintain this slight torso lean throughout the set.",
     LEAN[0],
@@ -54,7 +65,7 @@ const checks: FormCheck[] = [
       const hands = SIDES.map((side) => anchorPoint(body, frames[top], `grip_${side}`));
       const inFront = Math.min(...hands.map((hand) => hand.z - chest.z));
       return {
-        pass: elbow >= 110 && span <= 0.24 && inFront >= 0.05,
+        pass: elbow >= 130 && span <= 0.24 && inFront >= 0.05,
         measured: `elbows bend ${elbow.toFixed(0)}°, hands ${(span * 100).toFixed(0)} cm apart and ${(inFront * 100).toFixed(0)} cm in front of the chest`,
       };
     },
@@ -155,7 +166,7 @@ export const spec = composeExercise({
           angleWithin(body, `forearm_${side}.pron`, -10, 25, 40),
           angleWithin(body, `knee_${side}.flex`, 2, 12, 60),
           // The rope runs through the fist, so it pulls along the hand as much as off the palm: the wrist neither cocks back nor curls.
-          angleWithin(body, `wrist_${side}.flex`, -30, 30, 80),
+          angleWithin(body, `wrist_${side}.flex`, -15, 15, 80),
           // Elbows beside the ribs, not pressed into them.
           within(({ frame }) => {
             const s = side === "L" ? 1 : -1;
@@ -169,6 +180,7 @@ export const spec = composeExercise({
           within(({ frame }) => rope.states(frame, pulley)[0].pos[2] - anchorPoint(body, frame, anchor).z, 0.05, 1, 300),
         ),
         within(({ frame }) => handSpan(body, frame), 0.15, 1, 300),
+        ...holdShouldersSet(body, SIDES, ROPE_SHOULDERS, 15),
         lockAngle(body, "lumbar.flex", 0, 60),
         lockAngle(body, "thoracic.flex", 0, 60),
         lockAngle(body, "neck.flex", -4, 8),
@@ -190,6 +202,7 @@ export const spec = composeExercise({
           ),
         ],
         end: [
+          ...holdShouldersSet(body, SIDES, ROPE_SHOULDERS),
           ...SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 0, 6, 60)),
           ...SIDES.map((side) =>
             within(({ frame }) => {
@@ -201,6 +214,8 @@ export const spec = composeExercise({
       },
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -elbowBend(body, frame, "L"),
+      tempo: LIFT_FIRST,
+      phaseLabels: ["Push", "Lockout", "Return", "Stretch"],
       ground: "heel_L",
       props: rope.props,
       propState: (frame) => rope.states(frame, pulley),
@@ -222,7 +237,7 @@ export const spec = composeExercise({
       support: { kind: "standing" },
       required: soleContacts(),
       checks,
-      cameraHint: { view: "Side" },
+      cameraHint: { view: "Angle", azimuthDeg: -60, elevationDeg: 12, zoom: 1.2 },
     };
   },
 });
