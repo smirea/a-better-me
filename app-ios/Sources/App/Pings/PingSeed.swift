@@ -2,8 +2,9 @@
 import Foundation
 import GRDB
 
-/// Seven pings and 45 days of their logs: booleans logged from never to eight times a day, a labelled and an unlabelled
-/// range, one with ten steps, one whose labels are too long to sit side by side, and one made before pings had colors.
+/// Eight pings and 45 days of their logs: booleans logged from never to eight times a day, a labelled and an unlabelled
+/// range, one with ten steps, one whose labels are too long to sit side by side, one whose name and step labels compete
+/// for a timeline row, and one made before pings had colors.
 enum PingSeed {
     static func insert(in db: Database, now: Date = .now, calendar: Calendar = .current) throws {
         let pings: [(name: String, icon: String, color: PingColor?, kind: PingKind, perDay: ClosedRange<Int>)] = [
@@ -14,6 +15,7 @@ enum PingSeed {
             ("Coffee", "cup.and.saucer", nil, .boolean, 0...2),
             ("Pain", "bandage", .red, .range(Array(repeating: "", count: 10)), 0...1),
             ("Sleep Quality", "moon.zzz", .violet, .range(["Barely slept at all", "Restless, woke up often", "Fine", "Slept well", "Fully rested"]), 0...1),
+            ("Leg Cramps", "figure.walk", .red, .range(["Mild twinge", "Painful fucking cramps", "Woke me up screaming"]), 1...1),
         ]
         let today = calendar.startOfDay(for: now)
         var random = SeededGenerator(seed: 41)
