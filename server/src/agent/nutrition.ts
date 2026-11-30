@@ -161,6 +161,14 @@ function portion(db: Db, input: Portion) {
   return { food: food!, serving: input.serving ?? { measure: first!, quantity: first!.quantity } };
 }
 
+/** A recipe ingredient input as stored, its section ids kept. */
+function storedIngredient(
+  db: Db,
+  { id, section, group, ...input }: Portion & { id: string; section?: string; group?: string },
+) {
+  return { id, ...portion(db, input), ...(section && { section }), ...(group && { group }) };
+}
+
 const FOOD_IDS: Record<RowOf<"foods">["source"], [RegExp, string]> = {
   custom: [/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "a UUID"],
   usda: [/^usda-\d+$/, "`usda-<fdcId>`"],
@@ -332,7 +340,7 @@ export const nutritionRoutes: Route[] = [
       const row: RowOf<"recipes"> = {
         ...body,
         id: fresh(db, "recipes", body.id),
-        ingredients: body.ingredients.map(({ id, ...input }) => ({ id, ...portion(db, input) })),
+        ingredients: body.ingredients.map((input) => storedIngredient(db, input)),
         createdAt: now,
         updatedAt: now,
       };
@@ -351,10 +359,7 @@ export const nutritionRoutes: Route[] = [
     response: M.Recipe,
     run({ db, params, body, now }) {
       const id = db.find("recipes", params.id!, "recipe").id;
-      const ingredients = body.ingredients?.map(({ id: key, ...input }) => ({
-        id: key,
-        ...portion(db, input),
-      }));
+      const ingredients = body.ingredients?.map((input) => storedIngredient(db, input));
       db.commit(
         db.patch("recipes", id, { ...body, ...(ingredients && { ingredients }), updatedAt: now }),
       );

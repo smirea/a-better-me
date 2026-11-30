@@ -5,6 +5,9 @@ struct RecipeIngredient: Hashable, Codable, Identifiable, Sendable {
     var id = UUID()
     var food: FoodSnapshot
     var serving: Serving
+    /// Its section in `Recipe.sections.sections`, and its automatic group in `.groups`.
+    var section: UUID?
+    var group: UUID?
 
     init(_ portion: FoodPortion) {
         food = portion.food
@@ -21,6 +24,7 @@ struct Recipe: Stamped {
     var name: String
     var icon: String?
     var ingredients: [RecipeIngredient] = []
+    var sections = IngredientSections()
     /// How many servings the whole recipe makes.
     var servings: Double = 1
     /// What everything the recipe makes weighs once cooked.
@@ -62,6 +66,8 @@ struct Recipe: Stamped {
         name = row["name"]
         icon = row["icon"]
         ingredients = try row.json("ingredients")
+        // Lenient: a layout it cannot read never hides the recipe, which reads as one section instead.
+        sections = (row["ingredient_sections"] as String?).flatMap { try? RowJSON.decoder.decode(IngredientSections.self, from: Data($0.utf8)) } ?? IngredientSections()
         servings = row["servings"] ?? 1
         cookedGrams = row["cooked_grams"]
         steps = try row.json("steps")
@@ -79,6 +85,7 @@ struct Recipe: Stamped {
         container["name"] = name
         container["icon"] = icon
         container["ingredients"] = try RowJSON.text(ingredients)
+        container["ingredient_sections"] = sections == IngredientSections() ? nil : try RowJSON.text(sections)
         container["servings"] = servings
         container["cooked_grams"] = cookedGrams
         container["steps"] = try RowJSON.text(steps)

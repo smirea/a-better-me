@@ -59,6 +59,11 @@ struct RecipeDraft: Codable, Equatable, Sendable {
             value.serving.measure = measure
         }
 
+        /// Puts it in one of the owner's sections, or in one of the automatic groups.
+        mutating func place(in section: UUID, grouped: Bool) {
+            if grouped { value.group = section } else { value.section = section }
+        }
+
         /// Swaps in another food at the same place, keeping the amount: the same quantity when the new food has a
         /// measure of the same name ("5 tbsp" stays 5 tbsp), else the same weight in grams, else the picked serving.
         mutating func replace(with portion: FoodPortion) {
@@ -94,6 +99,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         var name: String
         var icon: String?
         var ingredients: [RecipeIngredient]
+        var sections: IngredientSections
         var servings: Double
         var cookedGrams: Double?
         var steps: [String]
@@ -113,6 +119,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     /// The cooked weight of the whole recipe in grams; blank falls back to the ingredients' weight.
     var totalWeight = ""
     var ingredients: [Ingredient] = []
+    var sections = IngredientSections()
     var prepMinutes = ""
     var cookMinutes = ""
     var link = ""
@@ -127,6 +134,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         name = recipe.name
         servings = NumberText.text(recipe.servings)
         ingredients = recipe.ingredients.map(Ingredient.init)
+        sections = recipe.sections
         if let cookedGrams = recipe.cookedGrams, abs(cookedGrams - RecipeMath.ingredientGrams(recipe.ingredients)) > 0.001 {
             totalWeight = NumberText.text(cookedGrams)
         }
@@ -140,7 +148,11 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     func duplicate() -> RecipeDraft {
         var copy = self
         copy.name = "\(name) (Copy)"
-        copy.ingredients = ingredients.map { Ingredient(RecipeIngredient(FoodPortion($0.value.food, serving: $0.value.serving))) }
+        copy.ingredients = ingredients.map {
+            var fresh = $0.value
+            fresh.id = UUID()
+            return Ingredient(fresh)
+        }
         copy.steps = steps.map { Step(text: $0.text) }
         return copy
     }
@@ -167,6 +179,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         var recipe = Recipe(name: name, servings: servingCount ?? 1)
         recipe.icon = icon
         recipe.ingredients = ingredients.map(\.value)
+        recipe.sections = sections
         recipe.cookedGrams = cookedGrams
         return recipe
     }
@@ -198,7 +211,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         let steps = self.steps.map { String($0.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.stepLimit)) }.filter { !$0.isEmpty }
         return (
             Valid(
-                name: name, icon: icon, ingredients: ingredients.map(\.value), servings: servings, cookedGrams: cookedGrams, steps: steps,
+                name: name, icon: icon, ingredients: ingredients.map(\.value), sections: sections, servings: servings, cookedGrams: cookedGrams, steps: steps,
                 prepMinutes: prep, cookMinutes: cook, link: link,
                 notes: String(notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.notesLimit))
             ),
@@ -230,6 +243,7 @@ extension RecipeDraft.Valid {
         recipe.name = name
         recipe.icon = icon
         recipe.ingredients = ingredients
+        recipe.sections = sections
         recipe.servings = servings
         recipe.cookedGrams = cookedGrams
         recipe.steps = steps
@@ -262,12 +276,20 @@ extension RecipeDraft.Ingredient {
 
 extension RecipeDraft {
     /// The logger's list applied back, in its order. An ingredient whose food and serving the logger left alone keeps
-    /// its quantity as typed.
-    mutating func setIngredients(_ list: IngredientList) {
+    /// its quantity as typed, and keeps its section; a new one goes into `section`, the section whose Add opened the logger.
+    mutating func setIngredients(_ list: IngredientList, into section: UUID? = nil) {
         let current = Dictionary(ingredients.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let grouped = showsGroups
         ingredients = list.items.map { item in
             if let kept = current[item.id], kept.listItem == item { return kept }
-            return Ingredient(item)
+            var ingredient = Ingredient(item)
+            if let old = current[item.id] {
+                old.value.section.map { ingredient.place(in: $0, grouped: false) }
+                old.value.group.map { ingredient.place(in: $0, grouped: true) }
+            } else if let section {
+                ingredient.place(in: section, grouped: grouped)
+            }
+            return ingredient
         }
     }
 }

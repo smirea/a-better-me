@@ -213,8 +213,16 @@ export const recipes = sqliteTable("recipes", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   icon: text("icon"),
-  /** `[RecipeIngredient]`, in order: `{ id, food: FoodSnapshot, serving: Serving }`. */
+  /**
+   * `[RecipeIngredient]`, in order: `{ id, food: FoodSnapshot, serving: Serving, section?, group? }`. `section` and
+   * `group` are ids in `ingredient_sections`; a missing or unknown one is the first section.
+   */
   ingredients: json("ingredients").notNull().default([]),
+  /**
+   * `IngredientSections`: `{ sections, groups, grouped }`, the owner's named sections and the automatic groups, each
+   * `[{ id, name, bySize? }]` in order, and which of the two the recipe shows. Null is one section, "Ingredients".
+   */
+  ingredientSections: json("ingredient_sections"),
   /** How many servings the whole recipe makes. */
   servings: real("servings").notNull().default(1),
   /** The weight of everything the recipe makes, once cooked, which unlocks logging it by weight. */
@@ -636,7 +644,19 @@ export const foodSnapshot = z.object({
   nutrition: foodNutrition,
 });
 const minute = z.int().min(0).max(1439);
-const recipeIngredient = z.object({ id: z.string(), food: foodSnapshot, serving });
+const recipeIngredient = z.object({
+  id: z.string(),
+  food: foodSnapshot,
+  serving,
+  section: z.string().optional(),
+  group: z.string().optional(),
+});
+const ingredientSection = z.object({ id: z.string(), name: z.string().min(1), bySize: z.boolean().optional() });
+export const ingredientSections = z.object({
+  sections: z.array(ingredientSection).min(1),
+  groups: z.array(ingredientSection),
+  grouped: z.boolean(),
+});
 /** No `original` is an added food, no `serving` a removed one. */
 export const ingredientAlteration = z
   .object({
@@ -727,6 +747,7 @@ export const schema = defineSchema({
     recipes: {
       name: z.string().min(1),
       ingredients: z.array(recipeIngredient),
+      ingredientSections: ingredientSections,
       servings: positive,
       cookedGrams: positive,
       steps: z.array(z.string()),
