@@ -22,8 +22,11 @@ enum IngredientGrouper {
 
     /// The model is trusted for the groups a dish has, their order, and the ingredients the keywords don't know. On
     /// 2026-11-30 it put salt in Wet, a chicken breast in Wet, rice in Protein, and dropped Spices from a banana bread,
-    /// so a keyword match always wins.
-    static func group(dish: String, _ ingredients: [RecipeIngredient], existing: [String], model: (any IngredientGroupModel)?) async -> [Group] {
+    /// so a keyword match always wins. Over both, a food the owner moved into a group goes to that group by name
+    /// (`remembered`, by `FoodSearchResult.key`), in any recipe.
+    static func group(
+        dish: String, _ ingredients: [RecipeIngredient], existing: [String], remembered: [String: String] = [:], model: (any IngredientGroupModel)?
+    ) async -> [Group] {
         guard !ingredients.isEmpty else { return [] }
         var chosen: [String] = []
         var picks: [UUID: String] = [:]
@@ -41,7 +44,7 @@ enum IngredientGrouper {
         var groups = chosen.map { Group(name: $0, ids: []) }
         for ingredient in ingredients {
             let kind = fallback(ingredient.food.displayName)
-            let name = kind == other ? picks[ingredient.id] ?? kind : kind
+            let name = remembered[FoodSearchResult.key(ingredient.food)] ?? (kind == other ? picks[ingredient.id] ?? kind : kind)
             if let index = groups.firstIndex(where: { $0.name == name }) { groups[index].ids.append(ingredient.id) } else { groups.append(Group(name: name, ids: [ingredient.id])) }
         }
         let rank = { (group: Group) -> Int in

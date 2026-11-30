@@ -142,6 +142,9 @@ struct NutritionSettings: Codable, Hashable, Sendable {
     /// Foods swiped out of the logger's history (Latest and From History), by `FoodSearchResult.key`, with when. Logging
     /// one again after that brings it back, as in MacroFactor.
     var hiddenHistory: [String: Date] = [:]
+    /// The automatic group each food goes to in any recipe, by `FoodSearchResult.key`: the one the owner last moved it
+    /// into (owner, 2026-11-30: "Remember default sections for each item in general").
+    var ingredientGroups: [String: String] = [:]
 }
 
 extension NutritionSettings.EnergyUnit {

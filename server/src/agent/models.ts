@@ -800,7 +800,7 @@ export const IngredientSections = z
   .meta({
     id: "IngredientSections",
     description:
-      "The owner's named sections of the ingredients and the automatic groups (Wet, Dry, Spices, ...), each in order, and whether the recipe shows the groups. A group with `bySize` lists its ingredients largest first. Null is one section, \"Ingredients\".",
+      "The owner's named sections of the ingredients and the automatic groups (Wet, Dry, Spices, ...), each in order, and whether the recipe shows the groups (the app shows them while there are none yet, whatever `grouped` says). A group with `bySize` lists its ingredients largest first. Null is one section, \"Ingredients\".",
   });
 export const IngredientAlteration = z
   .object({

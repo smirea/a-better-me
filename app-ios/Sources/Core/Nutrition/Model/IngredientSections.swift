@@ -18,7 +18,8 @@ struct IngredientSections: Codable, Hashable, Sendable {
 
     var sections = [Self.first]
     var groups: [IngredientSection] = []
-    var grouped = false
+    /// Groups show by default (owner, 2026-11-30: "Groups enabled by default remember choice per recipe").
+    var grouped = true
 
     /// The sections drawn: the groups while grouped and there are any, else the owner's.
     var shown: [IngredientSection] { grouped && !groups.isEmpty ? groups : sections }
@@ -87,6 +88,8 @@ extension IngredientSections {
         let sections = try container.decodeIfPresent([IngredientSection].self, forKey: .sections) ?? []
         self.sections = sections.isEmpty ? [Self.first] : sections
         groups = try container.decodeIfPresent([IngredientSection].self, forKey: .groups) ?? []
-        grouped = try container.decodeIfPresent(Bool.self, forKey: .grouped) ?? false
+        // Turning groups off means they were on, so a recipe without groups holds no choice: the "false" every save
+        // wrote before groups defaulted on.
+        grouped = try groups.isEmpty || (container.decodeIfPresent(Bool.self, forKey: .grouped) ?? true)
     }
 }

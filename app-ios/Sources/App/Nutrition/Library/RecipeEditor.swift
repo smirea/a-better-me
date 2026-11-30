@@ -42,7 +42,10 @@ struct RecipeEditor: View {
                 IngredientSectionsEditor(
                     draft: $draft, focus: $focus, issues: issues,
                     add: { ingredientSheet = .add($0) },
-                    swap: { ingredientSheet = .swap($0, $1) }
+                    swap: { ingredientSheet = .swap($0, $1) },
+                    // Groups placing themselves as the editor opens are not the owner's edit, so a swipe down still
+                    // closes it.
+                    autoGrouped: { if $0 == opened { opened = draft } }
                 )
                 nutrition(preview)
                 if showAllNutrients {
@@ -272,9 +275,9 @@ private enum IngredientSheet: Identifiable {
 }
 
 /// An ingredient with its quantity typed in place and its measure picked from the food's measures. Switching the
-/// measure converts the quantity, so the amount stays the same. The amount ends the name's first line, the quantity
-/// in a filled pill that reads as editable (owner, 2026-11-30), and the macros run under the name. The measure's menu
-/// is a fixed column, so the pills line up row to row and a long measure ("large - 3" diameter") never squeezes the name.
+/// measure converts the quantity, so the amount stays the same. The quantity ends the name's first line in a filled
+/// pill that reads as editable, and the measure's menu sits under it, right-aligned on the macros line (owner,
+/// 2026-11-30), so the pills line up row to row and a long measure ("large - 3" diameter") never squeezes the name.
 struct IngredientRow: View {
     @Binding var ingredient: RecipeDraft.Ingredient
     let focus: FocusState<RecipeDraft.Field?>.Binding
@@ -292,12 +295,16 @@ struct IngredientRow: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     quantity(food)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(macroLine: food.amounts(ingredient.value.serving), columns: columns)
+                        .font(AppFont.rowDetail)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Spacer(minLength: 0)
                     measureMenu(food)
                 }
-                Text(macroLine: food.amounts(ingredient.value.serving), columns: columns)
-                    .font(AppFont.rowDetail)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
             }
         }
         .feedback(self)
@@ -326,10 +333,9 @@ struct IngredientRow: View {
                 Text(ingredient.value.serving.measure.name).lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small)
             }
-            .font(AppFont.rowTitle)
+            .font(AppFont.rowDetail)
             .foregroundStyle(Theme.textPrimary)
         }
-        .frame(width: 84, alignment: .leading)
         .accessibilityLabel("\(food.name) measure")
         .accessibilityValue(ingredient.value.serving.measure.name)
     }

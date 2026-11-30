@@ -78,4 +78,24 @@ struct IngredientSectionsTests {
         #expect(recipe.sections.shown == [IngredientSections.first])
         #expect(try RowJSON.decoder.decode(IngredientSections.self, from: Data(#"{"sections":[],"groups":[],"grouped":true}"#.utf8)).shown == [IngredientSections.first])
     }
+
+    @Test func groupsAreOnUnlessTheOwnerTurnedThemOffForThatRecipe() throws {
+        func decode(_ json: String) throws -> IngredientSections { try RowJSON.decoder.decode(IngredientSections.self, from: Data(json.utf8)) }
+        let first = #"{"id":"00000000-0000-0000-0000-000000000001","name":"Ingredients"}"#
+        let spices = #"{"id":"00000000-0000-0000-0000-000000000002","name":"Spices"}"#
+        #expect(Recipe(name: "Chilli").sections.grouped)
+        #expect(try decode(#"{"sections":[\#(first)],"groups":[],"grouped":false}"#).grouped)
+        #expect(try decode(#"{"sections":[\#(first)],"groups":[\#(spices)]}"#).grouped)
+        #expect(try !decode(#"{"sections":[\#(first)],"groups":[\#(spices)],"grouped":false}"#).grouped)
+    }
+
+    @Test func aFoodTheOwnerMovedIntoAGroupGoesThereInAnyRecipeAheadOfTheKeywords() async {
+        let cocoa = ingredient("Cocoa, dry powder", grams: 11).value
+        let flour = ingredient("Flour", grams: 200).value
+        let groups = await IngredientGrouper.group(
+            dish: "Brownies", [cocoa, flour], existing: [], remembered: [FoodSearchResult.key(cocoa.food): IngredientGrouper.spices], model: nil
+        )
+        #expect(groups.first { $0.name == IngredientGrouper.spices }?.ids == [cocoa.id])
+        #expect(groups.first { $0.name == "Dry" }?.ids == [flour.id])
+    }
 }
