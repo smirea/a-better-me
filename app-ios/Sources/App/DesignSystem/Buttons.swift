@@ -170,3 +170,36 @@ struct RowActionButton: View {
         .accessibilityLabel(title)
     }
 }
+
+/// Every key of the app's own keypads, the quantity keypad and the live workout's set keypad, pressed like the system
+/// keyboard's: the key lights up while the finger is down and plays a light tap on touch-down, not on release, so a fast
+/// typist feels each key land. A white key (Add, →, ✓) dims instead, since white can't light up.
+struct KeypadKeyStyle: ButtonStyle {
+    var fill: Color = Theme.surfaceRaised
+    var cornerRadius: CGFloat = Theme.smallCornerRadius
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let prominent = fill == Theme.textPrimary
+        let shape = RoundedRectangle(cornerRadius: cornerRadius)
+        return configuration.label
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(prominent ? Theme.onPrimary : Theme.textPrimary)
+            .background(fill, in: shape)
+            .overlay {
+                if configuration.isPressed {
+                    shape.fill(prominent ? Theme.background.opacity(0.25) : Color.white.opacity(0.2))
+                }
+            }
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(shape)
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, pressed in pressed }
+    }
+}
+
+extension ButtonStyle where Self == KeypadKeyStyle {
+    static func keypadKey(_ fill: Color = Theme.surfaceRaised, cornerRadius: CGFloat = Theme.smallCornerRadius) -> KeypadKeyStyle {
+        KeypadKeyStyle(fill: fill, cornerRadius: cornerRadius)
+    }
+}

@@ -91,7 +91,6 @@ struct Keypad: View {
                             Image(systemName: plates == true ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                         }
                         .disabled(plates == nil)
-                        .opacity(plates == nil ? 0.4 : 1)
                         HStack(spacing: 4) {
                             sideKey(.decrement, accessibility: "Decrease weight") { Image(systemName: "minus") }
                             sideKey(.increment, accessibility: "Increase weight") { Image(systemName: "plus") }
@@ -142,12 +141,9 @@ struct Keypad: View {
 
     private func partialHalf(_ value: Bool, _ title: String) -> some View {
         Button { onKey(.partial(value)) } label: {
-            Text(title)
-                .font(AppFont.headline(17))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(partial == value ? Theme.onPrimary : Theme.textPrimary)
-                .background(partial == value ? Theme.textPrimary : .clear, in: RoundedRectangle(cornerRadius: Theme.smallCornerRadius))
+            Text(title).font(AppFont.headline(17))
         }
+        .buttonStyle(.keypadKey(partial == value ? Theme.textPrimary : .clear))
         .accessibilityLabel(value ? "Partial reps" : "Full reps")
         .accessibilityAddTraits(partial == value ? .isSelected : [])
     }
@@ -156,10 +152,8 @@ struct Keypad: View {
         let isNext = !field.isReps
         return Button { onKey(isNext ? .next : .done) } label: {
             Image(systemName: isNext ? "arrow.right" : "checkmark")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(Theme.onPrimary)
-                .background(Theme.textPrimary, in: RoundedRectangle(cornerRadius: Theme.smallCornerRadius))
         }
+        .buttonStyle(.keypadKey(Theme.textPrimary))
         .frame(height: isNext ? Self.keyHeight : Self.keyHeight * 2 + 4)
         .accessibilityLabel(isNext ? "Next field" : "Log set")
     }
@@ -169,18 +163,16 @@ struct Keypad: View {
     }
 
     private func key(_ key: KeypadKey, accessibility: String, @ViewBuilder label: () -> some View) -> some View {
-        Button { onKey(key) } label: {
-            label().frame(maxWidth: .infinity).frame(height: Self.keyHeight).contentShape(Rectangle())
-        }
-        .accessibilityLabel(accessibility)
+        Button(action: { onKey(key) }, label: label)
+            .buttonStyle(.keypadKey(.clear))
+            .frame(height: Self.keyHeight)
+            .accessibilityLabel(accessibility)
     }
 
     private func sideKey(_ key: KeypadKey, accessibility: String, @ViewBuilder label: () -> some View) -> some View {
-        Button { onKey(key) } label: {
-            label()
-                .frame(maxWidth: .infinity).frame(height: Self.keyHeight)
-                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.smallCornerRadius))
-        }
-        .accessibilityLabel(accessibility)
+        Button(action: { onKey(key) }, label: label)
+            .buttonStyle(.keypadKey())
+            .frame(height: Self.keyHeight)
+            .accessibilityLabel(accessibility)
     }
 }
