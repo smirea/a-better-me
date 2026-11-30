@@ -1,0 +1,10 @@
+{
+	"title": "The keypads press like the system keyboard: a light tap and a lit key on every press",
+	"description": "Covers the food quantity keypad and the live workout's set keypad.",
+	"tasks": [
+		{
+			"id": "e3e24779-9ab3-4722-a6b0-2a73b3698a9e",
+			"title": "1 Create Recipe Feedback: add haptics and lighting to keyboard button"
+		}
+	]
+}

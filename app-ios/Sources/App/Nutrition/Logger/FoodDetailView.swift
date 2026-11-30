@@ -335,27 +335,18 @@ struct QuantityKeypad: View {
     }
 
     private func keyButton(_ label: String, action: @escaping () -> Void, @ViewBuilder content: () -> some View) -> some View {
-        Button(action: action) {
-            content()
-                .frame(maxWidth: .infinity)
-                .frame(height: Self.keyHeight)
-                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.tinyCornerRadius))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        Button(action: action, label: content)
+            .buttonStyle(.keypadKey(cornerRadius: Theme.tinyCornerRadius))
+            .frame(height: Self.keyHeight)
+            .accessibilityLabel(label)
     }
 
     private var confirmButton: some View {
         Button(action: confirm) {
-            Text(confirmTitle)
-                .font(AppFont.headline(15))
-                .frame(maxWidth: .infinity)
-                .frame(height: Self.keyHeight)
-                .foregroundStyle(Theme.onPrimary)
-                .background(Theme.textPrimary, in: RoundedRectangle(cornerRadius: Theme.tinyCornerRadius))
+            Text(confirmTitle).font(AppFont.headline(15))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.keypadKey(Theme.textPrimary, cornerRadius: Theme.tinyCornerRadius))
+        .frame(height: Self.keyHeight)
         .disabled(quantity.value.map { $0 <= 0 } ?? true)
     }
 }
