@@ -1,0 +1,14 @@
+{
+	"title": "Recipe ingredients group by default, move by swiping right, and remember each food's group",
+	"description": "The unit menu sits under the quantity on the macros line, and the header no longer repeats the weight.",
+	"tasks": [
+		{
+			"id": "6470c2f8-2cf8-48a3-83e3-c915ec39d910",
+			"title": "3 Edit Recipe Feedback: adjust ingredient button alignment and group defaults"
+		},
+		{
+			"id": "ee42dfbf-9a6f-4587-9754-4a5529f6bb88",
+			"title": "1 Edit Recipe Feedback: add swipe section move and remember defaults"
+		}
+	]
+}

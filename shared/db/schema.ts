@@ -219,8 +219,9 @@ export const recipes = sqliteTable("recipes", {
    */
   ingredients: json("ingredients").notNull().default([]),
   /**
-   * `IngredientSections`: `{ sections, groups, grouped }`, the owner's named sections and the automatic groups, each
-   * `[{ id, name, bySize? }]` in order, and which of the two the recipe shows. Null is one section, "Ingredients".
+   * `IngredientSections`: `{ sections, groups, grouped, chosen? }`, the owner's named sections and the automatic
+   * groups, each `[{ id, name, bySize? }]` in order, which of the two the recipe shows, and `chosen` once the owner
+   * picked it with the toggle. Null is one section, "Ingredients".
    */
   ingredientSections: json("ingredient_sections"),
   /** How many servings the whole recipe makes. */
@@ -656,6 +657,7 @@ export const ingredientSections = z.object({
   sections: z.array(ingredientSection).min(1),
   groups: z.array(ingredientSection),
   grouped: z.boolean(),
+  chosen: z.boolean().optional(),
 });
 /** No `original` is an added food, no `serving` a removed one. */
 export const ingredientAlteration = z

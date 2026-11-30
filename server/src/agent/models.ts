@@ -796,11 +796,12 @@ export const IngredientSections = z
     sections: z.array(IngredientSection).min(1),
     groups: z.array(IngredientSection),
     grouped: z.boolean(),
+    chosen: z.boolean().optional(),
   })
   .meta({
     id: "IngredientSections",
     description:
-      "The owner's named sections of the ingredients and the automatic groups (Wet, Dry, Spices, ...), each in order, and whether the recipe shows the groups. A group with `bySize` lists its ingredients largest first. Null is one section, \"Ingredients\".",
+      "The owner's named sections of the ingredients and the automatic groups (Wet, Dry, Spices, ...), each in order, and whether the recipe shows the groups. `chosen` marks a `grouped` the owner set with the toggle; without it, a recipe with no groups yet shows them. A group with `bySize` lists its ingredients largest first. Null is one section, \"Ingredients\".",
   });
 export const IngredientAlteration = z
   .object({

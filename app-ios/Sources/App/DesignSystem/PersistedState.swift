@@ -65,9 +65,11 @@ extension View {
     /// elsewhere (Stop Taking, a sync) or a new form's defaults moved on (a new day's start), the draft is dropped rather
     /// than reverting the change on the next save. A draft edited back to how the form opened is dropped too, since a
     /// swipe can then close the sheet without clearing it. Rows built from a record need stable ids
-    /// (`UUID(draftRow:)`) for the two forms to compare equal.
-    func persistDraft<Value: Codable & Equatable>(_ draft: Binding<Value>, key: String?, restored: (() -> Void)? = nil) -> some View {
-        modifier(PersistDraftModifier(draft: draft, key: key, restored: restored))
+    /// (`UUID(draftRow:)`) for the two forms to compare equal. `unchanged` is a form the screen changed by itself after
+    /// it opened (the recipe editor's automatic groups): a draft equal to it is dropped too, while a draft edited past it
+    /// still restores only over the form as it opened.
+    func persistDraft<Value: Codable & Equatable>(_ draft: Binding<Value>, key: String?, unchanged: Value? = nil, restored: (() -> Void)? = nil) -> some View {
+        modifier(PersistDraftModifier(draft: draft, key: key, unchanged: unchanged, restored: restored))
     }
 }
 
@@ -79,6 +81,7 @@ private struct SavedDraft<Value: Codable>: Codable {
 private struct PersistDraftModifier<Value: Codable & Equatable>: ViewModifier {
     @Binding var draft: Value
     let key: String?
+    let unchanged: Value?
     let restored: (() -> Void)?
     @State private var opened: Value?
 
@@ -96,11 +99,15 @@ private struct PersistDraftModifier<Value: Codable & Equatable>: ViewModifier {
             }
             .onChange(of: draft) { _, newValue in
                 guard let key, let opened else { return }
-                if newValue == opened {
+                if newValue == opened || newValue == unchanged {
                     DraftStore.clear(key)
                 } else {
                     DraftStore.save(SavedDraft(opened: opened, draft: newValue), key: key)
                 }
+            }
+            // The screen's own change can land after the draft's, so the draft saved then is dropped here.
+            .onChange(of: unchanged) { _, unchanged in
+                if let key, unchanged == draft { DraftStore.clear(key) }
             }
     }
 }

@@ -1,20 +1,24 @@
 import Feedback
 import SwiftUI
 
-/// The recipe editor's ingredients: each section's header (its name, which a tap renames, its weight, and its own Add)
-/// over its rows, all in one list, so a long-press drag carries an ingredient past a header into another section. The
-/// first header holds the group toggle. Rows swipe to Delete, Swap, and Move; a section is deleted from its rename
-/// alert, or by swiping its header.
+/// The recipe editor's ingredients: each section's header (its name, which a tap renames, and its own Add) over its
+/// rows, all in one list, so a long-press drag carries an ingredient past a header into another section. The first
+/// header holds the group toggle. Rows swipe right to Move, through a menu of the other sections, and left to Delete
+/// and Swap; a section is deleted from its rename alert, or by swiping its header. A move among the groups, by swipe or
+/// drag, is remembered for the food in every recipe (`NutritionSettings.ingredientGroups`).
 struct IngredientSectionsEditor: View {
     @Binding var draft: RecipeDraft
     let focus: FocusState<RecipeDraft.Field?>.Binding
     let issues: [RecipeDraft.Field: String]
     let add: (UUID) -> Void
     let swap: (UUID, FoodSnapshot) -> Void
+    /// Hears the draft from just before groups that placed themselves (not the toggle's) landed.
+    let autoGrouped: (RecipeDraft) -> Void
     @Environment(Toasts.self) private var toasts
+    @Environment(LocalStore.self) private var store
+    @Observe(AppSettings.current) private var settings
     @State private var renaming: IngredientSection?
     @State private var newName = ""
-    @State private var moving: RecipeDraft.Ingredient?
     @State private var grouping = false
 
     private static let model = OnDeviceIngredientGroupModel()
@@ -29,7 +33,7 @@ struct IngredientSectionsEditor: View {
             ForEach(draft.rows.dropFirst()) { row in
                 listRow(row, parts: parts, byID: byID, canDelete: canDelete)
             }
-            .onMove { draft.moveRows(fromOffsets: IndexSet($0.map { $0 + 1 }), toOffset: $1 + 1) }
+            .onMove { from, to in remembering { draft.moveRows(fromOffsets: IndexSet(from.map { $0 + 1 }), toOffset: to + 1) } }
             FieldIssue(issues[.ingredients])
             Button("Add Section", systemImage: "plus") { rename(draft.addSection()) }
                 .chipButton()
@@ -43,31 +47,15 @@ struct IngredientSectionsEditor: View {
         .alert("Rename Section", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
             TextField("Name", text: $newName)
             Button("Save") {
-                if let renaming { draft.renameSection(renaming.id, to: newName) }
+                if let renaming { rename(renaming, to: newName) }
             }
             if let renaming, draft.sections.shown.count > 1 {
                 Button("Delete Section", role: .destructive) { delete(renaming) }
             }
             Button("Cancel", role: .cancel) {}
         }
-        .alert(
-            "Move \(moving?.value.food.displayName ?? "")",
-            isPresented: Binding { moving != nil } set: { if !$0 { moving = nil } },
-            presenting: moving
-        ) { ingredient in
-            let current = draft.sections.sectionID(of: ingredient.value)
-            ForEach(parts.map(\.section).filter { $0.id != current }) { section in
-                Button(section.name) { withAnimation(.snappy) { draft.move(ingredient.id, to: section.id) } }
-            }
-            Button("New Section") {
-                let section = draft.addSection()
-                draft.move(ingredient.id, to: section)
-                rename(section)
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         .task(id: draft.sections.grouped ? draft.ungrouped.map(\.id) : []) {
-            if draft.sections.grouped, !draft.ungrouped.isEmpty { await group() }
+            if draft.sections.grouped, !draft.ungrouped.isEmpty { await group(automatic: true) }
         }
     }
 
@@ -87,7 +75,6 @@ struct IngredientSectionsEditor: View {
 
     private func header(_ part: IngredientSections.Part, first: Bool, canDelete: Bool) -> some View {
         let name = part.section.name
-        let grams = RecipeMath.ingredientGrams(part.ingredients)
         return HStack(spacing: 4) {
             Button { rename(part.section.id) } label: {
                 SectionTitle(name).lineLimit(1)
@@ -103,12 +90,6 @@ struct IngredientSectionsEditor: View {
                 }
             }
             Spacer(minLength: 8)
-            if grams > 0 {
-                Text("\(NutritionFormat.amount(grams)) g")
-                    .font(AppFont.rowDetail)
-                    .foregroundStyle(Theme.textSecondary)
-                    .monospacedDigit()
-            }
             Button("Add") { add(part.section.id) }
                 .chipButton()
                 .padding(.leading, 6)
@@ -131,14 +112,62 @@ struct IngredientSectionsEditor: View {
             FieldIssue(issues[.ingredientQuantity(ingredient.id)])
         }
         .ingredientListRow()
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            moveMenu(ingredient)
+        }
         .swipeActions {
             Button("Delete", systemImage: "trash") { draft.ingredients.removeAll { $0.id == ingredient.id } }
                 .tint(Theme.destructive)
             Button("Swap", systemImage: "arrow.left.arrow.right") { swap(ingredient.id, ingredient.value.food) }
                 .tint(Theme.surfaceRaised)
-            Button("Move", systemImage: "arrow.up.and.down.text.horizontal") { moving = ingredient }
-                .tint(Theme.surfaceRaised)
         }
+    }
+
+    private func moveMenu(_ ingredient: RecipeDraft.Ingredient) -> some View {
+        let current = draft.sections.sectionID(of: ingredient.value)
+        return Menu {
+            ForEach(draft.sections.shown.filter { $0.id != current }) { section in
+                Button(section.name) { remembering { withAnimation(.snappy) { draft.move(ingredient.id, to: section.id) } } }
+            }
+            Button("New Section", systemImage: "plus") {
+                let section = draft.addSection()
+                draft.move(ingredient.id, to: section)
+                rename(section)
+            }
+        } label: {
+            Label("Move", systemImage: "arrow.up.and.down.text.horizontal")
+        }
+        .tint(Theme.surfaceRaised)
+        .accessibilityLabel("Move \(ingredient.value.food.displayName)")
+    }
+
+    /// Remembers the group of every food `change` moved among the groups, for every recipe.
+    private func remembering(_ change: () -> Void) {
+        let before = draft
+        change()
+        remember(draft.groupMoves(since: before))
+    }
+
+    /// A group still named "New Section" is not remembered until it gets a name, so backing out of one leaves nothing.
+    private func remember(_ groups: [String: String]) {
+        let groups = groups.filter { !IngredientSections.isPlaceholder($0.value) }
+        guard !groups.isEmpty else { return }
+        store.updateSettings { $0.nutrition.ingredientGroups.merge(groups) { $1 } }
+    }
+
+    /// The foods in a group, by `FoodSearchResult.key`.
+    private func foods(in group: UUID) -> [String] {
+        draft.ingredients.map(\.value).filter { $0.group == group }.map { FoodSearchResult.key($0.food) }
+    }
+
+    /// A renamed group carries the foods remembered in it to its new name; naming a New Section remembers every food
+    /// moved into it.
+    private func rename(_ section: IngredientSection, to name: String) {
+        draft.renameSection(section.id, to: name)
+        guard let renamed = draft.sections.groups.first(where: { $0.id == section.id }), renamed.name != section.name else { return }
+        let remembered = settings.nutrition.ingredientGroups
+        let keys = foods(in: section.id).filter { IngredientSections.isPlaceholder(section.name) || remembered[$0] == section.name }
+        remember(Dictionary(keys.map { ($0, renamed.name) }, uniquingKeysWith: { first, _ in first }))
     }
 
     private func rename(_ id: UUID) {
@@ -148,16 +177,22 @@ struct IngredientSectionsEditor: View {
     }
 
     /// Its ingredients join the section above, so nothing is lost; Undo still brings the section back as it was.
+    /// A deleted group's foods forget it, so no later recipe brings it back.
     private func delete(_ section: IngredientSection) {
         let before = draft
+        if draft.sections.groups.contains(where: { $0.id == section.id }) {
+            let keys = foods(in: section.id).filter { settings.nutrition.ingredientGroups[$0] == section.name }
+            if !keys.isEmpty { store.updateSettings { settings in keys.forEach { settings.nutrition.ingredientGroups[$0] = nil } } }
+        }
         withAnimation(.snappy) { draft.deleteSection(section.id) }
         _ = toasts.show("Deleted \(section.name)") { [$draft] in $draft.wrappedValue = before }
     }
 
     private func toggleGroups() {
+        draft.sections.chosen = true
         if draft.sections.grouped {
             withAnimation(.snappy) { draft.sections.grouped = false }
-        } else if draft.ungrouped.isEmpty, !draft.sections.groups.isEmpty {
+        } else if draft.ungrouped.isEmpty {
             withAnimation(.snappy) { draft.sections.grouped = true }
         } else {
             Task { await group() }
@@ -166,16 +201,19 @@ struct IngredientSectionsEditor: View {
 
     /// Places the ingredients without a group, then shows the groups. A manual move since is kept: the answer only
     /// places what is still ungrouped when it lands.
-    private func group() async {
+    private func group(automatic: Bool = false) async {
         guard !grouping else { return }
         grouping = true
         defer { grouping = false }
         let groups = await IngredientGrouper.group(
-            dish: draft.name, draft.ungrouped, existing: draft.sections.groups.map(\.name), model: Self.model
+            dish: draft.name, draft.ungrouped, existing: draft.sections.groups.map(\.name),
+            remembered: settings.nutrition.ingredientGroups, model: Self.model
         )
         let still = Set(draft.ungrouped.map(\.id))
+        let before = draft
         withAnimation(.snappy) {
             draft.applyGroups(groups.map { IngredientGrouper.Group(name: $0.name, ids: $0.ids.filter(still.contains)) }.filter { !$0.ids.isEmpty })
         }
+        if automatic { autoGrouped(before) }
     }
 }

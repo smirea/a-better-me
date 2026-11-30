@@ -102,6 +102,20 @@ extension RecipeDraft {
 
     var showsGroups: Bool { sections.grouped && !sections.groups.isEmpty }
 
+    /// The group each ingredient moved into since `before`, by `FoodSearchResult.key`: what the grouper remembers for
+    /// every recipe. Only moves among the groups count, since the owner's sections belong to their recipe.
+    func groupMoves(since before: RecipeDraft) -> [String: String] {
+        guard showsGroups, before.showsGroups else { return [:] }
+        let was = Dictionary(before.ingredients.map { ($0.id, before.sections.sectionID(of: $0.value)) }, uniquingKeysWith: { first, _ in first })
+        let names = Dictionary(sections.groups.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        var moves: [String: String] = [:]
+        for ingredient in ingredients.map(\.value) {
+            let now = sections.sectionID(of: ingredient)
+            if let old = was[ingredient.id], old != now, let name = names[now] { moves[FoodSearchResult.key(ingredient.food)] = name }
+        }
+        return moves
+    }
+
     private mutating func assign(_ placed: [UUID: UUID]) {
         let grouped = showsGroups
         for index in ingredients.indices {
