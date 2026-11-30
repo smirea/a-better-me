@@ -243,7 +243,10 @@ final class FoodSearch {
     /// server is unreachable.
     func lookup(barcode: String) async throws -> Food? {
         let (known, current) = try await store.read { db in
+            // A cached Open Food Facts row without energy is one the server sent before scans could carry no energy;
+            // asking again lets a spice jar become its spice and anything else read as unknown.
             let known = try Food.filter(Column("barcode") == barcode && Column("archived") == false).fetchAll(db)
+                .filter { $0.source == .custom || $0.nutrition.nutrients[.energy] != nil }
                 .min { ($0.source == .custom ? 0 : 1, $0.createdAt) < ($1.source == .custom ? 0 : 1, $1.createdAt) }
             return (known, try CurrentFoods.read(db))
         }

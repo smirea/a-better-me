@@ -65,6 +65,9 @@ enum GenericSpices {
     private static let freshServing = 3.0
     private static let jarServing = 10.0
     private static let dryEnergy = 220.0
+    /// Salt has no energy, so a "Sea Salt" with any is a snack flavored with it (chips, chocolate), serving or not.
+    private static let energyFree: Set<Int> = [173468]
+    private static let energyFreeMax = 20.0
 
     private static let names = index(\.names)
     private static let freshNames = index(\.fresh)
@@ -91,11 +94,17 @@ enum GenericSpices {
         let serving = servingGrams(food.nutrition)
         guard serving.map({ $0 <= jarServing }) ?? true else { return nil }
         let key = key(words)
-        if let id = names[key] { return id }
-        guard let id = freshNames[key] else { return nil }
-        let dry = words.contains(where: dryWords.contains) || serving.map { $0 <= freshServing } == true
-            || food.nutrition.nutrients[.energy].map { $0 >= dryEnergy } == true
-        return dry ? id : nil
+        let energy = food.nutrition.nutrients[.energy]
+        let id: Int
+        if let named = names[key] {
+            id = named
+        } else if let fresh = freshNames[key],
+                  words.contains(where: dryWords.contains) || serving.map({ $0 <= freshServing }) == true || energy.map({ $0 >= dryEnergy }) == true {
+            id = fresh
+        } else {
+            return nil
+        }
+        return energyFree.contains(id) && energy.map({ $0 > energyFreeMax }) == true ? nil : id
     }
 
     private static func servingGrams(_ nutrition: FoodNutrition) -> Double? {

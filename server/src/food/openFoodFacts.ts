@@ -177,22 +177,23 @@ const SPOONS: Record<string, "tsp" | "tbsp"> = {
 
 /**
  * One spoon of the label's serving when the label states it in spoons ("1/4 tsp (0.7 g)", "0.5 g (0.25 tsp)",
- * "1 1/2 Tbsp (21 g)"), in base servings. The app adds the other spoon from it, so a spice logs by the teaspoon.
+ * ".25 tsp", "1 1/2 Tbsp (21 g)", "1-1/2 tsp"), in base servings. The app adds the other spoon from it, so a spice logs by the teaspoon.
  */
 function spoon(servingSize: string | undefined, serving: number) {
   const match = servingSize?.match(
-    /(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?)\s*(teaspoons?|tablespoons?|tsp|tbsp|tbs)\b/i,
+    /(?<![\d.,/-])(\d+(?:\s+|\s*-\s*)\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d*[.,]?\d+)\s*(teaspoons?|tablespoons?|tsp|tbsp|tbs)\b/i,
   );
   if (!match || !(serving > 0)) return undefined;
   const amount = match[1]!
     .replace(",", ".")
-    .split(/\s+(?=\d+\s*\/)/)
+    .split(/(?:\s+|\s*-\s*)(?=\d+\s*\/)/)
     .reduce((sum, part) => {
       const [top, bottom] = part.split("/").map(Number);
       return sum + (bottom === undefined ? top! : top! / bottom);
     }, 0);
-  if (!(amount > 0)) return undefined;
-  return { name: SPOONS[match[2]!.toLowerCase()]!, quantity: 1, servings: tidy(serving / amount / 100) };
+  const servings = tidy(serving / amount / 100);
+  if (!Number.isFinite(amount) || !(amount > 0) || !(servings > 0)) return undefined;
+  return { name: SPOONS[match[2]!.toLowerCase()]!, quantity: 1, servings };
 }
 
 /**
@@ -262,21 +263,8 @@ export async function lookupBarcode(barcode: string): Promise<BrandedFood | null
   return normalize({ ...body.product, code: body.product.code ?? barcode });
 }
 
-/**
- * US labels print a serving under 5 kcal as 0, and Open Food Facts scales that 0 up to 100 g, so a spice's 0.7 g
- * serving reads as a food with no energy (chili powder has 282 kcal per 100 g). Below this serving a zero says nothing;
- * a diet soda's 355 mL zero still does.
- */
-const ROUNDED_ZERO_SERVING = 30;
-/** Search drops products as rounded zeros and duplicates, so it asks for more to still fill `limit`. */
+/** Search drops products without energy and duplicates, so it asks for more to still fill `limit`. */
 const SEARCH_OVERFETCH = 3;
-
-/** Whether search can offer the product: it has energy, and not a label's rounded zero. */
-function loggable(product: Product, food: BrandedFood): boolean {
-  const serving = Number(product.serving_quantity);
-  const energy = food.nutrition.nutrients.k;
-  return energy !== undefined && !(energy === 0 && serving > 0 && serving < ROUNDED_ZERO_SERVING);
-}
 
 /**
  * Branded foods for a typed name, in Open Food Facts' order, each name and brand once: stores list one spice under a
@@ -294,7 +282,7 @@ export async function searchProducts(query: string, limit: number): Promise<Bran
   const foods: BrandedFood[] = [];
   for (const product of hits) {
     const food = normalize(product);
-    if (!food || !loggable(product, food)) continue;
+    if (food?.nutrition.nutrients.k === undefined) continue;
     const key = [food.name, food.brand ?? ""].map((text) => text.toLowerCase().replace(/\s+/g, " ")).join("|");
     if (seen.has(key)) continue;
     seen.add(key);

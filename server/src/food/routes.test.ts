@@ -177,7 +177,7 @@ describe("food database", () => {
     });
   });
 
-  test("search drops a small serving's label rounded to 0 kcal and lists each name and brand once, up to the limit", async () => {
+  test("search lists each name and brand once, in Open Food Facts order, up to the limit", async () => {
     const spice = (code: string, name: string, kcal: number, serving?: number, brands?: string) => ({
       code,
       product_name: name,
@@ -198,7 +198,7 @@ describe("food database", () => {
       }),
     );
     const foods = await (await call("/food-database/search?q=chili&limit=3")).json();
-    expect(foods.map((food: { barcode: string }) => food.barcode)).toEqual(["2", "4", "5"]);
+    expect(foods.map((food: { barcode: string }) => food.barcode)).toEqual(["1", "4", "5"]);
   });
 });
 

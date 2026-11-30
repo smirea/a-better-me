@@ -214,10 +214,11 @@ struct FoodSearchTests {
         let search = try await search(StubBranded(hits: [
             jar("1", "Chili powder"), jar("2", "Organic Chili Powder", brand: "Simply Organic"), jar("3", "McCormick Chili Powder", brand: "McCormick"),
             jar("4", "Basil Leaves", serving: 0.5), jar("5", "Basil", serving: 5), jar("6", "Sea Salt", brand: "Kettle", serving: 28),
+            jar("8", "Sea Salt", serving: nil, energy: 535),
             jar("7", "Ancho Chili Powder"),
         ]))
         #expect(names(try await search.search("chili powder")) == [
-            "common Spices, chili powder", "common Spices, basil, dried", "branded Basil", "branded Sea Salt", "branded Ancho Chili Powder",
+            "common Spices, chili powder", "common Spices, basil, dried", "branded Basil", "branded Sea Salt", "branded Sea Salt", "branded Ancho Chili Powder",
         ])
     }
 
