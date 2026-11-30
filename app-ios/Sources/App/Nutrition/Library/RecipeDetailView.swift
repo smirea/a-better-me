@@ -63,7 +63,7 @@ struct RecipeDetailView: View {
                 }
                 if !recipe.notes.isEmpty { Text(recipe.notes).font(AppFont.body(15)) }
             }
-            IngredientsSection(recipe.ingredients)
+            IngredientsSection(recipe.ingredients, sections: recipe.sections)
             if !recipe.steps.isEmpty {
                 StepsSection(steps: recipe.steps)
             }
@@ -153,7 +153,7 @@ struct RecipePrepareView: View {
             ThemedSection {
                 MacroSummary(amounts: perServing, caption: "Per serving")
             }
-            IngredientsSection(scaled, checkable: true) {
+            IngredientsSection(scaled, sections: recipe.sections, checkable: true) {
                 Stepper(value: $servings, in: 0.5...100, step: 0.5) {
                     Text("\(NumberText.plain(servings)) \(servings == 1 ? "serving" : "servings")")
                         .font(AppFont.rowTitle)

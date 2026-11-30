@@ -68,9 +68,9 @@ struct FoodDetailView: View {
                 ImpactGauges(amounts: amounts, day: day, adding: ramble?.others ?? [:], excluding: editing).id(day)
             }
             if let alterations = pick.alterations {
-                IngredientsSection(alterations.map { $0.scaled(by: serving.servings) })
+                IngredientsSection(alterations.map { $0.scaled(by: serving.servings) }, of: recipe)
             } else if let recipe {
-                IngredientsSection(FoodLog.ingredients(serving, of: recipe))
+                IngredientsSection(FoodLog.ingredients(serving, of: recipe), sections: recipe.sections)
             }
             if let ingredients {
                 ThemedSection("Ingredients") {

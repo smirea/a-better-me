@@ -111,7 +111,7 @@ struct EntryEditor: View {
                     actions.listRowInsets(EdgeInsets(top: 10, leading: Theme.margin, bottom: 8, trailing: Theme.margin))
                 }
                 ImpactGauges(amounts: amounts, day: CalendarDay(time), excluding: entry.id).id(CalendarDay(time))
-                IngredientsSection(FoodLog.ingredients(serving, of: entry, recipe: recipe))
+                IngredientsSection(FoodLog.ingredients(serving, of: entry, recipe: recipe), of: recipe)
                 NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                     NutrientRow(nutrient: nutrient, value: amounts.amount(of: nutrient.id) ?? 0, range: targets.range(nutrient.id))
                 }

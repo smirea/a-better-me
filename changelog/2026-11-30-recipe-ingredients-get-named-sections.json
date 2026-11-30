@@ -1,0 +1,10 @@
+{
+	"title": "Recipe ingredients get named sections and a toggle that auto-groups them",
+	"description": "Drag or swipe to move between sections; Spices lists largest first; quantities are pills beside each name.",
+	"tasks": [
+		{
+			"id": "d62783ba-3fd0-42e5-ba58-e2aefcaf14a8",
+			"title": "6 Create Recipe Feedback: redesign ingredient list layout and sections"
+		}
+	]
+}
