@@ -492,7 +492,7 @@ private struct PingEntryRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    PingTitle(ping: entry.ping)
+                    PingTitle(ping: entry.ping).layoutPriority(1)
                     Spacer(minLength: 8)
                     if !isEditing { PingStepSquare(ping: entry.ping, value: log.value) }
                 }
@@ -578,6 +578,7 @@ private struct PingGroupRow: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .layoutPriority(1)
                 Spacer(minLength: 8)
                 if group.items.count == 1 { PingStepSquare(ping: first.ping, value: first.log.value).frame(height: 44) }
             }
