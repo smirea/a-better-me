@@ -85,6 +85,7 @@ struct PingTimelinePage: View {
                         // The drawer reports its height a frame after it opens, outside the tab's own animation.
                         .animation(.snappy, value: bottomInset)
                         .scrollIndicators(.hidden)
+                        .scrollsToTopOnTabReselect(day: day)
                         .scrollDismissesKeyboard(.interactively)
                         // A tap on the page around the rows ends editing, as one on another row does.
                         .contentShape(.rect)

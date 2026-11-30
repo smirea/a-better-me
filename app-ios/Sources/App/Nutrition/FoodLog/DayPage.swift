@@ -81,6 +81,7 @@ struct DayPage: View {
                 .padding(.bottom, Self.bottomPadding)
             }
             .scrollIndicators(.hidden)
+            .scrollsToTopOnTabReselect(day: day)
             .contentMargins(.top, state.header.height, for: .scrollContent)
             .scrollTargetBehavior(HeaderSnap(row: state.header.row))
             .onChange(of: entries) { old, new in
