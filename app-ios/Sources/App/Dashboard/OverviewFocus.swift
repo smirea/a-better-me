@@ -53,14 +53,17 @@ private struct TodayTargets: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(line.nutrient.title).font(AppFont.headline(13))
                         Spacer(minLength: 4)
-                        Text(line.text(.eaten)).font(AppFont.rowDetail).monospacedDigit()
+                        Text(line.leftOrOver ?? line.text(.eaten))
+                            .font(AppFont.rowDetail)
+                            .monospacedDigit()
+                            .foregroundStyle(line.isOver ? Theme.destructive : Theme.textPrimary)
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     TargetBar(fill: line.fill(.eaten) ?? MacroLine.Fill(eaten: 0, plate: 0), color: line.nutrient.color, height: 5)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(line.spoken)
+                .accessibilityLabel(line.spokenLeftOrOver)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
