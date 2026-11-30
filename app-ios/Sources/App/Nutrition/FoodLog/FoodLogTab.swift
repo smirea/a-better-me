@@ -30,6 +30,7 @@ struct FoodLogTab: View {
                 .navigationDestination(for: StrategyRoute.self) { $0.destination }
                 .navigationDestination(for: SupplementRoute.self) { $0.destination }
         }
+        .onTabReselect(atRoot: state.path.isEmpty, day: state.day) { state.path = NavigationPath() }
         .environment(state)
         .feedback(self)
     }

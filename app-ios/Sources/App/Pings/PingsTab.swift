@@ -59,6 +59,7 @@ struct PingsTab: View {
             .navigationDestination(for: PingRoute.self) { $0.destination }
             .sheet(isPresented: $creating) { PingEditor() }
         }
+        .onTabReselect(atRoot: path.isEmpty, day: day) { path = [] }
         .sensoryFeedback(.success, trigger: added)
         .onChange(of: newNote) { _, note in PendingNote.save(note) }
         .onChange(of: adding) { _, adding in

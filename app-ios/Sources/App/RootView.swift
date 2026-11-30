@@ -40,17 +40,31 @@ struct RootView: View {
     /// The day that was today when the app last came forward, so a return on a new day moves the shown day with it.
     @State private var today = CalendarDay.today
     @State private var addingPings = false
+    @State private var reselections: [AppTab: Int] = [:]
     @State private var inbox = QuickActionInbox.shared
 
     var body: some View {
         // While the Food Log has a selection, "+" is its red ✕: back from Copy or Move's destinations, then out of select mode.
         let stepsBack = tab == .nutrition && foodLog.selecting
-        TabView(selection: $tab) {
+        // TabView calls the setter for a tap on the tab already shown too, which is the only sign of that tap it gives.
+        let selection = Binding(get: { tab }, set: { selected in
+            if selected == tab { reselections[selected, default: 0] += 1 } else { tab = selected }
+        })
+        TabView(selection: selection) {
             // The tab bar's selection keeps the accent, so each tab's content restores the app's white tint.
-            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { DashboardTab(path: $dashboardPath).tint(Theme.textPrimary) }
-            Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) { FoodLogTab(state: foodLog).tint(Theme.textPrimary) }
-            Tab("Workout", systemImage: "dumbbell", value: .workout) { WorkoutTab(day: $foodLog.day).tint(Theme.textPrimary) }
-            Tab("Pings", systemImage: "hand.tap", value: .pings) { PingsTab(day: $foodLog.day, adding: $addingPings).tint(Theme.textPrimary) }
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) {
+                DashboardTab(path: $dashboardPath).tint(Theme.textPrimary).environment(\.tabReselections, reselections[.dashboard, default: 0])
+            }
+            Tab("Nutrition", systemImage: "fork.knife", value: .nutrition) {
+                FoodLogTab(state: foodLog).tint(Theme.textPrimary).environment(\.tabReselections, reselections[.nutrition, default: 0])
+            }
+            Tab("Workout", systemImage: "dumbbell", value: .workout) {
+                WorkoutTab(day: $foodLog.day).tint(Theme.textPrimary).environment(\.tabReselections, reselections[.workout, default: 0])
+            }
+            Tab("Pings", systemImage: "hand.tap", value: .pings) {
+                PingsTab(day: $foodLog.day, adding: $addingPings).tint(Theme.textPrimary)
+                    .environment(\.tabReselections, reselections[.pings, default: 0])
+            }
             if stepsBack {
                 Tab(value: .add, role: .prominent) { Color.clear } label: {
                     Label { Text(foodLog.action == nil ? "End Selection" : "Back to Selection") } icon: { Image(uiImage: Self.stepBackIcon) }

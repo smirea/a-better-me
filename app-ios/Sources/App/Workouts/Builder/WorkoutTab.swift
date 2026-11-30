@@ -41,6 +41,7 @@ struct WorkoutTab: View {
                     .padding(.horizontal, Theme.margin)
                     .padding(.vertical)
                 }
+                .scrollsToTopOnTabReselect()
             }
             .background(Theme.background)
             // The header row replaces the bar; the title still names the screen for VoiceOver and pushed screens' back button.
@@ -60,6 +61,7 @@ struct WorkoutTab: View {
                 }
             }
         }
+        .onTabReselect(atRoot: path.isEmpty) { path = NavigationPath() }
         .sheet(item: $summary) { WorkoutSummaryView(session: $0) }
         .fullScreenCover(isPresented: $creatingWorkout) {
             CreateWorkoutView { path.append($0.id) }

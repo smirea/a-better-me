@@ -38,6 +38,7 @@ struct DashboardTab: View {
                 }
                 .settingsDestinations()
         }
+        .onTabReselect(atRoot: path.isEmpty) { path = NavigationPath() }
         .environment(nutrition)
         .environment(\.dashboardContext, DashboardContext(
             unit: settings.weightUnit, today: Calendar.current.startOfDay(for: .now), calendar: .current, custom: catalog.custom
@@ -71,6 +72,7 @@ private struct DashboardHome: View {
             }
             .padding(.bottom, 30)
         }
+        .scrollsToTopOnTabReselect()
         .background(Theme.background)
         .screenTitle("Dashboard")
         .toolbar {
