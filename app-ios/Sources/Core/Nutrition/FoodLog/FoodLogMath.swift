@@ -123,6 +123,23 @@ struct MacroLine: Hashable, Identifiable {
         return "\(nutrient.title) \(eaten) \(unit)\(plate)"
     }
 
+    /// Past the target by at least a whole unit, which only happens while overages show.
+    var isOver: Bool { (remaining ?? 0).rounded() < 0 }
+
+    /// "130 left" or "49 over", unsigned since the word says which: the Dashboard's Today rows. The Food Log keeps
+    /// the signed "-49 left" of `text(.remaining)`, which the Show Overages setting describes as negative numbers.
+    var leftOrOver: String? {
+        remaining.map { "\(abs($0).wholeText) \(isOver ? "over" : "left")" }
+    }
+
+    /// "130 calories left", "49 grams net carbs over", or `spoken` without a target.
+    var spokenLeftOrOver: String {
+        guard let remaining else { return spoken }
+        let amount = abs(remaining).wholeText
+        let word = isOver ? "over" : "left"
+        return nutrient == .energy ? "\(amount) calories \(word)" : "\(amount) grams \(nutrient.title.lowercased()) \(word)"
+    }
+
     /// What the plate adds as a share of the target, or without one as a share of the day with the plate.
     var plateShare: Double? {
         let plate = plate ?? 0
