@@ -227,24 +227,39 @@ final class FoodSearch {
         }
         var shown = Set(results.map(\.key))
         let cached = results.count { $0.group == .branded }
-        for food in remote.prefix(max(0, Self.limit - cached)) {
-            let result = library.current.resolve(FoodSearchResult(.branded, FoodPortion(food.snapshot), food: food))
-            if shown.insert(result.key).inserted { results.append(result) }
+        let found = try index.generic(remote.prefix(max(0, Self.limit - cached)).map { food in
+            library.current.resolve(FoodSearchResult(.branded, FoodPortion(food.snapshot), food: food))
+        })
+        for result in found where shown.insert(result.key).inserted {
+            results.append(result)
         }
-        return results
+        return FoodIndex.grouped(results)
     }
 
     /// The food with this barcode: a custom or cached food first, so a known barcode works offline, then Open Food
-    /// Facts, whose answer is cached under `off-<barcode>`. Either gives way to the owner's correction of it. Nil when
-    /// neither knows it; throws when the server is unreachable.
+    /// Facts, whose answer is cached under `off-<barcode>`. Either gives way to the owner's correction of it, and a jar
+    /// of a common spice to the USDA spice (`GenericSpices`), which is cached at once instead, even when Open Food
+    /// Facts has no nutrition for the jar. Nil when neither knows it or the product has no energy; throws when the
+    /// server is unreachable.
     func lookup(barcode: String) async throws -> Food? {
         let (known, current) = try await store.read { db in
             let known = try Food.filter(Column("barcode") == barcode && Column("archived") == false).fetchAll(db)
                 .min { ($0.source == .custom ? 0 : 1, $0.createdAt) < ($1.source == .custom ? 0 : 1, $1.createdAt) }
             return (known, try CurrentFoods.read(db))
         }
-        if let known { return current.food(known.id) ?? known }
-        guard let food = try await branded.food(barcode: barcode) else { return nil }
+        let food: Food
+        if let known {
+            food = current.food(known.id) ?? known
+        } else {
+            guard let found = try await branded.food(barcode: barcode) else { return nil }
+            food = found
+        }
+        if let id = GenericSpices.fdcID(of: food.snapshot), let spice = try catalog.foods([id])[id] {
+            if current.food(spice.id) == nil { store.saveFood(spice) }
+            return current.food(spice.id) ?? spice
+        }
+        if known != nil { return food }
+        guard food.nutrition.nutrients[.energy] != nil else { return nil }
         store.saveFood(food)
         return current.food(food.id) ?? food
     }
@@ -294,8 +309,23 @@ struct FoodIndex: Sendable {
         add(Array(matches.compactMap { match in
             foods[match.entry.fdcID].map { library.current.resolve(FoodSearchResult(.common, FoodPortion($0.snapshot), food: $0)) }
         }.filter { !shown.contains($0.key) }.prefix(Self.limit)))
-        add(Self.rank(library.items[.branded] ?? [], terms))
-        return results
+        add(try generic(Self.rank(library.items[.branded] ?? [], terms)))
+        return Self.grouped(results)
+    }
+
+    /// Branded jars of a common spice as the USDA spice (`GenericSpices`), in Common; the rest as they are.
+    func generic(_ results: [FoodSearchResult]) throws -> [FoodSearchResult] {
+        let ids = results.map { GenericSpices.fdcID(of: $0.portion.food) }
+        let foods = try catalog.foods(ids.compactMap(\.self))
+        return zip(results, ids).map { result, id in
+            guard let food = id.flatMap({ foods[$0] }) else { return result }
+            return library.current.resolve(FoodSearchResult(.common, FoodPortion(food.snapshot), food: food))
+        }
+    }
+
+    /// The results in group order, keeping each group's own order: a spice found among the branded joins Common.
+    static func grouped(_ results: [FoodSearchResult]) -> [FoodSearchResult] {
+        results.enumerated().sorted { ($0.element.group, $0.offset) < ($1.element.group, $1.offset) }.map(\.element)
     }
 
     /// The matches for a food name Ramble heard: the logged foods that hold every spoken word, most recently logged first,

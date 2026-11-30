@@ -14,6 +14,7 @@ const FIELDS = [
   "nutriments",
   "serving_quantity",
   "serving_quantity_unit",
+  "serving_size",
   "product_quantity_unit",
   "quantity",
   "ingredients_text",
@@ -100,6 +101,8 @@ type Product = {
   nutriments?: Record<string, unknown>;
   serving_quantity?: number | string;
   serving_quantity_unit?: string;
+  /** The serving as printed: "1/4 tsp (0.7 g)", "2 Tbsp (32 g)". */
+  serving_size?: string;
   product_quantity_unit?: string;
   /** The label's net quantity as printed: "28 oz", "3 x 28 oz", "500 ml". The search index has no parsed field. */
   quantity?: string;
@@ -162,25 +165,58 @@ function packageSize(quantity: string | undefined, kind: "g" | "mL"): number | u
   return unitKind === kind && amount > 0 ? amount : undefined;
 }
 
+const SPOONS: Record<string, "tsp" | "tbsp"> = {
+  tsp: "tsp",
+  teaspoon: "tsp",
+  teaspoons: "tsp",
+  tbsp: "tbsp",
+  tbs: "tbsp",
+  tablespoon: "tbsp",
+  tablespoons: "tbsp",
+};
+
+/**
+ * One spoon of the label's serving when the label states it in spoons ("1/4 tsp (0.7 g)", "0.5 g (0.25 tsp)",
+ * "1 1/2 Tbsp (21 g)"), in base servings. The app adds the other spoon from it, so a spice logs by the teaspoon.
+ */
+function spoon(servingSize: string | undefined, serving: number) {
+  const match = servingSize?.match(
+    /(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?)\s*(teaspoons?|tablespoons?|tsp|tbsp|tbs)\b/i,
+  );
+  if (!match || !(serving > 0)) return undefined;
+  const amount = match[1]!
+    .replace(",", ".")
+    .split(/\s+(?=\d+\s*\/)/)
+    .reduce((sum, part) => {
+      const [top, bottom] = part.split("/").map(Number);
+      return sum + (bottom === undefined ? top! : top! / bottom);
+    }, 0);
+  if (!(amount > 0)) return undefined;
+  return { name: SPOONS[match[2]!.toLowerCase()]!, quantity: 1, servings: tidy(serving / amount / 100) };
+}
+
 /**
  * A product as the app's food: nutrients per 100 g, or per 100 mL for a product sold by volume, and the label's
- * serving first when it has one, so a new entry defaults to one serving as MacroFactor's does, and the package last,
- * for a spoken "1 can". Null when the product has no name or no energy, which the app could not log.
+ * serving first when it has one, so a new entry defaults to one serving as MacroFactor's does, then its spoon, and the
+ * package last, for a spoken "1 can". Null without a name; a product without energy comes back without `k`, which
+ * search drops and a scan passes on, since the app logs a scanned spice jar as its generic spice.
  */
 export function normalize(product: Product): BrandedFood | null {
   const name = product.product_name?.trim();
   const barcode = product.code?.trim();
   const amounts = nutrients(product.nutriments ?? {});
-  if (!name || !barcode || amounts.k === undefined) return null;
+  if (!name || !barcode) return null;
   const byVolume = [product.serving_quantity_unit, product.product_quantity_unit].some(
     (unit) => unit?.toLowerCase() === "ml",
   );
   const serving = Number(product.serving_quantity);
+  const spoonMeasure = spoon(product.serving_size, serving);
   const pack = packageSize(product.quantity, byVolume ? "mL" : "g");
+  // Search-a-licious gives the brand taxonomy's language prefix ("xx:Club House") that the product API omits.
   const brand = (
     Array.isArray(product.brands) ? product.brands : (product.brands?.split(",") ?? [])
   )
-    .map((text) => text.trim())
+    .map((text) => text.trim().replace(/^[a-z]{2}:/, ""))
     .find(Boolean);
   const ingredients = (product.ingredients_text_en || product.ingredients_text)?.trim();
   return {
@@ -195,6 +231,7 @@ export function normalize(product: Product): BrandedFood | null {
       ...(byVolume ? { baseMilliliters: 100 } : { baseGrams: 100 }),
       measures: [
         ...(serving > 0 ? [{ name: "serving", quantity: 1, servings: tidy(serving / 100) }] : []),
+        ...(spoonMeasure ? [spoonMeasure] : []),
         { name: byVolume ? "mL" : "g", quantity: 100, servings: 1 },
         ...(pack ? [{ name: "package", quantity: 1, servings: tidy(pack / 100) }] : []),
       ],
@@ -225,13 +262,44 @@ export async function lookupBarcode(barcode: string): Promise<BrandedFood | null
   return normalize({ ...body.product, code: body.product.code ?? barcode });
 }
 
+/**
+ * US labels print a serving under 5 kcal as 0, and Open Food Facts scales that 0 up to 100 g, so a spice's 0.7 g
+ * serving reads as a food with no energy (chili powder has 282 kcal per 100 g). Below this serving a zero says nothing;
+ * a diet soda's 355 mL zero still does.
+ */
+const ROUNDED_ZERO_SERVING = 30;
+/** Search drops products as rounded zeros and duplicates, so it asks for more to still fill `limit`. */
+const SEARCH_OVERFETCH = 3;
+
+/** Whether search can offer the product: it has energy, and not a label's rounded zero. */
+function loggable(product: Product, food: BrandedFood): boolean {
+  const serving = Number(product.serving_quantity);
+  const energy = food.nutrition.nutrients.k;
+  return energy !== undefined && !(energy === 0 && serving > 0 && serving < ROUNDED_ZERO_SERVING);
+}
+
+/**
+ * Branded foods for a typed name, in Open Food Facts' order, each name and brand once: stores list one spice under a
+ * dozen barcodes, often without a brand, and the owner cannot tell those rows apart. The first, the most popular, stays.
+ */
 export async function searchProducts(query: string, limit: number): Promise<BrandedFood[]> {
   const url = new URL(SEARCH_URL);
   url.searchParams.set("q", query);
-  url.searchParams.set("page_size", String(limit));
+  url.searchParams.set("page_size", String(Math.min(limit * SEARCH_OVERFETCH, 100)));
   url.searchParams.set("fields", FIELDS);
   const response = await get(url);
   if (!response.ok) throw new ApiError(502, `Open Food Facts answered ${response.status}`);
   const { hits = [] } = (await response.json()) as { hits?: Product[] };
-  return hits.flatMap((product) => normalize(product) ?? []);
+  const seen = new Set<string>();
+  const foods: BrandedFood[] = [];
+  for (const product of hits) {
+    const food = normalize(product);
+    if (!food || !loggable(product, food)) continue;
+    const key = [food.name, food.brand ?? ""].map((text) => text.toLowerCase().replace(/\s+/g, " ")).join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    foods.push(food);
+    if (foods.length === limit) break;
+  }
+  return foods;
 }

@@ -150,6 +150,56 @@ describe("food database", () => {
       },
     ]);
   });
+
+  test("a label serving in spoons adds one spoon's measure, and a product without energy answers without it", async () => {
+    stub(() =>
+      Response.json({
+        status: 1,
+        product: {
+          product_name: "Chili Powder",
+          brands: "xx:Club House",
+          serving_quantity: 0.7,
+          serving_size: "1 1/2 tsp (0.7 g)",
+          nutriments: {},
+        },
+      }),
+    );
+    const food = await (await call("/food-database/barcode/0066200001865")).json();
+    expect(food.brand).toBe("Club House");
+    expect(food.nutrition).toEqual({
+      nutrients: {},
+      baseGrams: 100,
+      measures: [
+        { name: "serving", quantity: 1, servings: 0.007 },
+        { name: "tsp", quantity: 1, servings: 0.00466667 },
+        { name: "g", quantity: 100, servings: 1 },
+      ],
+    });
+  });
+
+  test("search drops a small serving's label rounded to 0 kcal and lists each name and brand once, up to the limit", async () => {
+    const spice = (code: string, name: string, kcal: number, serving?: number, brands?: string) => ({
+      code,
+      product_name: name,
+      ...(brands && { brands }),
+      ...(serving && { serving_quantity: serving }),
+      nutriments: { "energy-kcal_100g": kcal },
+    });
+    stub(() =>
+      Response.json({
+        hits: [
+          spice("1", "Chili powder", 0, 0.7),
+          spice("2", "Chili powder", 250, 2),
+          spice("3", "chili  Powder", 282, 2.7),
+          spice("4", "Chili powder", 260, 2, "Badia"),
+          spice("5", "Diet cola", 0, 355),
+          spice("6", "Paprika", 289, 2),
+        ],
+      }),
+    );
+    const foods = await (await call("/food-database/search?q=chili&limit=3")).json();
+    expect(foods.map((food: { barcode: string }) => food.barcode)).toEqual(["2", "4", "5"]);
+  });
 });
 
 const geminiText = (text: string) =>

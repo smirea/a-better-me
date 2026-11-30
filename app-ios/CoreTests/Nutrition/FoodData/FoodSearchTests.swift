@@ -19,7 +19,18 @@ private let catalogRows: [(id: Int, name: String, prior: Double, nutrition: Stri
     (174608, "Chicken breast tenders, breaded, cooked, microwaved", 0, per100g),
     (175139, "Fish, salmon, Atlantic, farmed, cooked, dry heat", 8, per100g),
     (173687, "Salmon, sockeye, canned, total can contents", 0, per100g),
+    (171319, "Spices, chili powder", 0, per100g),
+    (171317, "Spices, basil, dried", 0, per100g),
 ]
+
+/// An Open Food Facts jar as labels give it: 0 kcal, scaled up from a fraction of a gram.
+private func jar(_ barcode: String, _ name: String, brand: String? = nil, serving grams: Double? = 0.7, energy: Double? = 0) -> Food {
+    let serving = grams.map { [Measure(name: "serving", quantity: 1, servings: $0 / 100)] } ?? []
+    return Food(
+        .openFoodFacts(barcode: barcode), name: name, brand: brand,
+        nutrition: FoodNutrition(nutrients: energy.map { [.energy: $0] } ?? [:], baseGrams: 100, measures: serving + [Measure(name: "g", quantity: 100, servings: 1)])
+    )
+}
 
 private let chobani = Food(
     .openFoodFacts(barcode: "0894700010137"), name: "Nonfat Greek Yogurt", brand: "Chobani",
@@ -197,6 +208,26 @@ struct FoodSearchTests {
         let offline = try await search(StubBranded(offline: true))
         #expect(try await offline.lookup(barcode: chobani.barcode!)?.name == "Nonfat Greek Yogurt")
         await #expect(throws: URLError.self) { try await offline.lookup(barcode: "4000000000006") }
+    }
+
+    @Test func brandedJarsOfACommonSpiceAreItsOneUSDARowInCommon() async throws {
+        let search = try await search(StubBranded(hits: [
+            jar("1", "Chili powder"), jar("2", "Organic Chili Powder", brand: "Simply Organic"), jar("3", "McCormick Chili Powder", brand: "McCormick"),
+            jar("4", "Basil Leaves", serving: 0.5), jar("5", "Basil", serving: 5), jar("6", "Sea Salt", brand: "Kettle", serving: 28),
+            jar("7", "Ancho Chili Powder"),
+        ]))
+        #expect(names(try await search.search("chili powder")) == [
+            "common Spices, chili powder", "common Spices, basil, dried", "branded Basil", "branded Sea Salt", "branded Ancho Chili Powder",
+        ])
+    }
+
+    @Test func aScannedSpiceJarIsItsUSDARowEvenWithoutNutrition() async throws {
+        let search = try await search(StubBranded(products: [
+            "0066200001865": jar("0066200001865", "Chili Powder", brand: "Club House", serving: nil, energy: nil),
+            "0000000000017": jar("0000000000017", "Mystery Snack", serving: nil, energy: nil),
+        ]))
+        #expect(try await search.lookup(barcode: "0066200001865")?.id == "usda-171319")
+        #expect(try await search.lookup(barcode: "0000000000017") == nil)
     }
 
     @Test func cachingALoggedResultSavesItsFood() async throws {

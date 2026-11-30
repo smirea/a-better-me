@@ -20,7 +20,7 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     tag: "Food database",
     summary: "Look up a branded food by barcode",
     description:
-      "Open Food Facts product data as the app's food: nutrients per 100 g (or 100 mL) under registry ids, the label serving first. 404 when the barcode is unknown or the product has no energy.",
+      "Open Food Facts product data as the app's food: nutrients per 100 g (or 100 mL) under registry ids, the label serving first, then its spoon when the label gives one. A product without energy comes back without `k`, so a scanned spice jar can stand for its generic spice. 404 when the barcode is unknown.",
     response: BrandedFood,
     async run({ params }) {
       const barcode = params.barcode!;
@@ -36,7 +36,7 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     tag: "Food database",
     summary: "Search branded foods by name",
     description:
-      "Open Food Facts products matching `q`, in its relevance order, without the ones that have no energy.",
+      "Open Food Facts products matching `q`, in its relevance order, each name and brand once, without the ones that have no energy or whose 0 kcal is a small serving's label rounded down.",
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 50) }),
     response: z.array(BrandedFood),
     run: ({ query }) => searchProducts(query.q, query.limit),
