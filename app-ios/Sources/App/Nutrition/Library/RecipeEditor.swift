@@ -99,7 +99,7 @@ struct RecipeEditor: View {
             }
         }
         .interactiveDismissDisabled(draft != opened)
-        .persistDraft($draft, key: draftKey)
+        .persistDraft($draft, key: draftKey, unchanged: opened)
         .feedback(self)
     }
 

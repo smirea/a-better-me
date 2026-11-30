@@ -20,6 +20,9 @@ struct IngredientSections: Codable, Hashable, Sendable {
     var groups: [IngredientSection] = []
     /// Groups show by default (owner, 2026-11-30: "Groups enabled by default remember choice per recipe").
     var grouped = true
+    /// The owner set `grouped` with the toggle. Until then a recipe without groups shows them: the false every save
+    /// wrote while groups defaulted off was no choice. Optional in the stored JSON, so older rows read as no choice.
+    var chosen = false
 
     /// The sections drawn: the groups while grouped and there are any, else the owner's.
     var shown: [IngredientSection] { grouped && !groups.isEmpty ? groups : sections }
@@ -79,6 +82,9 @@ extension IngredientSections {
         let names = Set(sections.map(\.name))
         return (1...).lazy.map { $0 == 1 ? "New Section" : "New Section \($0)" }.first { !names.contains($0) }!
     }
+
+    /// A name `newName` gave and the owner has not replaced yet.
+    static func isPlaceholder(_ name: String) -> Bool { name == "New Section" || name.hasPrefix("New Section ") }
 }
 
 extension IngredientSections {
@@ -88,8 +94,8 @@ extension IngredientSections {
         let sections = try container.decodeIfPresent([IngredientSection].self, forKey: .sections) ?? []
         self.sections = sections.isEmpty ? [Self.first] : sections
         groups = try container.decodeIfPresent([IngredientSection].self, forKey: .groups) ?? []
-        // Turning groups off means they were on, so a recipe without groups holds no choice: the "false" every save
-        // wrote before groups defaulted on.
-        grouped = try groups.isEmpty || (container.decodeIfPresent(Bool.self, forKey: .grouped) ?? true)
+        chosen = try container.decodeIfPresent(Bool.self, forKey: .chosen) ?? false
+        // Before `chosen`, turning groups off meant they had been on, so groups were saved with the choice.
+        grouped = try (!chosen && groups.isEmpty) || (container.decodeIfPresent(Bool.self, forKey: .grouped) ?? true)
     }
 }

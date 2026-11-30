@@ -130,11 +130,9 @@ struct IngredientSectionsEditor: View {
                 Button(section.name) { remembering { withAnimation(.snappy) { draft.move(ingredient.id, to: section.id) } } }
             }
             Button("New Section", systemImage: "plus") {
-                remembering {
-                    let section = draft.addSection()
-                    draft.move(ingredient.id, to: section)
-                    rename(section)
-                }
+                let section = draft.addSection()
+                draft.move(ingredient.id, to: section)
+                rename(section)
             }
         } label: {
             Label("Move", systemImage: "arrow.up.and.down.text.horizontal")
@@ -150,19 +148,26 @@ struct IngredientSectionsEditor: View {
         remember(draft.groupMoves(since: before))
     }
 
+    /// A group still named "New Section" is not remembered until it gets a name, so backing out of one leaves nothing.
     private func remember(_ groups: [String: String]) {
+        let groups = groups.filter { !IngredientSections.isPlaceholder($0.value) }
         guard !groups.isEmpty else { return }
         store.updateSettings { $0.nutrition.ingredientGroups.merge(groups) { $1 } }
     }
 
-    /// A renamed group carries the foods remembered in it to its new name, so a food moved into a New Section and then
-    /// named is remembered by that name.
+    /// The foods in a group, by `FoodSearchResult.key`.
+    private func foods(in group: UUID) -> [String] {
+        draft.ingredients.map(\.value).filter { $0.group == group }.map { FoodSearchResult.key($0.food) }
+    }
+
+    /// A renamed group carries the foods remembered in it to its new name; naming a New Section remembers every food
+    /// moved into it.
     private func rename(_ section: IngredientSection, to name: String) {
         draft.renameSection(section.id, to: name)
         guard let renamed = draft.sections.groups.first(where: { $0.id == section.id }), renamed.name != section.name else { return }
         let remembered = settings.nutrition.ingredientGroups
-        let keys = draft.ingredients.map(\.value).filter { $0.group == section.id }.map { FoodSearchResult.key($0.food) }
-        remember(Dictionary(keys.filter { remembered[$0] == section.name }.map { ($0, renamed.name) }, uniquingKeysWith: { first, _ in first }))
+        let keys = foods(in: section.id).filter { IngredientSections.isPlaceholder(section.name) || remembered[$0] == section.name }
+        remember(Dictionary(keys.map { ($0, renamed.name) }, uniquingKeysWith: { first, _ in first }))
     }
 
     private func rename(_ id: UUID) {
@@ -172,16 +177,22 @@ struct IngredientSectionsEditor: View {
     }
 
     /// Its ingredients join the section above, so nothing is lost; Undo still brings the section back as it was.
+    /// A deleted group's foods forget it, so no later recipe brings it back.
     private func delete(_ section: IngredientSection) {
         let before = draft
+        if draft.sections.groups.contains(where: { $0.id == section.id }) {
+            let keys = foods(in: section.id).filter { settings.nutrition.ingredientGroups[$0] == section.name }
+            if !keys.isEmpty { store.updateSettings { settings in keys.forEach { settings.nutrition.ingredientGroups[$0] = nil } } }
+        }
         withAnimation(.snappy) { draft.deleteSection(section.id) }
         _ = toasts.show("Deleted \(section.name)") { [$draft] in $draft.wrappedValue = before }
     }
 
     private func toggleGroups() {
+        draft.sections.chosen = true
         if draft.sections.grouped {
             withAnimation(.snappy) { draft.sections.grouped = false }
-        } else if draft.ungrouped.isEmpty, !draft.sections.groups.isEmpty {
+        } else if draft.ungrouped.isEmpty {
             withAnimation(.snappy) { draft.sections.grouped = true }
         } else {
             Task { await group() }

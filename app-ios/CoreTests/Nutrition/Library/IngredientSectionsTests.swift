@@ -87,6 +87,7 @@ struct IngredientSectionsTests {
         #expect(try decode(#"{"sections":[\#(first)],"groups":[],"grouped":false}"#).grouped)
         #expect(try decode(#"{"sections":[\#(first)],"groups":[\#(spices)]}"#).grouped)
         #expect(try !decode(#"{"sections":[\#(first)],"groups":[\#(spices)],"grouped":false}"#).grouped)
+        #expect(try !decode(#"{"sections":[\#(first)],"groups":[],"grouped":false,"chosen":true}"#).grouped)
     }
 
     @Test func aFoodTheOwnerMovedIntoAGroupGoesThereInAnyRecipeAheadOfTheKeywords() async {
