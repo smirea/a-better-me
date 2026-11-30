@@ -784,13 +784,13 @@ const onePortion = [
 ] as const;
 
 const sectionRefs = {
-  section: z.string().optional().meta({ description: "The id of its section in `ingredientSections.sections`; omitted, the first." }),
-  group: z.string().optional().meta({ description: "The id of its automatic group in `ingredientSections.groups`." }),
+  section: z.guid().optional().meta({ description: "The id of its section in `ingredientSections.sections`; omitted, the first." }),
+  group: z.guid().optional().meta({ description: "The id of its automatic group in `ingredientSections.groups`." }),
 };
 export const RecipeIngredient = z
   .object({ id: z.string(), food: FoodSnapshot, serving: Serving, ...sectionRefs })
   .meta({ id: "RecipeIngredient" });
-const IngredientSection = z.object({ id: z.string(), name: z.string().min(1), bySize: z.boolean().optional() });
+const IngredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
 export const IngredientSections = z
   .object({
     sections: z.array(IngredientSection).min(1),

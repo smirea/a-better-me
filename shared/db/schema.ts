@@ -648,10 +648,10 @@ const recipeIngredient = z.object({
   id: z.string(),
   food: foodSnapshot,
   serving,
-  section: z.string().optional(),
-  group: z.string().optional(),
+  section: z.guid().optional(),
+  group: z.guid().optional(),
 });
-const ingredientSection = z.object({ id: z.string(), name: z.string().min(1), bySize: z.boolean().optional() });
+const ingredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
 export const ingredientSections = z.object({
   sections: z.array(ingredientSection).min(1),
   groups: z.array(ingredientSection),
