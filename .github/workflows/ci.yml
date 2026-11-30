@@ -104,7 +104,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.swift == 'true' && 'xcode-27' || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    # The app build alone takes 16 to 23 minutes when PRs share the runner (2026-11-30); at 25 the timeout cut off
+    # the cache save after a successful build, so the next run started cold too.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
