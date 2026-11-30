@@ -41,8 +41,9 @@ struct FoodDetailView: View {
         _measure = State(initialValue: pick.portion.serving.measure)
         _quantity = State(initialValue: QuantityText(pick.portion.serving.quantity))
         _food = State(initialValue: pick.portion.food)
-        // An altered recipe lists its own changes; its recipe as stored is the one it was not eaten as.
-        let recipeID = pick.portion.food.source == .recipe && pick.alterations == nil ? pick.portion.food.foodID.flatMap(UUID.init(uuidString:)) : nil
+        // Observed for an altered recipe too, whose lines fall under its sections; its actions stay off
+        // (`actionsRecipe`), since the recipe as stored is the one it was not eaten as.
+        let recipeID = pick.portion.food.source == .recipe ? pick.portion.food.foodID.flatMap(UUID.init(uuidString:)) : nil
         _recipe = Observe(recipeID.map(Recipe.one) ?? DatabaseQuery(nil) { _ in nil })
         let foodID = [.custom, .usda, .openFoodFacts].contains(pick.portion.food.source) ? pick.portion.food.foodID : nil
         _stored = Observe(foodID.map(Food.one) ?? DatabaseQuery(nil) { _ in nil })
@@ -68,9 +69,9 @@ struct FoodDetailView: View {
                 ImpactGauges(amounts: amounts, day: day, adding: ramble?.others ?? [:], excluding: editing).id(day)
             }
             if let alterations = pick.alterations {
-                IngredientsSection(alterations.map { $0.scaled(by: serving.servings) })
+                IngredientsSection(alterations.map { $0.scaled(by: serving.servings) }, of: recipe)
             } else if let recipe {
-                IngredientsSection(FoodLog.ingredients(serving, of: recipe))
+                IngredientsSection(FoodLog.ingredients(serving, of: recipe), sections: recipe.sections)
             }
             if let ingredients {
                 ThemedSection("Ingredients") {
@@ -113,6 +114,9 @@ struct FoodDetailView: View {
         food = saved.snapshot
         measure = saved.nutrition.allMeasures.first { $0.name == measure.name } ?? saved.nutrition.measures[0]
     }
+
+    /// The recipe whose Prepare, Edit, and Duplicate the detail offers: none for an altered one.
+    private var actionsRecipe: Recipe? { pick.alterations == nil ? recipe : nil }
 
     /// The same unit of the edited recipe, whose grams per serving may have changed, at the typed quantity.
     private func recipeEdited(_ snapshot: FoodSnapshot) {
@@ -157,12 +161,12 @@ struct FoodDetailView: View {
                 .sensoryFeedback(.success, trigger: favorite) { _, new in new != nil }
             }
             MacroHeader(amounts: amounts)
-            if recipe != nil || ownFood != nil || editing != nil {
+            if actionsRecipe != nil || ownFood != nil || editing != nil {
                 FlowLayout {
                     if let ownFood {
                         Button("Edit", systemImage: "pencil") { editingFood = ownFood }
                     }
-                    if let recipe {
+                    if let recipe = actionsRecipe {
                         RecipeActions(recipe: recipe, session: session, prepare: prepare, present: { recipeSheet = $0 }, edited: recipeEdited)
                     }
                     if let editing {

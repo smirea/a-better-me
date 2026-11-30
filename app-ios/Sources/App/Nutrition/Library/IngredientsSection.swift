@@ -3,34 +3,42 @@ import SwiftUI
 /// A recipe's ingredients, read only, as every screen that shows them draws them: the recipe page, Prepare, the
 /// logger's food detail, and a logged recipe's entry editor. An altered recipe marks its changes as its tile does: a
 /// changed amount in yellow, a removed ingredient in red and struck through at the recipe's amount, and an added one in
-/// green.
+/// green. The lines fall under the recipe's sections, or its automatic groups while it shows them, one titled section each.
 /// `leading` rows sit above the ingredients in the same section, such as Prepare's servings stepper. A recipe with no
 /// ingredients shows no section. `checkable` (Prepare) leads each row with a circle that strikes the ingredient
 /// through as it goes in; the ticks live only as long as the section.
 struct IngredientsSection<Leading: View>: View {
-    let ingredients: [IngredientAlteration]
+    /// One titled section per recipe section that has lines; a recipe of one section reads "Ingredients" as before.
+    let parts: [(section: IngredientSection, lines: [IngredientAlteration])]
     var checkable = false
     @ViewBuilder var leading: Leading
     @State private var checked: Set<IngredientAlteration.ID> = []
 
-    init(_ ingredients: [IngredientAlteration], checkable: Bool = false, @ViewBuilder leading: () -> Leading = { EmptyView() }) {
-        self.ingredients = ingredients
+    /// `recipe` places each line in its section; lines of no recipe, or added ones, read as one section.
+    init(_ ingredients: [IngredientAlteration], of recipe: Recipe?, checkable: Bool = false, @ViewBuilder leading: () -> Leading = { EmptyView() }) {
+        let sections = recipe?.sections ?? IngredientSections()
+        parts = sections.arrange(ingredients, by: recipe?.ingredients ?? [])
         self.checkable = checkable
         self.leading = leading()
     }
 
-    init(_ ingredients: [RecipeIngredient], checkable: Bool = false, @ViewBuilder leading: () -> Leading = { EmptyView() }) {
-        self.init(ingredients.map(IngredientAlteration.init(kept:)), checkable: checkable, leading: leading)
+    init(_ ingredients: [RecipeIngredient], sections: IngredientSections, checkable: Bool = false, @ViewBuilder leading: () -> Leading = { EmptyView() }) {
+        parts = sections.arrange(ingredients.map(IngredientAlteration.init(kept:)), by: ingredients)
+        self.checkable = checkable
+        self.leading = leading()
     }
 
     var body: some View {
-        if !ingredients.isEmpty {
-            ThemedSection("Ingredients") {
-                leading
+        // Over several sections, `leading` (Prepare's stepper) is about all of them, so it stands above the first.
+        let split = parts.count > 1
+        if split, Leading.self != EmptyView.self { ThemedSection { leading } }
+        ForEach(parts, id: \.section.id) { part in
+            ThemedSection(part.section.name) {
+                if !split { leading }
                 if checkable {
-                    CheckableIngredientRows(ingredients: ingredients, checked: $checked)
+                    CheckableIngredientRows(ingredients: part.lines, checked: $checked)
                 } else {
-                    IngredientRows(ingredients: ingredients)
+                    IngredientRows(ingredients: part.lines)
                 }
             }
         }

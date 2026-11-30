@@ -98,6 +98,36 @@ describe("nutrition agent API", () => {
     ).toEqual({});
   });
 
+  test("recipe sections keep their ids, which are UUIDs the phone can decode", async () => {
+    const topping = "00000000-0000-4000-8000-0000000000aa";
+    const ingredient = {
+      food: { source: "custom", ...oats },
+      serving: { measure: { name: "cup", quantity: 1, servings: 0.8 }, quantity: 1 },
+    };
+    const ingredientSections = {
+      sections: [{ id: topping, name: "Topping" }],
+      groups: [],
+      grouped: false,
+    };
+    const recipe = await ok("POST", "/recipes", {
+      name: "Granola Bowl",
+      ingredients: [{ ...ingredient, section: topping }],
+      ingredientSections,
+    });
+    expect(recipe.ingredients[0].section).toBe(topping);
+    expect(recipe.ingredientSections).toEqual(ingredientSections);
+
+    const bad = { name: "Granola Bowl", ingredients: [{ ...ingredient, section: "spices" }] };
+    expect((await status("POST", "/recipes", bad)).status).toBe(400);
+    expect(
+      (
+        await status("PATCH", `/recipes/${recipe.id}`, {
+          ingredientSections: { ...ingredientSections, sections: [{ id: "spices", name: "Spices" }] },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
   test("entries snapshot a stored food, scale by their serving, and total by day", async () => {
     const food = await ok("POST", "/foods", { ...oats, name: "Granola" });
     const logged = await ok("POST", "/food-entries", {

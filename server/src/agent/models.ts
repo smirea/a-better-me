@@ -783,9 +783,25 @@ const onePortion = [
   "Give exactly one of food, foodId, and recipeId",
 ] as const;
 
+const sectionRefs = {
+  section: z.guid().optional().meta({ description: "The id of its section in `ingredientSections.sections`; omitted, the first." }),
+  group: z.guid().optional().meta({ description: "The id of its automatic group in `ingredientSections.groups`." }),
+};
 export const RecipeIngredient = z
-  .object({ id: z.string(), food: FoodSnapshot, serving: Serving })
+  .object({ id: z.string(), food: FoodSnapshot, serving: Serving, ...sectionRefs })
   .meta({ id: "RecipeIngredient" });
+const IngredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
+export const IngredientSections = z
+  .object({
+    sections: z.array(IngredientSection).min(1),
+    groups: z.array(IngredientSection),
+    grouped: z.boolean(),
+  })
+  .meta({
+    id: "IngredientSections",
+    description:
+      "The owner's named sections of the ingredients and the automatic groups (Wet, Dry, Spices, ...), each in order, and whether the recipe shows the groups. A group with `bySize` lists its ingredients largest first. Null is one section, \"Ingredients\".",
+  });
 export const IngredientAlteration = z
   .object({
     id: z.string(),
@@ -804,6 +820,7 @@ export const Recipe = z
     name: z.string(),
     icon: z.string().nullable(),
     ingredients: z.array(RecipeIngredient),
+    ingredientSections: IngredientSections.nullable(),
     servings: z.number().meta({ description: "How many servings the whole recipe makes." }),
     cookedGrams: z
       .number()
@@ -824,13 +841,14 @@ export const Recipe = z
   })
   .meta({ id: "Recipe" });
 const IngredientInput = z
-  .object({ id: id.default(newId), ...portionFields })
+  .object({ id: id.default(newId), ...portionFields, ...sectionRefs })
   .refine(...onePortion)
   .meta({ id: "RecipeIngredientInput" });
 const recipeFields = {
   name: z.string().trim().min(1),
   icon: z.string().nullable(),
   ingredients: z.array(IngredientInput),
+  ingredientSections: IngredientSections.nullable(),
   servings: z.number().positive(),
   cookedGrams: z.number().positive().nullable(),
   steps: z.array(z.string()),
@@ -846,6 +864,7 @@ export const RecipeCreate = z
     ...recipeFields,
     icon: recipeFields.icon.default(null),
     ingredients: recipeFields.ingredients.default([]),
+    ingredientSections: recipeFields.ingredientSections.default(null),
     servings: recipeFields.servings.default(1),
     cookedGrams: recipeFields.cookedGrams.default(null),
     steps: recipeFields.steps.default([]),

@@ -90,8 +90,35 @@ enum LibrarySeed {
         age: 3
     )
 
+    /// The owner's chilli, about the size of his (2026-11-30): produce, meats, a row of spices, cans, and long measures,
+    /// for the ingredient sections and the group toggle.
+    static let chilli = recipe(
+        "chilli", "Chilli", "stew", servings: 6, prep: 20, cook: 90,
+        [
+            (usda("Red bell peppers, raw", "bell-pepper", [.energy: 37, .protein: 1.2, .fat: 0.4, .carbs: 7], grams: 186, Measure(name: "large - 3\" diameter x 3 3/4\"", quantity: 1, servings: 1)), 1),
+            (usda("Onion, White, Yellow or Red, Raw", "onion", [.energy: 60, .protein: 1.6, .fat: 0.2, .carbs: 14], grams: 150, Measure(name: "large", quantity: 1, servings: 1)), 1),
+            (usda("Emperor's Kitchen chopped garlic", "garlic", [.energy: 5, .protein: 0, .fat: 0, .carbs: 1], grams: 5, Measure(name: "serving", quantity: 1, servings: 1)), 10),
+            (usda("Ground Elk By First Light Farms", "meat", [.energy: 482, .protein: 92, .fat: 12, .carbs: 0], grams: 454, Measure(name: "package", quantity: 1, servings: 1)), 1),
+            (usda("Organic Ground Beef By Organic Rancher", "beef", [.energy: 688, .protein: 101, .fat: 36, .carbs: 0], grams: 454, Measure(name: "package", quantity: 1, servings: 1)), 1),
+            (usda("Salt, table", "salt", [.energy: 0, .protein: 0, .fat: 0, .carbs: 0], grams: 18, Measure(name: "tbsp", quantity: 1, servings: 1)), 1.5),
+            (usda("Spices, chili powder", "salt", [.energy: 22, .protein: 1, .fat: 1, .carbs: 4], grams: 8, Measure(name: "tbsp", quantity: 1, servings: 1)), 2),
+            (usda("Spices, cumin seed", "salt", [.energy: 23, .protein: 1, .fat: 1, .carbs: 3], grams: 6, Measure(name: "tbsp, whole", quantity: 1, servings: 1)), 1),
+            (usda("Spices, paprika", "salt", [.energy: 6, .protein: 0.3, .fat: 0.3, .carbs: 1.2], grams: 2.3, Measure(name: "tsp", quantity: 1, servings: 1)), 1),
+            (usda("Spices, oregano, dried", "salt", [.energy: 5, .protein: 0.2, .fat: 0.1, .carbs: 1.2], grams: 1.8, Measure(name: "tsp, ground", quantity: 1, servings: 1)), 1),
+            (usda("Spices, pepper, red or cayenne", "salt", [.energy: 6, .protein: 0.2, .fat: 0.3, .carbs: 1], grams: 1.8, Measure(name: "tsp", quantity: 1, servings: 1)), 0.5),
+            (usda("Cocoa, dry powder, unsweetened", "chocolate", [.energy: 12, .protein: 1, .fat: 0.7, .carbs: 3], grams: 5.4, Measure(name: "tbsp", quantity: 1, servings: 1)), 2),
+            (usda("Organic Dark Red Kidney Beans By 365 Whole Foods Market", "beans", [.energy: 22, .protein: 1.5, .fat: 0, .carbs: 2.6], grams: 28, Measure(name: "oz", quantity: 1, servings: 1)), 15.5),
+            (usda("Black Beans No Salt Added By 365 Whole Foods Market", "beans", [.energy: 24, .protein: 1.5, .fat: 0, .carbs: 2.4], grams: 28, Measure(name: "oz", quantity: 1, servings: 1)), 15.5),
+            (usda("Crushed Fire Roasted Tomatoes By Muir Glen Organic", "tomato", [.energy: 9, .protein: 0.4, .fat: 0, .carbs: 1.8], grams: 28, Measure(name: "oz", quantity: 1, servings: 1)), 28),
+            (usda("Marinara By Rao's Homemade", "canned-food", [.energy: 100, .protein: 2, .fat: 8, .carbs: 5], grams: 125, Measure(name: "serving", quantity: 1, servings: 1)), 2),
+            (usda("Organic Sliced Mushrooms With Sea Salt By 365 WHOLE FOODS MARKET", "mushroom", [.energy: 30, .protein: 3, .fat: 0, .carbs: 4], grams: 120, Measure(name: "can drained", quantity: 1, servings: 1)), 2),
+        ],
+        steps: ["Brown the meats with the onion, peppers, and garlic.", "Stir in the spices, then the beans, tomatoes, and marinara, and simmer for an hour."],
+        age: 1
+    )
+
     static let foods = [whey, sourdough, granola, coldBrew]
-    static let recipes = [overnightOats, chickenRiceBowl, salmonSalad, proteinPancakes, pastaSauce]
+    static let recipes = [overnightOats, chickenRiceBowl, salmonSalad, proteinPancakes, pastaSauce, chilli]
 
     /// Favorites at the servings the owner reaches for: half a cup of granola, one and a half ounces of almonds.
     static let favorites: [FoodFavorite] = [

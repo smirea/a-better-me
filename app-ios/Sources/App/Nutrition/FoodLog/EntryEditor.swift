@@ -39,8 +39,8 @@ struct EntryEditor: View {
         _section = State(initialValue: entry.section)
         _food = State(initialValue: entry.food)
         _title = State(initialValue: entry.food.name == FoodSnapshot.quickAddName ? "" : entry.food.name)
-        // An altered recipe lists its own alterations, so it needs no recipe.
-        let recipeID = entry.food.source == .recipe && entry.alterations == nil ? entry.food.foodID.flatMap(UUID.init(uuidString:)) : nil
+        // An altered recipe lists its own alterations (`FoodLog.ingredients`), under its recipe's sections.
+        let recipeID = entry.food.source == .recipe ? entry.food.foodID.flatMap(UUID.init(uuidString:)) : nil
         _recipe = Observe(recipeID.map(Recipe.one) ?? DatabaseQuery(nil) { _ in nil })
     }
 
@@ -111,7 +111,7 @@ struct EntryEditor: View {
                     actions.listRowInsets(EdgeInsets(top: 10, leading: Theme.margin, bottom: 8, trailing: Theme.margin))
                 }
                 ImpactGauges(amounts: amounts, day: CalendarDay(time), excluding: entry.id).id(CalendarDay(time))
-                IngredientsSection(FoodLog.ingredients(serving, of: entry, recipe: recipe))
+                IngredientsSection(FoodLog.ingredients(serving, of: entry, recipe: recipe), of: recipe)
                 NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                     NutrientRow(nutrient: nutrient, value: amounts.amount(of: nutrient.id) ?? 0, range: targets.range(nutrient.id))
                 }

@@ -39,7 +39,11 @@ struct RecipeEditor: View {
         NavigationStack {
             Form {
                 build(issues, preview: preview)
-                ingredients(issues)
+                IngredientSectionsEditor(
+                    draft: $draft, focus: $focus, issues: issues,
+                    add: { ingredientSheet = .add($0) },
+                    swap: { ingredientSheet = .swap($0, $1) }
+                )
                 nutrition(preview)
                 if showAllNutrients {
                     NutrientBreakdown(amounts: perServing ? preview.nutrition.nutrients : RecipeMath.total(preview.ingredients))
@@ -79,9 +83,9 @@ struct RecipeEditor: View {
             .sheet(isPresented: $choosingIcon) { FoodIconPicker(selection: $draft.icon) }
             .sheet(item: $ingredientSheet) { sheet in
                 switch sheet {
-                case .add:
+                case let .add(section):
                     LoggerSheet(start: LoggerStart(), destination: .ingredients(
-                        IngredientList(draft.ingredients.map(\.listItem)), recipe: recipeID.map(Recipe.key), update: { draft.setIngredients($0) }
+                        IngredientList(draft.ingredients.map(\.listItem)), recipe: recipeID.map(Recipe.key), update: { draft.setIngredients($0, into: section) }
                     ))
                 case let .swap(id, food):
                     IngredientSwap(recipeID: recipeID, swapping: food) { portion in
@@ -128,31 +132,6 @@ struct RecipeEditor: View {
                 }
             }
             FieldIssue(issues[.totalWeight])
-        }
-    }
-
-    private func ingredients(_ issues: [RecipeDraft.Field: String]) -> some View {
-        ThemedSection("Ingredients", subtitle: "\(NutritionFormat.amount(draft.ingredientGrams)) g") {
-            // One row per ingredient, its issue inside it, so List's move offsets are ingredient indexes.
-            ForEach(draft.ingredients) { ingredient in
-                VStack(alignment: .leading, spacing: 4) {
-                    IngredientRow(ingredient: $draft.ingredients.element(ingredient), focus: $focus)
-                    FieldIssue(issues[.ingredientQuantity(ingredient.id)])
-                }
-                .swipeActions {
-                    Button("Delete", systemImage: "trash") { draft.ingredients.removeAll { $0.id == ingredient.id } }
-                        .tint(Theme.destructive)
-                    Button("Swap", systemImage: "arrow.left.arrow.right") { ingredientSheet = .swap(ingredient.id, ingredient.value.food) }
-                        .tint(Theme.surfaceRaised)
-                }
-            }
-            .onMove { draft.ingredients.move(fromOffsets: $0, toOffset: $1) }
-            FieldIssue(issues[.ingredients])
-        } actions: {
-            Button("Add") { ingredientSheet = .add }
-                .chipButton()
-                .underline(false)
-                .accessibilityLabel("Add Ingredient")
         }
     }
 
@@ -275,26 +254,27 @@ extension RecipeDraft {
     /// The fields top to bottom, through each ingredient's quantity; the description and steps take returns, so the
     /// keyboard bar stops before them.
     var focusOrder: FocusOrder<Field> {
-        FocusOrder([.name, .servings, .totalWeight] + ingredients.map { .ingredientQuantity($0.id) } + [.prepMinutes, .cookMinutes, .link])
+        FocusOrder([.name, .servings, .totalWeight] + parts.flatMap { $0.ingredients.map { .ingredientQuantity($0.id) } } + [.prepMinutes, .cookMinutes, .link])
     }
 }
 
-/// What the recipe editor's ingredient sheet shows: the logger for Add Ingredient, or Swap for the ingredient with this id.
+/// What the recipe editor's ingredient sheet shows: the logger for a section's Add, or Swap for the ingredient with this id.
 private enum IngredientSheet: Identifiable {
-    case add
+    case add(UUID)
     case swap(UUID, FoodSnapshot)
 
     var id: String {
         switch self {
-        case .add: "add"
+        case let .add(section): "add-\(section)"
         case let .swap(id, _): id.uuidString
         }
     }
 }
 
 /// An ingredient with its quantity typed in place and its measure picked from the food's measures. Switching the
-/// measure converts the quantity, so the amount stays the same. The amount sits beside the name while the whole name
-/// fits on one line beside it, and under the name otherwise, so a long measure ("5 tbsp chopped") never squeezes it.
+/// measure converts the quantity, so the amount stays the same. The amount ends the name's first line, the quantity
+/// in a filled pill that reads as editable (owner, 2026-11-30), and the macros run under the name. The measure's menu
+/// is a fixed column, so the pills line up row to row and a long measure ("large - 3" diameter") never squeezes the name.
 struct IngredientRow: View {
     @Binding var ingredient: RecipeDraft.Ingredient
     let focus: FocusState<RecipeDraft.Field?>.Binding
@@ -302,49 +282,56 @@ struct IngredientRow: View {
 
     var body: some View {
         let food = ingredient.value.food
-        let macros = Text(macroLine: food.amounts(ingredient.value.serving), columns: columns)
         HStack(spacing: 10) {
             FoodIcon(food: food)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    RowLabel(title: food.displayName, detail: macros)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    amount(food)
-                }
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(food.displayName)
                         .font(AppFont.rowTitle)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)
-                    HStack(spacing: 10) {
-                        macros
-                            .font(AppFont.rowDetail)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        amount(food)
-                    }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    quantity(food)
+                    measureMenu(food)
                 }
+                Text(macroLine: food.amounts(ingredient.value.serving), columns: columns)
+                    .font(AppFont.rowDetail)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
             }
         }
         .feedback(self)
     }
 
-    private func amount(_ food: FoodSnapshot) -> some View {
-        HStack(spacing: 10) {
-            TextField("1", text: Binding { ingredient.quantity } set: { ingredient.type($0) })
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 56)
-                .focused(focus, equals: .ingredientQuantity(ingredient.id))
-                .accessibilityLabel("\(food.name) quantity")
+    private func quantity(_ food: FoodSnapshot) -> some View {
+        TextField("1", text: Binding { ingredient.quantity } set: { ingredient.type($0) })
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.center)
+            .monospacedDigit()
+            .frame(width: 48)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 4)
+            .background(Theme.surfaceRaised, in: .rect(cornerRadius: 8))
+            .focused(focus, equals: .ingredientQuantity(ingredient.id))
+            .accessibilityLabel("\(food.name) quantity")
+    }
+
+    private func measureMenu(_ food: FoodSnapshot) -> some View {
+        Menu {
             Picker("\(food.name) measure", selection: measure) {
                 ForEach(food.nutrition.allMeasures, id: \.name) { Text($0.name).tag($0.name) }
             }
-            .labelsHidden()
-            .fixedSize()
+        } label: {
+            HStack(spacing: 3) {
+                Text(ingredient.value.serving.measure.name).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .font(AppFont.rowTitle)
+            .foregroundStyle(Theme.textPrimary)
         }
+        .frame(width: 84, alignment: .leading)
+        .accessibilityLabel("\(food.name) measure")
+        .accessibilityValue(ingredient.value.serving.measure.name)
     }
 
     private var measure: Binding<String> {
@@ -352,5 +339,14 @@ struct IngredientRow: View {
             guard let target = ingredient.value.food.nutrition.allMeasures.first(where: { $0.name == name }) else { return }
             ingredient.switchMeasure(to: target)
         }
+    }
+}
+
+extension View {
+    /// An editable ingredient's list row: no separators and tight insets, in the recipe editor and Alter alike (owner,
+    /// 2026-11-30: "Remove separator between rows and reclaim").
+    func ingredientListRow() -> some View {
+        listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 5, leading: Theme.margin, bottom: 5, trailing: Theme.margin))
     }
 }

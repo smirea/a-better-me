@@ -112,6 +112,7 @@ struct AlterEntry: View {
                         }
                     }
                 }
+                .ingredientListRow()
             }
         } actions: {
             Button("Add") { adding = true }
