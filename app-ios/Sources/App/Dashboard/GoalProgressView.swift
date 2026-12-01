@@ -114,12 +114,8 @@ struct GoalProgressView: View {
 
     private func insights(_ progress: GoalProgressValues) -> some View {
         let goal = progress.goal
-        let rate = NutritionEngine.Goal(
-            kind: goal.kind == .lose ? .lose : goal.kind == .gain ? .gain : .maintain,
-            ratePercentPerWeek: abs(goal.ratePercentPerWeek), targetWeightKg: goal.targetWeightKg
-        )
         let eta = progress.currentKg
-            .flatMap { NutritionEngine.Targets.estimatedDays(goal: rate, weightKg: $0) }
+            .flatMap { NutritionEngine.Targets.estimatedDays(goal: goal.engine, weightKg: $0) }
             .map { context.calendar.date(byAdding: .day, value: $0, to: context.today)! }
         return FlatSection("Insights & Data", spacing: 12) {
             InsightTiles(tiles: [

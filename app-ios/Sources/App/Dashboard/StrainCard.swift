@@ -2,7 +2,7 @@ import Feedback
 import GRDB
 import SwiftUI
 
-/// Strain & Stress chart card in the Dashboard's Today overview.
+/// Strain & Stress chart in the Dashboard's Today overview, drawn flat at the content width like the block above it.
 /// Uses a single `Canvas` pass (no Swift Charts overhead on Dashboard) with activity bands and Ping markers.
 struct StrainDashboardCard: View {
     @Environment(LocalStore.self) private var store
@@ -58,11 +58,10 @@ struct StrainDashboardCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 96)
                 } else {
-                    StrainTimelineChart(snapshot: snapshot, backdrop: Theme.surface)
+                    StrainTimelineChart(snapshot: snapshot)
                         .frame(height: 210)
                 }
             }
-            .card()
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -87,7 +86,6 @@ struct StrainDashboardCard: View {
 /// Draws the 0.0–3.0 WHOOP-style stress curve, activity/sleep bands, ping icon markers, and optional tap tooltip.
 struct StrainTimelineChart: View {
     let snapshot: StrainDaySnapshot
-    var backdrop: Color = Theme.background
     var interactive = false
 
     @State private var selectedX: CGFloat?
@@ -229,7 +227,7 @@ struct StrainTimelineChart: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(ping.color.swatch)
                         .frame(width: 14, height: 14)
-                        .background(backdrop, in: .circle)
+                        .background(Theme.background, in: .circle)
                         .position(x: Self.leftPad + CGFloat(frac) * plotW, y: Self.topPad + plotH + 10)
                 }
                 .allowsHitTesting(false)

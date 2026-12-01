@@ -90,12 +90,14 @@ private struct DashboardHome: View {
     private func section(_ section: DashboardSection) -> some View {
         if section == .pings {
             PingCardsSection(today: context.today).id(context.today)
+        } else if section == .strategy {
+            StrategyDashboardChart()
         } else if !isEmpty(section) {
             DashboardSectionView(title: section.title, seeAll: section.seeAll) {
                 switch section {
                 case .insights: ForEach(layout.insights, id: \.self) { InsightCardView(card: $0) }
                 case .habits: ForEach(layout.habits, id: \.self) { HabitCardView(card: $0) }
-                case .pings: EmptyView()
+                case .pings, .strategy: EmptyView()
                 case .nutrition: ForEach(layout.nutrition, id: \.self) { NutritionCardView(card: $0) }
                 case .bodyMetrics: ForEach(layout.bodyMetrics, id: \.self) { BodyMetricCardView(card: $0) }
                 case .muscles: ForEach(layout.muscles, id: \.self) { MuscleCardView(card: $0) }
@@ -109,7 +111,7 @@ private struct DashboardHome: View {
         switch section {
         case .insights: layout.insights.isEmpty
         case .habits: layout.habits.isEmpty
-        case .pings: false
+        case .pings, .strategy: false
         case .nutrition: layout.nutrition.isEmpty
         case .bodyMetrics: layout.bodyMetrics.isEmpty
         case .muscles: layout.muscles.isEmpty
@@ -125,7 +127,7 @@ private extension DashboardSection {
         case .bodyMetrics: .allBodyMetrics
         case .muscles: .allMuscles
         case .exercises: .allExercises
-        case .insights, .habits, .pings: nil
+        case .strategy, .insights, .habits, .pings: nil
         }
     }
 }

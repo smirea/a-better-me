@@ -233,7 +233,7 @@ struct DashboardValues: DynamicProperty {
         case detail(DashboardRoute), plot(DashboardRoute, MetricTab.ID?, ChartRange, Averaging)
         case expenditureDays, expenditureCard, balance(BalanceReference, days: Int), foodLogging
         case todaySummary([NutrientID], overages: Bool)
-        case goal(GoalProgressValues.Source)
+        case goal(GoalProgressValues.Source), goalOutlook
         case nutrientTile(NutritionCard), macrosCard, bodyMetricCard(BodyMetricCard)
     }
 
@@ -293,6 +293,11 @@ struct DashboardValues: DynamicProperty {
     var foodLogging: FoodLoggingValues { memo(.foodLogging, usesNutrition: true) { $0.foodLogging } }
     func goalProgress(_ source: GoalProgressValues.Source) -> GoalProgressValues? {
         memo(.goal(source), usesNutrition: true) { GoalProgressValues(data: $0, source: source) }
+    }
+    var goalOutlook: NutritionMetrics.GoalOutlook? {
+        memo(.goalOutlook, usesNutrition: true) { data in
+            data.goalPlan.flatMap { NutritionMetrics.goalOutlook(trend: data.trend, goal: $0.goal, now: data.now, calendar: data.calendar) }
+        }
     }
     var nutritionSettings: NutritionSettings { nutrition.settings }
     func nutrientTile(_ card: NutritionCard) -> TileMetrics.Tile { memo(.nutrientTile(card), usesNutrition: true) { $0.nutrientTile(card) } }
