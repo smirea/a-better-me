@@ -69,7 +69,9 @@ struct SupplementScheduleFields: View {
             case .daily: plan.schedule = .daily
             case .weekdays: plan.schedule = .weekdays([today.weekday])
             case .interval: plan.schedule = .interval(2)
-            case .asNeeded: plan.schedule = .asNeeded
+            case .asNeeded:
+                // One write, since the page saves each one; and no time, since its picker hides and could not clear it.
+                plan = SupplementRegimen.Plan(schedule: .asNeeded, timing: nil, count: plan.count)
             }
         }
     }

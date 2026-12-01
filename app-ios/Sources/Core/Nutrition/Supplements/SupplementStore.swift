@@ -42,9 +42,10 @@ struct SupplementDayLog: Equatable, Sendable {
     }
 }
 
-/// A supplement page's log: its newest doses and what its next due day needs.
+/// A supplement page's log: its newest doses, how many it has, and what its next due day needs.
 struct SupplementPageLog: Equatable, Sendable {
     var recent: [SupplementDose] = []
+    var total = 0
     var lastDose: CalendarDay?
     /// Days from today on with a dose taken or skipped.
     var settled: Set<CalendarDay> = []
@@ -60,6 +61,7 @@ struct SupplementPageLog: Equatable, Sendable {
             return try SupplementPageLog(
                 recent: mine.filter(Column("status") != SupplementDose.Status.planned.rawValue)
                     .order(Column("day").desc).limit(recentLimit).fetchAll(db),
+                total: mine.filter(Column("status") != SupplementDose.Status.planned.rawValue).fetchCount(db),
                 lastDose: SupplementDayLog.lastDoses(before: today, supplement: id, in: db)[id],
                 settled: Set(ahead.filter(\.settles).map(\.day)),
                 upcoming: Dictionary(ahead.map { ($0.day, $0) }) { first, _ in first }

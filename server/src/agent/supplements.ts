@@ -113,32 +113,40 @@ const samePlan = (left: Regimen, right: Regimen) =>
   left.weekdays.join() === right.weekdays.join();
 
 /**
- * `Supplement.setPlan`: a regimen starting on or after `from` changes in place; one already running ends the day
- * before and a new one starts on `from` with its tags and the pauses still ahead; a stopped supplement starts again.
+ * `Supplement.setPlan`: every regimen from `from` on becomes one with the plan. One running on `from` ends the day
+ * before and the new one starts on `from` with its tags and the pauses still ahead; one still to start keeps its start;
+ * a later split is folded in; a stopped supplement starts again on `from`.
  */
 export function setPlan(regimens: Regimen[], fields: ReturnType<typeof planFields>, from: string) {
-  const index = regimens.findLastIndex((regimen) => !regimen.end || regimen.end >= from);
+  const index = regimens.findIndex((regimen) => !regimen.end || regimen.end >= from);
   if (index < 0) return [...regimens, { start: from, ...fields }];
-  const current = regimens[index]!;
-  const next = withPlan(current, fields);
-  if (current.start >= from) return regimens.with(index, next);
-  if (samePlan(current, next)) return regimens;
+  const head = regimens[index]!;
+  const ahead = regimens.slice(index);
+  const next = withPlan(head, fields);
+  if (ahead.length === 1 && samePlan(head, next)) return regimens;
+  const start = head.start > from ? head.start : from;
+  const pauses = ahead
+    .flatMap((regimen) => regimen.pauses ?? [])
+    .flatMap((pause): Pause[] =>
+      !pause.end || pause.end >= start
+        ? [{ start: pause.start > start ? pause.start : start, ...(pause.end && { end: pause.end }) }]
+        : [],
+    );
+  const folded = withPlan(
+    { ...head, start, end: ahead.at(-1)!.end, pauses: pauses.length ? pauses : undefined },
+    fields,
+  );
+  if (head.start >= from) return [...regimens.slice(0, index), folded];
   const yesterday = addDays(from, -1);
-  const behind = (current.pauses ?? []).flatMap((pause): Pause[] =>
+  const behind = (head.pauses ?? []).flatMap((pause): Pause[] =>
     pause.start <= yesterday
       ? [{ start: pause.start, end: !pause.end || pause.end > yesterday ? yesterday : pause.end }]
       : [],
   );
-  const ahead = (current.pauses ?? []).flatMap((pause): Pause[] =>
-    !pause.end || pause.end >= from
-      ? [{ start: pause.start > from ? pause.start : from, ...(pause.end && { end: pause.end }) }]
-      : [],
-  );
   return [
     ...regimens.slice(0, index),
-    { ...withoutPauses(current), end: yesterday, ...(behind.length && { pauses: behind }) },
-    { ...withoutPauses(next), start: from, ...(ahead.length && { pauses: ahead }) },
-    ...regimens.slice(index + 1),
+    { ...withoutPauses(head), end: yesterday, ...(behind.length && { pauses: behind }) },
+    folded,
   ];
 }
 

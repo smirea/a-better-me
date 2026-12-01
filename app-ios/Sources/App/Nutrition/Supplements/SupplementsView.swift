@@ -4,14 +4,14 @@ import SwiftUI
 /// The supplement screens, pushed as values from Settings and the Food Log, which register `destination` at their roots.
 enum SupplementRoute: Hashable {
     case library
-    /// `day` is the Food Log day it was opened from, whose amounts the page shows.
-    case detail(UUID, day: CalendarDay?)
+    /// `servings` is the dose of the Food Log day it was opened from, which the Supplement Facts show.
+    case detail(UUID, servings: Double?)
 
     @MainActor @ViewBuilder
     var destination: some View {
         switch self {
         case .library: SupplementsView()
-        case let .detail(id, day): SupplementDetailView(supplementID: id, day: day)
+        case let .detail(id, servings): SupplementDetailView(supplementID: id, servings: servings)
         }
     }
 }
@@ -72,7 +72,7 @@ struct SupplementsView: View {
         if !items.isEmpty {
             ThemedSection(title) {
                 ForEach(items) { item in
-                    NavigationLink(value: SupplementRoute.detail(item.id, day: nil)) { SupplementRow(item: item) }
+                    NavigationLink(value: SupplementRoute.detail(item.id, servings: nil)) { SupplementRow(item: item) }
                         .accessibilityIdentifier("supplement-\(item.supplement.name)")
                 }
             }

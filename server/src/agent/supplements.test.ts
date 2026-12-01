@@ -19,7 +19,7 @@ const stored = [
 ];
 
 describe("supplements agent API", () => {
-  test("a plan from a day restarts a stopped supplement, splits a running one keeping its pauses on the right side, and changes one starting that day in place, as the app does", async () => {
+  test("a plan from a day restarts a stopped supplement, splits a running one, changes one starting that day in place, and folds a later split, as the app does", async () => {
     await phoneWrites([
       {
         seq: 1,
@@ -52,8 +52,13 @@ describe("supplements agent API", () => {
       { start: "2026-11-30", end: "2026-12-13", count: 2.5, timing: "evening", weekdays: [1] },
       { start: "2026-12-14", count: 3, weekdays: [], every: 7 },
     ]);
+    const folded = await ok("PUT", `/supplements/${RETA}/plan`, { from: "2026-12-05", ...weekly });
+    expect(folded.regimens.slice(3)).toEqual([
+      { start: "2026-11-30", end: "2026-12-04", count: 2.5, timing: "evening", weekdays: [1] },
+      { start: "2026-12-05", count: 2.4, timing: "evening", weekdays: [1] },
+    ]);
     const [row] = await phone("supplements");
-    expect(JSON.parse(row!.regimens as string)).toEqual(split.regimens);
+    expect(JSON.parse(row!.regimens as string)).toEqual(folded.regimens);
   });
 
   test("a day's dose is one row per supplement and day that a second write replaces and a delete clears", async () => {

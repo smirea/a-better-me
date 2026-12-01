@@ -7,7 +7,8 @@ import SwiftUI
 /// which changes from now on or for the next dose only; the doses logged; the Supplement Facts; the notes; and the
 /// plans it had before. A picture opens all of them in Quick Look, where a label can be zoomed and read.
 struct SupplementDetailView: View {
-    private let day: CalendarDay?
+    /// The dose of the Food Log day it was opened from; nil from the library.
+    private let servings: Double?
     private let today = CalendarDay.today
     @Environment(LocalStore.self) private var store
     @Environment(Toasts.self) private var toasts
@@ -27,8 +28,8 @@ struct SupplementDetailView: View {
         let log: SupplementPageLog
     }
 
-    init(supplementID: UUID, day: CalendarDay?) {
-        self.day = day
+    init(supplementID: UUID, servings: Double?) {
+        self.servings = servings
         _supplement = Observe(Supplement.one(supplementID))
         _log = Observe(SupplementPageLog.of(supplementID, today: .today))
     }
@@ -72,7 +73,7 @@ struct SupplementDetailView: View {
             }
             if !log.recent.isEmpty {
                 Section {
-                    TruncatedList("Doses", items: log.recent) { dose in
+                    TruncatedList("Doses", items: log.recent, total: log.total) { dose in
                         DoseRow(dose: dose, serving: supplement.serving).padding(.vertical, 10)
                     } destination: {
                         SupplementDosesView(supplementID: supplement.id)
@@ -82,10 +83,10 @@ struct SupplementDetailView: View {
                 .listRowBackground(Color.clear)
             }
             if !supplement.components.isEmpty {
-                let count = day.flatMap { supplement.regimen(on: $0)?.count } ?? 1
+                let count = servings ?? 1
                 ThemedSection(
                     "Supplement Facts",
-                    subtitle: "\(day == nil ? "Per serving" : "Per dose"), \(SupplementFormat.amount(supplement.serving, count: count))"
+                    subtitle: "\(servings == nil ? "Per serving" : "Per dose"), \(SupplementFormat.amount(supplement.serving, count: count))"
                 ) {
                     ForEach(Array(supplement.components.enumerated()), id: \.offset) { _, component in
                         LabeledContent(component.name, value: SupplementFormat.component(component, count: count) ?? "")

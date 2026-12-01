@@ -12,7 +12,6 @@ struct DaySupplementsRow: View {
     @Observe private var log: SupplementDayLog
     @AppStorage("foodLog.supplementsExpanded") private var expanded = true
     @State private var items = ViewMemo<ItemsKey, [DaySupplement]>()
-    @State private var adding = false
     @ScaledMetric private var pictureSize: CGFloat = 36
 
     private struct ItemsKey: Equatable {
@@ -32,7 +31,6 @@ struct DaySupplementsRow: View {
             ScrollViewReader { proxy in
                 row(items, proxy: proxy)
             }
-            .sheet(isPresented: $adding) { AddDaySupplementSheet(day: day, listed: Set(items.map(\.id))) }
         }
     }
 
@@ -48,7 +46,7 @@ struct DaySupplementsRow: View {
                         Text("\(taken)/\(counted)").font(AppFont.rowTitle).foregroundStyle(Theme.textSecondary).monospacedDigit()
                     }
                     Spacer(minLength: 0)
-                    Button("Add") { adding = true }
+                    Button("Add") { state.supplementSheet = .add(day, listed: Set(items.map(\.id))) }
                         .font(AppFont.rowTitle)
                         .underline()
                         .buttonStyle(.plain)
@@ -124,12 +122,11 @@ private struct DaySupplementTile: View {
 
     @Environment(FoodLogState.self) private var state
     @Environment(LocalStore.self) private var store
-    @State private var changingDose = false
 
     var body: some View {
         let skipped = item.state == .skipped
         HStack(spacing: 12) {
-            Button { state.path.append(SupplementRoute.detail(item.id, day: item.day)) } label: {
+            Button { state.path.append(SupplementRoute.detail(item.id, servings: item.amount)) } label: {
                 HStack(spacing: 12) {
                     SupplementPicture(item.supplement).frame(width: 40, height: 40).opacity(skipped ? 0.4 : 1)
                     RowLabel(title: item.supplement.name, detail: detail)
@@ -140,7 +137,7 @@ private struct DaySupplementTile: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the supplement")
-            Button { changingDose = true } label: {
+            Button { state.supplementSheet = .dose(item) } label: {
                 Text(SupplementFormat.amount(item.supplement.serving, count: item.amount)).monospacedDigit()
             }
             .chipButton()
@@ -157,7 +154,6 @@ private struct DaySupplementTile: View {
         .background(Theme.surface, in: .rect(cornerRadius: Theme.smallCornerRadius))
         .rowSwipeActions(trailing: [swipe])
         .accessibilityAction(named: swipe.title) { swipe.action() }
-        .sheet(isPresented: $changingDose) { SupplementDoseSheet(supplement: item.supplement, day: item) }
         .feedback(self)
     }
 
@@ -184,7 +180,7 @@ private struct DaySupplementTile: View {
 
 /// Add on a Food Log day: the library's supplements not already on it, the ones being taken first. A tap logs one
 /// taken at its plan's dose and closes.
-private struct AddDaySupplementSheet: View {
+struct AddDaySupplementSheet: View {
     let day: CalendarDay
     let listed: Set<UUID>
 

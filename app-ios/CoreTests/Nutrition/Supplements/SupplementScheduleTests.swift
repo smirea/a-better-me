@@ -106,6 +106,22 @@ struct SupplementScheduleTests {
         #expect(reta.status(on: calendarDay("2026-12-10")) == .taking)
     }
 
+    @Test func theRegimenRunningTodayIsCurrentOverALaterSplitAndAPlanChangeFoldsEveryRegimenFromItsDayWhileOneStillToStartKeepsItsStart() {
+        var reta = supplement([SupplementRegimen(start: calendarDay("2026-11-30"), plan: .init(schedule: .weekdays([1]), count: 2.4))])
+        reta.setPlan(.init(schedule: .weekdays([1]), count: 3), from: calendarDay("2026-12-14"))
+        #expect(reta.currentRegimen(on: calendarDay("2026-12-01")) == 0)
+        #expect(reta.status(on: calendarDay("2026-12-01")) == .taking)
+        reta.setPlan(.init(schedule: .weekdays([1]), count: 2.5), from: calendarDay("2026-12-05"))
+        #expect(reta.regimens.map(\.start) == ["2026-11-30", "2026-12-05"].map(calendarDay))
+        #expect(reta.regimens.map(\.end) == [calendarDay("2026-12-04"), nil])
+        #expect(reta.regimens[1].count == 2.5)
+        var melatonin = supplement([SupplementRegimen(start: calendarDay("2026-12-10"), end: calendarDay("2026-12-20"))])
+        melatonin.setPlan(.init(timing: .evening), from: calendarDay("2026-12-01"))
+        #expect(melatonin.regimens.map(\.start) == [calendarDay("2026-12-10")])
+        #expect(melatonin.regimens[0].end == calendarDay("2026-12-20"))
+        #expect(melatonin.regimens[0].timing == .evening)
+    }
+
     @Test func aDayListsEveryDoseDueAndEveryDoseLoggedWithTheLoggedAmountInTheOrderTheyAreTaken() {
         let today = calendarDay("2026-11-30")
         var vitamin = Supplement(name: "Vitamin D")

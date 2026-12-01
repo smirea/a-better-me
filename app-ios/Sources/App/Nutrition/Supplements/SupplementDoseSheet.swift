@@ -60,7 +60,8 @@ struct SupplementDoseSheet: View {
                         var plan = supplement.plan(on: from)
                         plan.count = servings
                         store.setSupplementPlan(supplement.id, plan, from: from)
-                        if let instance, instance.day == from {
+                        // The dose it was opened on follows the new plan, dropping a one-off change made before.
+                        if let instance, instance.day >= from {
                             let followed = DaySupplement(
                                 supplement: supplement, day: instance.day, amount: servings, due: instance.isAdded ? nil : servings,
                                 timing: instance.timing, state: instance.state

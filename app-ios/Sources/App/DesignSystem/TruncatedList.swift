@@ -13,6 +13,8 @@ struct TruncatedList<Item: Identifiable, Row: View, Destination: View>: View {
 
     let title: String
     let items: [Item]
+    /// How many rows See All lists, when `items` is only the first few of them.
+    let total: Int?
     @ViewBuilder let row: (Item) -> Row
     @ViewBuilder let destination: () -> Destination
     /// Set inside a `Form` or `List`, where the section is one clear cell: the title takes a list section's size and
@@ -22,12 +24,13 @@ struct TruncatedList<Item: Identifiable, Row: View, Destination: View>: View {
     private let source: (file: String, line: Int)
 
     init(
-        _ title: String, items: [Item], inList: Bool = false, @ViewBuilder row: @escaping (Item) -> Row,
+        _ title: String, items: [Item], total: Int? = nil, inList: Bool = false, @ViewBuilder row: @escaping (Item) -> Row,
         @ViewBuilder destination: @escaping () -> Destination, file: String = #fileID, line: Int = #line
     ) {
         self.inList = inList
         self.title = title
         self.items = items
+        self.total = total
         self.row = row
         self.destination = destination
         source = (file, line)
@@ -35,7 +38,7 @@ struct TruncatedList<Item: Identifiable, Row: View, Destination: View>: View {
 
     var body: some View {
         let shown = Int(Self.visibleRows.rounded(.up))
-        let truncated = items.count > shown
+        let truncated = (total ?? items.count) > shown
         let list = PeekStack(visibleRows: truncated ? Self.visibleRows : nil) {
             ForEach(Array(items.prefix(shown).enumerated()), id: \.element.id) { index, item in
                 row(item).overlay(alignment: .top) {
@@ -67,7 +70,7 @@ struct TruncatedList<Item: Identifiable, Row: View, Destination: View>: View {
     @ViewBuilder
     private func seeAll(_ truncated: Bool) -> some View {
         if truncated {
-            NavigationLink("See All \(items.count)", destination: destination)
+            NavigationLink("See All \(total ?? items.count)", destination: destination)
                 .accessibilityLabel("See All \(title)")
         }
     }

@@ -6,9 +6,9 @@ extension Supplement {
         regimens.last { $0.spans(day) }
     }
 
-    /// The regimen that is running or still to start as of `today`: the one a plan change edits and Stop ends.
+    /// The regimen running on `today`, else the next one still to start: the one Pause pauses and the page shows.
     func currentRegimen(on today: CalendarDay) -> Int? {
-        regimens.lastIndex { $0.end.map { $0 >= today } != false }
+        regimens.firstIndex { $0.end.map { $0 >= today } != false }
     }
 
     /// The plan an added or restarted dose takes: the one running, else the last one, else a serving a day.
@@ -43,31 +43,32 @@ extension Supplement {
         return nil
     }
 
-    /// Takes `plan` from `day` on. A regimen that starts on or after `day` changes in place; one already running ends the
-    /// day before and a new one starts on `day` with its tags and the pauses still ahead, so the old dose stays in the
-    /// history. A stopped supplement starts again on `day`.
+    /// Takes `plan` from `day` on: every regimen from `day` on becomes one with that plan. One running on `day` ends
+    /// the day before, so its dose stays in the history, and the new one starts on `day` with its tags and the pauses
+    /// still ahead; one still to start keeps its start. A later split (a dose changed from a future day) is folded in,
+    /// since "from now on" covers it too. A stopped supplement starts again on `day`.
     mutating func setPlan(_ plan: SupplementRegimen.Plan, from day: CalendarDay) {
         guard let index = currentRegimen(on: day) else {
             regimens.append(SupplementRegimen(start: day, plan: plan))
             return
         }
-        var current = regimens[index]
-        guard current.start < day else {
-            current.plan = plan
-            regimens[index] = current
-            return
-        }
-        guard current.plan != plan else { return }
-        var next = current
-        next.start = day
+        var head = regimens[index]
+        let ahead = regimens[index...]
+        guard !(ahead.count == 1 && head.plan == plan) else { return }
+        var next = head
         next.plan = plan
-        let ahead = current.pauses?.from(day) ?? []
-        next.pauses = ahead.isEmpty ? nil : ahead
-        current.end = day.adding(days: -1)
-        let behind = current.pauses?.before(day) ?? []
-        current.pauses = behind.isEmpty ? nil : behind
-        regimens[index] = current
-        regimens.insert(next, at: index + 1)
+        next.start = Swift.max(head.start, day)
+        next.end = ahead.last?.end
+        let pauses = ahead.flatMap { $0.pauses ?? [] }.from(next.start)
+        next.pauses = pauses.isEmpty ? nil : pauses
+        var kept = Array(regimens[..<index])
+        if head.start < day {
+            head.end = day.adding(days: -1)
+            let behind = head.pauses?.before(day) ?? []
+            head.pauses = behind.isEmpty ? nil : behind
+            kept.append(head)
+        }
+        regimens = kept + [next]
     }
 
     /// Takes today off and the days `length` names after it, on the current regimen.
