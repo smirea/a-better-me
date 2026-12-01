@@ -68,8 +68,6 @@ final class FoodLogState {
     var editing: FoodEntry?
     /// The logged recipe Alter is open on.
     var altering: FoodEntry?
-    /// Whether the days list their supplements under the row of pictures. Shared, so paging keeps it.
-    var supplementsExpanded = false
     /// The navigation stack's `NavigationPath`, which the app target reads and writes as `path`. Core has no SwiftUI,
     /// so it holds the value untyped.
     var navigationPath: Any?

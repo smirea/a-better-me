@@ -22,6 +22,7 @@ const FOOD_SOURCES = ["custom", "usda", "open_food_facts", "recipe", "quick_add"
 export const FOOD_ROW_SOURCES = ["custom", "usda", "open_food_facts"] as const;
 export const DAY_STATUSES = ["none", "complete", "partial", "fasted"] as const;
 export const SUPPLEMENT_TIMINGS = ["morning", "afternoon", "evening"] as const;
+export const SUPPLEMENT_DOSE_STATUSES = ["taken", "skipped", "planned"] as const;
 export const NOTE_COLORS = ["red", "blue", "green", "yellow", "purple"] as const;
 export const BODY_METRIC_KINDS = [
   "visual_body_fat",
@@ -367,8 +368,9 @@ const foodShortNames = sqliteTable("food_short_names", {
 
 /**
  * A pill the owner takes or took. `components` is the label's Supplement Facts per `serving`, in label order.
- * `regimens` is when it is taken, oldest first: a supplement shows on a day one of them covers, so nothing is logged
- * per day. `images` is the ids of its pictures, in order, and the first is the one lists show; their bytes are in the
+ * `regimens` is the plan over time, oldest first: each says from when to when, how often, at what time, and how many
+ * servings a dose is, so a dose change or a stop starts or ends one. What was taken is `supplement_doses`.
+ * `images` is the ids of its pictures, in order, and the first is the one lists show; their bytes are in the
  * pictures bucket (`shared/images.ts`), never in a row.
  * `tags` is ids in `tags`, and `url` is where it is bought.
  */
@@ -383,6 +385,21 @@ const supplements = sqliteTable("supplements", {
   note: text("note").notNull().default(""),
   images: json("images").notNull().default([]),
   tags: json("tags").notNull().default([]),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+/**
+ * One supplement on one day, keyed `<supplement id>/<day>`: taken, skipped, or planned at a dose other than the plan's.
+ * `amount` is servings, written when the row is, so a later dose change never rewrites what was taken. A day with no
+ * row is whatever the plan says.
+ */
+const supplementDoses = sqliteTable("supplement_doses", {
+  id: text("id").primaryKey(),
+  supplementId: text("supplement_id").notNull(),
+  day: text("day").notNull(),
+  status: text("status").notNull().default("taken"),
+  amount: real("amount").notNull().default(1),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -596,6 +613,7 @@ export const SYNCED_TABLES = {
   meal_names: mealNames,
   food_short_names: foodShortNames,
   supplements,
+  supplement_doses: supplementDoses,
   tags,
   pings,
   ping_logs: pingLogs,
@@ -677,19 +695,29 @@ const supplementComponent = z.object({
 });
 const ids = z.array(z.string().min(1));
 /**
- * `count` servings on each day from `start` through `end` (open without one) that is one of `weekdays`, ISO, Monday 1;
- * none means every day. `tags` is ids in `tags`. `pauses` are days off inside the range, each from `start` through
- * `end`, open without one.
+ * A dose of `count` servings from `start` through `end` (open without one). How often is one of: every day (no
+ * `weekdays`, `every`, or `asNeeded`), on `weekdays` (ISO, Monday 1), every `every` days counted from the last dose
+ * taken or skipped (the start when none is recent), or `asNeeded`, never due. `tags` is ids in `tags`. `pauses` are
+ * days off inside the range, each from `start` through `end`, open without one.
  */
-export const supplementRegimen = z.object({
-  start: day,
-  end: day.optional(),
-  count: positive,
-  timing: z.enum(SUPPLEMENT_TIMINGS).optional(),
-  weekdays: z.array(z.int().min(1).max(7)),
-  tags: ids.optional(),
-  pauses: z.array(z.object({ start: day, end: day.optional() })).optional(),
-});
+export const supplementRegimen = z
+  .object({
+    start: day,
+    end: day.optional(),
+    count: positive,
+    timing: z.enum(SUPPLEMENT_TIMINGS).optional(),
+    weekdays: z.array(z.int().min(1).max(7)),
+    every: z.int().min(2).optional(),
+    asNeeded: z.literal(true).optional(),
+    tags: ids.optional(),
+    pauses: z.array(z.object({ start: day, end: day.optional() })).optional(),
+  })
+  .refine(
+    (regimen) =>
+      [regimen.weekdays.length > 0, regimen.every !== undefined, regimen.asNeeded].filter(Boolean)
+        .length <= 1,
+    "A regimen is on weekdays, every few days, or as needed, never two of them",
+  );
 const dayTarget = z.object({ energy: amount, protein: amount, fat: amount, carbs: amount });
 const nutritionGoal = z.object({
   kind: z.enum(GOAL_KINDS),
@@ -802,6 +830,12 @@ export const schema = defineSchema({
       regimens: z.array(supplementRegimen),
       images: ids,
       tags: ids,
+    },
+    supplement_doses: {
+      supplementId: z.string().min(1),
+      day,
+      status: z.enum(SUPPLEMENT_DOSE_STATUSES),
+      amount: positive,
     },
     tags: { name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) },
     pings: {

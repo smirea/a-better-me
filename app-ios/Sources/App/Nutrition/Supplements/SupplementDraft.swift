@@ -36,37 +36,8 @@ struct SupplementDraft: Codable, Equatable, Sendable {
         var isBlank: Bool { [name, amount, unit].allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } }
     }
 
-    struct RegimenDraft: Codable, Equatable, Sendable {
-        var start: CalendarDay
-        var ends = false
-        var end: CalendarDay
-        var count = "1"
-        var timing: SupplementRegimen.Timing?
-        /// Every day while all seven are on, which is how it is stored (`SupplementRegimen.weekdays` empty).
-        var weekdays = Set(1...7)
-        /// The regimen's tags, which the form does not edit and a save keeps.
-        var tags: [UUID]?
-        var pauses: [SupplementRegimen.Pause] = []
-
-        init(start: CalendarDay) {
-            self.start = start
-            end = start
-        }
-
-        init(_ regimen: SupplementRegimen) {
-            start = regimen.start
-            ends = regimen.end != nil
-            end = regimen.end ?? regimen.start
-            count = NumberText.plain(regimen.count)
-            timing = regimen.timing
-            weekdays = regimen.weekdays.isEmpty ? Set(1...7) : Set(regimen.weekdays)
-            tags = regimen.tags
-            pauses = regimen.pauses ?? []
-        }
-    }
-
     enum Field: Hashable, Sendable {
-        case name, brand, url, servingQuantity, servingUnit, count, weekdays, end, note
+        case name, brand, url, servingQuantity, servingUnit, dose, note
         case componentName(UUID), componentAmount(UUID), componentUnit(UUID)
     }
 
@@ -76,17 +47,19 @@ struct SupplementDraft: Codable, Equatable, Sendable {
     var servingQuantity = "1"
     var servingUnit = "capsule"
     var components: [ComponentDraft] = []
-    /// False stops it: the regimen fields are kept only as what Start would take it again with.
-    var taking = true
-    var regimen: RegimenDraft
+    /// How often and when a new supplement is taken. An edit leaves the plan to the supplement's page.
+    var plan = SupplementRegimen.Plan()
+    /// A new supplement's dose in the serving's unit, one serving when blank.
+    var dose = ""
+    var start: CalendarDay
     var note = ""
 
     init(today: CalendarDay = .today) {
-        regimen = RegimenDraft(start: today)
+        start = today
     }
 
-    /// A stopped supplement opens with its last regimen's amount and days, starting `today`, not taking.
     init(_ supplement: Supplement, today: CalendarDay = .today) {
+        start = today
         name = supplement.name
         brand = supplement.brand ?? ""
         url = supplement.url ?? ""
@@ -98,18 +71,6 @@ struct SupplementDraft: Codable, Equatable, Sendable {
             )
         }
         note = supplement.note
-        if let index = supplement.currentRegimen(on: today) {
-            regimen = RegimenDraft(supplement.regimens[index])
-        } else {
-            taking = false
-            var restart = supplement.regimens.last.map(RegimenDraft.init) ?? RegimenDraft(start: today)
-            restart.start = today
-            restart.ends = false
-            restart.end = today
-            restart.tags = nil
-            restart.pauses = []
-            regimen = restart
-        }
     }
 
     var issues: [Field: String] {
@@ -123,17 +84,15 @@ struct SupplementDraft: Codable, Equatable, Sendable {
             let amount = component.amount.trimmingCharacters(in: .whitespaces)
             if !amount.isEmpty, NumberText.parse(amount).map({ $0 >= 0 }) != true { issues[.componentAmount(component.id)] = "Enter the amount as a number" }
         }
-        if taking {
-            if NumberText.parse(regimen.count).map({ $0 > 0 }) != true { issues[.count] = "Enter how many servings a day" }
-            if regimen.weekdays.isEmpty { issues[.weekdays] = "Pick at least one day" }
-            if regimen.ends, regimen.end < regimen.start { issues[.end] = "The end is before the start" }
+        if !dose.trimmingCharacters(in: .whitespaces).isEmpty, NumberText.parse(dose).map({ $0 > 0 }) != true {
+            issues[.dose] = "Enter the dose as a number"
         }
         return issues
     }
 
     /// The supplement these fields describe, or nil while a field is wrong. Editing keeps `editing`'s id, pictures, tags,
-    /// and past regimens: taking replaces the regimen that is running or still to start, or adds one, and not taking stops it.
-    func supplement(editing: Supplement? = nil, today: CalendarDay = .today) -> Supplement? {
+    /// and plan; a new one is taken from `start` on as `plan` says, at `dose`.
+    func supplement(editing: Supplement? = nil) -> Supplement? {
         guard issues.isEmpty, let quantity = NumberText.parse(servingQuantity) else { return nil }
         let name = name.trimmingCharacters(in: .whitespaces)
         var supplement = editing ?? Supplement(name: name)
@@ -145,20 +104,10 @@ struct SupplementDraft: Codable, Equatable, Sendable {
             Supplement.Component(name: $0.name.trimmingCharacters(in: .whitespaces), amount: NumberText.parse($0.amount), unit: Self.text($0.unit))
         }
         supplement.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if taking, let count = NumberText.parse(regimen.count) {
-            let saved = SupplementRegimen(
-                start: regimen.start, end: regimen.ends ? regimen.end : nil, count: count, timing: regimen.timing,
-                weekdays: regimen.weekdays.count == 7 ? [] : regimen.weekdays.sorted(), tags: regimen.tags,
-                pauses: regimen.pauses.isEmpty ? nil : regimen.pauses
-            )
-            if let index = supplement.currentRegimen(on: today) {
-                supplement.regimens[index] = saved
-            } else {
-                supplement.regimens.append(saved)
-            }
-            supplement.regimens.sort { $0.start < $1.start }
-        } else {
-            supplement.stop(on: today)
+        if editing == nil {
+            var plan = plan
+            plan.count = NumberText.parse(dose).map { $0 / quantity } ?? 1
+            supplement.regimens = [SupplementRegimen(start: start, plan: plan)]
         }
         return supplement
     }
@@ -177,11 +126,11 @@ struct SupplementDraft: Codable, Equatable, Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    var focusOrder: FocusOrder<Field> {
+    /// The fields in the order the keyboard's arrows step through; the dose only on a new supplement, the one that has it.
+    func focusOrder(new: Bool) -> FocusOrder<Field> {
         FocusOrder(
-            [.name, .brand, .url, .servingQuantity, .servingUnit]
-                + components.flatMap { [.componentName($0.id), .componentAmount($0.id), .componentUnit($0.id)] }
-                + (taking ? [.count] : []) + [.note]
+            [.name, .brand, .url, .servingQuantity, .servingUnit] + (new ? [.dose] : [])
+                + components.flatMap { [.componentName($0.id), .componentAmount($0.id), .componentUnit($0.id)] } + [.note]
         )
     }
 }

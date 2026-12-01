@@ -7,7 +7,7 @@ enum SupplementRoute: Hashable {
     /// `day` is the Food Log day it was opened from, whose amounts the page shows.
     case detail(UUID, day: CalendarDay?)
 
-    @ViewBuilder
+    @MainActor @ViewBuilder
     var destination: some View {
         switch self {
         case .library: SupplementsView()
