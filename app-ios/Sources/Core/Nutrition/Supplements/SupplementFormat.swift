@@ -72,7 +72,12 @@ enum SupplementFormat {
     /// The library's line: the dates of the current regimen, or of the last one when none is current, since that is
     /// when it was last taken. Nil for one never taken.
     static func range(_ supplement: Supplement, on today: CalendarDay) -> String? {
-        guard let regimen = supplement.currentRegimen(on: today).map({ supplement.regimens[$0] }) ?? supplement.regimens.last else { return nil }
+        (supplement.currentRegimen(on: today).map { supplement.regimens[$0] } ?? supplement.regimens.last).map { span($0, on: today) }
+    }
+
+    /// A regimen's dates: "Since Nov 3", "Starts Dec 1", "Sep 1 – Sep 25", or one date for a single day, naming a year
+    /// only when it is not this one.
+    static func span(_ regimen: SupplementRegimen, on today: CalendarDay) -> String {
         guard let end = regimen.end else { return "\(regimen.start > today ? "Starts" : "Since") \(day(regimen.start, on: today))" }
         if end == regimen.start { return day(end, on: today) }
         // The start names its year only when it differs from the end's, so a range in a past year names it once.

@@ -356,7 +356,7 @@ private struct PastRegimenRow: View {
     let serving: Supplement.Serving
 
     var body: some View {
-        RowLabel(title: StrategyFormat.range(item.regimen.start, item.regimen.end), detail: SupplementFormat.plan(item.regimen.plan, of: serving))
+        RowLabel(title: SupplementFormat.span(item.regimen, on: .today), detail: SupplementFormat.plan(item.regimen.plan, of: serving))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
