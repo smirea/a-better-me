@@ -41,6 +41,8 @@ struct BetterMeApp: App {
         QuickActionInbox.shared.install()
         Feedback.enable()
         Feedback.pinned = ["ProcrastiMate"]
+        Feedback.procrastimateProject = "Feedback"
+        Feedback.procrastimateSection = "a better me"
         Feedback.webhooks = [
             FeedbackWebhook(
                 name: "GitHub Issue",
