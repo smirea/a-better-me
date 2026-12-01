@@ -1,5 +1,5 @@
 ---
-project: a better me
+section: a better me
 gc: agent-t3-worktree gc --repo .
 teardown: agent-t3-worktree teardown
 ship: pr-ship --merge
