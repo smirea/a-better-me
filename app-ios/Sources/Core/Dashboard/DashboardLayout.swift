@@ -4,7 +4,7 @@ import Foundation
 /// array is hidden, so there is no `hidden` flag that could disagree with the order.
 struct DashboardLayout: Codable, Hashable {
     /// Bumped when a release adds cards; see `init(from:)`.
-    static let revision = 5
+    static let revision = 6
 
     var sections = DashboardSection.allCases
     var insights: [InsightCard] = [.workouts, .weightTrend, .expenditure, .energyBalance, .goalProgress, .steps]
@@ -59,6 +59,9 @@ extension DashboardLayout {
         if saved < 5 {
             sections.adopt([.pings], from: defaults.sections)
         }
+        if saved < 6 {
+            sections.adopt([.strategy], from: defaults.sections)
+        }
         revision = Self.revision
     }
 
@@ -67,18 +70,26 @@ extension DashboardLayout {
     }
 }
 
-private extension Array where Element: Equatable {
+extension Array where Element: Equatable {
+    /// Puts each card back at its default position: after the nearest default before it that is shown, else before the
+    /// nearest one after it, so a first default lands above what follows it rather than at the top of a reordered list.
     mutating func adopt(_ added: [Element], from defaults: [Element]) {
         for card in added where !contains(card) {
-            let anchor = defaults.prefix { $0 != card }.last { contains($0) }
-            insert(card, at: anchor.flatMap { firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+            let before = defaults.prefix { $0 != card }
+            if let anchor = before.last(where: { contains($0) }), let index = firstIndex(of: anchor) {
+                insert(card, at: index + 1)
+            } else if let anchor = defaults.dropFirst(before.count + 1).first(where: { contains($0) }), let index = firstIndex(of: anchor) {
+                insert(card, at: index)
+            } else {
+                append(card)
+            }
         }
     }
 }
 
-/// Pings has no card list of its own: it shows every ping, in the pings' order.
+/// Strategy and Pings have no card list of their own: Strategy is one chart, and Pings shows every ping, in the pings' order.
 enum DashboardSection: String, Codable, CaseIterable {
-    case insights, habits, pings, nutrition, bodyMetrics, muscles, exercises
+    case strategy, insights, habits, pings, nutrition, bodyMetrics, muscles, exercises
 }
 
 enum InsightCard: String, Codable, CaseIterable {

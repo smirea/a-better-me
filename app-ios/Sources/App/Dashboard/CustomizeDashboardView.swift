@@ -15,7 +15,19 @@ struct CustomizeDashboardView: View {
                 ForEach(layout.sections) { RowLabel(title: $0.title) }
                     .onMove { binding(\.sections).wrappedValue.move(fromOffsets: $0, toOffset: $1) }
             }
-            ForEach(layout.sections.filter { $0 != .pings }) { section in
+            ThemedSection(DashboardSection.strategy.title) {
+                Toggle(isOn: Binding(
+                    get: { layout.sections.contains(.strategy) },
+                    set: { on in
+                        if on { binding(\.sections).wrappedValue.adopt([.strategy], from: DashboardSection.allCases) }
+                        else { binding(\.sections).wrappedValue.removeAll { $0 == .strategy } }
+                    }
+                )) { CardRow(title: "Trend vs Goal", icon: .trend) }
+                    .tint(Theme.accent)
+                    // The list is in edit mode for reordering, which stops a toggle in it from taking taps.
+                    .environment(\.editMode, .constant(.inactive))
+            }
+            ForEach(layout.sections.filter { $0 != .pings && $0 != .strategy }) { section in
                 ThemedSection(section.title) {
                     rows(section)
                 } actions: {
@@ -65,7 +77,7 @@ struct CustomizeDashboardView: View {
         case .habits:
             ForEach(binding(\.habits).wrappedValue, id: \.self) { CardRow(title: $0.title, icon: $0.icon) }
                 .onMove { binding(\.habits).wrappedValue.move(fromOffsets: $0, toOffset: $1) }
-        case .pings: EmptyView()
+        case .pings, .strategy: EmptyView()
         case .nutrition:
             ForEach(binding(\.nutrition)) { $card in
                 if let id = card.nutrient {
@@ -133,6 +145,7 @@ extension DashboardSection: Identifiable {
 
     var title: String {
         switch self {
+        case .strategy: "Strategy"
         case .insights: "Insights & Analytics"
         case .habits: "Habits"
         case .pings: "Pings"
@@ -145,6 +158,7 @@ extension DashboardSection: Identifiable {
 
     var addTitle: String {
         switch self {
+        case .strategy: "Strategy"
         case .insights: "Insights"
         case .habits: "Habits"
         case .pings: "Pings"
@@ -314,7 +328,7 @@ private struct AddRemoveSheet: View {
             ThemedSection {
                 ForEach(HabitCard.allCases, id: \.self) { toggle($0.title, $0.icon, \.habits, $0) }
             }
-        case .pings: EmptyView()
+        case .pings, .strategy: EmptyView()
         case .nutrition:
             ThemedSection("Calories & Macros") {
                 toggle("Macros", .macros, \.nutrition, .macros, matching: { $0.nutrient == nil })

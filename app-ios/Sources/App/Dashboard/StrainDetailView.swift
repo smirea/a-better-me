@@ -96,7 +96,7 @@ private struct StrainDayDetailBody: View {
                         )
                         .frame(height: 180)
                     } else {
-                        StrainTimelineChart(snapshot: snapshot, backdrop: Theme.background, interactive: true)
+                        StrainTimelineChart(snapshot: snapshot, interactive: true)
                             .frame(height: 230)
                             .feedback(
                                 "Strain Chart",
