@@ -68,8 +68,8 @@ final class FoodLogState {
     var editing: FoodEntry?
     /// The logged recipe Alter is open on.
     var altering: FoodEntry?
-    /// Whether the days list their supplements under the row of pictures. Shared, so paging keeps it.
-    var supplementsExpanded = false
+    /// Add or a dose change on a day's supplements, presented from the root like the Food Log's other sheets.
+    var supplementSheet: SupplementSheet?
     /// The navigation stack's `NavigationPath`, which the app target reads and writes as `path`. Core has no SwiftUI,
     /// so it holds the value untyped.
     var navigationPath: Any?
@@ -398,6 +398,20 @@ extension LocalStore {
             var altered = entry.altered(to: alterations)
             altered.updatedAt = .now
             try altered.update(db, from: entry)
+        }
+    }
+}
+
+/// The sheets a Food Log day's supplements open: Add on the day (`listed` being the ones already on it), or a dose's
+/// change for that day or from then on.
+enum SupplementSheet: Identifiable, Hashable, Sendable {
+    case add(CalendarDay, listed: Set<UUID>)
+    case dose(DaySupplement)
+
+    var id: String {
+        switch self {
+        case let .add(day, _): "add/\(day)"
+        case let .dose(item): "dose/\(item.supplement.key)/\(item.day)"
         }
     }
 }

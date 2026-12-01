@@ -100,6 +100,12 @@ struct RootView: View {
         .sheet(item: $foodLog.logRequest) { LoggerSheet(start: LoggerStart($0)) }
         .sheet(item: $foodLog.editing) { EntryEditor(entry: $0).environment(foodLog) }
         .sheet(item: $foodLog.altering) { AlterEntry(entry: $0) }
+        .sheet(item: $foodLog.supplementSheet) { sheet in
+            switch sheet {
+            case let .add(day, listed): AddDaySupplementSheet(day: day, listed: listed)
+            case let .dose(item): SupplementDoseSheet(supplement: item.supplement, day: item)
+            }
+        }
         .sheet(item: $foodLog.recipeRequest) { request in
             RecipeEditor(draft: request.draft, onCreate: { foodLog.replace(request.entries, with: $0, in: store) })
         }

@@ -2,7 +2,8 @@ import Feedback
 import SwiftUI
 
 /// New Supplement and Edit Supplement in one Form: photos the label is read from (the first is its picture), the name
-/// and serving, the Supplement Facts per serving, and the regimen that puts it on the Food Log's days.
+/// and serving, how often and how much (New only: the page changes the plan of one that exists), the Supplement Facts
+/// per serving, and notes.
 struct SupplementEditor: View {
     private let editing: Supplement?
     @Environment(LocalStore.self) private var store
@@ -18,7 +19,6 @@ struct SupplementEditor: View {
     /// stored ones ahead of them, so a picture still syncing in is never taken for a removed one.
     @State private var picturesLoaded: Bool
     @State private var showErrors = false
-    @State private var pickingResume = false
     @FocusState private var focus: SupplementDraft.Field?
 
     init(supplement: Supplement? = nil) {
@@ -40,8 +40,8 @@ struct SupplementEditor: View {
                     nothingRead: SupplementLabel()
                 )
                 identity(issues)
+                if editing == nil { schedule(issues) }
                 facts(issues)
-                regimen(issues)
                 ThemedSection("Notes") {
                     TextField("Why you take it, where you buy it", text: $draft.note, axis: .vertical)
                         .lineLimit(2...6)
@@ -57,7 +57,7 @@ struct SupplementEditor: View {
             }
             .flatList()
             .scrollDismissesKeyboard(.interactively)
-            .focusToolbar(draft.focusOrder, focus: $focus)
+            .focusToolbar(draft.focusOrder(new: editing == nil), focus: $focus)
             .detailTitle(editing != nil ? "Edit Supplement" : "New Supplement")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -84,9 +84,6 @@ struct SupplementEditor: View {
                 picturesLoaded = true
             }
             .onDisappear { photos.cancel() }
-            .sheet(isPresented: $pickingResume) {
-                ResumeDaySheet { pauseRegimen(.until($0)) }
-            }
         }
         // A read takes seconds and fills the whole label; a stray swipe should not throw that away. Close still does.
         .interactiveDismissDisabled(draft != opened || pictures != editing?.images ?? [])
@@ -179,74 +176,23 @@ struct SupplementEditor: View {
         }
     }
 
-    private func regimen(_ issues: [SupplementDraft.Field: String]) -> some View {
-        let today = CalendarDay.today
-        let pause = draft.taking ? draft.regimen.pauses.current(on: today) : nil
-        return ThemedSection("Regimen", subtitle: pause.map { SupplementFormat.paused($0, on: today) }) {
-            if draft.taking {
-                DatePicker("Start", selection: day($draft.regimen.start), displayedComponents: .date)
-                HStack {
-                    Text("Servings a Day")
-                    Spacer()
-                    TextField("1", text: $draft.regimen.count)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .focused($focus, equals: .count)
-                        .frame(width: 72)
-                        .accessibilityLabel("Servings a Day")
-                }
-                FieldIssue(issues[.count])
-                Picker("Time of Day", selection: $draft.regimen.timing) {
-                    Text("Any Time").tag(SupplementRegimen.Timing?.none)
-                    ForEach(SupplementRegimen.Timing.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        ForEach(1...7, id: \.self) { weekday in
-                            let isOn = draft.regimen.weekdays.contains(weekday)
-                            Button {
-                                if isOn { draft.regimen.weekdays.remove(weekday) } else { draft.regimen.weekdays.insert(weekday) }
-                            } label: {
-                                Chip(title: StrategyFormat.weekdayLetters[weekday - 1], isActive: isOn, width: 36)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(StrategyFormat.weekdayNames[weekday - 1])
-                            .accessibilityAddTraits(isOn ? .isSelected : [])
-                        }
-                    }
-                    FieldIssue(issues[.weekdays])
-                }
-                Toggle("End Date", isOn: $draft.regimen.ends.animation()).tint(Theme.accent)
-                if draft.regimen.ends {
-                    DatePicker("Last Day", selection: day($draft.regimen.end), displayedComponents: .date)
-                    FieldIssue(issues[.end])
-                }
+    private func schedule(_ issues: [SupplementDraft.Field: String]) -> some View {
+        ThemedSection("Schedule") {
+            SupplementScheduleFields(plan: $draft.plan)
+            HStack {
+                Text("Dose")
+                Spacer()
+                TextField(draft.servingQuantity.isEmpty ? "1" : draft.servingQuantity, text: $draft.dose)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .focused($focus, equals: .dose)
+                    .frame(width: 72)
+                    .accessibilityLabel("Dose")
+                Text(draft.servingUnit).foregroundStyle(Theme.textSecondary)
             }
-        } actions: {
-            if !draft.taking {
-                Button("Start") { withAnimation { draft.taking = true } }
-            } else {
-                if pause != nil {
-                    Button("Resume") { withAnimation { draft.regimen.pauses.resume(on: .today) } }
-                } else if draft.regimen.start <= today {
-                    Menu("Pause") {
-                        Button("Indefinitely") { pauseRegimen(.indefinitely) }
-                        Button("1 Week") { pauseRegimen(.week) }
-                        Button("Until Next Week") { pauseRegimen(.untilNextWeek) }
-                        Button("Custom…") { pickingResume = true }
-                    }
-                }
-                Button("Stop") { withAnimation { draft.taking = false } }
-            }
+            FieldIssue(issues[.dose])
+            DatePicker("Starts", selection: Binding { draft.start.date } set: { draft.start = CalendarDay($0) }, displayedComponents: .date)
         }
-    }
-
-    private func pauseRegimen(_ length: SupplementRegimen.PauseLength) {
-        withAnimation { draft.regimen.pauses.pause(length, on: .today) }
-    }
-
-    private func day(_ day: Binding<CalendarDay>) -> Binding<Date> {
-        Binding { day.wrappedValue.date } set: { day.wrappedValue = CalendarDay($0) }
     }
 
     /// The pictures a save leaves it with, in order.
@@ -268,34 +214,5 @@ struct SupplementEditor: View {
         if let editing { toasts.deleted(editing.name, store.deleteSupplement(editing.id), in: store) }
         DraftStore.clear(draftKey)
         dismiss()
-    }
-}
-
-/// Pause's Custom: the day it is back on.
-private struct ResumeDaySheet: View {
-    let onPick: (CalendarDay) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var date = CalendarDay.today.adding(days: 1).date
-
-    var body: some View {
-        NavigationStack {
-            DatePicker("Back On", selection: $date, in: CalendarDay.today.adding(days: 1).date..., displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .padding(.horizontal, Theme.margin)
-                .detailTitle("Pause Until")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close) { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(role: .confirm) {
-                                onPick(CalendarDay(date))
-                            dismiss()
-                        }
-                    }
-                }
-        }
-        .presentationDetents([.medium, .large])
-        .feedback("ResumeDaySheet")
     }
 }

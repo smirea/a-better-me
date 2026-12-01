@@ -2,9 +2,10 @@
 import GRDB
 import UIKit
 
-/// The dev seed's (`DevSeed`) supplements: a stack being taken at different times and days, one still to start, two
-/// stopped, one of them eight times over, and one never taken, so the Food Log's row, the library's sections and
-/// ranges, and a page's truncated history all have something to show.
+/// The dev seed's (`DevSeed`) supplements: a stack being taken at different times and days, a weekly injection titrated
+/// over three earlier plans, one every three days, one as needed, one still to start, two stopped, one of them eight
+/// times over, and one never taken, with a few doses logged, so the Food Log's rows, the library's sections and ranges,
+/// and a page's next dose, doses, and truncated history all have something to show.
 /// Pictures are drawn here: one has none, for the letter placeholder, and the multivitamin has a second, its label.
 /// Two tags and a few product pages cover the rest of a page.
 enum SupplementSeed {
@@ -13,12 +14,17 @@ enum SupplementSeed {
     }
 
     private static func regimen(
-        from start: Int, to end: Int? = nil, count: Double = 1, _ timing: SupplementRegimen.Timing? = nil, weekdays: [Int] = [], today: CalendarDay
+        from start: Int, to end: Int? = nil, count: Double = 1, _ timing: SupplementRegimen.Timing? = nil, weekdays: [Int] = [],
+        every: Int? = nil, asNeeded: Bool = false, today: CalendarDay
     ) -> SupplementRegimen {
-        SupplementRegimen(start: today.adding(days: start), end: end.map { today.adding(days: $0) }, count: count, timing: timing, weekdays: weekdays)
+        let schedule: SupplementRegimen.Schedule = asNeeded ? .asNeeded : every.map(SupplementRegimen.Schedule.every) ?? .on(weekdays)
+        return SupplementRegimen(
+            start: today.adding(days: start), end: end.map { today.adding(days: $0) }, plan: .init(schedule: schedule, timing: timing, count: count)
+        )
     }
 
     static func insert(in db: Database, today: CalendarDay = .today) throws {
+        let monday = today.days(to: today.monday)
         let rows: [(key: String, name: String, brand: String?, serving: Supplement.Serving, color: UIColor?, components: [Supplement.Component], regimens: [SupplementRegimen], note: String)] = [
             ("d3", "Vitamin D3", "NOW Foods", .init(quantity: 1, unit: "softgel"), .systemYellow, [component("Vitamin D3", 125, "mcg")],
              [regimen(from: -120, .morning, today: today)], "5,000 IU. Retest levels in March."),
@@ -49,6 +55,17 @@ enum SupplementSeed {
              (0..<8).reversed().map { regimen(from: -70 - $0 * 42, to: -50 - $0 * 42, count: $0 % 2 == 0 ? 2 : 1, today: today) }, "Only through cold season."),
             ("probiotic", "Acidophilus Probiotic", "Nature's Bounty", .init(quantity: 1, unit: "capsule"), .systemGreen,
              [component("Lactobacillus acidophilus", 100, "million CFU")], [], "Bought, never started."),
+            ("reta", "Retatrutide", nil, .init(quantity: 1, unit: "mg"), .systemCyan, [component("Retatrutide", 1, "mg")],
+             [
+                 regimen(from: monday - 210, to: monday - 204, count: 0.5, .morning, weekdays: [1], today: today),
+                 regimen(from: monday - 203, to: monday - 66, count: 0.75, .morning, weekdays: [1], today: today),
+                 regimen(from: monday - 14, to: monday - 2, count: 6, .evening, weekdays: [1], today: today),
+                 regimen(from: monday, count: 2.4, .evening, weekdays: [1], today: today),
+             ], "Weekly, titrating."),
+            ("b12", "Vitamin B12 Shot", nil, .init(quantity: 1, unit: "ml"), .systemPink, [component("Methylcobalamin", 1000, "mcg")],
+             [regimen(from: -20, count: 0.5, .morning, every: 3, today: today)], ""),
+            ("ibuprofen", "Ibuprofen", "Advil", .init(quantity: 1, unit: "tablet"), .systemOrange, [component("Ibuprofen", 200, "mg")],
+             [regimen(from: -60, count: 2, asNeeded: true, today: today)], ""),
         ]
         var morning = Tag(name: "Morning Stack", color: "#096dd9")
         morning.id = DevSeed.id("tag/morning")
@@ -77,6 +94,18 @@ enum SupplementSeed {
             }
             supplement.images = images.map(\.id)
             try LocalStore.save(supplement, adding: images, in: db)
+        }
+        let doses: [(key: String, day: Int, status: SupplementDose.Status, amount: Double)] = [
+            ("reta", monday, .taken, 2.4), ("reta", monday - 7, .taken, 6), ("reta", monday - 14, .taken, 6),
+            ("b12", -2, .taken, 0.5), ("b12", -5, .skipped, 0.5), ("b12", -8, .taken, 0.5),
+            ("d3", 0, .taken, 1), ("d3", -1, .taken, 1), ("omega", -1, .taken, 1),
+            ("ibuprofen", -3, .taken, 2),
+        ]
+        for dose in doses {
+            try LocalStore.put(
+                SupplementDose(supplementID: DevSeed.id("supplement/\(dose.key)"), day: today.adding(days: dose.day), status: dose.status, amount: dose.amount),
+                in: db
+            )
         }
     }
 
