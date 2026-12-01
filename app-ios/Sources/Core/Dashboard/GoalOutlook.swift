@@ -19,7 +19,7 @@ extension NutritionMetrics {
         var goal: NutritionGoal
         /// One value per day from the goal's start through today, in kg.
         var trend: [DatedValue]
-        /// The goal's rate compounding weekly from the trend on its start day until the target; empty for maintenance.
+        /// The goal's rate compounding weekly from the trend on its start day until the target; empty for maintenance or a start already past the target.
         var plan: [DatedValue]
         var currentKg: Double
         var weeklyChangeKg: Double?
@@ -49,12 +49,13 @@ extension NutritionMetrics {
     /// `estimatedDays` puts it.
     static func plan(goal: NutritionGoal, startKg: Double, start: Date, calendar: Calendar) -> [DatedValue] {
         let engine = goal.engine
-        guard let target = goal.targetWeightKg, let days = NutritionEngine.Targets.estimatedDays(goal: engine, weightKg: startKg) else { return [] }
+        // Zero days means the goal started at or past its target (an edit moved the target), so there is no path to draw.
+        guard let target = goal.targetWeightKg, let days = NutritionEngine.Targets.estimatedDays(goal: engine, weightKg: startKg), days > 0 else { return [] }
         let factor = 1 + (goal.kind == .lose ? -1 : 1) * engine.ratePercentPerWeek / 100
         var points = stride(from: 0, to: days, by: 7).map { day in
             DatedValue(date: calendar.date(byAdding: .day, value: day, to: start)!, value: startKg * pow(factor, Double(day) / 7))
         }
-        points.append(DatedValue(date: calendar.date(byAdding: .day, value: days, to: start)!, value: days == 0 ? startKg : target))
+        points.append(DatedValue(date: calendar.date(byAdding: .day, value: days, to: start)!, value: target))
         return points
     }
 

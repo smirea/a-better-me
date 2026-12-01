@@ -14,7 +14,7 @@ private func trend(from kg: Double, perDay: Double, days: Int) -> [DatedValue] {
 }
 
 struct GoalOutlookTests {
-    @Test func thePlanCompoundsTheGoalRateFromTheStartWeightUntilTheTarget() {
+    @Test func thePlanCompoundsTheGoalRateFromTheStartWeightUntilTheTargetAndIsEmptyWithoutADistance() {
         let plan = NutritionMetrics.plan(goal: goal(to: 95), startKg: 100, start: start("2026-10-01"), calendar: utc)
         #expect(plan.count == 12)
         #expect(plan.first == DatedValue(date: start("2026-10-01"), value: 100))
@@ -23,6 +23,7 @@ struct GoalOutlookTests {
         // The engine's estimate: ln(0.95) / ln(0.995) weeks, 72 days.
         #expect(plan.last == DatedValue(date: start("2026-12-12"), value: 95))
         #expect(NutritionMetrics.plan(goal: goal(to: 95, kind: .maintain), startKg: 100, start: start("2026-10-01"), calendar: utc).isEmpty)
+        #expect(NutritionMetrics.plan(goal: goal(to: 101), startKg: 100, start: start("2026-10-01"), calendar: utc).isEmpty)
     }
 
     @Test func theTargetDateProjectsTheLastThreeWeeksOfTrendFromToday() throws {
