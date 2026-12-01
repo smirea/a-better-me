@@ -9,9 +9,16 @@ struct TimelineRow: Hashable, Identifiable {
     var id: UUID { entry.id }
 }
 
-/// What a logged recipe's tile lists under its totals: each food's amount, icon, and short name, and no nutrition,
-/// since the tile's totals are the point. An altered recipe lists every ingredient too, its alterations first.
+/// What a logged recipe's tile lists under its totals, with no nutrition, since the tile's totals are the point.
+/// Single-total-serving recipes and generated meals (`.detailed`) list up to five vertical rows with amounts;
+/// multi-serving recipes (`.compact`) carry every ingredient so the tile wraps icons and short names into two lines
+/// with `+N more` overflow. An altered recipe always puts its alterations first.
 struct RecipeTileIngredients: Hashable, Sendable {
+    enum Style: Hashable, Sendable {
+        case detailed
+        case compact
+    }
+
     struct Line: Hashable, Sendable {
         /// The amount eaten, short ("50 g", "1 scoop"); a removed ingredient's is what the recipe held.
         let amount: String
@@ -25,19 +32,44 @@ struct RecipeTileIngredients: Hashable, Sendable {
     let lines: [Line]
     let more: Int
     var isAltered = false
+    var style = Style.detailed
 
     var spoken: String {
-        let lines = lines.map { line in
-            let food = "\(line.amount) \(line.name)"
+        let shown = style == .compact ? Array(lines.prefix(5)) : lines
+        let extra = (lines.count - shown.count) + more
+        let parts = shown.map { line in
+            let food = style == .compact ? line.name : "\(line.amount) \(line.name)"
             return switch line.change {
             case .kept: food
-            case .changed: "changed to \(food)"
+            case .changed: style == .compact ? "changed \(food)" : "changed to \(food)"
             case .removed: "removed \(food)"
             case .added: "added \(food)"
             }
         }
-        return (isAltered ? "Altered ingredients: " : "Ingredients: ") + (lines + (more > 0 ? ["\(more) more"] : [])).joined(separator: ", ")
+        return (isAltered ? "Altered ingredients: " : "Ingredients: ") + (parts + (extra > 0 ? ["\(extra) more"] : [])).joined(separator: ", ")
     }
+}
+
+/// Packing result for variable-width items wrapped across at most `maxLines` lines, with a trailing `+<hidden> more`
+/// badge when not all `totalCount` items fit. Kept in Core so overflow and truncation boundaries are tested directly.
+struct WrappedFlowPlacement: Equatable, Sendable {
+    struct Item: Equatable, Sendable {
+        let index: Int
+        let line: Int
+        let x: Double
+        let width: Double
+    }
+
+    struct Overflow: Equatable, Sendable {
+        let hidden: Int
+        let line: Int
+        let x: Double
+        let width: Double
+    }
+
+    let items: [Item]
+    let overflow: Overflow?
+    let lineCount: Int
 }
 
 /// What a tile line draws for a food, read in one query for a day's tiles: the stored short names by
@@ -388,16 +420,126 @@ enum FoodLog {
         ingredients(serving, of: recipe).map { FoodPortion($0.food, serving: $0.serving) }
     }
 
-    /// A logged recipe's tile lines, the first `limit` of them and how many more there are: its ingredients, most
-    /// calories first at the amounts eaten. An altered recipe puts what changed, was removed, or was added above them,
-    /// in the recipe's order with additions last, so the limit never hides an alteration.
-    static func tileIngredients(_ ingredients: [IngredientAlteration], labels: IngredientLabels = IngredientLabels(), limit: Int = 5) -> RecipeTileIngredients {
+    /// Multi-serving recipes (`servings > 1`) wrap compact icon + short name items without servings; generated meals
+    /// (`FoodLog.mealRecipe`, `servings == 1`), single-total-serving recipes, and altered entries whose recipe was
+    /// deleted keep the detailed vertical list.
+    static func tileStyle(for recipe: Recipe?) -> RecipeTileIngredients.Style {
+        (recipe?.servings ?? 1) > 1 ? .compact : .detailed
+    }
+
+    /// A logged recipe's tile lines: its ingredients, most calories first at the amounts eaten. An altered recipe puts
+    /// what changed, was removed, or was added above them, in the recipe's order with additions last, so a limit never
+    /// hides an alteration. `.detailed` caps at `limit` rows and counts `more`; `.compact` keeps every line so the
+    /// 2-line wrapped layout computes its exact `+N more` count at the available width.
+    static func tileIngredients(
+        _ ingredients: [IngredientAlteration],
+        labels: IngredientLabels = IngredientLabels(),
+        style: RecipeTileIngredients.Style = .detailed,
+        limit: Int = 5
+    ) -> RecipeTileIngredients {
         let alterations = ingredients.filter { $0.change != .kept }
         let kept = ingredients.filter { $0.change == .kept }
         let calories = kept.map { line in line.serving.flatMap { line.food.amounts($0)[.energy] } ?? 0 }
         let order = kept.indices.sorted { (calories[$1], $0) < (calories[$0], $1) }
         let lines = (alterations + order.map { kept[$0] }).map(labels.line)
-        return RecipeTileIngredients(lines: Array(lines.prefix(limit)), more: max(lines.count - limit, 0), isAltered: !alterations.isEmpty)
+        switch style {
+        case .detailed:
+            return RecipeTileIngredients(lines: Array(lines.prefix(limit)), more: max(lines.count - limit, 0), isAltered: !alterations.isEmpty, style: .detailed)
+        case .compact:
+            return RecipeTileIngredients(lines: lines, more: 0, isAltered: !alterations.isEmpty, style: .compact)
+        }
+    }
+
+    /// Greedily packs `itemWidths` across at most `maxLines` lines within `maxWidth`. If all `totalCount` items fit,
+    /// no overflow badge is placed; otherwise items are popped from the end until `+<hidden> more` fits after them
+    /// (truncating a lone item on the last line when at least `minTruncatedWidth` remains instead of leaving the line
+    /// holding only the overflow badge).
+    static func packWrapped(
+        itemWidths: [Double],
+        totalCount: Int,
+        maxWidth: Double,
+        spacing: Double,
+        maxLines: Int = 2,
+        minTruncatedWidth: Double = 60,
+        overflowWidth: (Int) -> Double
+    ) -> WrappedFlowPlacement {
+        guard totalCount > 0, maxLines > 0 else {
+            return WrappedFlowPlacement(items: [], overflow: nil, lineCount: 0)
+        }
+        let available = max(maxWidth, 0)
+        let tolerance = 1e-6
+        var placed: [WrappedFlowPlacement.Item] = []
+        var line = 0
+        var x = 0.0
+        var lineHasItem = false
+
+        for (index, rawWidth) in itemWidths.enumerated() {
+            let width = available.isFinite ? min(rawWidth, available) : rawWidth
+            if !lineHasItem {
+                placed.append(.init(index: index, line: line, x: 0, width: width))
+                x = width
+                lineHasItem = true
+            } else if x + spacing + width <= available + tolerance {
+                placed.append(.init(index: index, line: line, x: x + spacing, width: width))
+                x += spacing + width
+            } else if line + 1 < maxLines {
+                line += 1
+                placed.append(.init(index: index, line: line, x: 0, width: width))
+                x = width
+                lineHasItem = true
+            } else {
+                break
+            }
+        }
+
+        if placed.count == totalCount {
+            let lines = placed.last.map { $0.line + 1 } ?? 0
+            return WrappedFlowPlacement(items: placed, overflow: nil, lineCount: lines)
+        }
+
+        while true {
+            let hidden = totalCount - placed.count
+            let badge = available.isFinite ? min(overflowWidth(hidden), available) : overflowWidth(hidden)
+
+            guard let last = placed.last else {
+                return WrappedFlowPlacement(
+                    items: [],
+                    overflow: .init(hidden: hidden, line: 0, x: 0, width: badge),
+                    lineCount: 1
+                )
+            }
+
+            let afterLast = last.x + last.width + spacing
+            if afterLast + badge <= available + tolerance {
+                return WrappedFlowPlacement(
+                    items: placed,
+                    overflow: .init(hidden: hidden, line: last.line, x: afterLast, width: badge),
+                    lineCount: last.line + 1
+                )
+            }
+
+            if last.line + 1 < maxLines {
+                return WrappedFlowPlacement(
+                    items: placed,
+                    overflow: .init(hidden: hidden, line: last.line + 1, x: 0, width: badge),
+                    lineCount: last.line + 2
+                )
+            }
+
+            if last.x == 0, available.isFinite {
+                let truncated = available - spacing - badge
+                if truncated >= minTruncatedWidth {
+                    placed[placed.count - 1] = .init(index: last.index, line: last.line, x: 0, width: truncated)
+                    return WrappedFlowPlacement(
+                        items: placed,
+                        overflow: .init(hidden: hidden, line: last.line, x: truncated + spacing, width: badge),
+                        lineCount: last.line + 1
+                    )
+                }
+            }
+
+            placed.removeLast()
+        }
     }
 
     /// Create Recipe's starting draft: the selected entries as ingredients at their logged servings.

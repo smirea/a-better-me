@@ -578,23 +578,40 @@ private struct EntryRow: View {
     }
 }
 
-/// A logged recipe's ingredients under its tile's name, one line each: the amount eaten, a tiny icon, and the food's
-/// short name, and no nutrition, since the tile's totals above are what counts. The amounts sit in a column ending at
-/// the icons, so the icons and names line up; the column takes at most 30% of the width and a longer amount ends in an
-/// ellipsis, so the names keep the rest. An altered recipe lists its alterations first and colors only what changed: a
-/// changed amount yellow, an added line green, and a removed line red and struck through.
+/// A logged recipe's ingredients under its tile's name, with no nutrition since the tile's totals above are what
+/// counts. Single-total-serving recipes and generated meals (`.detailed`) show one row each (amount capped at 30%,
+/// tiny icon, short name, up to 5 + `+N more`); multi-serving recipes (`.compact`) omit servings and wrap icon + short
+/// name across up to two lines with `+N more` overflow. An altered recipe lists its alterations first and colors what
+/// changed: yellow for changed, green with `+` for added, and red struck through for removed.
 private struct IngredientLines: View {
     let ingredients: RecipeTileIngredients
 
     var body: some View {
+        Group {
+            switch ingredients.style {
+            case .detailed:
+                detailed
+            case .compact:
+                CompactIngredientLines(ingredients: ingredients)
+            }
+        }
+        .lineLimit(1)
+        .font(AppFont.rowDetail)
+        .foregroundStyle(Theme.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ingredients.spoken)
+    }
+
+    private var detailed: some View {
         IngredientColumns {
             ForEach(Array(ingredients.lines.enumerated()), id: \.offset) { _, line in
                 Group {
                     Text(line.amount)
-                        .foregroundStyle(Self.amountColor(line.change))
+                        .foregroundStyle(Self.changeColor(line.change))
                     FoodIcon(emoji: line.emoji, source: line.source, size: 14)
                     Text(line.change == .added ? "+ \(line.name)" : line.name)
-                        .foregroundStyle(line.change == .changed ? Theme.textSecondary : Self.amountColor(line.change))
+                        .foregroundStyle(line.change == .changed ? Theme.textSecondary : Self.changeColor(line.change))
                 }
                 .strikethrough(line.change == .removed)
             }
@@ -604,21 +621,184 @@ private struct IngredientLines: View {
                 Text("+\(ingredients.more) more")
             }
         }
-        .lineLimit(1)
-        .font(AppFont.rowDetail)
-        .foregroundStyle(Theme.textSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(ingredients.spoken)
     }
 
-    private static func amountColor(_ change: IngredientAlteration.Change) -> Color {
+    static func changeColor(_ change: IngredientAlteration.Change) -> Color {
         switch change {
         case .added: Theme.ratingGreen
         case .changed: Theme.ratingYellow
         case .removed: Theme.ratingRed
         case .kept: Theme.textSecondary
         }
+    }
+}
+
+/// Compact wrapped ingredient chips (`icon + short name`) for multi-serving recipe tiles, capped at two lines with
+/// dynamic `+N more` overflow computed from the measured subview widths.
+private struct CompactIngredientLines: View {
+    /// Two lines on an iPhone fit at most ~12 short names; capping candidates bounds subviews even on large recipes
+    /// while `totalCount` still computes the exact `+N more` overflow.
+    static let maxCandidates = 16
+
+    let ingredients: RecipeTileIngredients
+
+    var body: some View {
+        let candidates = Array(ingredients.lines.prefix(Self.maxCandidates))
+        let total = ingredients.lines.count + ingredients.more
+        let minHidden = max(total - candidates.count, 1)
+        CompactIngredientFlow(itemCount: candidates.count, totalCount: total, minHidden: minHidden) {
+            ForEach(Array(candidates.enumerated()), id: \.offset) { _, line in
+                Hideable {
+                    HStack(spacing: 4) {
+                        FoodIcon(emoji: line.emoji, source: line.source, size: 14)
+                        Text(line.change == .added ? "+ \(line.name)" : line.name)
+                            .foregroundStyle(IngredientLines.changeColor(line.change))
+                            .strikethrough(line.change == .removed)
+                    }
+                    .lineLimit(1)
+                }
+                .clipped()
+            }
+            if total > 0, minHidden <= total {
+                ForEach(minHidden...total, id: \.self) { hidden in
+                    Hideable {
+                        Text("+\(hidden) more")
+                            .foregroundStyle(Theme.textTertiary)
+                            .lineLimit(1)
+                    }
+                    .clipped()
+                }
+            }
+        }
+    }
+}
+
+/// Collapses a subview to zero size when placed with `.zero` so `CompactIngredientFlow` can hide unused items and
+/// overflow badges cleanly inside `.clipped()` instead of letting SwiftUI center unplaced subviews.
+private struct Hideable: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard proposal.width != 0, proposal.height != 0, let subview = subviews.first else { return .zero }
+        return subview.sizeThatFits(proposal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        if bounds.width == 0 || bounds.height == 0 {
+            subview.place(at: bounds.origin, proposal: .zero)
+        } else {
+            subview.place(at: bounds.origin, proposal: proposal)
+        }
+    }
+}
+
+/// Places compact ingredient items across at most two horizontal lines and appends the exact `+<hidden> more` badge
+/// when not all ingredients fit. Uses `FoodLog.packWrapped` for the line-breaking and overflow math.
+private struct CompactIngredientFlow: Layout {
+    static let spacing: CGFloat = 10
+    static let rowSpacing: CGFloat = 3
+
+    let itemCount: Int
+    let totalCount: Int
+    let minHidden: Int
+
+    struct Cache {
+        var itemSizes: [CGSize]
+        var overflowSizes: [CGSize]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        let split = min(itemCount, subviews.count)
+        let items = (0..<split).map { subviews[$0].sizeThatFits(.unspecified) }
+        let overflows = (split..<subviews.count).map { subviews[$0].sizeThatFits(.unspecified) }
+        return Cache(itemSizes: items, overflowSizes: overflows)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let layout = pack(width: proposal.width ?? .infinity, cache: cache)
+        guard layout.lineCount > 0 else { return .zero }
+        let heights = lineHeights(for: layout, cache: cache)
+        let height = heights.reduce(0, +) + Self.rowSpacing * CGFloat(max(heights.count - 1, 0))
+        if let proposed = proposal.width, proposed.isFinite {
+            return CGSize(width: proposed, height: height)
+        }
+        let usedWidth = max(
+            layout.items.map { CGFloat($0.x + $0.width) }.max() ?? 0,
+            layout.overflow.map { CGFloat($0.x + $0.width) } ?? 0
+        )
+        return CGSize(width: ceil(usedWidth), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let layout = pack(width: bounds.width, cache: cache)
+        let heights = lineHeights(for: layout, cache: cache)
+        var lineY: [CGFloat] = []
+        var y = bounds.minY
+        for height in heights {
+            lineY.append(y + height / 2)
+            y += height + Self.rowSpacing
+        }
+
+        var placedIndices = Set<Int>()
+        for item in layout.items where item.index < subviews.count && item.index < cache.itemSizes.count {
+            placedIndices.insert(item.index)
+            let ideal = cache.itemSizes[item.index].width
+            let childProposal: ProposedViewSize = item.width >= Double(ideal) - 1e-6
+                ? .unspecified
+                : ProposedViewSize(width: CGFloat(item.width), height: nil)
+            subviews[item.index].place(
+                at: CGPoint(x: bounds.minX + CGFloat(item.x), y: lineY[item.line]),
+                anchor: .leading,
+                proposal: childProposal
+            )
+        }
+
+        if let overflow = layout.overflow {
+            let offset = overflow.hidden - minHidden
+            let index = itemCount + offset
+            if offset >= 0, offset < cache.overflowSizes.count, index < subviews.count {
+                placedIndices.insert(index)
+                let ideal = cache.overflowSizes[offset].width
+                let childProposal: ProposedViewSize = overflow.width >= Double(ideal) - 1e-6
+                    ? .unspecified
+                    : ProposedViewSize(width: CGFloat(overflow.width), height: nil)
+                subviews[index].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(overflow.x), y: lineY[overflow.line]),
+                    anchor: .leading,
+                    proposal: childProposal
+                )
+            }
+        }
+
+        for index in subviews.indices where !placedIndices.contains(index) {
+            subviews[index].place(at: bounds.origin, proposal: .zero)
+        }
+    }
+
+    private func pack(width: CGFloat, cache: Cache) -> WrappedFlowPlacement {
+        FoodLog.packWrapped(
+            itemWidths: cache.itemSizes.map { Double($0.width) },
+            totalCount: totalCount,
+            maxWidth: Double(width),
+            spacing: Double(Self.spacing)
+        ) { hidden in
+            let offset = hidden - minHidden
+            guard offset >= 0, offset < cache.overflowSizes.count else { return 0 }
+            return Double(cache.overflowSizes[offset].width)
+        }
+    }
+
+    private func lineHeights(for layout: WrappedFlowPlacement, cache: Cache) -> [CGFloat] {
+        var heights = Array(repeating: CGFloat(0), count: layout.lineCount)
+        for item in layout.items where item.index < cache.itemSizes.count {
+            heights[item.line] = max(heights[item.line], cache.itemSizes[item.index].height)
+        }
+        if let overflow = layout.overflow {
+            let offset = overflow.hidden - minHidden
+            if offset >= 0, offset < cache.overflowSizes.count {
+                heights[overflow.line] = max(heights[overflow.line], cache.overflowSizes[offset].height)
+            }
+        }
+        return heights
     }
 }
 

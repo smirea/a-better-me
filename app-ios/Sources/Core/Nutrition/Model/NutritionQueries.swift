@@ -11,24 +11,24 @@ extension FoodEntry {
 
     /// The tile lines of the day's logged recipes, by entry id. An entry holds a snapshot of its recipe's nutrition,
     /// not its ingredients, so they come from the recipe as it is now, as Explode reads them; a deleted one lists none.
-    /// An altered one lists its own alterations, which need no recipe. Each line takes its food's stored short name,
-    /// so this observation also redraws the tiles when `FoodShortNaming` writes one.
+    /// An altered one lists its own alterations, and still reads its recipe when present so multi-serving recipes keep
+    /// the compact tile style. Each line takes its food's stored short name, so this observation also redraws the tiles
+    /// when `FoodShortNaming` writes one.
     static func recipeIngredients(on day: CalendarDay) -> DatabaseQuery<[UUID: RecipeTileIngredients]> {
         DatabaseQuery([:]) { db in
             let entries = try FoodEntry.filter(Column("day") == day.description)
                 .filter(sql: "json_extract(food, '$.source') = ?", arguments: [FoodSource.recipe.rawValue]).fetchAll(db)
-            var recipes: [String: Recipe] = [:]
-            var lists: [(UUID, [IngredientAlteration])] = []
+            let recipeIDs = Set(entries.compactMap(\.food.foodID))
+            let recipes = Dictionary(uniqueKeysWithValues: try Recipe.filter(keys: recipeIDs).fetchAll(db).map { ($0.key, $0) })
+            var lists: [(id: UUID, lines: [IngredientAlteration], style: RecipeTileIngredients.Style)] = []
             for entry in entries {
-                var recipe: Recipe?
-                if entry.alterations == nil, let id = entry.food.foodID {
-                    if recipes[id] == nil { recipes[id] = try Recipe.fetchOne(db, key: id) }
-                    recipe = recipes[id]
-                }
+                let recipe = entry.food.foodID.flatMap { recipes[$0] }
                 let lines = FoodLog.ingredients(entry.serving, of: entry, recipe: recipe)
-                if !lines.isEmpty { lists.append((entry.id, lines)) }
+                if !lines.isEmpty {
+                    lists.append((entry.id, lines, FoodLog.tileStyle(for: recipe)))
+                }
             }
-            let foods = lists.flatMap { $0.1.map(\.food) }
+            let foods = lists.flatMap { $0.lines.map(\.food) }
             var labels = IngredientLabels()
             for name in try FoodShortName.filter(keys: Set(foods.map { FoodShortName.rowID(for: $0) })).fetchAll(db) {
                 labels.shortNames[name.id] = name.name
@@ -38,7 +38,7 @@ extension FoodEntry {
                 .asRequest(of: Row.self).fetchAll(db) {
                 labels.icons[row["id"]] = row["icon"]
             }
-            return Dictionary(uniqueKeysWithValues: lists.map { ($0.0, FoodLog.tileIngredients($0.1, labels: labels)) })
+            return Dictionary(uniqueKeysWithValues: lists.map { ($0.id, FoodLog.tileIngredients($0.lines, labels: labels, style: $0.style)) })
         }
     }
 
