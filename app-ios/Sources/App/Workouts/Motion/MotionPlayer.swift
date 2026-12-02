@@ -232,12 +232,16 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     private var player: MotionLibrary.Player?
     private var loading: Task<Void, Never>?
     private var inlineCamera: MotionCamera?
+    private var cameraDirty = false
     private var inFlight = 0
     private var lastDraw: CFTimeInterval = 0
     private var lastTick: CFTimeInterval = 0
     private var lastFrame: MotionFrame?
     private var reported = false
     private weak var owner: UIViewController?
+    private weak var panRecognizer: UIPanGestureRecognizer?
+    private weak var pinchRecognizer: UIPinchGestureRecognizer?
+    private weak var resetRecognizer: UITapGestureRecognizer?
 
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
 
@@ -255,6 +259,9 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch))
         let reset = UITapGestureRecognizer(target: self, action: #selector(resetCamera))
         reset.numberOfTapsRequired = 2
+        panRecognizer = pan
+        pinchRecognizer = pinch
+        resetRecognizer = reset
         for recognizer in [orbit, pan, pinch, reset] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
@@ -268,6 +275,7 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
         loading?.cancel()
         player = nil
         inlineCamera = nil
+        cameraDirty = false
         reported = false
         lastFrame = nil
         guard let exerciseID else { return }
@@ -276,11 +284,7 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
             guard let self, !Task.isCancelled, self.exerciseID == exerciseID, let player else { return }
             self.metalLayer.device = player.engine.device
             self.player = player
-            var view: String?
-            #if DEBUG
-            view = Self.frozenView
-            #endif
-            self.inlineCamera = MotionCamera(view: view, scene: player.scene)
+            self.inlineCamera = MotionCamera(view: Self.initialView, scene: player.scene)
             self.playback?.attach(player.scene, startingAt: self.loopFrame(player.scene, now: CACurrentMediaTime()))
         }
     }
@@ -316,6 +320,14 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     private static let frozenView = UserDefaults.standard.string(forKey: "motionView")
     #endif
 
+    private static var initialView: String? {
+        #if DEBUG
+        frozenView
+        #else
+        nil
+        #endif
+    }
+
     fileprivate func tick(now: CFTimeInterval) {
         let elapsed = min(0.1, max(0, now - lastTick))
         lastTick = now
@@ -333,8 +345,8 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
             }
             position = playback.frame
         } else {
-            // An inline player draws at the rep's own rate, half the display's.
-            guard now - lastDraw > 1 / scene.fps - 0.004 else { return }
+            // An inline player draws at the rep's own rate, half the display's, except while a gesture moves its camera.
+            guard cameraDirty || now - lastDraw > 1 / scene.fps - 0.004 else { return }
             position = loopFrame(scene, now: now)
         }
         guard let camera = playback?.camera ?? inlineCamera else { return }
@@ -344,7 +356,11 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
             width: Int(size.width), height: Int(size.height),
             stage: settings.stage, skin: settings.skin, tint: settings.tint, underside: camera.underside
         )
-        guard frame != lastFrame else { return }
+        guard frame != lastFrame else {
+            cameraDirty = false
+            return
+        }
+        cameraDirty = false
         lastFrame = frame
         lastDraw = now
         let opaque = scene.shared.styles.stage(settings.stage).background != nil
@@ -371,10 +387,18 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     // fingers slide the target across the view, and a pinch moves the camera along its line of sight.
 
     private func withCamera(_ change: (inout MotionCamera, MotionScene) -> Void) {
-        guard let playback, let scene = player?.scene, var camera = playback.camera else { return }
-        change(&camera, scene)
-        playback.camera = camera
-        playback.cameraMoved()
+        guard let scene = player?.scene else { return }
+        if let playback {
+            guard var camera = playback.camera else { return }
+            change(&camera, scene)
+            playback.camera = camera
+            playback.cameraMoved()
+        } else {
+            guard var camera = inlineCamera else { return }
+            change(&camera, scene)
+            inlineCamera = camera
+            cameraDirty = true
+        }
     }
 
     @objc private func orbit(_ recognizer: UIPanGestureRecognizer) {
@@ -414,12 +438,25 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func resetCamera() {
-        playback?.show(nil)
+        if let playback {
+            playback.show(nil)
+        } else if let scene = player?.scene {
+            inlineCamera = MotionCamera(view: Self.initialView, scene: scene)
+            cameraDirty = true
+        }
     }
 
     func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {
-        // Two fingers slide and pinch at once; one finger only ever orbits.
-        first.numberOfTouches != 1 && second.numberOfTouches != 1
+        // Two fingers slide and pinch at once; one finger only ever orbits, and never alongside a parent scroll or sheet.
+        (first === panRecognizer && second === pinchRecognizer)
+            || (first === pinchRecognizer && second === panRecognizer)
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        // Enclosing scroll views and sheet dismissal pans wait for camera gestures so drags orbit instead of scrolling
+        // or dismissing the sheet.
+        guard recognizer !== resetRecognizer, other.view !== self else { return false }
+        return other is UIPanGestureRecognizer || other is UIPinchGestureRecognizer || other.view is UIScrollView
     }
 }
 
@@ -430,14 +467,15 @@ private struct Unchecked<Value>: @unchecked Sendable {
 }
 
 /// An exercise's rep as a looping 3D clip. It follows the owner's saved stage, skin, tint and speed. With `playback`
-/// it also takes orbit, pan and pinch gestures and plays from that transport.
+/// or `interactive`, it also takes orbit, pan, pinch, and double-tap reset gestures.
 struct MotionPlayer: UIViewRepresentable {
     let exerciseID: ExerciseID
     var playback: MotionPlayback?
+    var interactive = false
     var onReady: (() -> Void)?
 
     func makeUIView(context: Context) -> MotionPlayerView {
-        MotionPlayerView(interactive: playback != nil)
+        MotionPlayerView(interactive: interactive || playback != nil)
     }
 
     func updateUIView(_ view: MotionPlayerView, context: Context) {
