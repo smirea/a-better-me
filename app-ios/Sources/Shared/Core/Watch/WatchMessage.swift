@@ -44,6 +44,8 @@ enum WatchMessage: Codable, Sendable {
 /// phone's queued user info reported success and never arrived; messages did.
 struct MotionStrip: Codable, Hashable, Sendable {
     var exerciseID: ExerciseID
+    /// One per drawing, so the pieces of an interrupted send don't join a later drawing's.
+    var transfer = UUID()
     var frames: Int
     var seconds: Double
     var frameWidth: Int

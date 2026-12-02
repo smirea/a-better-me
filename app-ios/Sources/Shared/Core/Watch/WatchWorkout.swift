@@ -241,6 +241,14 @@ struct WatchReplica: Codable, Hashable, Sendable {
     mutating func record(_ kind: WatchEvent.Kind, at date: Date) -> WatchEvent? {
         guard let sessionID = base?.sessionID else { return nil }
         let event = WatchEvent(sessionID: sessionID, at: date, kind: kind)
+        // The phone acknowledges an edit once its copy shows it, so after a newer edit of the row it would never
+        // acknowledge the older one, and the watch would replay it over the newer one until then.
+        if case .edit(let rowID, _) = kind {
+            outbox.removeAll { pending in
+                if case .edit(rowID, _) = pending.kind { return pending.sessionID == sessionID }
+                return false
+            }
+        }
         outbox.append(event)
         return event
     }

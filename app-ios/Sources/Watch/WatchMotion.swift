@@ -11,8 +11,9 @@ final class WatchMotion {
     static let shared = WatchMotion()
 
     private(set) var strips: [ExerciseID: MotionStrip]
-    /// Asked of the phone this launch, so an ask isn't repeated on every change.
-    @ObservationIgnored private var asked: Set<ExerciseID> = []
+    /// When each rep was last asked of the phone. An ask can be lost, or the phone can be locked when it comes, so a
+    /// rep still missing is asked again after a while, not on every change.
+    @ObservationIgnored private var asked: [ExerciseID: Date] = [:]
 
     private nonisolated static let directory = URL.applicationSupportDirectory.appending(path: "Motion")
 
@@ -22,13 +23,20 @@ final class WatchMotion {
             (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(MotionStrip.self, from: $0) }
         }
         self.strips = Dictionary(strips.map { ($0.exerciseID, $0) }, uniquingKeysWith: { _, last in last })
+        // Pieces of a send that never finished.
+        let day = Date.now.addingTimeInterval(-86_400)
+        for file in files where file.pathExtension.hasPrefix("part") {
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if (modified ?? .distantPast) < day { try? FileManager.default.removeItem(at: file) }
+        }
     }
 
-    /// The ids among `ids` with no strip that the phone hasn't been asked for yet this launch, which now count as asked.
+    /// The ids among `ids` with no strip that the phone wasn't asked for in the last two minutes, which now count as asked.
     func missing(from ids: [ExerciseID]) -> [ExerciseID] {
         var seen = Set<ExerciseID>()
-        let missing = ids.filter { strips[$0] == nil && !asked.contains($0) && seen.insert($0).inserted }
-        asked.formUnion(missing)
+        let recent = Date.now.addingTimeInterval(-120)
+        let missing = ids.filter { strips[$0] == nil && (asked[$0] ?? .distantPast) < recent && seen.insert($0).inserted }
+        for id in missing { asked[id] = .now }
         return missing
     }
 
@@ -37,16 +45,19 @@ final class WatchMotion {
     func receive(_ strip: MotionStrip, part index: Int, of count: Int, _ data: Data) {
         let manager = FileManager.default
         let id = strip.exerciseID
-        let part = { (index: Int) in Self.directory.appending(path: "\(id).part\(index)") }
+        let part = { (index: Int) in Self.directory.appending(path: "\(id).\(strip.transfer).part\(index)") }
         do {
             try manager.createDirectory(at: Self.directory, withIntermediateDirectories: true)
             try data.write(to: part(index), options: .atomic)
             guard (0..<count).allSatisfy({ manager.fileExists(atPath: part($0).path) }) else { return }
             var jpeg = Data()
             for index in 0..<count { jpeg.append(try Data(contentsOf: part(index))) }
+            for index in 0..<count { try? manager.removeItem(at: part(index)) }
+            guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else {
+                return WorkoutRecording.log.error("Rep \(id) arrived unreadable")
+            }
             try jpeg.write(to: Self.directory.appending(path: "\(id).jpg"), options: .atomic)
             try JSONEncoder().encode(strip).write(to: Self.directory.appending(path: "\(id).json"), options: .atomic)
-            for index in 0..<count { try? manager.removeItem(at: part(index)) }
             strips[id] = strip
         } catch {
             WorkoutRecording.log.error("Saving rep \(id) failed: \(String(describing: error))")
@@ -68,11 +79,13 @@ final class WatchMotion {
 }
 
 /// An exercise's rep looping, as the phone's tiles play it, or a figure while the phone hasn't sent it. It holds still
-/// in Always On.
+/// in Always On, with Reduce Motion, and while scrolled or paged out of sight.
 struct MotionLoop: View {
     let exerciseID: ExerciseID
 
     @Environment(\.isLuminanceReduced) private var isDimmed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = true
     @State private var loaded: (id: ExerciseID, strip: MotionStrip, frames: [CGImage])?
 
     private var strip: MotionStrip? { WatchMotion.shared.strips[exerciseID] }
@@ -81,7 +94,7 @@ struct MotionLoop: View {
         Group {
             if let loaded, loaded.id == exerciseID, !loaded.frames.isEmpty {
                 let interval = loaded.strip.seconds / Double(loaded.frames.count)
-                TimelineView(.animation(minimumInterval: interval, paused: isDimmed)) { context in
+                TimelineView(.animation(minimumInterval: interval, paused: isDimmed || reduceMotion || !isVisible)) { context in
                     let index = Int(context.date.timeIntervalSinceReferenceDate / interval) % loaded.frames.count
                     Image(decorative: loaded.frames[index], scale: 2)
                         .resizable()
@@ -96,6 +109,9 @@ struct MotionLoop: View {
             }
         }
         .accessibilityHidden(true)
+        .onScrollVisibilityChange(threshold: 0.2) { isVisible = $0 }
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
         .task(id: strip) {
             guard let strip else { return loaded = nil }
             guard let frames = await WatchMotion.frames(of: strip), !Task.isCancelled else { return }

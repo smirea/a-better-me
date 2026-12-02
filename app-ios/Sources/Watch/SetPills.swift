@@ -16,11 +16,14 @@ struct SetPills: View {
     var focus: LiveField?
     var height: CGFloat = SetMetrics.pillHeight
     var onTap: ((LiveField) -> Void)?
+    /// VoiceOver's swipe up or down on one value, by a step.
+    var onAdjust: ((LiveField, Int) -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(set.pills, id: \.self) { field in
                 MetricPill(field: field, values: values, unit: unit, height: height, isFocused: field == focus, action: onTap.map { tap in { tap(field) } })
+                    .adjustable(onAdjust.map { adjust in { adjust(field, $0) } })
                     .overlay(alignment: .bottomTrailing) {
                         if field == .reps, set.showsRIR(values) { badge }
                     }
@@ -48,8 +51,19 @@ struct SetPills: View {
                 circle
             }
         }
+        .adjustable(onAdjust.map { adjust in { adjust(.rir, $0) } })
         .offset(x: 12, y: 12)
         .animation(.snappy(duration: 0.15), value: isFocused)
+    }
+}
+
+private extension View {
+    @ViewBuilder func adjustable(_ step: ((Int) -> Void)?) -> some View {
+        if let step {
+            accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
+        } else {
+            self
+        }
     }
 }
 
@@ -76,13 +90,16 @@ struct EditablePills: View {
     private var isActive: Bool { crownTarget.wrappedValue == target }
 
     var body: some View {
-        SetPills(set: set, values: values, unit: unit, focus: isActive ? focus : nil, height: height) { field in
+        SetPills(set: set, values: values, unit: unit, focus: isActive ? focus : nil, height: height, onTap: { field in
             focus = field
             wantsCrown = true
             syncCrown()
             // Focus lands once the view is focusable, which this tap just made it.
             Task { crownTarget.wrappedValue = target }
-        }
+        }, onAdjust: { field, delta in
+            focus = field
+            adjust(field, by: delta)
+        })
         .focusable(target == .current || wantsCrown)
         .focused(crownTarget, equals: target)
         .onChange(of: crownTarget.wrappedValue) { _, focused in
@@ -93,7 +110,6 @@ struct EditablePills: View {
             sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true
         )
         .accessibilityElement(children: .contain)
-        .accessibilityAdjustableAction { direction in step(by: direction == .increment ? 1 : -1) }
         .onAppear { syncCrown() }
         .onChange(of: set.id) { syncCrown() }
         .onChange(of: focus) { syncCrown() }
@@ -114,8 +130,13 @@ struct EditablePills: View {
         crown = Double(nearest)
     }
 
-    private func step(by delta: Int) {
-        crown = Double(min(max(Int(crown.rounded()) + delta, 0), scale.count - 1))
+    /// Steps one value without the crown, which follows once `focus` changes.
+    private func adjust(_ field: LiveField, by delta: Int) {
+        let scale = MetricScale.values(for: field, unit: unit, loadableKg: loadableKg)
+        let current = MetricScale.value(of: field, in: values) ?? 0
+        guard let nearest = scale.indices.min(by: { abs(scale[$0] - current) < abs(scale[$1] - current) }) else { return }
+        MetricScale.set(scale[min(max(nearest + delta, 0), scale.count - 1)], of: field, in: &values)
+        syncCrown()
     }
 }
 
@@ -145,12 +166,12 @@ enum MetricScale {
         }
     }
 
-    static func set(_ value: Double, of field: LiveField, in values: inout LiveValues) {
+    static func set(_ value: Double?, of field: LiveField, in values: inout LiveValues) {
         switch field {
         case .weight: values.weightKg = value
-        case .reps: values.reps = Int(value)
-        case .rir: values.rir = Int(value)
-        case .duration: values.durationSeconds = Int(value)
+        case .reps: values.reps = value.map(Int.init)
+        case .rir: values.rir = value.map(Int.init)
+        case .duration: values.durationSeconds = value.map(Int.init)
         case .distance: values.distanceMeters = value
         }
     }

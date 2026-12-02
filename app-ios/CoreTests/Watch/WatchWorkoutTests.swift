@@ -215,6 +215,19 @@ struct WatchReplicaTests {
         #expect(replica.workout?.prefill[Fixture.id(22)] == LiveValues(weightKg: 105, reps: 5))
     }
 
+    @Test func aNewerEditOfARowReplacesItsPendingOneSoThePhonesCopyCannotBringTheOlderBack() {
+        var (replica, start) = Self.started(0)
+        let log = replica.record(.log(rowID: Fixture.id(21), values: LiveValues(weightKg: 100, reps: 8)), at: Fixture.start.addingTimeInterval(60))!
+        replica.record(.edit(rowID: Fixture.id(21), values: LiveValues(weightKg: 100, reps: 7)), at: Fixture.start.addingTimeInterval(90))
+        let latest = replica.record(.edit(rowID: Fixture.id(21), values: LiveValues(weightKg: 100, reps: 6)), at: Fixture.start.addingTimeInterval(95))!
+        let remote = replica.workout!
+
+        replica.receive(remote, acknowledged: [start.id, log.id, latest.id])
+
+        #expect(replica.outbox.isEmpty)
+        #expect(replica.workout.flatMap { $0.blocks.log(at: $0.blocks.path(of: Fixture.id(21))!) }?.reps == 6)
+    }
+
     @Test func aLateCopyOfAnOlderFinishedWorkoutDoesNotClearTheSummary() {
         var older = Fixture.workout()
         older.sessionID = Fixture.id(700)

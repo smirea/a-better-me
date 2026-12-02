@@ -55,16 +55,26 @@ private struct LoggedSetRow: View {
                 height: 34
             )
         }
-        // The phone corrected it, or this row's own edit came back; only an idle row takes it.
-        .onChange(of: row.values) { _, logged in
-            if crownTarget.wrappedValue != .logged(row.id) { values = logged }
+        // The phone corrected it, or this row's own edit came back. A row being edited takes only the fields it hasn't
+        // changed, so the edit it sends doesn't put back the phone's older values.
+        .onChange(of: row.values) { old, logged in
+            guard crownTarget.wrappedValue == .logged(row.id) else { return values = logged }
+            for field in row.editable where MetricScale.value(of: field, in: values) == MetricScale.value(of: field, in: old) {
+                MetricScale.set(MetricScale.value(of: field, in: logged), of: field, in: &values)
+            }
         }
         .task(id: values) {
-            guard values != row.values else { return }
             try? await Task.sleep(for: .seconds(0.8))
-            guard !Task.isCancelled, values != row.values else { return }
-            WatchModel.shared.act(.edit(rowID: row.id, values: values))
+            guard !Task.isCancelled else { return }
+            save()
         }
+        // A rest that ends, or a set logged, swaps the screen before the crown rests.
+        .onDisappear { save() }
+    }
+
+    private func save() {
+        guard values != row.values, workout.blocks.log(at: path) != nil else { return }
+        WatchModel.shared.act(.edit(rowID: row.id, values: values))
     }
 
     private func badge(_ item: BlockExercise) -> some View {
@@ -74,7 +84,7 @@ private struct LoggedSetRow: View {
             .font(AppFont.headline(10))
             .frame(width: 18, height: 18)
             .background(Theme.accent, in: Circle())
-            .accessibilityLabel("Set \(item.sets.number(at: path.set))")
+            .accessibilityLabel(set.type.isWorking ? "Set \(item.sets.number(at: path.set))" : set.type.title)
     }
 }
 
