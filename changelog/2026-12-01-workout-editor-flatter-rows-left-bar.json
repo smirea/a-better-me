@@ -1,0 +1,14 @@
+{
+	"title": "Workout editor: flatter rows, left-bar supersets, and row/video tap targets",
+	"description": "Removed the N Cycles targets cards (Targets stays in Exercise Options), replaced superset backgrounds with a left bar and spacing, and wired row taps to Info and thumbnails to fullscreen 3D reps.",
+	"tasks": [
+		{
+			"id": "c08ef8db-7e73-4daf-9071-a4a481329aa2",
+			"title": "2 Recomp v4 Home Feedback: remove button and update superset styling"
+		},
+		{
+			"id": "bfa9e138-6119-438f-afb8-ecac35afda2b",
+			"title": "1 Recomp v4 Home Feedback: fix exercise row tap targets"
+		}
+	]
+}

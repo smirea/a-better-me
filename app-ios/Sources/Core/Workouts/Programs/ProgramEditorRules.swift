@@ -86,9 +86,9 @@ extension [WorkoutSet] {
     }
 }
 
-/// One card in an exercise's row in the program editor.
+/// One cycle target entry for a program exercise's Targets menu and `WeekTargetsSheet`.
 struct WeekCard: Hashable, Identifiable {
-    /// The cycle whose sets the card shows: for the single card of an unperiodized program, week 1's.
+    /// The cycle whose sets the entry edits: for the single entry of an unperiodized program, week 1's.
     var cycle: Int
     var title: String
     var isDeload: Bool
@@ -96,11 +96,11 @@ struct WeekCard: Hashable, Identifiable {
     var id: Int { cycle }
 }
 
-/// The program editor's pure rules: which cards an exercise shows, the Target Muscles averages, and the program-wide
-/// rewrites Program Settings makes.
+/// The program editor's pure rules: which cycle target entries an exercise offers, the Target Muscles averages, and the
+/// program-wide rewrites Program Settings makes.
 enum ProgramEditorRules {
-    /// "Week 1" to "Week N" with the Deload card where the deload falls, or one "N Weeks" card plus the Deload card when
-    /// periodization is off.
+    /// "Week 1" to "Week N" with Deload where the deload falls, or one "N Weeks" entry plus Deload when periodization
+    /// is off.
     static func cards(of program: Program) -> [WeekCard] {
         let deloadCycle = (1...program.totalCycles).first(where: program.isDeloadCycle)
         let deload = deloadCycle.map { WeekCard(cycle: $0, title: "Deload", isDeload: true) }
