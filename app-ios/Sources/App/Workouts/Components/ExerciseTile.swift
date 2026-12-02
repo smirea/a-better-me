@@ -72,3 +72,14 @@ struct ExerciseTile: View {
         .accessibilityHidden(true)
     }
 }
+
+/// Flush-left vertical bar grouping exercises inside a superset or circuit without indenting their thumbnails.
+struct SupersetBar: View {
+    var body: some View {
+        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 2, topTrailingRadius: 2)
+            .fill(Theme.textTertiary)
+            .frame(width: 4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}

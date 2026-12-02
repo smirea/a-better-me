@@ -49,6 +49,7 @@ private struct RowSwipe: ViewModifier {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .gesture(HorizontalPan(
                 allowsLeft: !trailing.isEmpty || offset > 0, allowsRight: !leading.isEmpty || offset < 0,
+                isClosed: offset == 0 && resting == 0,
                 changed: drag, ended: settle
             ))
             .sensoryFeedback(.impact(weight: .medium), trigger: armed) { _, armed in armed }
@@ -89,7 +90,7 @@ private struct RowSwipe: ViewModifier {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
                 .accessibilityLabel(action.title)
             }
         }
@@ -141,6 +142,7 @@ private struct RowSwipe: ViewModifier {
 private struct HorizontalPan: UIGestureRecognizerRepresentable {
     let allowsLeft: Bool
     let allowsRight: Bool
+    let isClosed: Bool
     let changed: (CGFloat) -> Void
     let ended: (CGFloat, _ velocity: CGFloat) -> Void
 
@@ -155,6 +157,7 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.allowsLeft = allowsLeft
         context.coordinator.allowsRight = allowsRight
+        context.coordinator.isClosed = isClosed
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -170,16 +173,21 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var allowsLeft = false
         var allowsRight = false
+        var isClosed = true
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: nil)
             guard abs(velocity.x) > abs(velocity.y) else { return false }
+            // Leave the leading screen edge to NavigationStack's interactive pop gesture when closed.
+            if velocity.x > 0, isClosed, let window = pan.view?.window, pan.location(in: window).x < 30 {
+                return false
+            }
             return velocity.x < 0 ? allowsLeft : allowsRight
         }
 
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other.view is UIScrollView
+            other is UIPanGestureRecognizer && other.view is UIScrollView
         }
     }
 }

@@ -94,6 +94,58 @@ extension BlockExercise {
         BlockExercise(exerciseID: exerciseID, sets: sets.map { $0.copyingTargets() }, restSeconds: restSeconds, note: note)
     }
 
+    /// "4 sets × 5–8 reps", "3 sets × 10 reps", "3 sets × 30s", "4 sets", or "Skipped" for a skipped cycle in a
+    /// periodized program. Counts working sets only, matching `WorkoutMetrics` and `WorkoutOverview`.
+    func setsSummary(in program: Program? = nil) -> String {
+        let resolved: [WorkoutSet]
+        if let program {
+            guard let cycleSets = program.sets(of: self, cycle: program.currentCycle) else { return "Skipped" }
+            resolved = cycleSets
+        } else {
+            resolved = sets
+        }
+        return WorkoutSet.setsSummary(resolved)
+    }
+}
+
+extension WorkoutSet {
+    /// Summarizes working sets into one compact line: "4 sets × 5–8 reps", "3 sets × 10 reps", "3 sets × 30s",
+    /// "4 sets", or "No sets".
+    static func setsSummary(_ sets: [WorkoutSet]) -> String {
+        let working = sets.filter { $0.type.isWorking }
+        guard !working.isEmpty else { return "No sets" }
+        let setPart = working.count == 1 ? "1 set" : "\(working.count) sets"
+
+        let repBounds: [(Int, Int)] = working.compactMap { set in
+            switch (set.target?.repsMin, set.target?.repsMax) {
+            case let (low?, high?): (min(low, high), max(low, high))
+            case let (reps?, nil), let (nil, reps?): (reps, reps)
+            case (nil, nil): nil
+            }
+        }
+        if let low = repBounds.map(\.0).min(), let high = repBounds.map(\.1).max() {
+            let repPart = low == high ? (low == 1 ? "1 rep" : "\(low) reps") : "\(low)–\(high) reps"
+            return "\(setPart) × \(repPart)"
+        }
+
+        let durations = working.compactMap { $0.target?.durationSeconds }
+        if let low = durations.min(), let high = durations.max() {
+            let durationPart: String = if low == high {
+                formatDuration(low)
+            } else if high < 60 {
+                "\(low)–\(high)s"
+            } else {
+                "\(formatDuration(low))–\(formatDuration(high))"
+            }
+            return "\(setPart) × \(durationPart)"
+        }
+
+        return setPart
+    }
+
+    private static func formatDuration(_ seconds: Int) -> String {
+        seconds < 60 ? "\(seconds)s" : seconds.minuteSecond
+    }
 }
 
 extension WorkoutSet {
