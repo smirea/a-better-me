@@ -20,7 +20,7 @@ struct SetPills: View {
     var body: some View {
         HStack(spacing: 6) {
             ForEach(set.pills, id: \.self) { field in
-                MetricPill(field: field, values: values, unit: unit, height: height, isFocused: field == focus) { onTap?(field) }
+                MetricPill(field: field, values: values, unit: unit, height: height, isFocused: field == focus, action: onTap.map { tap in { tap(field) } })
                     .overlay(alignment: .bottomTrailing) {
                         if field == .reps, set.showsRIR(values) { badge }
                     }
@@ -33,19 +33,21 @@ struct SetPills: View {
     private var badge: some View {
         let isFocused = focus == .rir
         let size: CGFloat = height < 36 ? 18 : 22
-        return Button {
-            onTap?(.rir)
-        } label: {
-            RIRBadge(rir: values.rir, size: size)
-                .padding(2)
-                .overlay { if isFocused { Circle().strokeBorder(Theme.textPrimary, lineWidth: 2) } }
-                .scaleEffect(isFocused ? 1.2 : 1)
-                // A bigger target than the circle, which is small for a fingertip.
-                .padding(6)
-                .contentShape(.circle)
+        let circle = RIRBadge(rir: values.rir, size: size)
+            .padding(2)
+            .overlay { if isFocused { Circle().strokeBorder(Theme.textPrimary, lineWidth: 2) } }
+            .scaleEffect(isFocused ? 1.2 : 1)
+            // A bigger target than the circle, which is small for a fingertip.
+            .padding(6)
+            .contentShape(.circle)
+        return Group {
+            // A disabled button would dim the read-only circle.
+            if let onTap {
+                Button { onTap(.rir) } label: { circle }.buttonStyle(.plain)
+            } else {
+                circle
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(onTap == nil)
         .offset(x: 12, y: 12)
         .animation(.snappy(duration: 0.15), value: isFocused)
     }
@@ -176,22 +178,24 @@ struct MetricPill: View {
     var body: some View {
         let text = MetricScale.text(field, in: values, unit: unit)
         let isSmall = height < 36
-        Button {
-            action?()
-        } label: {
-            VStack(spacing: 0) {
-                Text(text.value)
-                    .font(AppFont.number(isSmall ? 16 : SetMetrics.isCompact ? 20 : 22))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Text(text.caption).font(AppFont.headline(isSmall ? 8 : 9)).foregroundStyle(isFocused ? Theme.accent : Theme.textSecondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: height)
-            .background(Theme.accent.opacity(isFocused ? 0.32 : 0.14), in: RoundedRectangle(cornerRadius: isSmall ? 10 : 14))
-            .overlay(RoundedRectangle(cornerRadius: isSmall ? 10 : 14).strokeBorder(isFocused ? Theme.accent : .clear, lineWidth: 2))
+        let pill = VStack(spacing: 0) {
+            Text(text.value)
+                .font(AppFont.number(isSmall ? 16 : SetMetrics.isCompact ? 20 : 22))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(text.caption).font(AppFont.headline(isSmall ? 8 : 9)).foregroundStyle(isFocused ? Theme.accent : Theme.textSecondary)
         }
-        .buttonStyle(.plain)
-        .disabled(action == nil)
+        .frame(maxWidth: .infinity, minHeight: height)
+        .background(Theme.accent.opacity(isFocused ? 0.32 : 0.14), in: RoundedRectangle(cornerRadius: isSmall ? 10 : 14))
+        .overlay(RoundedRectangle(cornerRadius: isSmall ? 10 : 14).strokeBorder(isFocused ? Theme.accent : .clear, lineWidth: 2))
+        Group {
+            // A disabled button would dim the read-only pill.
+            if let action {
+                Button(action: action) { pill }.buttonStyle(.plain)
+            } else {
+                pill
+            }
+        }
         .accessibilityLabel("\(text.caption.capitalized) \(text.value)")
     }
 }
