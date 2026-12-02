@@ -158,6 +158,42 @@ struct StartingWeightEstimatorTests {
         #expect(est?.weight(for: target, loadable: barbellLoadable, unit: lb) == nil)
     }
 
+    @Test func laterHigherRepSetRejectedByEstimatorStaysBlankInsteadOfCopyingHeavierPriorSet() {
+        // Set 1 (3-5 reps) can safely lift the 45 lb empty bar, while Set 2 (15-20 reps) falls below the bar's
+        // 85% safety floor and must stay blank rather than copying Set 1's 45 lb.
+        let history = [historyEntry("Dumbbell Bench Press", weightLb: 20, reps: 8, rir: 2)]
+        let heavyTarget = SetTarget(repsMin: 3, repsMax: 5, rir: 1)
+        let highRepTarget = SetTarget(repsMin: 15, repsMax: 20, rir: 2)
+        let est = estimate("Barbell Bench Press", from: history, target: heavyTarget)!
+        let sets = [WorkoutSet(target: heavyTarget), WorkoutSet(target: highRepTarget)]
+
+        let result = SmartProgression.suggest(
+            sets: sets, previous: [], settings: ProgressionSettings(),
+            loadable: barbellLoadable, rirTracking: true, unit: lb, estimate: est
+        )
+        #expect(result[sets[0].id]!.weight == 50)
+        #expect(result[sets[0].id]!.isEstimated == true)
+        #expect(result[sets[1].id]!.weight == nil)
+        #expect(result[sets[1].id]!.isEstimated == false)
+    }
+
+    @Test func completedWarmUpAloneDoesNotSuppressWorkingSetEstimation() {
+        let history = [historyEntry("Barbell Bench Press", weightLb: 185, reps: 8, rir: 2)]
+        let target = SetTarget(repsMin: 8, repsMax: 12, rir: 2)
+        let est = estimate("Low Incline Dumbbell Press", from: history, target: target)!
+        let sets = [
+            WorkoutSet(type: .warmUp, log: SetLog(weightKg: lb.toKg(30), reps: 8, completedAt: referenceDate)),
+            WorkoutSet(target: target),
+        ]
+        let previousWarmUpOnly = [WorkoutSet(type: .warmUp, log: SetLog(weightKg: lb.toKg(30), reps: 8, completedAt: referenceDate))]
+        let result = SmartProgression.suggest(
+            sets: sets, previous: previousWarmUpOnly, settings: ProgressionSettings(),
+            loadable: dumbbellRack, rirTracking: true, unit: lb, estimate: est
+        )
+        #expect(result[sets[1].id]!.weight == 60)
+        #expect(result[sets[1].id]!.isEstimated == true)
+    }
+
     @Test func smartProgressionMarksEstimatedWorkingSetsSkipsEmptyWarmUpsAndClearsEstimateAfterLogging() {
         let history = [historyEntry("Barbell Bench Press", weightLb: 185, reps: 8, rir: 2)]
         let target = SetTarget(repsMin: 8, repsMax: 12, rir: 2)

@@ -504,20 +504,21 @@ struct SessionEditor: View {
         let history = SessionFlow.mergingEstimationHistory(past: estimationHistory, inSession: inSession)
         for item in blocks.flatMap(\.exercises) {
             let previous = previousSets[item.exerciseID] ?? []
-            let hasOwnHistory = previous.contains(where: \.isCompleted)
+            let hasOwnHistory = previous.contains { $0.type.isWorking && $0.isCompleted }
+            let hasLoggedWorking = item.sets.contains { $0.type.isWorking && $0.isCompleted }
             let basis = SuggestionBasis(
                 planned: item.sets.map(\.planned),
                 loadable: loadable(for: item),
                 bodyWeightKg: hasOwnHistory ? nil : bodyWeightKg
             )
             let needsRetryForNewHistory = !hasOwnHistory
-                && !item.hasLoggedSets
+                && !hasLoggedWorking
                 && store.estimates[item.id] == nil
                 && !(store.suggestions[item.id]?.values.contains { $0.weight != nil } ?? false)
                 && !inSession.isEmpty
             guard store.suggestionBasis[item.id] != basis || needsRetryForNewHistory else { continue }
 
-            let estimate: WeightEstimate? = if !hasOwnHistory, !item.hasLoggedSets, let exercise = catalog.exercise(item.exerciseID) {
+            let estimate: WeightEstimate? = if !hasOwnHistory, !hasLoggedWorking, let exercise = catalog.exercise(item.exerciseID) {
                 StartingWeightEstimator.estimate(
                     for: exercise,
                     targetEquipment: item.equipment,

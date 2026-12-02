@@ -90,7 +90,7 @@ enum SmartProgression {
         sets: [WorkoutSet], previous: [WorkoutSet], settings: ProgressionSettings, loadable: LoadableWeights,
         rirTracking: Bool, unit: WeightUnit, estimate: WeightEstimate? = nil
     ) -> [UUID: SetSuggestion] {
-        let hasHistory = previous.contains(where: \.isCompleted)
+        let hasHistory = previous.contains { $0.type.isWorking && $0.isCompleted }
         return compute(
             sets: sets, settings: settings, loadable: loadable, rirTracking: rirTracking, unit: unit,
             estimate: hasHistory ? nil : estimate
@@ -191,10 +191,16 @@ enum SmartProgression {
                 suggestion.repsMax = previous.reps
             }
             suggestion.prefill = SetSuggestion.Values(weight: suggestion.weight, reps: repsMax ?? previous.reps, rir: rir)
-        } else if set.type.isWorking, let estimate, let estimatedWeight = estimate.weight(for: target, loadable: loadable, unit: unit) {
-            suggestion.weight = estimatedWeight
-            suggestion.isEstimated = true
-            suggestion.prefill = SetSuggestion.Values(weight: estimatedWeight, reps: repsMax, rir: rir)
+        } else if set.type.isWorking, let estimate {
+            if let estimatedWeight = estimate.weight(for: target, loadable: loadable, unit: unit) {
+                suggestion.weight = estimatedWeight
+                suggestion.isEstimated = true
+                suggestion.prefill = SetSuggestion.Values(weight: estimatedWeight, reps: repsMax, rir: rir)
+            } else {
+                // Keep the weight blank when the estimator explicitly rejects this set (e.g. below lightest safe bar)
+                // instead of falling through and copying a heavier weight from an earlier lower-rep set.
+                suggestion.prefill = SetSuggestion.Values(weight: nil, reps: repsMax, rir: rir)
+            }
         } else if set.type.isWorking, let weight = prior?.weight {
             suggestion.weight = weight
             suggestion.isEstimated = prior?.isEstimated ?? false

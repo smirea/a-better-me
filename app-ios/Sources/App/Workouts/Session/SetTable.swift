@@ -230,11 +230,12 @@ extension SessionEditor {
         return true
     }
 
-    /// Active estimate banner/note for an exercise with no logged sets and at least one untouched estimated weight.
+    /// Active estimate banner/note for an exercise with no logged working sets and at least one untouched estimated weight.
     func activeEstimate(block: Int, exercise index: Int) -> WeightEstimate? {
         guard mode == .live, defaults.workout.progression.initialFill == .smartProgression else { return nil }
         let item = blocks[block].exercises[index]
-        guard !item.hasLoggedSets, let estimate = store.estimates[item.id] else { return nil }
+        let hasLoggedWorking = item.sets.contains { $0.type.isWorking && $0.isCompleted }
+        guard !hasLoggedWorking, let estimate = store.estimates[item.id] else { return nil }
         return blocks.rows(block: block, exercise: index).contains(where: isEstimatedWeight) ? estimate : nil
     }
 
