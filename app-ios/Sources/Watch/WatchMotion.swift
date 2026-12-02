@@ -40,6 +40,8 @@ final class WatchMotion {
         return missing
     }
 
+    func forgetAsks() { asked = [:] }
+
     /// Saves one piece of a strip, and joins them into the JPEG, with the strip beside it, once every piece is on disk.
     /// Pieces can arrive out of order or across a relaunch.
     func receive(_ strip: MotionStrip, part index: Int, of count: Int, _ data: Data) {

@@ -415,7 +415,11 @@ extension WatchModel: WCSessionDelegate {
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         let reachable = session.isReachable
         Task { @MainActor in
-            if reachable { requestState() }
+            guard reachable else { return }
+            // An ask queued while the phone was away can be lost (seen between paired simulators), so a phone back in
+            // reach is asked again for every rep still missing.
+            WatchMotion.shared.forgetAsks()
+            requestState()
         }
     }
 
