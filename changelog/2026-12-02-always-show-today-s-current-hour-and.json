@@ -1,0 +1,10 @@
+{
+	"title": "Always show today's current hour and section with Hide Empty Hours on",
+	"description": "Today's current hour or meal section stays visible on the Food Log even when empty, while past and future days keep hiding empty slots.",
+	"tasks": [
+		{
+			"id": "85daf5a1-fde4-45a8-a104-2cbd41c88cfc",
+			"title": "1 Nutrition Feedback: always show the current hour on hide empty hours button"
+		}
+	]
+}

@@ -49,9 +49,12 @@ struct FoodLogSettingsView: View {
                     RowLabel(title: "Hour Range", detail: "\(SettingsRules.hour(timeline.firstHour)) – \(SettingsRules.hour(timeline.lastHour))", systemImage: "clock")
                 }
                 SettingToggle(
-                    title: "Hide Empty Hours",
+                    title: timeline.display == .sections ? "Hide Empty Sections" : "Hide Empty Hours",
                     systemImage: "rectangle.compress.vertical",
-                    info: "Hours without food collapse, even inside the hour range", isOn: store.binding(settings, \.nutrition.timeline.hideEmptyHours)
+                    info: timeline.display == .sections
+                        ? "Sections without food collapse, except today's current section"
+                        : "Hours without food collapse, even inside the hour range, except today's current hour",
+                    isOn: store.binding(settings, \.nutrition.timeline.hideEmptyHours)
                 )
                 SettingChoice(
                     title: "Add Foods to Hour", systemImage: "plus.circle", selection: store.binding(settings, \.nutrition.timeline.addFoodsToHour),

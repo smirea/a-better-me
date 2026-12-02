@@ -16,6 +16,9 @@ struct DayPage: View {
     /// Section pills share one width, which fits "Breakfast" with little padding.
     @ScaledMetric private var sectionPillWidth: CGFloat = 72
     @State private var groups = ViewMemo<GroupsKey, [TimelineGroup]>()
+    /// Updated by `CurrentSlotWatch` only when `day`'s current slot changes (an hour or section boundary, or
+    /// midnight), so `DayPage` stays fresh without re-rendering every minute or on past/future pages.
+    @State private var clock = Date.now
     /// The page's height above the bottom bars. Less the header, it is what a day of Sections too short to scroll
     /// fills. Read from the page's frame, since a scroll geometry change never reports the first height.
     @State private var pageHeight: CGFloat = 0
@@ -38,13 +41,18 @@ struct DayPage: View {
         let entries: [FoodEntry]
         let timeline: NutritionSettings.Timeline
         let sections: [MealSection]
+        let currentSlot: TimelineSlot?
     }
 
     private static let bottomPadding: CGFloat = 8
 
     var body: some View {
-        let groups = self.groups(GroupsKey(entries: entries, timeline: timeline, sections: settings.nutrition.mealSections)) {
-            FoodLog.groups(entries, settings: settings.nutrition)
+        // TimelineView can fire milliseconds before `Date.now` crosses a boundary, so honor `clock` when slightly ahead
+        // while still reading fresh `.now` whenever settings or entries re-render this page.
+        let now = clock.timeIntervalSinceNow > 0 && clock.timeIntervalSinceNow < 5 ? clock : .now
+        let currentSlot = FoodLog.currentSlot(on: day, sections: settings.nutrition.mealSections, showsSections: isSections, now: now)
+        let groups = self.groups(GroupsKey(entries: entries, timeline: timeline, sections: settings.nutrition.mealSections, currentSlot: currentSlot)) {
+            FoodLog.groups(entries, settings: settings.nutrition, keeping: currentSlot)
         }
         ScrollViewReader { proxy in
             ScrollView {
@@ -54,7 +62,7 @@ struct DayPage: View {
                         ForEach(groups) { group in
                             SlotRow(
                                 day: day, group: group, sections: settings.nutrition.mealSections, pillWidth: column.pillWidth,
-                                showsTotals: timeline.hourlyTotals, rating: settings.nutrition.mealRating,
+                                isCurrent: group.slot == currentSlot, showsTotals: timeline.hourlyTotals, rating: settings.nutrition.mealRating,
                                 addsOnLongPress: timeline.addFoodsToHour == .longPress, premove: timeline.premove
                             )
                             ForEach(group.rows) { row in
@@ -98,7 +106,30 @@ struct DayPage: View {
                 if let meal = group.meal { meals.suggest(meal, from: group.rows.map(\.entry)) }
             }
         }
+        .background {
+            CurrentSlotWatch(day: day, sections: settings.nutrition.mealSections, showsSections: isSections, current: currentSlot, clock: $clock)
+        }
         .feedback(self)
+    }
+}
+
+/// Watches the clock and updates `clock` only when `day`'s current slot changes (an hour or section boundary, or
+/// midnight), so `DayPage` stays fresh without re-rendering every minute or on past/future pages.
+private struct CurrentSlotWatch: View {
+    let day: CalendarDay
+    let sections: [MealSection]
+    let showsSections: Bool
+    let current: TimelineSlot?
+    @Binding var clock: Date
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            let next = FoodLog.currentSlot(on: day, sections: sections, showsSections: showsSections, now: context.date)
+            Color.clear
+                .onChange(of: next, initial: true) { _, slot in
+                    if slot != current { clock = context.date }
+                }
+        }
     }
 }
 
@@ -237,6 +268,7 @@ private struct SlotRow: View {
     let group: TimelineGroup
     let sections: [MealSection]
     let pillWidth: CGFloat
+    let isCurrent: Bool
     let showsTotals: Bool
     let rating: MealRating
     let addsOnLongPress: Bool
@@ -387,18 +419,9 @@ private struct SlotRow: View {
     private func pill(_ label: String, isActive: Bool) -> some View {
         Chip(title: label, isActive: isActive, size: .small, width: pillWidth)
             // A ring standing off the pill, drawn behind it so the pills keep one width; selection fills the pill instead.
-            // The row re-renders only when its inputs change, so it reads the clock each minute itself: reading
-            // `Date.now` in `body` left the ring on AM Snack past noon while Lunch, re-rendered by a log, had it too.
             .background {
-                TimelineView(.everyMinute) { context in
-                    if isCurrent(at: context.date) { Capsule().strokeBorder(Theme.textPrimary, lineWidth: 1.5).padding(-3) }
-                }
+                if isCurrent { Capsule().strokeBorder(Theme.textPrimary, lineWidth: 1.5).padding(-3) }
             }
-    }
-
-    private func isCurrent(at now: Date) -> Bool {
-        let showsSections = if case .section = group.slot { true } else { false }
-        return FoodLog.currentSlot(on: day, sections: sections, showsSections: showsSections, now: now) == group.slot
     }
 
     private func interactivePill(_ label: String) -> some View {
