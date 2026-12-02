@@ -3,11 +3,13 @@ import os
 import UIKit
 import UserNotifications
 
-/// What an exercise's suggestions were computed over: its planned sets and the weights its equipment can load. A
-/// Targets edit, an added set, an Equipment or gym change, or a new bar choice changes it and refills.
+/// What an exercise's suggestions were computed over: its planned sets, the weights its equipment can load, and (for
+/// exercises with no own history) the body weight used by cross-exercise estimation. A Targets edit, an added set, an
+/// Equipment or gym change, or a new bar choice changes it and refills.
 struct SuggestionBasis: Equatable {
     var planned: [WorkoutSet]
     var loadable: LoadableWeights
+    var bodyWeightKg: Double?
 }
 
 /// The set table's reference column: the Smart Progression suggestion, or last time's log.
@@ -29,11 +31,15 @@ final class LiveSessionStore {
     var referenceColumn: ReferenceColumn?
     /// Smart Progression per exercise, keyed by set or sub-row ID, and the Event Log of its fills.
     var suggestions: [BlockExercise.ID: [UUID: SetSuggestion]] = [:]
+    /// Cross-exercise estimate source for exercises with no prior history whose working weights were auto-estimated.
+    var estimates: [BlockExercise.ID: WeightEstimate] = [:]
     var events: [BlockExercise.ID: [ProgressionEvent]] = [:]
     /// The planned sets each exercise's suggestions were computed over; a Targets edit or a new set changes it.
     var suggestionBasis: [BlockExercise.ID: SuggestionBasis] = [:]
     /// Rows Apply in session refilled, which show their suggestion even under the Previous values initial fill.
     var appliedRows: Set<UUID> = []
+    /// Unlogged rows whose weight the user explicitly edited or previously logged, so they stop rendering as estimated.
+    var confirmedWeightRows: Set<UUID> = []
     /// The plate calculator's expanded view, kept while the keypad moves between rows and across launches.
     var platesExpanded = UserDefaults.standard.bool(forKey: platesExpandedKey) {
         didSet { UserDefaults.standard.set(platesExpanded, forKey: Self.platesExpandedKey) }
@@ -99,7 +105,9 @@ final class LiveSessionStore {
 
     /// Drops an exercise's suggestions and log so the editor's next `blocks` change recomputes them over its new rows.
     func invalidateSuggestions(for id: BlockExercise.ID) {
+        if let rowIDs = suggestions[id]?.keys { confirmedWeightRows.subtract(rowIDs) }
         suggestions[id] = nil
+        estimates[id] = nil
         events[id] = nil
         suggestionBasis[id] = nil
     }
@@ -114,9 +122,11 @@ final class LiveSessionStore {
         currentExercise = nil
         referenceColumn = nil
         suggestions = [:]
+        estimates = [:]
         events = [:]
         suggestionBasis = [:]
         appliedRows = []
+        confirmedWeightRows = []
         didAutomateWarmUps = []
     }
 

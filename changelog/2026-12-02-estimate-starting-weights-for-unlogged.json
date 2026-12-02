@@ -1,0 +1,10 @@
+{
+	"title": "Estimate starting weights for unlogged exercises from similar lifts",
+	"description": "Exercises with no history show conservative estimated weights in italics with a source note below the Smart Progression chip bar.",
+	"tasks": [
+		{
+			"id": "dc73bc66-8698-45ac-b787-b0bc6071f1f1",
+			"title": "1 Recomp v4 Home Feedback: smart weight estimation for lb side button"
+		}
+	]
+}

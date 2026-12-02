@@ -1,5 +1,8 @@
 import CoreText
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 enum Theme {
     static let background = Color(hex: 0x151414)
@@ -74,6 +77,8 @@ enum AppFont {
     static func headline(_ size: CGFloat = 17) -> Font { .custom("DMSans-SemiBold", size: size) }
     static func body(_ size: CGFloat = 16) -> Font { .custom("DMSans-Regular", size: size) }
     static func medium(_ size: CGFloat = 16) -> Font { .custom("DMSans-Medium", size: size) }
+    /// Synthesizes an oblique DM Sans face through CoreText because only upright static instances are bundled.
+    static func mediumItalic(_ size: CGFloat = 16) -> Font { oblique("DMSans-Medium", size: size) }
     static func caption(_ size: CGFloat = 13) -> Font { .custom("DMSans-Regular", size: size) }
     /// Big numbers in set rows, timers, and stat rings.
     static func number(_ size: CGFloat = 22) -> Font { .custom("DMSans-Bold", size: size).monospacedDigit() }
@@ -83,10 +88,21 @@ enum AppFont {
     static let listTitle = title(18)
     static let rowTitle = medium(15)
     static let rowDetail = caption(12)
+    static var rowDetailItalic: Font { oblique("DMSans-Regular", size: 12) }
     static let chip = medium(14)
     static let badge = headline(11)
     /// A time in a column, such as the Pings timeline's gutter: monospaced, so "1:00 PM" and "8:16 AM" line up.
     static let time = Font.system(.caption, design: .monospaced)
+
+    private static func oblique(_ name: String, size: CGFloat) -> Font {
+        #if os(iOS)
+        let scaled = UIFontMetrics(forTextStyle: .body).scaledValue(for: size)
+        #else
+        let scaled = size
+        #endif
+        var matrix = CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)
+        return Font(CTFontCreateWithName(name as CFString, scaled, &matrix))
+    }
 
     static let displayName = "MacroSansDisplay-Black"
 

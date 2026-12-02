@@ -116,9 +116,11 @@ extension SessionEditor {
     }
 
     private func referenceText(_ path: RowPath, previous: [WorkoutSet]) -> some View {
+        let auto = reference == .auto ? suggestion(for: path) : nil
+        let isEstimatedAuto = auto?.isEstimated == true && isEstimatedWeight(path)
         let lines: (main: String?, rir: Int?, empty: String) = switch reference {
         case .auto:
-            suggestion(for: path).map { suggestion in
+            auto.map { suggestion in
                 var values = suggestion
                 values.rir = nil
                 return (values.autoText(unit: unit), suggestion.rir, "No Target")
@@ -127,7 +129,15 @@ extension SessionEditor {
             SessionFlow.previousLog(for: path, in: blocks, previous: previous).map { (Self.summary(of: $0, unit: unit), $0.rir, "") } ?? (nil, nil, "No Previous")
         }
         return VStack(spacing: 0) {
-            if let main = lines.main {
+            if isEstimatedAuto, let auto, let weight = auto.weight {
+                HStack(spacing: 0) {
+                    Text("\(SetSuggestion.format(weight)) \(unit.rawValue)").font(AppFont.rowDetailItalic)
+                    if let reps = SetSuggestion.repsText(min: auto.repsMin, max: auto.repsMax) {
+                        Text(" · \(reps)")
+                    }
+                }
+                if let rir = lines.rir { Text("\(RIR.text(rir)) RIR").foregroundStyle(Theme.textSecondary) }
+            } else if let main = lines.main {
                 Text(main)
                 if let rir = lines.rir { Text("\(RIR.text(rir)) RIR").foregroundStyle(Theme.textSecondary) }
             } else {
@@ -153,11 +163,12 @@ extension SessionEditor {
     private func cell(_ path: RowPath, field: SetField, value: SetEntry) -> some View {
         let isFocused = focus?.row == path && focus?.field == field
         let text = if let focus, isFocused { focusText(focus, value: value) } else { field.display(value, unit: unit) }
+        let isEstimated = field.isWeight && !text.isEmpty && isEstimatedWeight(path)
         return Button {
             focus = KeypadFocus(row: path, field: field, entry: value, unit: unit)
         } label: {
             Text(text)
-                .font(AppFont.medium(16))
+                .font(isEstimated ? AppFont.mediumItalic(16) : AppFont.medium(16))
                 .foregroundStyle(isFocused && focus?.replacesOnType == true ? Theme.accent : Theme.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.tinyCornerRadius))
@@ -171,6 +182,7 @@ extension SessionEditor {
                 }
         }
         .accessibilityLabel("\(field.header(unit: unit)) \(text)")
+        .accessibilityValue(isEstimated ? "Estimated" : "")
     }
 
     /// While typing partials the full count stays visible: "8 + 2|".
@@ -208,6 +220,25 @@ extension SessionEditor {
         return store.suggestions[blocks[path.block].exercises[path.exercise].id]?[blocks.rowID(at: path)]
     }
 
+    /// True while a row still shows its untouched cross-exercise estimated weight.
+    func isEstimatedWeight(_ path: RowPath) -> Bool {
+        guard mode == .live, defaults.workout.progression.initialFill == .smartProgression else { return false }
+        guard blocks.log(at: path) == nil else { return false }
+        let id = blocks.rowID(at: path)
+        guard !store.confirmedWeightRows.contains(id) else { return false }
+        guard let suggestion = suggestion(for: path), suggestion.isEstimated, suggestion.prefill.weight != nil else { return false }
+        return true
+    }
+
+    /// Active estimate banner/note for an exercise with no logged working sets and at least one untouched estimated weight.
+    func activeEstimate(block: Int, exercise index: Int) -> WeightEstimate? {
+        guard mode == .live, defaults.workout.progression.initialFill == .smartProgression else { return nil }
+        let item = blocks[block].exercises[index]
+        let hasLoggedWorking = item.sets.contains { $0.type.isWorking && $0.isCompleted }
+        guard !hasLoggedWorking, let estimate = store.estimates[item.id] else { return nil }
+        return blocks.rows(block: block, exercise: index).contains(where: isEstimatedWeight) ? estimate : nil
+    }
+
     private func update(_ path: RowPath, _ change: (inout SetEntry) -> Void) {
         guard blocks.contains(path) else { return }
         var value = entry(path, previous: previousSets(for: path))
@@ -225,6 +256,7 @@ extension SessionEditor {
         let keypadOpen = focus != nil
         if let log = blocks.log(at: path) {
             drafts[id] = SetEntry(log)
+            if mode == .live { store.confirmedWeightRows.insert(id) }
             blocks.setLog(nil, at: path)
             return
         }
@@ -254,7 +286,9 @@ extension SessionEditor {
         case .unlog, .skip, .addSet:
             switch blocks.apply(command, at: date) {
             case .unlogged(let path, let log):
-                drafts[blocks.rowID(at: path)] = SetEntry(log)
+                let id = blocks.rowID(at: path)
+                drafts[id] = SetEntry(log)
+                if mode == .live { store.confirmedWeightRows.insert(id) }
             case .skipped(let path):
                 guard mode == .live, let next = SessionFlow.afterSkipping(path, in: blocks, settings: defaults.workout.flow), next != current else { return }
                 withAnimation { current = next }
@@ -449,6 +483,7 @@ extension SessionEditor {
             return
         }
         let before = entry(state.row, previous: previousSets(for: state.row))
+        if mode == .live, state.field.isWeight { store.confirmedWeightRows.insert(blocks.rowID(at: state.row)) }
         update(state.row) { state.apply(to: &$0, unit: unit) }
         focus = state
         if !state.partial { propagate(state.field, from: state.row, before: before) }
@@ -464,6 +499,7 @@ extension SessionEditor {
             $0 == path ? field.text(before, unit: unit) : field.text(entry($0, previous: previous), unit: unit)
         }
         for target in targets {
+            if mode == .live, field.isWeight { store.confirmedWeightRows.insert(blocks.rowID(at: target)) }
             update(target) { field.apply(after, to: &$0, unit: unit) }
         }
     }
