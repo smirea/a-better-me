@@ -268,7 +268,8 @@ extension UUID {
     }
 }
 
-/// What a row command changed, for each caller's own follow-up: rest and auto-next, drafts, the watch's prefill.
+/// What a row command changed, for each caller's own follow-up: rest and auto-next, drafts, the watch's prefill. An
+/// edit of a logged row needs none, so it reports `none`.
 enum RowChange: Equatable, Sendable {
     case none
     case logged(RowPath)
@@ -297,6 +298,13 @@ extension [WorkoutBlock] {
             }
             setLog(nil, at: path)
             return .unlogged(path, logged)
+        case .edit(let rowID, let values):
+            guard let path = path(of: rowID), let logged = self.log(at: path) else { return .none }
+            var edited = log(path, values)
+            edited.completedAt = logged.completedAt
+            edited.partialReps = logged.partialReps
+            setLog(edited, at: path)
+            return .none
         case .skip(let rowID):
             guard let path = path(of: rowID), self.log(at: path) == nil, !isSkipped(at: path) else { return .none }
             setSkipped(true, at: path)
@@ -323,6 +331,7 @@ extension WatchEvent.Kind {
         case .start, .discard, .countBase: nil
         case .log(let rowID, let values): .log(rowID: rowID, values: values)
         case .unlog(let rowID): .unlog(rowID: rowID)
+        case .edit(let rowID, let values): .edit(rowID: rowID, values: values)
         case .skip(let rowID): .skip(rowID: rowID)
         case .addSet(let exerciseID, let setID): .addSet(exerciseID: exerciseID, setID: setID)
         case .select(let exerciseID): .select(exerciseID: exerciseID)

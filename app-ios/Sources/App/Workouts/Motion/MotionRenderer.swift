@@ -145,9 +145,45 @@ final class MotionEngine: @unchecked Sendable {
 
     /// Draws one frame into the layer's next drawable and calls `done` once the GPU has finished with it.
     func draw(_ frame: MotionFrame, scene: MotionScene, buffers: MotionFrameBuffers, into layer: CAMetalLayer, done: @escaping @Sendable () -> Void) {
-        guard frame.width > 0, frame.height > 0, let target = target(width: frame.width, height: frame.height),
-              let drawable = layer.nextDrawable(), drawable.texture.width == frame.width, drawable.texture.height == frame.height,
-              let commandBuffer = commands.makeCommandBuffer() else { return done() }
+        guard frame.width > 0, frame.height > 0, let drawable = layer.nextDrawable(),
+              drawable.texture.width == frame.width, drawable.texture.height == frame.height,
+              let commandBuffer = commands.makeCommandBuffer(),
+              encode(frame, scene: scene, buffers: buffers, into: drawable.texture, on: commandBuffer) else { return done() }
+        commandBuffer.present(drawable)
+        commandBuffer.addCompletedHandler { _ in done() }
+        commandBuffer.commit()
+    }
+
+    /// One frame as an image, for the watch, which has no Metal. It waits for the GPU, so it runs on `queue`, and only
+    /// while the app is active: iOS refuses GPU work from the background. Alpha is dropped, which lays a transparent
+    /// stage over black.
+    func still(_ frame: MotionFrame, scene: MotionScene, buffers: MotionFrameBuffers) -> CGImage? {
+        dispatchPrecondition(condition: .onQueue(queue))
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.colorFormat, width: frame.width, height: frame.height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        guard frame.width > 0, frame.height > 0, let texture = device.makeTexture(descriptor: descriptor),
+              let commandBuffer = commands.makeCommandBuffer(),
+              encode(frame, scene: scene, buffers: buffers, into: texture, on: commandBuffer) else { return nil }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        guard commandBuffer.status == .completed else { return nil }
+        let bytesPerRow = frame.width * 4
+        var pixels = Data(count: bytesPerRow * frame.height)
+        pixels.withUnsafeMutableBytes { bytes in
+            texture.getBytes(bytes.baseAddress!, bytesPerRow: bytesPerRow, from: MTLRegionMake2D(0, 0, frame.width, frame.height), mipmapLevel: 0)
+        }
+        guard let provider = CGDataProvider(data: pixels as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGImage(
+            width: frame.width, height: frame.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: bytesPerRow, space: space,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+        )
+    }
+
+    /// Encodes one frame resolving into `texture`, which must be `frame`'s size. False when nothing was encoded.
+    private func encode(_ frame: MotionFrame, scene: MotionScene, buffers: MotionFrameBuffers, into texture: MTLTexture, on commandBuffer: MTLCommandBuffer) -> Bool {
+        guard let target = target(width: frame.width, height: frame.height) else { return false }
         let shared = scene.shared
         let styles = shared.styles
         let stage = styles.stage(frame.stage)
@@ -157,7 +193,7 @@ final class MotionEngine: @unchecked Sendable {
         let background = stage.background.map { SIMD3<Float>(hex: $0) }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target.color
-        pass.colorAttachments[0].resolveTexture = drawable.texture
+        pass.colorAttachments[0].resolveTexture = texture
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .multisampleResolve
         pass.colorAttachments[0].clearColor = background.map { MTLClearColor(red: Double($0.x), green: Double($0.y), blue: Double($0.z), alpha: 1) }
@@ -166,7 +202,7 @@ final class MotionEngine: @unchecked Sendable {
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.storeAction = .dontCare
         pass.depthAttachment.clearDepth = 1
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return done() }
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.setFrontFacing(.counterClockwise)
         encoder.setDepthStencilState(depth)
 
@@ -305,9 +341,7 @@ final class MotionEngine: @unchecked Sendable {
         )
 
         encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.addCompletedHandler { _ in done() }
-        commandBuffer.commit()
+        return true
     }
 
     private static func pose(_ poses: MotionScene.Poses, _ i: Int, _ j: Int, _ t: Float) -> (position: SIMD3<Float>, rotation: SIMD4<Float>) {

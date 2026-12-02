@@ -251,7 +251,7 @@ extension SessionEditor {
             let previous = previousSets(for: path)
             drafts[id] = SetEntry(values, keeping: entry(path, previous: previous))
             toggle(path, previous: previous, at: date)
-        case .unlog, .skip, .addSet:
+        case .unlog, .edit, .skip, .addSet:
             switch blocks.apply(command, at: date) {
             case .unlogged(let path, let log):
                 drafts[blocks.rowID(at: path)] = SetEntry(log)

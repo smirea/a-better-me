@@ -6,26 +6,13 @@ struct LockScreenBanner: View {
     let phase: Phase
 
     var body: some View {
-        VStack(alignment: .leading, spacing: phase.rest == nil ? 12 : 8) {
+        VStack(alignment: .leading, spacing: 12) {
             switch phase {
-            case .rest(_, let rest):
-                RestHeader(rest: rest)
-                Controls(phase: phase)
-                if let next = phase.shownSet {
-                    // The banner is at its 160 pt cap, so the plates share the line and take the set's position's place.
-                    let plan = next.platePlan(unit: phase.status.unit)
-                    HStack(spacing: 8) {
-                        Text(plan == nil ? "Up next · \(next.exerciseName) · \(next.position)" : "Up next · \(next.exerciseName)")
-                            .font(AppFont.caption(12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                        if let plan { PlateLine(plan: plan, unit: phase.status.unit, size: 12).layoutPriority(1) }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
             case .finished(let status, let endedAt):
                 FinishedSummary(status: status, endedAt: endedAt)
-            case .set, .paused, .allDone:
+            // A rest reads like a set, as on the watch: the next set's thumbnail, heading, and plates, with the
+            // countdown where the workout clock was.
+            case .set, .rest, .paused, .allDone:
                 HStack(alignment: .top, spacing: 12) {
                     Thumbnail(set: phase.shownSet, size: 56)
                     Heading(phase: phase)
@@ -79,33 +66,13 @@ extension Phase {
     var captionColor: Color {
         switch self {
         case .paused: Theme.amber
-        case .rest, .allDone: Theme.accent
+        case .rest: Theme.lavender
+        case .allDone: Theme.accent
         case .set, .finished: Theme.textSecondary
         }
     }
 
     var title: String { shownSet?.exerciseName ?? status.name }
-}
-
-/// "REST" over −15, the countdown, and +15.
-struct RestHeader: View {
-    let rest: LiveRest
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text("REST")
-                .font(AppFont.display(15))
-                .foregroundStyle(Theme.accent)
-            HStack {
-                RestStepButton(seconds: -15)
-                RestCountdown(rest: rest)
-                    .font(AppFont.number(40))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                RestStepButton(seconds: 15)
-            }
-        }
-    }
 }
 
 struct RestStepButton: View {
@@ -126,15 +93,14 @@ struct RestStepButton: View {
 }
 
 /// Pause or resume on the left, the shown set's values in the middle, and the main action on the right: complete the
-/// set, skip the rest, or open the app to finish. The Dynamic Island has no room for the banner's rest header, so during
-/// a rest its row trades pause for −15 and +15.
+/// set, skip the rest, or open the app to finish. During a rest pause gives way to −15 and +15 around the next set's
+/// values, the watch rest screen's buttons.
 struct Controls: View {
     let phase: Phase
-    var inIsland = false
 
     var body: some View {
         HStack(spacing: 8) {
-            if inIsland, phase.rest != nil {
+            if phase.rest != nil {
                 RestStepButton(seconds: -15, width: 48)
             } else if case .paused = phase {
                 ControlButton(intent: LiveWorkoutIntent(.resume), systemImage: "play.fill", label: "Resume workout")
@@ -146,7 +112,7 @@ struct Controls: View {
                 StatPills(set: set, unit: phase.status.unit)
             }
             Spacer(minLength: 0)
-            if inIsland, phase.rest != nil {
+            if phase.rest != nil {
                 RestStepButton(seconds: 15, width: 48)
             }
             mainAction
@@ -194,7 +160,8 @@ struct ControlButton: View {
     }
 }
 
-/// MF's metric pills: the value over a small caps unit, with the RIR badge on the last pill.
+/// MF's metric pills: the value over a small caps unit, with the RIR circle on the reps pill's bottom corner, as on the
+/// phone's set table and the watch.
 struct StatPills: View {
     let set: LiveSet
     let unit: WeightUnit
@@ -215,9 +182,9 @@ struct StatPills: View {
                 .padding(.horizontal, 10)
                 .frame(minWidth: 52, minHeight: 40)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.smallCornerRadius))
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: .bottomTrailing) {
                     if index == stats.indices.last, let rir = set.values.rir {
-                        RIRBadge(rir: rir).offset(x: 6, y: -6)
+                        RIRBadge(rir: rir).offset(x: 6, y: 6)
                     }
                 }
             }
@@ -248,19 +215,6 @@ extension LiveSet {
         guard let meters else { return ("–", "M") }
         if meters < 1000 { return (meters.formatted(.number.precision(.fractionLength(0))), "M") }
         return ((meters / 1000).formatted(.number.precision(.fractionLength(0...2))), "KM")
-    }
-}
-
-struct RIRBadge: View {
-    let rir: Int
-
-    var body: some View {
-        Text(RIR.text(rir))
-            .font(AppFont.title(11))
-            .foregroundStyle(Theme.background)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(Theme.rir(rir), in: Circle())
-            .accessibilityLabel("\(rir) RIR")
     }
 }
 
@@ -296,14 +250,14 @@ struct Thumbnail: View {
     }
 }
 
-/// The rest countdown on the right of the Dynamic Island, else the workout clock.
+/// The rest countdown in the top corner of the banner and the Dynamic Island, else the workout clock.
 struct PhaseClock: View {
     let phase: Phase
 
     var body: some View {
         switch phase {
         case .rest(_, let rest):
-            RestCountdown(rest: rest).foregroundStyle(Theme.accent)
+            RestCountdown(rest: rest).foregroundStyle(Theme.lavender)
         case .finished(let status, let endedAt):
             Text(elapsed(from: status.pauseAdjustedStart, to: endedAt)).foregroundStyle(Theme.textSecondary)
         case .paused(let status):

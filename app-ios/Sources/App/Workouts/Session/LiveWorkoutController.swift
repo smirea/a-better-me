@@ -208,7 +208,7 @@ final class LiveWorkoutController {
             let existing = session
             var outcome = StoredOutcome.applied
             switch event.kind {
-            case .log, .unlog, .skip, .addSet:
+            case .log, .unlog, .skip, .addSet, .edit:
                 if let command = event.kind.command { _ = session.blocks.apply(command, at: event.at) }
             case .pause:
                 pauses.started.withLock { $0[session.id] = event.at }
@@ -416,7 +416,7 @@ final class LiveWorkoutController {
             let paused = live.resume(at: date)
             return store.modify(WorkoutSession.self, id: session.id) { $0.pausedSeconds += paused }
         case .finish: return finish(session, in: store, at: date)
-        case .log, .unlog, .skip, .select, .addSet: break
+        case .log, .unlog, .edit, .skip, .select, .addSet: break
         }
         if let editor { return editor(command, date) }
         apply(command, to: session, in: store, at: date)
@@ -546,7 +546,7 @@ extension WatchEvent {
         }
         switch kind {
         case .start: return true
-        case .log, .unlog, .skip, .addSet:
+        case .log, .unlog, .skip, .addSet, .edit:
             // Reflected once applying it again would change nothing.
             var blocks = workout.blocks
             if let command = kind.command { _ = blocks.apply(command, at: at) }

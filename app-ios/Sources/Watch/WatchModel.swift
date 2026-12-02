@@ -55,6 +55,16 @@ final class WatchModel: NSObject {
         sendOverConnectivity(.hello, queued: false)
         flush()
         recordIfNeeded()
+        askForMotion()
+    }
+
+    /// Asks the phone to draw the reps of the workout on screen, else the program's next one, that this watch lacks.
+    /// Queued, so a phone out of reach gets the ask once it is back.
+    private func askForMotion() {
+        let shown = workout ?? home?.workouts.first?.plan
+        let ids = shown.map { WatchMotion.shared.missing(from: $0.blocks.flatMap(\.exercises).map(\.exerciseID)) } ?? []
+        guard !ids.isEmpty else { return }
+        sendOverConnectivity(.motionWanted(ids), queued: true)
     }
 
     func hold(_ task: WKWatchConnectivityRefreshBackgroundTask) {
@@ -128,10 +138,7 @@ final class WatchModel: NSObject {
 
     private var lastLoggedRow: UUID? {
         guard let workout else { return nil }
-        return workout.blocks.allRows
-            .compactMap { path in workout.blocks.log(at: path).map { (path, $0.completedAt) } }
-            .max { $0.1 < $1.1 }
-            .map { workout.blocks.rowID(at: $0.0) }
+        return workout.lastLogged.map(workout.blocks.rowID)
     }
 
     private func deliver(_ event: WatchEvent) {
@@ -154,6 +161,7 @@ final class WatchModel: NSObject {
         followRest()
         persist()
         recordIfNeeded()
+        askForMotion()
     }
 
     /// Taps the wrist when the rest on screen ends, from the model rather than the view, so it fires with the wrist down
@@ -331,13 +339,16 @@ final class WatchModel: NSObject {
         case .home(let home):
             self.home = home
             persist()
+            askForMotion()
         case .discardRecording(let sessionID):
             // The session was discarded on the phone, or an older phone build keeps its own recording of it.
             standDown.insert(sessionID)
             recording?.discard()
             recording = nil
             stats = nil
-        case .events, .recorded, .hello, .recordingStarted, .stats:
+        case .motionPart(let strip, let index, let count, let data):
+            WatchMotion.shared.receive(strip, part: index, of: count, data)
+        case .events, .recorded, .hello, .recordingStarted, .stats, .motionWanted:
             break
         }
     }

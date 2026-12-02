@@ -123,6 +123,8 @@ enum LiveWorkoutCommand: Codable, Hashable, Sendable {
     case log(rowID: UUID, values: LiveValues)
     /// Clears the row's log, or its set's skip.
     case unlog(rowID: UUID)
+    /// Changes a logged row's values, keeping when it was logged and its partial reps. An open row is left alone.
+    case edit(rowID: UUID, values: LiveValues)
     /// Passes over the row's set without logging it, then moves on as after a log, without a rest.
     case skip(rowID: UUID)
     /// Moves the phone's current exercise.
