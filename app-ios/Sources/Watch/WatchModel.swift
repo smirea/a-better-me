@@ -44,6 +44,9 @@ final class WatchModel: NSObject {
         restore()
         recordIfNeeded()
         Task { await loadMaxHeartRate() }
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains(Self.grantHealthArgument) { Task { await grantHealthForDevelopment() } }
+        #endif
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         pendingContentObservation = WCSession.default.observe(\.hasContentPending) { _, _ in
@@ -308,6 +311,26 @@ final class WatchModel: NSObject {
             WorkoutRecording.log.error("HealthKit authorization failed: \(String(describing: error))")
         }
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// `scripts/run` reads the key from this app's defaults to decide whether to answer Health's sheet, and
+    /// `WatchPermissionsGrant` launches the app with the argument and waits for the notification; both repeat the strings.
+    static let grantHealthArgument = "-grantHealth"
+    static let healthSettledKey = "devHealthSettled"
+    static let healthSettledNotification = "com.stefan.a-better-me.watch-health-settled"
+
+    /// Asks at launch, which the owner's builds never do (see `authorize()`), so a fresh simulator starts with Health
+    /// granted the way the phone's `PermissionsGrant` leaves the phone.
+    private func grantHealthForDevelopment() async {
+        await authorize()
+        let settled = (try? await healthStore.statusForAuthorizationRequest(toShare: WorkoutRecording.shareTypes, read: WorkoutRecording.readTypes)) == .unnecessary
+        UserDefaults.standard.set(settled, forKey: Self.healthSettledKey)
+        guard settled else { return }
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.healthSettledNotification as CFString), nil, nil, true
+        )
+    }
+    #endif
 
     private func loadMaxHeartRate() async {
         guard HKHealthStore.isHealthDataAvailable(),
