@@ -167,17 +167,15 @@ struct WorkoutEditor: View {
     }
 
     private func removeExercise(_ item: BlockExercise) {
-        let previous = blocks
+        guard let removed = withAnimation(.snappy, { blocks.removeCapturingUndo(item.id) }) else { return }
         let name = catalog.name(item.exerciseID)
-        withAnimation(.snappy) { blocks.remove(item.id) }
-        toasts.show("Removed \(name)") { blocks = previous }
+        toasts.show("Removed \(name)") { blocks.restore(removed) }
     }
 
     private func removeBlock(_ block: WorkoutBlock) {
-        let previous = blocks
+        guard let removed = withAnimation(.snappy, { blocks.removeBlockCapturingUndo(block.id) }) else { return }
         let label = block.groupName.lowercased()
-        withAnimation(.snappy) { blocks.removeBlock(block.id) }
-        toasts.show("Removed \(label)") { blocks = previous }
+        toasts.show("Removed \(label)") { blocks.restore(removed) }
     }
 
     private func dismissAndRun(_ action: @escaping @MainActor () -> Void) {
@@ -266,12 +264,15 @@ private struct ExerciseRow: View {
 
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(Toasts.self) private var toasts
+    @State private var summaryMemo = ViewMemo<ExerciseSummaryKey, String>()
 
     var body: some View {
         let exercise = catalog.exercise(item.exerciseID)
         let name = catalog.name(item.exerciseID)
         let hasRep = exercise.map { MotionPaths.hasRep($0.id) } ?? false
-        let summary = item.setsSummary(in: program?.program)
+        let summary = summaryMemo(ExerciseSummaryKey(item: item, program: program?.program)) {
+            item.setsSummary(in: program?.program)
+        }
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 0) {
@@ -351,9 +352,8 @@ private struct ExerciseRow: View {
     }
 
     private func remove(name: String) {
-        let previous = blocks
-        withAnimation(.snappy) { blocks.remove(item.id) }
-        toasts.show("Removed \(name)") { blocks = previous }
+        guard let removed = withAnimation(.snappy, { blocks.removeCapturingUndo(item.id) }) else { return }
+        toasts.show("Removed \(name)") { blocks.restore(removed) }
     }
 }
 

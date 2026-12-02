@@ -4,6 +4,23 @@ enum Neighbor {
     case previous, next
 }
 
+/// What `removeCapturingUndo(_:)` took out, so Undo reinserts only the removed exercise without reverting
+/// intervening reorders or edits.
+struct RemovedExercise: Equatable {
+    var item: BlockExercise
+    var blockID: WorkoutBlock.ID
+    var blockIndex: Int
+    var itemIndex: Int
+    var wasOnlyInBlock: Bool
+}
+
+/// What `removeBlockCapturingUndo(_:)` took out, so Undo reinserts only the removed block without reverting
+/// intervening reorders or edits.
+struct RemovedBlock: Equatable {
+    var block: WorkoutBlock
+    var index: Int
+}
+
 /// Every structural edit the builder's menus make to a workout. Rows find their exercise by ID, because a reorder can
 /// land between opening a menu and choosing an item.
 extension [WorkoutBlock] {
@@ -30,9 +47,27 @@ extension [WorkoutBlock] {
     }
 
     mutating func remove(_ id: BlockExercise.ID) {
-        guard let at = locate(id) else { return }
-        self[at.block].exercises.remove(at: at.item)
-        if self[at.block].exercises.isEmpty { remove(at: at.block) }
+        _ = removeCapturingUndo(id)
+    }
+
+    mutating func removeCapturingUndo(_ id: BlockExercise.ID) -> RemovedExercise? {
+        guard let at = locate(id) else { return nil }
+        let blockID = self[at.block].id
+        let item = self[at.block].exercises.remove(at: at.item)
+        let wasOnly = self[at.block].exercises.isEmpty
+        if wasOnly { remove(at: at.block) }
+        return RemovedExercise(item: item, blockID: blockID, blockIndex: at.block, itemIndex: at.item, wasOnlyInBlock: wasOnly)
+    }
+
+    mutating func restore(_ removed: RemovedExercise) {
+        guard locate(removed.item.id) == nil else { return }
+        if !removed.wasOnlyInBlock, let index = firstIndex(where: { $0.id == removed.blockID }) {
+            let at = Swift.min(removed.itemIndex, self[index].exercises.count)
+            self[index].exercises.insert(removed.item, at: at)
+        } else {
+            let at = Swift.min(removed.blockIndex, count)
+            insert(WorkoutBlock(id: removed.blockID, exercises: [removed.item]), at: at)
+        }
     }
 
     /// The copy lands right after the original: inside its superset, or as its own block when it stands alone. A
@@ -76,7 +111,21 @@ extension [WorkoutBlock] {
     }
 
     mutating func removeBlock(_ blockID: WorkoutBlock.ID) {
-        removeAll { $0.id == blockID }
+        _ = removeBlockCapturingUndo(blockID)
+    }
+
+    mutating func removeBlockCapturingUndo(_ blockID: WorkoutBlock.ID) -> RemovedBlock? {
+        guard let index = firstIndex(where: { $0.id == blockID }) else { return nil }
+        return RemovedBlock(block: remove(at: index), index: index)
+    }
+
+    mutating func restore(_ removed: RemovedBlock) {
+        guard !contains(where: { $0.id == removed.block.id }) else { return }
+        let existingIDs = Set(flatMap(\.exercises).map(\.id))
+        let exercises = removed.block.exercises.filter { !existingIDs.contains($0.id) }
+        guard !exercises.isEmpty else { return }
+        let at = Swift.min(removed.index, count)
+        insert(WorkoutBlock(id: removed.block.id, exercises: exercises), at: at)
     }
 
     func copy() -> [WorkoutBlock] {

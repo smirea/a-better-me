@@ -1,6 +1,27 @@
 import Feedback
 import SwiftUI
 
+/// Cache key covering every input `BlockExercise.setsSummary(in:)` and `CycleTargetsList` read.
+struct ExerciseSummaryKey: Equatable {
+    var sets: [WorkoutSet]
+    var cycleTargets: [CycleTargets]?
+    var cycles: Int?
+    var currentCycle: Int?
+    var deload: Deload?
+    var periodization: Bool?
+    var isWeekly: Bool?
+
+    init(item: BlockExercise, program: Program?) {
+        sets = item.sets
+        cycleTargets = item.cycleTargets
+        cycles = program?.cycles
+        currentCycle = program?.currentCycle
+        deload = program?.config.deload
+        periodization = program?.config.periodization
+        isWeekly = program?.isWeekly
+    }
+}
+
 /// Action sheet opened from an exercise row's `More` swipe button, holding every secondary exercise and superset edit
 /// that previously lived behind the per-row `⋮` menus.
 struct ExerciseActionsSheet: View {
@@ -18,6 +39,7 @@ struct ExerciseActionsSheet: View {
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(\.dismiss) private var dismiss
     @State private var contentHeight: CGFloat = 320
+    @State private var summaryMemo = ViewMemo<ExerciseSummaryKey, String>()
 
     private var canPrevious: Bool { blocks.canSuperset(item.id, with: .previous) }
     private var canNext: Bool { blocks.canSuperset(item.id, with: .next) }
@@ -26,6 +48,9 @@ struct ExerciseActionsSheet: View {
     var body: some View {
         let name = catalog.name(item.exerciseID)
         let cards = program.map { ProgramEditorRules.cards(of: $0.program) } ?? []
+        let summary = summaryMemo(ExerciseSummaryKey(item: item, program: program?.program)) {
+            item.setsSummary(in: program?.program)
+        }
         NavigationStack {
             List {
                 ThemedSection {
@@ -36,10 +61,10 @@ struct ExerciseActionsSheet: View {
                             }
                             .detailTitle("Targets", subtitle: name)
                         } label: {
-                            RowLabel(title: "Targets", detail: item.setsSummary(in: program.program), systemImage: "scope")
+                            RowLabel(title: "Targets", detail: summary, systemImage: "scope")
                         }
                     } else {
-                        actionRow("Targets", detail: item.setsSummary(in: program?.program), systemImage: "scope") {
+                        actionRow("Targets", detail: summary, systemImage: "scope") {
                             afterDismiss(onOpenTargets)
                         }
                     }
@@ -164,17 +189,22 @@ struct CycleTargetsList: View {
     let item: BlockExercise
     let onSelect: (WeekCard) -> Void
 
+    @State private var rowsMemo = ViewMemo<ExerciseSummaryKey, [(card: WeekCard, summary: String)]>()
+
     var body: some View {
-        let cards = ProgramEditorRules.cards(of: program)
+        let rows = rowsMemo(ExerciseSummaryKey(item: item, program: program)) {
+            ProgramEditorRules.cards(of: program).map { card in
+                (card, program.sets(of: item, cycle: card.cycle).map(WorkoutSet.setsSummary) ?? "Skipped")
+            }
+        }
         List {
             ThemedSection {
-                ForEach(cards) { card in
-                    let summary = program.sets(of: item, cycle: card.cycle).map(WorkoutSet.setsSummary) ?? "Skipped"
-                    Button { onSelect(card) } label: {
+                ForEach(rows, id: \.card.id) { row in
+                    Button { onSelect(row.card) } label: {
                         HStack {
-                            RowLabel(title: card.title, detail: summary)
+                            RowLabel(title: row.card.title, detail: row.summary)
                             Spacer()
-                            if card.cycle == program.currentCycle {
+                            if row.card.cycle == program.currentCycle {
                                 Text("Current")
                                     .font(AppFont.rowDetail)
                                     .foregroundStyle(Theme.textSecondary)

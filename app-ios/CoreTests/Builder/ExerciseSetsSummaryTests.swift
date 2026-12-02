@@ -111,3 +111,55 @@ struct ExerciseSetsSummaryTests {
         #expect(active.setsSummary(in: program) == "2 sets × 8 reps")
     }
 }
+
+struct WorkoutBlockUndoTests {
+    private static func exercise(_ id: ExerciseID) -> BlockExercise {
+        BlockExercise(exerciseID: id, sets: [WorkoutSet(target: SetTarget(repsMin: 8, repsMax: 10))])
+    }
+
+    @Test func undoingARemovedStandaloneExerciseKeepsInterveningReordersAndEdits() throws {
+        let a = Self.exercise("a")
+        let b = Self.exercise("b")
+        let c = Self.exercise("c")
+        var blocks = [WorkoutBlock(exercises: [a]), WorkoutBlock(exercises: [b]), WorkoutBlock(exercises: [c])]
+
+        let rawRemoved = blocks.removeCapturingUndo(a.id)
+        let removed = try #require(rawRemoved)
+        blocks.swapAt(0, 1)
+        blocks[0].exercises[0].note = "edited"
+
+        blocks.restore(removed)
+        #expect(blocks.map { $0.exercises.map(\.exerciseID) } == [["a"], ["c"], ["b"]])
+        #expect(blocks[1].exercises[0].note == "edited")
+    }
+
+    @Test func undoingARemovedSupersetMemberRejoinsItsBlockAfterReorder() throws {
+        let a = Self.exercise("a")
+        let b = Self.exercise("b")
+        let c = Self.exercise("c")
+        var blocks = [WorkoutBlock(exercises: [a, b]), WorkoutBlock(exercises: [c])]
+
+        let rawRemoved = blocks.removeCapturingUndo(a.id)
+        let removed = try #require(rawRemoved)
+        blocks.swapAt(0, 1)
+
+        blocks.restore(removed)
+        #expect(blocks.map { $0.exercises.map(\.exerciseID) } == [["c"], ["a", "b"]])
+    }
+
+    @Test func undoingARemovedSupersetBlockKeepsInterveningEdits() throws {
+        let a = Self.exercise("a")
+        let b = Self.exercise("b")
+        let c = Self.exercise("c")
+        let superset = WorkoutBlock(exercises: [a, b])
+        var blocks = [superset, WorkoutBlock(exercises: [c])]
+
+        let rawRemoved = blocks.removeBlockCapturingUndo(superset.id)
+        let removed = try #require(rawRemoved)
+        blocks[0].exercises[0].note = "kept"
+
+        blocks.restore(removed)
+        #expect(blocks.map { $0.exercises.map(\.exerciseID) } == [["a", "b"], ["c"]])
+        #expect(blocks[1].exercises[0].note == "kept")
+    }
+}
