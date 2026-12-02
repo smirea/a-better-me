@@ -9,7 +9,7 @@ struct RestView: View {
 
     var body: some View {
         let next = workout.currentRow.map { workout.set(at: $0) }
-        let done = workout.lastLogged
+        let done = WatchModel.shared.logged.last
         ScrollView {
             VStack(spacing: 0) {
                 VStack(spacing: SetMetrics.spacing) {

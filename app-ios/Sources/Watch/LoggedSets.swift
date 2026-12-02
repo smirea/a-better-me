@@ -9,11 +9,10 @@ struct LoggedSets: View {
     var crownTarget: FocusState<CrownTarget?>.Binding
 
     var body: some View {
-        let blocks = workout.blocks
-        let rows = blocks.rows(block: block, exercise: exercise).filter { blocks.log(at: $0) != nil }
+        let rows = WatchModel.shared.logged.rows[ExerciseSlot(block: block, exercise: exercise)] ?? []
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("LOGGED · \(workout.exercise(blocks[block].exercises[exercise].exerciseID).name.uppercased())")
+                Text("LOGGED · \(workout.exercise(workout.blocks[block].exercises[exercise].exerciseID).name.uppercased())")
                     .font(AppFont.headline(10))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
@@ -88,11 +87,28 @@ private struct LoggedSetRow: View {
     }
 }
 
-extension WatchWorkout {
-    /// Where the latest logged set is, the exercise a rest follows.
-    var lastLogged: RowPath? {
-        blocks.allRows
-            .compactMap { path in blocks.log(at: path).map { (path, $0.completedAt) } }
-            .max { $0.1 < $1.1 }?.0
+struct ExerciseSlot: Hashable {
+    var block: Int
+    var exercise: Int
+}
+
+/// The workout's logged rows by exercise, in order, and the latest one, which is the exercise a rest follows.
+struct LoggedRows: Equatable {
+    var rows: [ExerciseSlot: [RowPath]] = [:]
+    var last: RowPath?
+
+    init() {}
+
+    init(_ workout: WatchWorkout?) {
+        guard let blocks = workout?.blocks else { return }
+        var latest: Date?
+        for path in blocks.allRows {
+            guard let log = blocks.log(at: path) else { continue }
+            rows[ExerciseSlot(block: path.block, exercise: path.exercise), default: []].append(path)
+            if latest.map({ log.completedAt > $0 }) ?? true {
+                latest = log.completedAt
+                last = path
+            }
+        }
     }
 }

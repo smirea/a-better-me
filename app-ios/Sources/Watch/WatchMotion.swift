@@ -43,24 +43,37 @@ final class WatchMotion {
     /// Saves one piece of a strip, and joins them into the JPEG, with the strip beside it, once every piece is on disk.
     /// Pieces can arrive out of order or across a relaunch.
     func receive(_ strip: MotionStrip, part index: Int, of count: Int, _ data: Data) {
+        Self.files.async {
+            guard Self.save(strip, part: index, of: count, data) else { return }
+            Task { @MainActor in WatchMotion.shared.strips[strip.exerciseID] = strip }
+        }
+    }
+
+    /// One at a time, so two pieces landing together don't both join the strip.
+    private nonisolated static let files = DispatchQueue(label: "com.stefan.a-better-me.motion-files", qos: .utility)
+
+    /// True once this piece completed the strip and it is on disk.
+    private nonisolated static func save(_ strip: MotionStrip, part index: Int, of count: Int, _ data: Data) -> Bool {
         let manager = FileManager.default
         let id = strip.exerciseID
-        let part = { (index: Int) in Self.directory.appending(path: "\(id).\(strip.transfer).part\(index)") }
+        let part = { (index: Int) in directory.appending(path: "\(id).\(strip.transfer).part\(index)") }
         do {
-            try manager.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: part(index), options: .atomic)
-            guard (0..<count).allSatisfy({ manager.fileExists(atPath: part($0).path) }) else { return }
+            guard (0..<count).allSatisfy({ manager.fileExists(atPath: part($0).path) }) else { return false }
             var jpeg = Data()
             for index in 0..<count { jpeg.append(try Data(contentsOf: part(index))) }
             for index in 0..<count { try? manager.removeItem(at: part(index)) }
             guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else {
-                return WorkoutRecording.log.error("Rep \(id) arrived unreadable")
+                WorkoutRecording.log.error("Rep \(id) arrived unreadable")
+                return false
             }
-            try jpeg.write(to: Self.directory.appending(path: "\(id).jpg"), options: .atomic)
-            try JSONEncoder().encode(strip).write(to: Self.directory.appending(path: "\(id).json"), options: .atomic)
-            strips[id] = strip
+            try jpeg.write(to: directory.appending(path: "\(id).jpg"), options: .atomic)
+            try JSONEncoder().encode(strip).write(to: directory.appending(path: "\(id).json"), options: .atomic)
+            return true
         } catch {
             WorkoutRecording.log.error("Saving rep \(id) failed: \(String(describing: error))")
+            return false
         }
     }
 

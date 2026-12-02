@@ -15,6 +15,8 @@ final class WatchModel: NSObject {
     private(set) var home: WatchHome?
     private(set) var replica = WatchReplica()
     private(set) var workout: WatchWorkout?
+    /// The workout's logged rows, derived once per change rather than in each screen's `body`.
+    private(set) var logged = LoggedRows()
     /// The Health numbers of finished workouts, for the summary.
     private(set) var health: [UUID: WorkoutHealthSummary] = [:]
     private(set) var recording: WorkoutRecording?
@@ -61,6 +63,8 @@ final class WatchModel: NSObject {
     /// Asks the phone to draw the reps of the workout on screen, else the program's next one, that this watch lacks.
     /// Queued, so a phone out of reach gets the ask once it is back.
     private func askForMotion() {
+        // Asked before activation, the request would be dropped yet count as asked.
+        guard WCSession.default.activationState == .activated else { return }
         let shown = workout ?? home?.workouts.first?.plan
         let ids = shown.map { WatchMotion.shared.missing(from: $0.blocks.flatMap(\.exercises).map(\.exerciseID)) } ?? []
         guard !ids.isEmpty else { return }
@@ -138,7 +142,7 @@ final class WatchModel: NSObject {
 
     private var lastLoggedRow: UUID? {
         guard let workout else { return nil }
-        return workout.lastLogged.map(workout.blocks.rowID)
+        return logged.last.map(workout.blocks.rowID)
     }
 
     private func deliver(_ event: WatchEvent) {
@@ -155,7 +159,10 @@ final class WatchModel: NSObject {
 
     private func refresh() {
         let next = replica.workout
-        if next != workout { workout = next }
+        if next != workout {
+            workout = next
+            logged = LoggedRows(next)
+        }
         if let workout { recording?.session.follow(paused: workout.pausedAt != nil) }
         if let workout, workout.isFinished { saveRecording(for: workout) }
         followRest()
@@ -383,6 +390,7 @@ final class WatchModel: NSObject {
         replica = saved.replica
         actedRows = saved.actedRows ?? []
         workout = replica.workout
+        logged = LoggedRows(workout)
         followRest()
     }
 }
