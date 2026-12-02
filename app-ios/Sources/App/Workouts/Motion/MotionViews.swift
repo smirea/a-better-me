@@ -5,18 +5,20 @@ import SwiftUI
 /// flashes empty while its rep loads.
 struct MotionClip<Fallback: View>: View {
     let exerciseID: ExerciseID
+    var interactive = false
     @ViewBuilder var fallback: Fallback
     @State private var ready: ExerciseID?
 
     var body: some View {
         ZStack {
             if ready != exerciseID { fallback }
-            // A hosted UIView takes touches SwiftUI would give the row or button this clip sits in.
-            MotionPlayer(exerciseID: exerciseID, onReady: { ready = exerciseID }).allowsHitTesting(false)
+            // Non-interactive clips sit inside rows or buttons, where a hosted UIView would swallow taps.
+            MotionPlayer(exerciseID: exerciseID, interactive: interactive, onReady: { ready = exerciseID })
+                .allowsHitTesting(interactive)
         }
         .contentShape(.rect)
-        // Decorative, as the photo it replaces is: a row or button around it carries the name.
-        .accessibilityHidden(true)
+        // Decorative unless interactive, as the photo it replaces is: a row or button around it carries the name.
+        .accessibilityHidden(!interactive)
     }
 }
 

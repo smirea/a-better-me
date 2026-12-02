@@ -1,0 +1,10 @@
+{
+	"title": "Rotate and zoom 3D exercise reps inline",
+	"description": "Drag to orbit, pinch to zoom, two-finger pan, or double-tap to reset directly in the exercise detail sheet, with the expand button opening fullscreen.",
+	"tasks": [
+		{
+			"id": "1ff6e5bd-e7f4-4366-af66-76ac3536a71e",
+			"title": "1 Smith Machine Bench Press Feedback: enable rotation and zoom on 3d rep button"
+		}
+	]
+}

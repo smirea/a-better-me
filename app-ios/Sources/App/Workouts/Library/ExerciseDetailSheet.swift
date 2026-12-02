@@ -61,7 +61,8 @@ struct ExerciseDetailSheet: View {
 
 /// The poster frames stand in for MF's video, which it streams behind Firebase App Check (see docs/decisions/workouts.md).
 /// The thumbnails on the right switch frames the way MF's switch camera angles. An exercise with a baked rep
-/// (docs/decisions/exercise-motion.md) leads with it playing; a tap opens it fullscreen.
+/// (docs/decisions/exercise-motion.md) leads with it playing inline with orbit, pan, pinch, and double-tap reset; the
+/// expand button opens it fullscreen.
 private struct InstructionsTab: View {
     let exercise: Exercise
     @Environment(ExerciseCatalog.self) private var catalog
@@ -77,48 +78,47 @@ private struct InstructionsTab: View {
             if hasRep || !exercise.images.isEmpty {
                 Group {
                     if showsRep {
-                        Button { isFullscreen = true } label: {
-                            MotionClip(exerciseID: exercise.id) { ExerciseImage(exercise: exercise, frame: frame) }
-                                .overlay(alignment: .bottomLeading) {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                        .font(.footnote.weight(.semibold))
-                                        .padding(8)
-                                        .glassEffect(in: .circle)
-                                        .padding(10)
-                                        .accessibilityHidden(true)
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open 3D Rep")
+                        MotionClip(exerciseID: exercise.id, interactive: true) { ExerciseImage(exercise: exercise, frame: frame) }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("3D Rep Viewer")
+                            .accessibilityHint("Drag to rotate, pinch to zoom, double tap to reset")
                     } else {
                         ExerciseImage(exercise: exercise, frame: frame)
                     }
                 }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 420)
-                    .clipped()
-                    .overlay(alignment: .topTrailing) {
-                        if exercise.images.count + (hasRep ? 1 : 0) > 1 {
-                            VStack(spacing: 8) {
-                                if hasRep {
-                                    thumbnail("3D rep", isSelected: showsRep, tile: ExerciseTile(exercise: exercise)) { prefersRep = true }
-                                }
-                                ForEach(exercise.images.indices, id: \.self) { index in
-                                    thumbnail(
-                                        "Frame \(index + 1)", isSelected: !showsRep && index == frame,
-                                        tile: ExerciseTile(exercise: exercise, frame: index, showsRep: false)
-                                    ) {
-                                        frame = index
-                                        prefersRep = false
-                                    }
+                .frame(maxWidth: .infinity)
+                .frame(height: 420)
+                .clipped()
+                .overlay(alignment: .bottomLeading) {
+                    if showsRep {
+                        RoundIconButton("Open Fullscreen 3D Rep", systemImage: "arrow.up.left.and.arrow.down.right") {
+                            isFullscreen = true
+                        }
+                        .padding(10)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if exercise.images.count + (hasRep ? 1 : 0) > 1 {
+                        VStack(spacing: 8) {
+                            if hasRep {
+                                thumbnail("3D rep", isSelected: showsRep, tile: ExerciseTile(exercise: exercise)) { prefersRep = true }
+                            }
+                            ForEach(exercise.images.indices, id: \.self) { index in
+                                thumbnail(
+                                    "Frame \(index + 1)", isSelected: !showsRep && index == frame,
+                                    tile: ExerciseTile(exercise: exercise, frame: index, showsRep: false)
+                                ) {
+                                    frame = index
+                                    prefersRep = false
                                 }
                             }
-                            .padding(10)
                         }
+                        .padding(10)
                     }
-                    .clipShape(.rect(cornerRadius: Theme.smallCornerRadius))
-                    .feedback(showsRep ? "3D Rep" : "Photo", data: (frame: frame, of: exercise.images.count))
-                    .fullScreenCover(isPresented: $isFullscreen) { MotionFullscreen(exercise: exercise) }
+                }
+                .clipShape(.rect(cornerRadius: Theme.smallCornerRadius))
+                .feedback(showsRep ? "3D Rep" : "Photo", data: (frame: frame, of: exercise.images.count))
+                .fullScreenCover(isPresented: $isFullscreen) { MotionFullscreen(exercise: exercise) }
             }
             if let content = content?.source == source ? content : nil {
                 if content.sections.isEmpty && exercise.articleIDs.isEmpty {
