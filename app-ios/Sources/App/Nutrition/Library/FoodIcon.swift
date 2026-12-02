@@ -25,6 +25,10 @@ struct FoodIcon: View {
         self.size = size
     }
 
+    init(contributor: Contributor, size: CGFloat = 28) {
+        self.init(emoji: contributor.emoji, source: contributor.source, image: contributor.image, size: size)
+    }
+
     var body: some View {
         Group {
             if let picture {

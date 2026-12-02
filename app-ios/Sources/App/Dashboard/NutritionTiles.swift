@@ -95,18 +95,25 @@ struct MiniStackedBars: View {
 }
 
 struct NutrientTodaySection: View {
+    private struct ContributorsKey: Equatable {
+        let entries: [FoodEntry]
+        let nutrient: NutrientID
+    }
+
     let summary: NutrientSummary
     @Observe private var entries: [FoodEntry]
     @State private var showingAbout = false
+    @State private var cachedContributors = ViewMemo<ContributorsKey, [Contributor]>()
 
     init(summary: NutrientSummary) {
         self.summary = summary
         _entries = Observe(FoodEntry.on(summary.today))
     }
 
-    private var contributors: [Contributor] { FoodLog.contributors(entries, of: summary.nutrient, limit: 3) }
-
     var body: some View {
+        let contributors = cachedContributors(ContributorsKey(entries: entries, nutrient: summary.nutrient)) {
+            FoodLog.contributors(entries, of: summary.nutrient, limit: 3)
+        }
         FlatSection("\(summary.name) Today", spacing: 12) {
             Button("About Nutrient Goals", systemImage: "info.circle") { showingAbout = true }
                 .labelStyle(.iconOnly)
@@ -133,11 +140,16 @@ struct NutrientTodaySection: View {
                 if !contributors.isEmpty {
                     Divider().overlay(Theme.separator)
                     ForEach(contributors) { item in
-                        HStack {
+                        HStack(spacing: 10) {
+                            FoodIcon(contributor: item, size: 24)
                             Text(item.name).font(AppFont.rowTitle).lineLimit(1)
-                            Spacer()
-                            Text("\(item.amount.dashboardText) \(summary.unit)").font(AppFont.number(15)).foregroundStyle(Theme.textSecondary)
+                            Spacer(minLength: 8)
+                            Text("\(item.amount.dashboardText) \(summary.unit)")
+                                .font(AppFont.number(15))
+                                .foregroundStyle(Theme.textSecondary)
+                                .layoutPriority(1)
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
