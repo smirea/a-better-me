@@ -1,0 +1,14 @@
+{
+	"title": "Join supersets and resize tiles in the live workout exercise strip",
+	"description": "Superset and circuit tiles share one continuous underline, tiles scale to fit five exercises plus a half-width + button (or 5.5 when scrolling), and larger screens cap height to show more tiles.",
+	"tasks": [
+		{
+			"id": "a81a6cac-aea0-40a8-ab8a-0b2f21412059",
+			"title": "1 Recomp v4 Home Feedback: add superset connection lines"
+		},
+		{
+			"id": "cc999051-7ac4-49ee-b098-3554247f1fa8",
+			"title": "1 Recomp v4 Home Feedback: resize exercise strip tiles and scroll limit"
+		}
+	]
+}

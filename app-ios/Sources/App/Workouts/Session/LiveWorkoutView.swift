@@ -47,6 +47,7 @@ struct SessionEditor: View {
     @State private var confirmingExit = false
     @State private var isShowingSummary = false
     @State private var discardOnDisappear = false
+    @State private var stripContainerWidth: CGFloat = ExerciseStripLayout.referenceContainerWidth
 
     /// Unlogged values typed while editing a past session stay in the editor, apart from the live session's store.
     @State private var pastDrafts: [UUID: SetEntry] = [:]
@@ -242,43 +243,51 @@ struct SessionEditor: View {
     }
 
     private var exerciseStrip: some View {
-        ScrollViewReader { proxy in
+        let layout = ExerciseStripLayout(containerWidth: stripContainerWidth, horizontalMargin: Theme.margin)
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 10) {
+                HStack(spacing: ExerciseStripLayout.blockSpacing) {
                     ForEach(blocks.filter { !$0.exercises.isEmpty }) { block in
-                        stripBlock(block)
+                        stripBlock(block, layout: layout)
                     }
-                    Button { sheet = .add } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: "plus")
-                                .font(.title3)
-                                .frame(width: ExerciseTile.Size.regular.width, height: ExerciseTile.Size.regular.width * 1.5)
-                                .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.tinyCornerRadius))
-                            Capsule()
-                                .fill(Theme.surfaceRaised)
-                                .frame(width: ExerciseTile.Size.regular.width, height: 3)
-                        }
-                        .foregroundStyle(Theme.textSecondary)
-                    }
-                    .accessibilityLabel("Add Exercise")
+                    addTile(layout: layout)
                 }
-                .padding(.horizontal, Theme.margin)
             }
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onChange(of: current) { _, id in
                 guard let id else { return }
                 withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id) }
             }
         }
+        .padding(.horizontal, Theme.margin)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripContainerWidth = $0 }
         .feedback("Exercise Strip")
     }
 
-    private func stripBlock(_ block: WorkoutBlock) -> some View {
-        HStack(spacing: 4) {
+    private func addTile(layout: ExerciseStripLayout) -> some View {
+        Button { sheet = .add } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.headline)
+                    .frame(width: layout.addTileWidth, height: layout.tileHeight)
+                    .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.tinyCornerRadius))
+                Capsule()
+                    .fill(Theme.surfaceRaised)
+                    .frame(width: layout.addTileWidth, height: 3)
+            }
+            .foregroundStyle(Theme.textSecondary)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("Add Exercise")
+    }
+
+    private func stripBlock(_ block: WorkoutBlock, layout: ExerciseStripLayout) -> some View {
+        HStack(spacing: ExerciseStripLayout.innerSpacing) {
             ForEach(block.exercises) { item in
                 Button {
                     if item.id == current { sheet = .info(item.exerciseID) } else { current = item.id }
-                } label: { stripTile(item, inSuperset: block.isSuperset) }
+                } label: { stripTile(item, inSuperset: block.isSuperset, layout: layout) }
                     .id(item.id)
                     .accessibilityLabel(catalog.name(item.exerciseID))
                     .accessibilityHint(item.id == current ? "Shows exercise info" : "")
@@ -295,12 +304,12 @@ struct SessionEditor: View {
         }
     }
 
-    private func stripTile(_ item: BlockExercise, inSuperset: Bool) -> some View {
+    private func stripTile(_ item: BlockExercise, inSuperset: Bool, layout: ExerciseStripLayout) -> some View {
         VStack(spacing: 6) {
-            ExerciseTile(exercise: catalog.exercise(item.exerciseID), badge: item.isDone ? .done : nil)
+            ExerciseTile(exercise: catalog.exercise(item.exerciseID), size: .custom(layout.tileWidth), badge: item.isDone ? .done : nil)
             Capsule()
                 .fill(item.id == current ? Theme.textPrimary : (inSuperset ? .clear : Theme.surfaceRaised))
-                .frame(width: ExerciseTile.Size.regular.width, height: 3)
+                .frame(width: layout.tileWidth, height: 3)
         }
         .contentShape(.rect)
     }
