@@ -1,0 +1,10 @@
+{
+	"title": "Join superset and circuit tiles with a line below them in the live workout strip",
+	"description": "Member tiles share one continuous underline per group, with the active exercise highlighted and extra spacing separating consecutive supersets.",
+	"tasks": [
+		{
+			"id": "a81a6cac-aea0-40a8-ab8a-0b2f21412059",
+			"title": "1 Recomp v4 Home Feedback: add superset connection lines"
+		}
+	]
+}

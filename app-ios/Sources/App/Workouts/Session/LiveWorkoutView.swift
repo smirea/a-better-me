@@ -242,40 +242,67 @@ struct SessionEditor: View {
     }
 
     private var exerciseStrip: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 4) {
-                ForEach(blocks.flatMap(\.exercises)) { item in
-                    Button {
-                        if item.id == current { sheet = .info(item.exerciseID) } else { current = item.id }
-                    } label: { stripTile(item) }
-                        .accessibilityLabel(catalog.name(item.exerciseID))
-                        .accessibilityHint(item.id == current ? "Shows exercise info" : "")
-                }
-                Button { sheet = .add } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: "plus")
-                            .font(.title3)
-                            .frame(width: ExerciseTile.Size.regular.width, height: ExerciseTile.Size.regular.width * 1.5)
-                            .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.tinyCornerRadius))
-                        Capsule().fill(Theme.surfaceRaised).frame(height: 3)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(blocks.filter { !$0.exercises.isEmpty }) { block in
+                        stripBlock(block)
                     }
-                    .foregroundStyle(Theme.textSecondary)
+                    Button { sheet = .add } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "plus")
+                                .font(.title3)
+                                .frame(width: ExerciseTile.Size.regular.width, height: ExerciseTile.Size.regular.width * 1.5)
+                                .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.tinyCornerRadius))
+                            Capsule()
+                                .fill(Theme.surfaceRaised)
+                                .frame(width: ExerciseTile.Size.regular.width, height: 3)
+                        }
+                        .foregroundStyle(Theme.textSecondary)
+                    }
+                    .accessibilityLabel("Add Exercise")
                 }
-                .accessibilityLabel("Add Exercise")
+                .padding(.horizontal, Theme.margin)
             }
-            .padding(.horizontal, Theme.margin)
+            .scrollIndicators(.hidden)
+            .onChange(of: current) { _, id in
+                guard let id else { return }
+                withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id) }
+            }
         }
-        .scrollIndicators(.hidden)
         .feedback("Exercise Strip")
     }
 
-    private func stripTile(_ item: BlockExercise) -> some View {
+    private func stripBlock(_ block: WorkoutBlock) -> some View {
+        HStack(spacing: 4) {
+            ForEach(block.exercises) { item in
+                Button {
+                    if item.id == current { sheet = .info(item.exerciseID) } else { current = item.id }
+                } label: { stripTile(item, inSuperset: block.isSuperset) }
+                    .id(item.id)
+                    .accessibilityLabel(catalog.name(item.exerciseID))
+                    .accessibilityHint(item.id == current ? "Shows exercise info" : "")
+                    .accessibilityAddTraits(item.id == current ? .isSelected : [])
+            }
+        }
+        .background(alignment: .bottom) {
+            if block.isSuperset {
+                Capsule()
+                    .fill(Theme.textTertiary)
+                    .frame(height: 3)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func stripTile(_ item: BlockExercise, inSuperset: Bool) -> some View {
         VStack(spacing: 6) {
             ExerciseTile(exercise: catalog.exercise(item.exerciseID), badge: item.isDone ? .done : nil)
             Capsule()
-                .fill(item.id == current ? Theme.textPrimary : Theme.surfaceRaised)
-                .frame(height: 3)
+                .fill(item.id == current ? Theme.textPrimary : (inSuperset ? .clear : Theme.surfaceRaised))
+                .frame(width: ExerciseTile.Size.regular.width, height: 3)
         }
+        .contentShape(.rect)
     }
 
     private func exerciseContent(block: Int, exercise index: Int) -> some View {
