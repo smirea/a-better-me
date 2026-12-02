@@ -1,0 +1,10 @@
+{
+	"title": "Multi-serving recipe tiles wrap ingredient icons and names into two compact lines",
+	"description": "Omits per-ingredient servings with +N more overflow; single-serving recipes and generated meals keep the vertical list.",
+	"tasks": [
+		{
+			"id": "32341234-f22a-4ea4-a4f6-2b9e4a25c6e6",
+			"title": "1 Nutrition Feedback: format recipe buttons with name and servings"
+		}
+	]
+}

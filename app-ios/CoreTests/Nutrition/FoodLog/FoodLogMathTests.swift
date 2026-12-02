@@ -177,4 +177,41 @@ struct FoodLogMathTests {
         #expect(calendarDay("2026-10-26").days(to: calendarDay("2027-01-01")) == 67)
         #expect(calendarDay("2026-10-26").days(to: calendarDay("2026-10-20")) == -6)
     }
+
+    @Test func wrapsCompactIngredientsIntoTwoLinesWithExactOverflowCount() {
+        let badge: (Int) -> Double = { hidden in hidden >= 10 ? 54 : 46 }
+
+        // Fits cleanly across two lines with no overflow badge.
+        let fits = FoodLog.packWrapped(itemWidths: [100, 100, 90], totalCount: 3, maxWidth: 250, spacing: 10, overflowWidth: badge)
+        #expect(fits.overflow == nil)
+        #expect(fits.lineCount == 2)
+        #expect(fits.items.map(\.line) == [0, 0, 1])
+        #expect(fits.items.map(\.x) == [0, 110, 0])
+
+        // Overflow pops from line 2 until the updated badge width fits (here +9 widens to +10).
+        let widens = FoodLog.packWrapped(
+            itemWidths: [100, 100, 80, 110, 90], totalCount: 13, maxWidth: 240, spacing: 10, overflowWidth: badge
+        )
+        // Line 0: [100, 100]. Line 1: [80, 110] leaves 40 < 46 (+9), so pop 110 -> hidden=10 (badge 54) fits after 80.
+        #expect(widens.items.map(\.index) == [0, 1, 2])
+        #expect(widens.overflow == WrappedFlowPlacement.Overflow(hidden: 10, line: 1, x: 90, width: 54))
+        #expect(widens.lineCount == 2)
+
+        // When candidate items are capped below totalCount, overflow counts the unrendered tail too.
+        let capped = FoodLog.packWrapped(itemWidths: [50, 50], totalCount: 20, maxWidth: 250, spacing: 10, overflowWidth: badge)
+        #expect(capped.items.map(\.index) == [0, 1])
+        #expect(capped.overflow == WrappedFlowPlacement.Overflow(hidden: 18, line: 0, x: 120, width: 54))
+        #expect(capped.lineCount == 1)
+
+        // A lone overflowing item on line 2 truncates beside the badge when enough room remains, rather than leaving an
+        // orphan overflow line; at an extreme narrow width it drops to show the badge on line 2.
+        let truncated = FoodLog.packWrapped(itemWidths: [220, 220, 50], totalCount: 3, maxWidth: 250, spacing: 10, overflowWidth: badge)
+        #expect(truncated.items.count == 2)
+        #expect(truncated.items[1] == WrappedFlowPlacement.Item(index: 1, line: 1, x: 0, width: 194))
+        #expect(truncated.overflow == WrappedFlowPlacement.Overflow(hidden: 1, line: 1, x: 204, width: 46))
+
+        let narrow = FoodLog.packWrapped(itemWidths: [90, 90, 90], totalCount: 3, maxWidth: 90, spacing: 10, overflowWidth: badge)
+        #expect(narrow.items.map(\.index) == [0])
+        #expect(narrow.overflow == WrappedFlowPlacement.Overflow(hidden: 2, line: 1, x: 0, width: 46))
+    }
 }

@@ -150,6 +150,62 @@ struct AlterationTests {
         #expect(FoodLog.tileIngredients(draft.alterations).lines.map(\.change) == [.changed, .kept])
     }
 
+    @Test func multiServingRecipesUseCompactTilesWhileSingleServingAndDeletedRecipesKeepDetailed() async throws {
+        let names = ["Cumin", "Garlic", "Pepper", "Onion", "Tomato", "Beans", "Beef"]
+        var batch = Recipe(name: "Chilli", servings: 6)
+        batch.ingredients = names.enumerated().map { index, name in
+            let food = FoodSnapshot(
+                source: .usda, name: name,
+                nutrition: FoodNutrition(nutrients: [.energy: Double((index + 1) * 10)], baseGrams: 100, measures: [grams])
+            )
+            return RecipeIngredient(FoodPortion(food, serving: Serving(measure: grams, quantity: 100)))
+        }
+        var single = Recipe(name: "Morning Bowl", servings: 1)
+        single.ingredients = batch.ingredients
+
+        store.saveRecipe(batch)
+        store.saveRecipe(single)
+        let batchEntry = FoodEntry(FoodPortion(batch.snapshot), day: monday, minute: 720)
+        let singleEntry = FoodEntry(FoodPortion(single.snapshot), day: monday, minute: 480)
+        var alteredDraft = AlterDraft(.unaltered(batch))
+        alteredDraft.rows[0].ingredient.type("50")
+        let alteredBatchEntry = FoodEntry(FoodPortion(batch.snapshot), day: monday, minute: 900).altered(to: alteredDraft.alterations)
+        try await store.write { db in
+            try batchEntry.insert(db)
+            try singleEntry.insert(db)
+            try alteredBatchEntry.insert(db)
+        }.value
+
+        let tiles = try store.readBlocking(FoodEntry.recipeIngredients(on: monday).fetch)
+        let batchTile = try #require(tiles[batchEntry.id])
+        #expect(batchTile.style == .compact)
+        #expect(batchTile.lines.count == 7)
+        #expect(batchTile.more == 0)
+        #expect(batchTile.spoken == "Ingredients: Beef, Beans, Tomato, Onion, Pepper, 2 more")
+
+        let singleTile = try #require(tiles[singleEntry.id])
+        #expect(singleTile.style == .detailed)
+        #expect(singleTile.lines.count == 5)
+        #expect(singleTile.more == 2)
+
+        let alteredTile = try #require(tiles[alteredBatchEntry.id])
+        #expect(alteredTile.style == .compact)
+        #expect(alteredTile.isAltered)
+        #expect(alteredTile.lines.count == 7)
+        #expect(alteredTile.lines.first?.change == .changed)
+        #expect(alteredTile.spoken == "Altered ingredients: changed Cumin, Beef, Beans, Tomato, Onion, 2 more")
+
+        // Once the recipe is deleted, an altered entry has no recipe.servings and falls back to the detailed list.
+        _ = store.deleteRecipe(batch.id)
+        try await store.write { _ in }.value
+        let afterDelete = try store.readBlocking(FoodEntry.recipeIngredients(on: monday).fetch)
+        #expect(afterDelete[batchEntry.id] == nil)
+        let fallbackTile = try #require(afterDelete[alteredBatchEntry.id])
+        #expect(fallbackTile.style == .detailed)
+        #expect(fallbackTile.lines.count == 5)
+        #expect(fallbackTile.more == 2)
+    }
+
     @Test func theColumnHoldsWhatTheServerValidates() throws {
         let id = try #require(UUID(uuidString: "5D4F2C1A-0000-4000-8000-000000000001"))
         let line = IngredientAlteration(id: id, food: beef, original: Serving(measure: grams, quantity: 50), serving: nil)
