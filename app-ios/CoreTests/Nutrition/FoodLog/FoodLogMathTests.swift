@@ -39,6 +39,44 @@ struct FoodLogMathTests {
         #expect(FoodLog.hours([third, early], timeline: hidden).map(\.slot) == [.hour(6), .hour(14)])
     }
 
+    @Test func hidingEmptyHoursAlwaysKeepsTodaysCurrentHour() {
+        var settings = NutritionSettings()
+        settings.timeline.firstHour = 8
+        settings.timeline.lastHour = 21
+        settings.timeline.hideEmptyHours = true
+
+        let breakfast = entry(yogurt, minute: 8 * 60 + 26)
+        let lunch = entry(bowl, minute: 13 * 60 + 2)
+        let fourPM = monday.date(atMinute: 16 * 60, in: utc)
+        let current = FoodLog.currentSlot(on: monday, sections: settings.mealSections, showsSections: false, now: fourPM, calendar: utc)
+        #expect(current == .hour(16))
+
+        let todayGroups = FoodLog.groups([breakfast, lunch], settings: settings, keeping: current)
+        #expect(todayGroups.map(\.slot) == [.hour(8), .hour(13), .hour(16)])
+        #expect(todayGroups[2].rows.isEmpty)
+
+        // When the current hour already has food, it appears once.
+        let snack = entry(yogurt, minute: 16 * 60 + 15)
+        #expect(FoodLog.groups([breakfast, lunch, snack], settings: settings, keeping: current).map(\.slot) == [.hour(8), .hour(13), .hour(16)])
+
+        // An empty today still keeps the current hour.
+        #expect(FoodLog.groups([], settings: settings, keeping: current).map(\.slot) == [.hour(16)])
+
+        // Outside the configured hour range, today's current hour stays visible whether Hide Empty Hours is on or off.
+        let late = monday.date(atMinute: 23 * 60 + 10, in: utc)
+        let lateSlot = FoodLog.currentSlot(on: monday, sections: settings.mealSections, showsSections: false, now: late, calendar: utc)
+        #expect(FoodLog.groups([breakfast], settings: settings, keeping: lateSlot).map(\.slot) == [.hour(8), .hour(23)])
+        var shown = settings
+        shown.timeline.hideEmptyHours = false
+        #expect(FoodLog.groups([breakfast], settings: shown, keeping: lateSlot).map(\.slot).last == .hour(23))
+
+        // Past and future days have no current slot, so empty hours stay hidden.
+        let yesterdaySlot = FoodLog.currentSlot(on: monday.adding(days: -1), sections: settings.mealSections, showsSections: false, now: fourPM, calendar: utc)
+        #expect(yesterdaySlot == nil)
+        #expect(FoodLog.groups([breakfast, lunch], settings: settings, keeping: yesterdaySlot).map(\.slot) == [.hour(8), .hour(13)])
+        #expect(FoodLog.groups([], settings: settings, keeping: yesterdaySlot).isEmpty)
+    }
+
     @Test func totalsAndSummarizesAgainstTheDaysTarget() {
         let entries = [entry(bowl, minute: 600), entry(yogurt, minute: 700, quantity: 2)]
         let totals = entries.totals

@@ -257,31 +257,41 @@ struct Contributor: Hashable, Identifiable, Sendable {
 
 /// The Food Log's arithmetic, kept out of the views so the suites can pin them.
 enum FoodLog {
-    /// The day's timeline in the owner's display: hours or meal sections.
-    static func groups(_ entries: [FoodEntry], settings: NutritionSettings) -> [TimelineGroup] {
+    /// The day's timeline in the owner's display: hours or meal sections. `keeping` (today's current slot from
+    /// `currentSlot`) stays visible even when empty or outside the configured hour range.
+    static func groups(_ entries: [FoodEntry], settings: NutritionSettings, keeping current: TimelineSlot? = nil) -> [TimelineGroup] {
         switch settings.timeline.display {
-        case .time: hours(entries, timeline: settings.timeline)
-        case .sections: sections(entries, sections: settings.mealSections, hideEmpty: settings.timeline.hideEmptyHours)
+        case .time:
+            let currentHour = if case let .hour(hour) = current { hour } else { nil as Int? }
+            return hours(entries, timeline: settings.timeline, keeping: currentHour)
+        case .sections:
+            let currentSection = if case let .section(section) = current { section.id } else { nil as String? }
+            return sections(entries, sections: settings.mealSections, hideEmpty: settings.timeline.hideEmptyHours, keeping: currentSection)
         }
     }
 
-    /// The day's hours: the configured range, unless empty hours hide, plus every hour that has an entry.
-    static func hours(_ entries: [FoodEntry], timeline: NutritionSettings.Timeline) -> [TimelineGroup] {
+    /// The day's hours: the configured range, unless empty hours hide, plus every hour that has an entry and any kept
+    /// hour (today's current hour).
+    static func hours(_ entries: [FoodEntry], timeline: NutritionSettings.Timeline, keeping currentHour: Int? = nil) -> [TimelineGroup] {
         let byHour = Dictionary(grouping: entries, by: \.hour)
         var hours = Set(byHour.keys)
         if !timeline.hideEmptyHours, timeline.firstHour <= timeline.lastHour {
             hours.formUnion(timeline.firstHour...timeline.lastHour)
         }
+        if let currentHour {
+            hours.insert(currentHour)
+        }
         return hours.sorted().map { TimelineGroup(slot: .hour($0), rows: rows(byHour[$0] ?? [])) }
     }
 
     /// The day's meal sections in order, each with the entries logged into it, or for an entry without one (or whose
-    /// section was removed), the section its minute falls in. Empty sections hide with Hide Empty Hours.
-    static func sections(_ entries: [FoodEntry], sections: [MealSection], hideEmpty: Bool) -> [TimelineGroup] {
+    /// section was removed), the section its minute falls in. Empty sections hide with Hide Empty Hours, except any kept
+    /// section (today's current section).
+    static func sections(_ entries: [FoodEntry], sections: [MealSection], hideEmpty: Bool, keeping keptID: String? = nil) -> [TimelineGroup] {
         let bySection = Dictionary(grouping: entries) { sections.section(of: $0).id }
         return sections.compactMap { section in
             let entries = bySection[section.id] ?? []
-            return hideEmpty && entries.isEmpty ? nil : TimelineGroup(slot: .section(section), rows: rows(entries))
+            return hideEmpty && entries.isEmpty && section.id != keptID ? nil : TimelineGroup(slot: .section(section), rows: rows(entries))
         }
     }
 

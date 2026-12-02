@@ -99,6 +99,37 @@ struct MealSectionTests {
         #expect(FoodLog.groups([toast], settings: settings).count == 5)
     }
 
+    @Test func hidingEmptySectionsAlwaysKeepsTodaysCurrentSection() {
+        var settings = NutritionSettings()
+        settings.timeline.display = .sections
+        settings.timeline.hideEmptyHours = true
+
+        let breakfast = entry(minute: 8 * 60, section: "breakfast")
+        let lunch = entry(minute: 13 * 60, section: "lunch")
+        let fourPM = monday.date(atMinute: 16 * 60, in: utc)
+        let current = FoodLog.currentSlot(on: monday, sections: sections, showsSections: true, now: fourPM, calendar: utc)
+        #expect(current == .section(sections[3]))
+
+        let todayGroups = FoodLog.groups([breakfast, lunch], settings: settings, keeping: current)
+        #expect(todayGroups.map(\.slot) == [.section(sections[0]), .section(sections[2]), .section(sections[3])])
+        #expect(todayGroups[2].rows.isEmpty)
+
+        // Late-night minutes before Breakfast belong to Dinner and keep Dinner visible when empty.
+        let oneAM = monday.date(atMinute: 1 * 60, in: utc)
+        let lateSlot = FoodLog.currentSlot(on: monday, sections: sections, showsSections: true, now: oneAM, calendar: utc)
+        #expect(FoodLog.groups([breakfast], settings: settings, keeping: lateSlot).map(\.slot) == [.section(sections[0]), .section(sections[4])])
+
+        // When the current section already has food, it appears once.
+        let snack = entry(minute: 16 * 60 + 5, section: "pm-snack")
+        #expect(FoodLog.groups([breakfast, snack], settings: settings, keeping: current).map(\.slot) == [.section(sections[0]), .section(sections[3])])
+
+        // Past and future days have no current slot, and callers without `keeping` (like PingTimeline) stay empty-free.
+        let tomorrowSlot = FoodLog.currentSlot(on: monday.adding(days: 1), sections: sections, showsSections: true, now: fourPM, calendar: utc)
+        #expect(tomorrowSlot == nil)
+        #expect(FoodLog.groups([breakfast, lunch], settings: settings, keeping: tomorrowSlot).map(\.slot) == [.section(sections[0]), .section(sections[2])])
+        #expect(FoodLog.sections([breakfast], sections: sections, hideEmpty: true).map(\.slot) == [.section(sections[0])])
+    }
+
     @Test func aCopyOrMoveKeepsTakesOrPicksItsSection() {
         let now = monday.date(atMinute: 18 * 60 + 5, in: utc)
         let early = entry(minute: 11 * 60 + 50, section: "lunch")
