@@ -1,0 +1,10 @@
+{
+	"title": "Show food icons and photos on nutrient contributor rows",
+	"description": "Contributor rows in Nutrition Overview, the nested Contributors list, and the Dashboard's Today nutrient detail now show each food's picture or icon.",
+	"tasks": [
+		{
+			"id": "5f72a9a0-4a37-4b57-b3eb-0840385bb589",
+			"title": "1 Nutrition Overview Feedback: add missing icons to nutrient row"
+		}
+	]
+}

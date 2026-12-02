@@ -214,4 +214,45 @@ struct FoodLogMathTests {
         #expect(narrow.items.map(\.index) == [0])
         #expect(narrow.overflow == WrappedFlowPlacement.Overflow(hidden: 2, line: 1, x: 0, width: 46))
     }
+
+    @Test func ranksNutrientContributorsLargestFirstWithResolvedIconsAndPictures() {
+        let photoID = UUID().uuidString.lowercased()
+        let chili = FoodSnapshot(
+            source: .recipe, name: "Chilli", icon: "stew",
+            nutrition: FoodNutrition(nutrients: [.energy: 520, .carbs: 55, .fiber: 17], measures: [Measure(name: "bowl", quantity: 1, servings: 1)])
+        )
+        let pancake = FoodSnapshot(
+            source: .custom, name: "Morning Pancake", image: photoID,
+            nutrition: FoodNutrition(nutrients: [.energy: 500, .carbs: 38, .fiber: 6], measures: [Measure(name: "serving", quantity: 1, servings: 1)])
+        )
+        let gnocchi = FoodSnapshot(
+            source: .openFoodFacts, name: "Potato Gnocchi",
+            nutrition: FoodNutrition(nutrients: [.energy: 320, .carbs: 41, .fiber: 2], measures: [Measure(name: "serving", quantity: 1, servings: 1)])
+        )
+        let quickAdd = FoodSnapshot.quickAdd([.energy: 100])
+
+        let chiliEntry = entry(chili, minute: 720)
+        let pancakeEntry = entry(pancake, minute: 480)
+        let gnocchiEntry = entry(gnocchi, minute: 1080)
+        let quickEntry = entry(quickAdd, minute: 900)
+        let entries = [gnocchiEntry, quickEntry, pancakeEntry, chiliEntry]
+
+        let topFiber = FoodLog.contributors(entries, of: .fiber, limit: 2)
+        #expect(topFiber == [
+            Contributor(entryID: chiliEntry.id, name: "Chilli", amount: 17, emoji: "🍲", source: .recipe, image: nil),
+            Contributor(entryID: pancakeEntry.id, name: "Morning Pancake", amount: 6, emoji: "🥞", source: .custom, image: photoID),
+        ])
+
+        let allEnergy = FoodLog.contributors(entries, of: .energy)
+        #expect(allEnergy.map(\.entryID) == [chiliEntry.id, pancakeEntry.id, gnocchiEntry.id, quickEntry.id])
+        #expect(allEnergy[2].emoji == "🥔")
+        #expect(allEnergy[2].source == .openFoodFacts)
+        #expect(allEnergy[3].emoji == nil)
+        #expect(allEnergy[3].source == .quickAdd)
+
+        let table = FoodLog.contributors(entries, for: [.fiber, .netCarbs, .energy, .fiber], limit: 2)
+        #expect(table[.fiber] == topFiber)
+        #expect(table[.netCarbs] == FoodLog.contributors(entries, of: .netCarbs, limit: 2))
+        #expect(table[.energy] == Array(allEnergy.prefix(2)))
+    }
 }

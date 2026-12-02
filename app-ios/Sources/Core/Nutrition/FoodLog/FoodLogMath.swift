@@ -243,10 +243,14 @@ struct Relocation: Hashable {
 }
 
 /// A food's share of a nutrient on the day.
-struct Contributor: Hashable, Identifiable {
+struct Contributor: Hashable, Identifiable, Sendable {
     let entryID: UUID
     let name: String
     let amount: Double
+    /// `FoodIcon`'s emoji, resolved once outside view `body`.
+    let emoji: String?
+    let source: FoodSource
+    let image: String?
 
     var id: UUID { entryID }
 }
@@ -339,12 +343,41 @@ enum FoodLog {
     /// The nutrient's largest contributors on the day, largest first; foods without it are left out.
     static func contributors(_ entries: [FoodEntry], of nutrient: NutrientID, limit: Int? = nil) -> [Contributor] {
         let sorted = entries
-            .compactMap { entry -> Contributor? in
+            .compactMap { entry -> (entry: FoodEntry, amount: Double)? in
                 guard let amount = entry.amounts.amount(of: nutrient), amount > 0 else { return nil }
-                return Contributor(entryID: entry.id, name: entry.food.name, amount: amount)
+                return (entry, amount)
             }
             .sorted { $0.amount > $1.amount }
-        return limit.map { Array(sorted.prefix($0)) } ?? sorted
+        let shown = limit.map { Array(sorted.prefix($0)) } ?? sorted
+        return shown.map {
+            Contributor(
+                entryID: $0.entry.id, name: $0.entry.food.name, amount: $0.amount,
+                emoji: FoodIconChoice.emoji(icon: $0.entry.food.icon, name: $0.entry.food.name),
+                source: $0.entry.food.source, image: $0.entry.food.image
+            )
+        }
+    }
+
+    /// Each nutrient's largest contributors on the day, resolving each entry's amounts and icon once across the table.
+    static func contributors(_ entries: [FoodEntry], for nutrients: [NutrientID], limit: Int? = nil) -> [NutrientID: [Contributor]] {
+        let prepared = entries.map { entry in
+            (entry: entry, amounts: entry.amounts, emoji: FoodIconChoice.emoji(icon: entry.food.icon, name: entry.food.name))
+        }
+        var result: [NutrientID: [Contributor]] = [:]
+        result.reserveCapacity(nutrients.count)
+        for nutrient in nutrients where result[nutrient] == nil {
+            let sorted = prepared
+                .compactMap { item -> Contributor? in
+                    guard let amount = item.amounts.amount(of: nutrient), amount > 0 else { return nil }
+                    return Contributor(
+                        entryID: item.entry.id, name: item.entry.food.name, amount: amount,
+                        emoji: item.emoji, source: item.entry.food.source, image: item.entry.food.image
+                    )
+                }
+                .sorted { $0.amount > $1.amount }
+            result[nutrient] = limit.map { Array(sorted.prefix($0)) } ?? sorted
+        }
+        return result
     }
 
     /// The daily average over `days`, counting only days the expenditure algorithm counts (`DayIntake`): logged or

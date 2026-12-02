@@ -118,11 +118,17 @@ struct NutrientRow: View {
             }
             if let contributors {
                 ForEach(contributors) { contributor in
-                    LabeledContent(contributor.name, value: NutritionFormat.amount(contributor.amount, nutrient.unit))
-                        .lineLimit(1)
-                        .monospacedDigit()
-                        .font(AppFont.rowDetail)
-                        .foregroundStyle(Theme.textSecondary)
+                    HStack(spacing: 6) {
+                        FoodIcon(contributor: contributor, size: 16)
+                        Text(contributor.name)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(NutritionFormat.amount(contributor.amount, nutrient.unit))
+                            .monospacedDigit()
+                            .layoutPriority(1)
+                    }
+                    .font(AppFont.rowDetail)
+                    .foregroundStyle(Theme.textSecondary)
                 }
                 if contributors.isEmpty {
                     Text("No contributors").font(AppFont.caption(13)).foregroundStyle(Theme.textTertiary)

@@ -61,6 +61,18 @@ struct NutritionOverview: View {
 }
 
 private struct OverviewList: View {
+    private struct AmountsKey: Equatable {
+        let day: CalendarDay
+        let period: NutritionOverview.Period
+        let entries: [FoodEntry]
+        let rows: [NutritionDay]
+    }
+
+    private struct ContributorsKey: Equatable {
+        let entries: [FoodEntry]
+        let hideAdditional: Bool
+    }
+
     let day: CalendarDay
     let period: NutritionOverview.Period
     let contributors: Bool
@@ -68,6 +80,8 @@ private struct OverviewList: View {
     private var owner = OwnerTargets()
     @Observe private var entries: [FoodEntry]
     @Observe private var rows: [NutritionDay]
+    @State private var cachedAmounts = ViewMemo<AmountsKey, NutrientAmounts>()
+    @State private var cachedContributors = ViewMemo<ContributorsKey, [NutrientID: [Contributor]]>()
 
     init(day: CalendarDay, period: NutritionOverview.Period, contributors: Bool) {
         self.day = day
@@ -79,14 +93,29 @@ private struct OverviewList: View {
     }
 
     var body: some View {
-        let days = (0..<period.rawValue).map { day.adding(days: -$0) }
-        let amounts = period == .today ? (rows.first { $0.id == day } ?? NutritionDay(id: day)).totals(entries) : FoodLog.dailyAverage(entries, rows: rows, days: days)
+        let amounts = cachedAmounts(AmountsKey(day: day, period: period, entries: entries, rows: rows)) {
+            if period == .today {
+                return (rows.first { $0.id == day } ?? NutritionDay(id: day)).totals(entries)
+            }
+            let days = (0..<period.rawValue).map { day.adding(days: -$0) }
+            return FoodLog.dailyAverage(entries, rows: rows, days: days)
+        }
+        let hideAdditional = owner.settings.nutrition.hideAdditionalNutrients
+        let listRows = hideAdditional ? NutrientListRow.macros : NutrientListRow.all
+        let contributorsByNutrient: [NutrientID: [Contributor]]? = contributors
+            ? cachedContributors(ContributorsKey(entries: entries, hideAdditional: hideAdditional)) {
+                let ids = listRows.compactMap { row -> NutrientID? in
+                    if case let .nutrient(nutrient, _, _) = row { nutrient.id } else { nil }
+                }
+                return FoodLog.contributors(entries, for: ids, limit: 3)
+            }
+            : nil
         let targets = owner.on(day)
         List {
-            NutrientList(rows: owner.settings.nutrition.hideAdditionalNutrients ? NutrientListRow.macros : NutrientListRow.all) { nutrient in
+            NutrientList(rows: listRows) { nutrient in
                 let row = NutrientRow(
                     nutrient: nutrient, value: amounts.amount(of: nutrient.id) ?? 0, range: targets.range(nutrient.id),
-                    contributors: contributors ? FoodLog.contributors(entries, of: nutrient.id, limit: 3) : nil
+                    contributors: contributorsByNutrient.map { $0[nutrient.id] ?? [] }
                 )
                 if contributors {
                     NavigationLink(value: FoodLogRoute.contributors(day, nutrient.id)) { row }
@@ -102,10 +131,16 @@ private struct OverviewList: View {
 
 /// Every food that gave the day some of a nutrient, largest first.
 struct ContributorsView: View {
+    private struct Key: Equatable {
+        let entries: [FoodEntry]
+        let nutrient: NutrientID
+    }
+
     let day: CalendarDay
     let nutrient: NutrientID
 
     @Observe private var entries: [FoodEntry]
+    @State private var cached = ViewMemo<Key, [Contributor]>()
 
     init(day: CalendarDay, nutrient: NutrientID) {
         self.day = day
@@ -115,17 +150,28 @@ struct ContributorsView: View {
 
     var body: some View {
         let info = NutrientRegistry.nutrient(nutrient)
+        let contributors = cached(Key(entries: entries, nutrient: nutrient)) {
+            FoodLog.contributors(entries, of: nutrient)
+        }
         List {
             ThemedSection {
-                ForEach(FoodLog.contributors(entries, of: nutrient)) { contributor in
-                    LabeledContent(contributor.name, value: info.map { NutritionFormat.amount(contributor.amount, $0.unit) } ?? NutritionFormat.amount(contributor.amount))
-                        .monospacedDigit()
+                ForEach(contributors) { contributor in
+                    LabeledContent {
+                        Text(info.map { NutritionFormat.amount(contributor.amount, $0.unit) } ?? NutritionFormat.amount(contributor.amount))
+                            .monospacedDigit()
+                    } label: {
+                        HStack(spacing: 12) {
+                            FoodIcon(contributor: contributor)
+                            Text(contributor.name)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
         .flatList()
         .overlay {
-            if FoodLog.contributors(entries, of: nutrient).isEmpty {
+            if contributors.isEmpty {
                 ContentUnavailableView("No Contributors", systemImage: "fork.knife")
             }
         }
