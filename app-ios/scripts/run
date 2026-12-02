@@ -201,6 +201,7 @@ async function deploy(target: Target, project: string) {
         if (!settled || values["grant-permissions"] || values.health === "on") await grantPermissions(target, project, build);
         const watch = await installWatchApp(target, app);
         await command(["xcrun", "simctl", "launch", "--terminate-running-process", target.id, bundle, ...launchArguments]);
+        if (watch && (values["grant-permissions"] || !(await watchHealthSettled(watch)))) await grantWatchHealth(watch, project, build);
         if (watch) await launchWatchApp(watch);
     } else if (target.kind === "device") {
         await command(["xcrun", "devicectl", "device", "install", "app", "--device", target.id, app]);
@@ -354,6 +355,33 @@ async function deleteSimulator(target: Target) {
     console.log(`Deleted ${target.name}${watches.length ? ` and ${watches.length} paired watch${watches.length > 1 ? "es" : ""}` : ""}.`);
 }
 
+/** Whether the watch app recorded Health access settled (`WatchModel.healthSettledKey`). A fresh watch has not, and
+ * would raise Health's sheet over the first workout, where every agent tap lands on the sheet. */
+async function watchHealthSettled(watch: { udid: string; bundle: string }) {
+    try {
+        const data = (await command(["xcrun", "simctl", "get_app_container", watch.udid, watch.bundle, "data"], true)).trim();
+        const defaults = join(data, "Library/Preferences", `${watch.bundle}.plist`);
+        return (await command(["plutil", "-extract", "devHealthSettled", "raw", defaults], true)).trim() === "true";
+    } catch {
+        return false;
+    }
+}
+
+/** Answers the watch's Health sheet with `UITests/Watch/WatchPermissionsGrant`, which waits until the watch app reports
+ * access settled. `simctl privacy` doesn't reach Health, whose grants live in the watch's healthd. */
+async function grantWatchHealth(watch: { udid: string; name: string }, project: string, build: string) {
+    console.log(`Granting Health on ${watch.name}…`);
+    try {
+        await withBuildLock(build, () => command([
+            "xcodebuild", "test", "-quiet", "-project", project, "-scheme", "WatchDriver", "-destination", `platform=watchOS Simulator,id=${watch.udid}`,
+            "-derivedDataPath", build, "-clonedSourcePackagesDirPath", join(root, "DerivedData", "SourcePackages"),
+            "CODE_SIGN_IDENTITY=-", "-only-testing:WatchUITests/WatchPermissionsGrant/testGrantHealth",
+        ], true));
+    } catch (error: any) {
+        throw new Error(`Granting Health on the watch failed; the next run tries again.\n${error.message.slice(-2000)}`);
+    }
+}
+
 /** Installs the embedded watch app on the simulator's paired watch (`xcrun simctl pair`), booting it, so the phone
  * sees the watch app as installed and can hand it workouts. Simulators without a pair skip this. */
 async function installWatchApp(target: Target, app: string): Promise<{ udid: string; name: string; bundle: string } | undefined> {
@@ -409,7 +437,7 @@ the first time, so a layout can be checked on each watch size. After a switch th
 --delete shuts down and deletes the simulator and its paired watches instead of running.
 --headless also starts the worktree's server when nothing answers on its API_PORT, detached, logging to .data/server.log.
 --stop stops that server and shuts down this worktree's simulators, its paired watches included.
---grant-permissions answers every permission prompt again; a run does it anyway when the last launch left one open.
+--grant-permissions answers every permission prompt again, the paired watch's Health sheet included; a run does it anyway when the last launch left one open or the watch hasn't recorded Health access.
 --health on turns Apple Health on in the simulator build, seeds 60 days of weights and sleep and 400 of steps, flights, and distance into an
 empty Health store, and answers its sheet; --health off turns it off. Debug
 simulator builds start with it off, and the app keeps the last choice.

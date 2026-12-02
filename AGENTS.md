@@ -22,7 +22,7 @@ Full rules in [`docs/decisions/workflow.md`](docs/decisions/workflow.md).
 - After opening a PR: In a main T3 thread, wait with `watch_pull_request` (`until: "merged"`) and run `pr-ship --once --merge` (shared, from `~/code/scripts`) on each wake; a delegated child can't watch, so it runs `pr-ship --merge` in the foreground until it exits 0. Its exit code names the next step.
 - Never skip git hooks. Fix the failure instead.
 - Run only the relevant tests locally; CI runs the full suite.
-- Development speed is a goal. When friction shows up (a manual step, a prompt you click through, a slow command, a flaky tool), fix it in the same thread if it is small; otherwise open a GitHub issue with what you found and a proposed fix, and say so in your reply.
+- Development speed is a goal. When friction shows up (a manual step, a prompt you click through, a slow command, a flaky tool), fix it in the same thread, however big. Never open a GitHub issue for it; the owner wants the fix, not a ticket.
 - Set up for the default path. Dev and test environments start the way the owner uses the app, with every permission granted and realistic data seeded; an agent testing a denied or empty state revokes or clears it itself.
 
 # Stack
