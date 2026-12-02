@@ -5,12 +5,13 @@ import SwiftUI
 /// the reference.
 struct ExerciseTile: View {
     enum Size {
-        case small, regular
+        case small, regular, custom(CGFloat)
 
         var width: CGFloat {
             switch self {
             case .small: 30
             case .regular: 44
+            case .custom(let width): width
             }
         }
     }
