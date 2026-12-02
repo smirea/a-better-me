@@ -1,75 +1,67 @@
 import SwiftUI
 
-/// Rest: a big countdown in a draining ring, −15 s, skip, +15 s, and the set that follows.
+/// Rest: the next exercise's rep looping, the set that follows as the set screen shows it, and −15 s, skip, and +15 s.
+/// The countdown sits in the top corner (`MainPage`). Below the fold, the sets just logged edit as on the set screen.
 struct RestView: View {
     let workout: WatchWorkout
-    let rest: LiveRest
+
+    @FocusState private var crownTarget: CrownTarget?
 
     var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                TimelineView(.periodic(from: .now, by: 0.5)) { context in
-                    let left = max(0, rest.endsAt.timeIntervalSince(context.date))
-                    Circle()
-                        .trim(from: 0, to: rest.duration > 0 ? left / rest.duration : 0)
-                        .stroke(Theme.lavender, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 0.5), value: left)
+        let next = workout.currentRow.map { workout.set(at: $0) }
+        let done = WatchModel.shared.logged.last
+        ScrollView {
+            VStack(spacing: 0) {
+                VStack(spacing: SetMetrics.spacing) {
+                    if let exerciseID = next?.catalogID ?? done.map({ workout.blocks[$0.block].exercises[$0.exercise].exerciseID }) {
+                        MotionLoop(exerciseID: exerciseID)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                    if let next { upNext(next) }
+                    buttons
                 }
-                Circle().stroke(Theme.lavender.opacity(0.18), lineWidth: 7)
-                VStack(spacing: 0) {
-                    Text("REST").font(AppFont.headline(10)).foregroundStyle(Theme.lavender)
-                    Text(timerInterval: rest.startedAt...rest.endsAt, countsDown: true)
-                        .font(AppFont.number(36))
-                        .multilineTextAlignment(.center)
-                        .minimumScaleFactor(0.6)
-                        .accessibilityLabel("Rest left")
-                }
-                .padding(.horizontal, 14)
+                .pageHeight()
+                if let done { LoggedSets(workout: workout, block: done.block, exercise: done.exercise, crownTarget: $crownTarget) }
             }
-            .frame(width: 112, height: 112)
-            HStack(spacing: 6) {
-                adjust(-15, icon: "minus", label: "Rest 15 seconds less")
-                Button {
-                    WatchModel.shared.act(.skipRest)
-                } label: {
-                    Image(systemName: "forward.end.fill").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(Theme.lavender)
-                .accessibilityLabel("Skip rest")
-                adjust(15, icon: "plus", label: "Rest 15 seconds more")
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 6) {
+            GlassButton(label: "Rest 15 seconds less", action: { adjust(-15) }) { adjustLabel("minus") }
+            GlassButton(label: "Skip rest", tint: Theme.lavender, action: { WatchModel.shared.act(.skipRest) }) {
+                Image(systemName: "forward.end.fill").font(.system(size: 15, weight: .bold))
             }
-            .controlSize(.small)
-            if let path = workout.currentRow { upNext(workout.set(at: path)) }
+            GlassButton(label: "Rest 15 seconds more", action: { adjust(15) }) { adjustLabel("plus") }
         }
     }
 
-    private func adjust(_ seconds: Int, icon: String, label: String) -> some View {
-        Button {
-            WatchModel.shared.act(.adjustRest(seconds: seconds))
-        } label: {
-            HStack(spacing: 1) {
-                Image(systemName: icon).font(.system(size: 10, weight: .bold))
-                Text("15").font(AppFont.headline(13))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.glass)
-        .accessibilityLabel(label)
+    private func adjust(_ seconds: Int) {
+        WatchModel.shared.act(.adjustRest(seconds: seconds))
     }
 
+    private func adjustLabel(_ icon: String) -> some View {
+        HStack(spacing: 1) {
+            Image(systemName: icon).font(.system(size: 10, weight: .bold))
+            Text("15").font(AppFont.headline(14))
+        }
+    }
+
+    /// The set that follows, read-only: its name, the same pills and RIR circle as the set screen, and its plates.
     private func upNext(_ set: LiveSet) -> some View {
-        let values = set.pills.map { MetricScale.text($0, in: set.values, unit: workout.unit) }.map { "\($0.value) \($0.caption.lowercased())" }
-        return VStack(spacing: 0) {
+        VStack(spacing: 4) {
             Text("NEXT · \(set.exerciseName.uppercased())")
-                .font(AppFont.headline(9))
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-            Text(values.joined(separator: " · "))
-                .font(AppFont.medium(12))
+                .font(AppFont.headline(10))
+                .foregroundStyle(Theme.lavender)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            SetPills(set: set, values: set.values, unit: workout.unit, height: 32)
+            if let plan = set.platePlan(unit: workout.unit), let plates = set.plates {
+                PlatesRow(plan: plan, plates: plates, unit: workout.unit, size: 12, togglesBase: false)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Up next \(set.exerciseName)")

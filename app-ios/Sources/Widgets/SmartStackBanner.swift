@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The Live Activity on a paired watch (`.small`). Its card is about 180 × 72 pt, and the banner's taller layout was
-/// clipped there, so it keeps three rows that always fit: the caption and workout clock, the exercise, then the set's
-/// values or the rest countdown. It has no buttons: a tap opens the watch app (`WKSupportsLiveActivityLaunchAttributeTypes`
+/// clipped there, so it keeps three rows that always fit: the caption and the workout clock (the countdown during a
+/// rest, as the watch app's corner shows it), the exercise, then the thumbnail and the set's values. It has no buttons: a tap opens the watch app (`WKSupportsLiveActivityLaunchAttributeTypes`
 /// in `Watch-Info.plist`), which logs sets, rests, and finishes on its own.
 struct SmartStackBanner: View {
     let phase: Phase
@@ -31,34 +31,16 @@ struct SmartStackBanner: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder private var clock: some View {
-        switch phase {
-        case .rest(let status, _): WorkoutClock(status: status).foregroundStyle(Theme.textSecondary)
-        default: PhaseClock(phase: phase)
-        }
-    }
+    private var clock: some View { PhaseClock(phase: phase) }
 
     @ViewBuilder private var detail: some View {
         switch phase {
-        case .rest(let status, let rest):
-            HStack(alignment: .lastTextBaseline, spacing: 6) {
-                RestCountdown(rest: rest)
-                    .font(AppFont.number(28))
-                    .foregroundStyle(Theme.accent)
-                    .frame(maxWidth: 76, alignment: .leading)
-                Spacer(minLength: 0)
-                if let next = phase.shownSet {
-                    CompactStats(set: next, unit: status.unit, showsRIR: false)
-                        .fixedSize()
-                        .layoutPriority(1)
-                }
-            }
         case .finished(let status, let endedAt):
             Text("\(elapsed(from: status.pauseAdjustedStart, to: endedAt)) · \(status.completedSets) of \(status.totalSets) sets")
                 .font(AppFont.caption(13))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
-        case .set, .paused, .allDone:
+        case .set, .rest, .paused, .allDone:
             if let set = phase.shownSet {
                 HStack(spacing: 8) {
                     Thumbnail(set: set, size: 30)
@@ -76,8 +58,6 @@ struct SmartStackBanner: View {
 private struct CompactStats: View {
     let set: LiveSet
     let unit: WeightUnit
-    /// The rest card leaves the badge out to keep room for the countdown on a 40 mm watch.
-    var showsRIR = true
 
     var body: some View {
         let stats = set.stats(unit: unit)
@@ -93,7 +73,7 @@ private struct CompactStats: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
-            if showsRIR, let rir = set.values.rir {
+            if let rir = set.values.rir {
                 RIRBadge(rir: rir)
             }
         }

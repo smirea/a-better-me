@@ -28,25 +28,36 @@ private struct MainPage: View {
     @Binding var showingExercises: Bool
     @State private var restOver = false
 
+    private var resting: LiveRest? { workout.pausedAt == nil && !restOver ? workout.rest : nil }
+
     var body: some View {
         NavigationStack {
             Group {
                 if workout.pausedAt != nil {
                     PausedView(workout: workout)
-                } else if let rest = workout.rest, !restOver {
-                    RestView(workout: workout, rest: rest)
+                } else if resting != nil {
+                    RestView(workout: workout)
                 } else if let path = workout.currentRow {
                     SetView(workout: workout, path: path) { showingExercises = true }
                 } else {
                     AllLoggedView()
                 }
             }
-            .watchGlow(workout.rest != nil && !restOver ? Theme.lavender : Theme.accent)
+            .watchGlow(resting != nil ? Theme.lavender : Theme.accent)
             .toolbar {
                 // Paused shows the clock large in the middle.
                 if workout.pausedAt == nil {
                     ToolbarItem(placement: .topBarLeading) {
                         WorkoutClock(workout: workout, size: 15).foregroundStyle(Theme.amber)
+                    }
+                }
+                // The rest is only its countdown, across from the workout clock; the system time moves between them.
+                if let resting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Text(timerInterval: resting.startedAt...resting.endsAt, countsDown: true)
+                            .font(AppFont.number(17))
+                            .foregroundStyle(Theme.lavender)
+                            .accessibilityLabel("Rest left")
                     }
                 }
             }

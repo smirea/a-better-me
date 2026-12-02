@@ -15,6 +15,8 @@ final class WatchModel: NSObject {
     private(set) var home: WatchHome?
     private(set) var replica = WatchReplica()
     private(set) var workout: WatchWorkout?
+    /// The workout's logged rows, derived once per change rather than in each screen's `body`.
+    private(set) var logged = LoggedRows()
     /// The Health numbers of finished workouts, for the summary.
     private(set) var health: [UUID: WorkoutHealthSummary] = [:]
     private(set) var recording: WorkoutRecording?
@@ -55,6 +57,18 @@ final class WatchModel: NSObject {
         sendOverConnectivity(.hello, queued: false)
         flush()
         recordIfNeeded()
+        askForMotion()
+    }
+
+    /// Asks the phone to draw the reps of the workout on screen, else the program's next one, that this watch lacks.
+    /// Queued, so a phone out of reach gets the ask once it is back.
+    private func askForMotion() {
+        // Asked before activation, the request would be dropped yet count as asked.
+        guard WCSession.default.activationState == .activated else { return }
+        let shown = workout ?? home?.workouts.first?.plan
+        let ids = shown.map { WatchMotion.shared.missing(from: $0.blocks.flatMap(\.exercises).map(\.exerciseID)) } ?? []
+        guard !ids.isEmpty else { return }
+        sendOverConnectivity(.motionWanted(ids), queued: true)
     }
 
     func hold(_ task: WKWatchConnectivityRefreshBackgroundTask) {
@@ -128,10 +142,7 @@ final class WatchModel: NSObject {
 
     private var lastLoggedRow: UUID? {
         guard let workout else { return nil }
-        return workout.blocks.allRows
-            .compactMap { path in workout.blocks.log(at: path).map { (path, $0.completedAt) } }
-            .max { $0.1 < $1.1 }
-            .map { workout.blocks.rowID(at: $0.0) }
+        return logged.last.map(workout.blocks.rowID)
     }
 
     private func deliver(_ event: WatchEvent) {
@@ -148,12 +159,16 @@ final class WatchModel: NSObject {
 
     private func refresh() {
         let next = replica.workout
-        if next != workout { workout = next }
+        if next != workout {
+            workout = next
+            logged = LoggedRows(next)
+        }
         if let workout { recording?.session.follow(paused: workout.pausedAt != nil) }
         if let workout, workout.isFinished { saveRecording(for: workout) }
         followRest()
         persist()
         recordIfNeeded()
+        askForMotion()
     }
 
     /// Taps the wrist when the rest on screen ends, from the model rather than the view, so it fires with the wrist down
@@ -331,13 +346,16 @@ final class WatchModel: NSObject {
         case .home(let home):
             self.home = home
             persist()
+            askForMotion()
         case .discardRecording(let sessionID):
             // The session was discarded on the phone, or an older phone build keeps its own recording of it.
             standDown.insert(sessionID)
             recording?.discard()
             recording = nil
             stats = nil
-        case .events, .recorded, .hello, .recordingStarted, .stats:
+        case .motionPart(let strip, let index, let count, let data):
+            WatchMotion.shared.receive(strip, part: index, of: count, data)
+        case .events, .recorded, .hello, .recordingStarted, .stats, .motionWanted:
             break
         }
     }
@@ -372,6 +390,7 @@ final class WatchModel: NSObject {
         replica = saved.replica
         actedRows = saved.actedRows ?? []
         workout = replica.workout
+        logged = LoggedRows(workout)
         followRest()
     }
 }
@@ -396,7 +415,11 @@ extension WatchModel: WCSessionDelegate {
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         let reachable = session.isReachable
         Task { @MainActor in
-            if reachable { requestState() }
+            guard reachable else { return }
+            // An ask queued while the phone was away can be lost (seen between paired simulators), so a phone back in
+            // reach is asked again for every rep still missing.
+            WatchMotion.shared.forgetAsks()
+            requestState()
         }
     }
 

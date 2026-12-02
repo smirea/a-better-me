@@ -49,6 +49,8 @@ struct WatchEvent: Codable, Hashable, Sendable, Identifiable {
         case log(rowID: UUID, values: LiveValues)
         /// Clears the row's log, or its set's skip.
         case unlog(rowID: UUID)
+        /// Corrects a logged set from the list under the set and rest screens.
+        case edit(rowID: UUID, values: LiveValues)
         /// Passes over the row's set without logging it.
         case skip(rowID: UUID)
         /// A copy of the exercise's last working set, with the id the watch gave it.
@@ -118,7 +120,7 @@ extension WatchWorkout {
         if case .countBase(let baseID, let counts) = event.kind { return count(base: baseID, counts) }
         guard let command = event.kind.command else { return }
         switch command {
-        case .log, .unlog, .skip, .addSet:
+        case .log, .unlog, .skip, .addSet, .edit:
             if case .addSet(let exerciseID, let setID) = command { prepareSet(setID, addedTo: exerciseID) }
             let change = blocks.apply(command, at: at)
             switch change {
@@ -239,6 +241,14 @@ struct WatchReplica: Codable, Hashable, Sendable {
     mutating func record(_ kind: WatchEvent.Kind, at date: Date) -> WatchEvent? {
         guard let sessionID = base?.sessionID else { return nil }
         let event = WatchEvent(sessionID: sessionID, at: date, kind: kind)
+        // The phone acknowledges an edit once its copy shows it, so after a newer edit of the row it would never
+        // acknowledge the older one, and the watch would replay it over the newer one until then.
+        if case .edit(let rowID, _) = kind {
+            outbox.removeAll { pending in
+                if case .edit(rowID, _) = pending.kind { return pending.sessionID == sessionID }
+                return false
+            }
+        }
         outbox.append(event)
         return event
     }

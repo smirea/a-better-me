@@ -206,7 +206,8 @@ final class WatchBridge: NSObject {
         case .hello: sendState()
         case .recordingStarted: WorkoutHealth.shared.watchStartedRecording()
         case .stats(let stats): WorkoutHealth.shared.receiveWatchStats(stats)
-        case .workout, .home, .discardRecording: break
+        case .motionWanted(let ids): WatchMotionSender.shared.want(ids)
+        case .workout, .home, .discardRecording, .motionPart: break
         }
     }
 }

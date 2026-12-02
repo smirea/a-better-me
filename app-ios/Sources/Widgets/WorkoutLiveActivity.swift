@@ -29,13 +29,13 @@ struct WorkoutLiveActivity: Widget {
                     Heading(phase: phase)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Controls(phase: phase, inIsland: true)
+                    Controls(phase: phase)
                         .padding(.top, 4)
                 }
             } compactLeading: {
                 if phase.rest != nil {
                     Image(systemName: "timer")
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.lavender)
                 } else {
                     Thumbnail(set: phase.shownSet, size: 24)
                 }
@@ -47,7 +47,7 @@ struct WorkoutLiveActivity: Widget {
                 if let rest = phase.rest {
                     RestCountdown(rest: rest)
                         .font(AppFont.number(11))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.lavender)
                         .minimumScaleFactor(0.6)
                 } else {
                     Image(systemName: "dumbbell.fill")

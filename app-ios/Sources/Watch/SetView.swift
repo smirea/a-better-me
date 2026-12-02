@@ -1,77 +1,65 @@
 import SwiftUI
 import WatchKit
 
-/// The set to do next: the exercise, its sets as dots, a pill per value, and the plates for plate-loaded equipment. Tap a
-/// pill and turn the Digital Crown to change it; the big button logs the set with those values, and the one beside it
-/// skips the set unlogged.
+/// The set to do next: the exercise, its sets as dots, a pill per value with the RIR circle, and the plates for
+/// plate-loaded equipment. Tap a pill and turn the Digital Crown to change it; the big button logs the set with those
+/// values, and the one beside it skips the set unlogged. Below the fold, the exercise's logged sets edit the same way.
 struct SetView: View {
     let workout: WatchWorkout
     let path: RowPath
     let showExercises: () -> Void
 
     @State private var rowID: UUID?
-    @State private var values = LiveValues()
-    @State private var focus = LiveField.weight
-    @State private var crown = 0.0
-    /// The scale index the shown value sits nearest, so focusing a pill doesn't snap an untidy value.
-    @State private var crownIndex = 0
+    @State private var values: LiveValues
+    @State private var focus: LiveField
     @State private var plan: PlatePlan?
+    @FocusState private var crownTarget: CrownTarget?
+
+    /// The row's values from the start, so the pills set the crown from them rather than from blanks.
+    init(workout: WatchWorkout, path: RowPath, showExercises: @escaping () -> Void) {
+        self.workout = workout
+        self.path = path
+        self.showExercises = showExercises
+        let row = workout.set(at: path)
+        _rowID = State(initialValue: row.id)
+        _values = State(initialValue: row.values)
+        _focus = State(initialValue: row.editable.first ?? .reps)
+    }
 
     private var row: LiveSet { workout.set(at: path) }
     private var item: BlockExercise { workout.blocks[path.block].exercises[path.exercise] }
-    private var fields: [LiveField] { row.pills }
-    private var scale: [Double] { MetricScale.values(for: focus, unit: workout.unit, loadableKg: workout.exercise(item.exerciseID).loadableWeightsKg) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: SetMetrics.spacing) {
-                Button(action: showExercises) {
-                    SetHeader(workout: workout, path: path, row: row)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows the workout's exercises")
-                HStack(spacing: 4) {
-                    ForEach(fields, id: \.self) { field in
-                        MetricPill(field: field, values: values, unit: workout.unit, isFocused: field == focus) { focus = field }
-                            .accessibilityAdjustableAction { direction in step(field, by: direction == .increment ? 1 : -1) }
-                    }
-                }
-                .focusable()
-                .digitalCrownRotation(
-                    $crown, from: 0, through: Double(max(scale.count - 1, 0)), by: 1,
-                    sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true
-                )
-                if let plan, let plates {
-                    HStack(spacing: 6) {
-                        if plates.togglesBase, let baseID = plates.baseID {
-                            BarToggle(counts: plates.countsBase, isBar: plates.isBar) {
-                                WatchModel.shared.act(.countBase(baseID: baseID, counts: !plates.countsBase))
-                            }
+        ScrollView {
+            VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    VStack(spacing: SetMetrics.spacing) {
+                        Button(action: showExercises) {
+                            SetHeader(workout: workout, path: path, row: row)
                         }
-                        PlateLine(plan: plan, unit: workout.unit, size: SetMetrics.isCompact ? 13 : 14)
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows the workout's exercises")
+                        EditablePills(
+                            set: row, values: $values, focus: $focus, unit: workout.unit,
+                            loadableKg: workout.exercise(item.exerciseID).loadableWeightsKg, target: .current, crownTarget: $crownTarget
+                        )
+                        if let plan, let plates = row.plates { PlatesRow(plan: plan, plates: plates, unit: workout.unit) }
                     }
+                    Spacer(minLength: 4)
+                    actions
                 }
+                .pageHeight()
+                LoggedSets(workout: workout, block: path.block, exercise: path.exercise, crownTarget: $crownTarget)
             }
-            Spacer(minLength: 4)
-            actions
         }
-        // The page container proposes no height, so a flexible frame stayed at the content's size, centered.
-        .containerRelativeFrame(.vertical, alignment: .top) { height, _ in height + SetMetrics.bottomOverhang }
-        .onAppear { load() }
-        .onChange(of: row.id) { load() }
-        .onChange(of: focus) { syncCrown() }
-        .onChange(of: values.weightKg) { updatePlan() }
-        .onChange(of: plates) {
+        .scrollIndicators(.hidden)
+        .onAppear {
             updatePlan()
-            // The bar button changes the loadable weights under the crown, which would otherwise jump from its old index.
-            syncCrown()
+            crownTarget = .current
         }
-        .onChange(of: crown) { _, crown in
-            let index = min(max(Int(crown.rounded()), 0), scale.count - 1)
-            guard index != crownIndex, scale.indices.contains(index) else { return }
-            crownIndex = index
-            MetricScale.set(scale[index], of: focus, in: &values)
-        }
+        .onChange(of: row.id) { load() }
+        .onChange(of: values.weightKg) { updatePlan() }
+        .onChange(of: row.plates) { updatePlan() }
     }
 
     /// In the page itself rather than the bottom toolbar, which pinned them to the screen's rounded bottom edge over the
@@ -79,27 +67,16 @@ struct SetView: View {
     /// plain buttons drawn as glass, shorter: the plates line needed the room.
     private var actions: some View {
         HStack(spacing: 6) {
-            Button(action: skipSet) {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 48, height: SetMetrics.buttonHeight)
-                    .contentShape(.capsule)
+            GlassButton(label: "Skip set", width: 48, action: skipSet) {
+                Image(systemName: "forward.end.fill").font(.system(size: 15, weight: .semibold))
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .accessibilityLabel("Skip set")
-            Button(action: logSet) {
+            GlassButton(label: "Log set", tint: Theme.accent, action: logSet) {
                 Label(logTitle, systemImage: "checkmark")
                     .font(AppFont.headline(16))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, minHeight: SetMetrics.buttonHeight)
-                    .contentShape(.capsule)
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.tint(Theme.accent).interactive(), in: .capsule)
-            .accessibilityLabel("Log set")
         }
     }
 
@@ -124,28 +101,69 @@ struct SetView: View {
         let sameExercise = rowID.flatMap { workout.blocks.path(of: $0) }.map { workout.blocks[$0.block].exercises[$0.exercise].id == item.id } ?? false
         rowID = row.id
         values = row.values
-        if !sameExercise || !fields.contains(focus) { focus = fields.first ?? .reps }
+        if !sameExercise || !row.editable.contains(focus) { focus = row.editable.first ?? .reps }
+        crownTarget = .current
         updatePlan()
-        syncCrown()
     }
-
-    private var plates: LivePlates? { row.plates }
 
     private func updatePlan() {
-        let next = plates?.plan(weightKg: values.weightKg, unit: workout.unit)
+        let next = row.platePlan(values: values, unit: workout.unit)
         if next != plan { plan = next }
     }
+}
 
-    private func syncCrown() {
-        let current = MetricScale.value(of: focus, in: values) ?? 0
-        let nearest = scale.indices.min { abs(scale[$0] - current) < abs(scale[$1] - current) } ?? 0
-        crownIndex = nearest
-        crown = Double(nearest)
+/// A capsule of glass at the set screen's button height, with a tint for the primary one.
+struct GlassButton<Label: View>: View {
+    let label: String
+    var tint: Color?
+    var width: CGFloat?
+    let action: () -> Void
+    @ViewBuilder var content: Label
+
+    var body: some View {
+        Button(action: action) {
+            content
+                .frame(width: width)
+                .frame(maxWidth: width == nil ? .infinity : nil, minHeight: SetMetrics.buttonHeight)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(tint.map { .regular.tint($0).interactive() } ?? .regular.interactive(), in: .capsule)
+        .accessibilityLabel(label)
     }
+}
 
-    private func step(_ field: LiveField, by delta: Int) {
-        focus = field
-        crown = Double(min(max(Int(crown.rounded()) + delta, 0), scale.count - 1))
+/// The plates for the shown weight, with the bar button beside them where the session's gym keeps that choice.
+struct PlatesRow: View {
+    let plan: PlatePlan
+    let plates: LivePlates
+    let unit: WeightUnit
+    var size: CGFloat = SetMetrics.isCompact ? 13 : 14
+    var togglesBase = true
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if togglesBase, plates.togglesBase, let baseID = plates.baseID {
+                BarToggle(counts: plates.countsBase, isBar: plates.isBar) {
+                    WatchModel.shared.act(.countBase(baseID: baseID, counts: !plates.countsBase))
+                }
+            }
+            PlateLine(plan: plan, unit: unit, size: size)
+        }
+    }
+}
+
+extension View {
+    /// The page's first screen: the set or rest fills the visible height, so what scrolls in below sits under the fold.
+    /// The page container proposes no height, so a flexible frame stayed at the content's size, centered.
+    func pageHeight() -> some View {
+        containerRelativeFrame(.vertical, alignment: .top) { height, _ in height + SetMetrics.bottomOverhang }
+    }
+}
+
+extension LiveSet {
+    func platePlan(values: LiveValues, unit: WeightUnit) -> PlatePlan? {
+        plates?.plan(weightKg: values.weightKg, unit: unit)
     }
 }
 
@@ -224,88 +242,6 @@ struct SetDots: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Set \(current + 1) of \(sets.count)")
-    }
-}
-
-/// What the crown steps through for each value. Weight steps through what the exercise's equipment loads in the gym,
-/// else 2.5 lb or 1.25 kg at a time; RIR runs 0 to 6, where 6 means 6 or more.
-enum MetricScale {
-    static func values(for field: LiveField, unit: WeightUnit, loadableKg: [Double]?) -> [Double] {
-        switch field {
-        case .weight:
-            if let loadableKg, !loadableKg.isEmpty { return [0] + loadableKg }
-            let step = unit.plateIncrement / 2
-            return (0...400).map { unit.toKg(Double($0) * step) }
-        case .reps: return (0...100).map(Double.init)
-        case .rir: return (0...6).map(Double.init)
-        case .duration: return (0...720).map { Double($0 * 5) }
-        case .distance: return (0...1000).map { Double($0 * 10) }
-        }
-    }
-
-    static func value(of field: LiveField, in values: LiveValues) -> Double? {
-        switch field {
-        case .weight: values.weightKg
-        case .reps: values.reps.map(Double.init)
-        case .rir: values.rir.map(Double.init)
-        case .duration: values.durationSeconds.map(Double.init)
-        case .distance: values.distanceMeters
-        }
-    }
-
-    static func set(_ value: Double, of field: LiveField, in values: inout LiveValues) {
-        switch field {
-        case .weight: values.weightKg = value
-        case .reps: values.reps = Int(value)
-        case .rir: values.rir = Int(value)
-        case .duration: values.durationSeconds = Int(value)
-        case .distance: values.distanceMeters = value
-        }
-    }
-
-    /// The pill's number and caption: "175" over "LB".
-    static func text(_ field: LiveField, in values: LiveValues, unit: WeightUnit) -> (value: String, caption: String) {
-        switch field {
-        case .weight: (values.weightKg.map { unit.fromKg($0).formatted(.number.precision(.fractionLength(0...1))) } ?? "–", unit.rawValue.uppercased())
-        case .reps: (values.reps.map(String.init) ?? "–", "REPS")
-        case .rir: (values.rir.map(RIR.text) ?? "–", "RIR")
-        case .duration: (values.durationSeconds.map { $0.minuteSecond } ?? "–", "TIME")
-        case .distance: (values.distanceMeters.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "–", "M")
-        }
-    }
-}
-
-struct MetricPill: View {
-    let field: LiveField
-    let values: LiveValues
-    let unit: WeightUnit
-    var isFocused = false
-    var action: (() -> Void)?
-
-    var body: some View {
-        let text = MetricScale.text(field, in: values, unit: unit)
-        let tint = field == .rir && values.rir != nil ? Theme.rir(values.rir) : Theme.accent
-        Button {
-            action?()
-        } label: {
-            VStack(spacing: 0) {
-                Text(text.value).font(AppFont.number(SetMetrics.isCompact ? 20 : 22)).lineLimit(1).minimumScaleFactor(0.5)
-                Text(text.caption).font(AppFont.headline(9)).foregroundStyle(isFocused ? tint : Theme.textSecondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: SetMetrics.pillHeight)
-            .background(tint.opacity(isFocused ? 0.32 : 0.14), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(isFocused ? tint : .clear, lineWidth: 2))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(text.caption.capitalized) \(text.value)")
-    }
-}
-
-extension LiveSet {
-    /// The values the row logs, in MF's order: weight, reps, then RIR wherever reps are logged.
-    var pills: [LiveField] {
-        let order: [LiveField] = [.weight, .reps, .duration, .distance]
-        return order.filter(fields.contains) + (fields.contains(.reps) ? [.rir] : [])
     }
 }
 

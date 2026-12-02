@@ -11,6 +11,8 @@ enum WatchMessage: Codable, Sendable {
     /// The watch's recording is thrown away: the workout was discarded on the phone, or the phone already recorded
     /// most of it.
     case discardRecording(sessionID: UUID)
+    /// One piece of a rep the watch asked for with `motionWanted`, `index` of `count`.
+    case motionPart(MotionStrip, index: Int, count: Int, Data)
 
     // Watch to phone.
     /// The watch's outbox, oldest first, resent until the phone acknowledges each event.
@@ -22,6 +24,8 @@ enum WatchMessage: Codable, Sendable {
     case stats(WorkoutStats)
     /// The watch app opened and wants the current home list and workout.
     case hello
+    /// Exercises the watch shows and has no rep frames for. The phone answers each with a `MotionStrip` file.
+    case motionWanted([ExerciseID])
 
     func encoded() throws -> Data { try JSONEncoder().encode(self) }
 
@@ -32,6 +36,23 @@ enum WatchMessage: Codable, Sendable {
     static let messageKey = "message"
     static let homeKey = "home"
     static let workoutKey = "workout"
+}
+
+/// A rep the phone drew for the watch, which has no Metal: `frames` stills stacked top to bottom in one JPEG, each
+/// `frameWidth` by `frameHeight` pixels, looping once every `seconds`. The JPEG goes as `motionPart` messages in
+/// pieces under `partBytes`, since messages carry about 64 KB. Between paired simulators `transferFile` and the
+/// phone's queued user info reported success and never arrived; messages did.
+struct MotionStrip: Codable, Hashable, Sendable {
+    var exerciseID: ExerciseID
+    /// One per drawing, so the pieces of an interrupted send don't join a later drawing's.
+    var transfer = UUID()
+    var frames: Int
+    var seconds: Double
+    var frameWidth: Int
+    var frameHeight: Int
+
+    /// Base64 in the JSON message grows it by a third, which keeps a piece under the 64 KB.
+    static let partBytes = 40_000
 }
 
 /// The watch's home list: the active program's next workout first, then the library.

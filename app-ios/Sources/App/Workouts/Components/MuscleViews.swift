@@ -85,19 +85,6 @@ struct MuscleTileCard: View {
     }
 }
 
-/// The colored corner badge on a reps cell and the circles in the RIR picker.
-struct RIRBadge: View {
-    let rir: Int?
-
-    var body: some View {
-        Text(rir.map(RIR.text) ?? "?")
-            .font(AppFont.badge)
-            .foregroundStyle(Theme.textPrimary)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(Theme.rir(rir), in: Circle())
-    }
-}
-
 /// The set circle: the set number for standard sets, the type letter (W, D, M, F) otherwise. Set tables use the
 /// regular size; target and summary lines use the compact one.
 struct SetBadge: View {

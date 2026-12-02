@@ -101,14 +101,15 @@ async function targets(): Promise<Target[]> {
     return result;
 }
 
-function selectTarget(all: Target[]): Target {
+async function selectTarget(all: Target[]): Promise<Target> {
     const requested = values.target ?? (process.env.SWIFT_RUN_DEFAULT_TARGET?.trim() || undefined);
     const ranked = [...all].sort((a, b) => {
         const score = (target: Target) => target.kind === "device" ? (target.state === "connected" ? 0 : 4)
             : target.kind === "simulator" ? (target.state === "booted" ? 1 : 2) : 3;
         return score(a) - score(b) || (b.runtime ?? "").localeCompare(a.runtime ?? "", undefined, { numeric: true });
     });
-    if (!requested) return ranked[0];
+    if (!requested) return ranked[0].kind === "simulator" ? ownSimulator() : ranked[0];
+    if (requested === "simulator") return ownSimulator();
     const matches = ranked.filter(target => requested === "simulator" ? target.kind === "simulator"
         : target.id.toLowerCase() === requested.toLowerCase() || target.name.toLowerCase() === requested.toLowerCase());
     if (!matches.length) throw new Error(`No matching target: ${requested}. Use ${runCommand} --targets.`);
@@ -116,6 +117,15 @@ function selectTarget(all: Target[]): Target {
         throw new Error(`Multiple targets named ${requested}. Use an identifier from ${runCommand} --targets.`);
     }
     return matches[0];
+}
+
+/** This checkout's own simulator, created on first use, rather than the first one booted, which is often another
+ * worktree's: running on it replaced that worktree's app and data and claimed the simulator away from it. */
+async function ownSimulator(): Promise<Target> {
+    const id = (await command([agentCommand("agent-simulator"), "udid"], true)).trim();
+    const target = (await targets()).find(target => target.id === id);
+    if (!target) throw new Error(`agent-simulator chose ${id}, which isn't a run target.`);
+    return target;
 }
 
 function snapshot(project: string) {
@@ -389,7 +399,7 @@ async function main() {
     if (values.help) {
         console.log(`Usage: ${runCommand} [-t simulator|mac|<target-name-or-id>] [--targets] [--watch|-w] [--no-watch] [--headless] [--pair-watch] [--watch-model <name>] [--delete] [--stop] [--grant-permissions] [--health on|off] [--no-seed] [--team TEAM_ID]
 
-Defaults to a connected iOS device, then a booted simulator, then an available simulator, then My Mac.
+Defaults to a connected iOS device, then this checkout's own simulator (agent-simulator udid), then My Mac. -t simulator picks that simulator.
 SWIFT_RUN_DEFAULT_TARGET overrides this choice when -t/--target is omitted. --targets marks the effective default with *.
 Watching is enabled by default. Saves rebuild and restart the app. Ctrl-C stops watching.
 --headless skips opening Simulator.app or Device Hub; the simulator still boots and runs the app.
@@ -408,7 +418,7 @@ simulator builds start with it off, and the app keeps the last choice.
     }
     if (values.stop) return stop();
     const all = await targets();
-    const target = selectTarget(all);
+    const target = await selectTarget(all);
     if (values.targets) {
         console.table(all.map(({ kind, name, state, runtime, id }) => ({ default: id === target.id ? "*" : "", target: name, kind, state, runtime: runtime ?? "", id })));
         return;

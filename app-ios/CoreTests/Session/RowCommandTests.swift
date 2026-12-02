@@ -45,6 +45,17 @@ struct RowCommandTests {
         #expect(!blocks.isSkipped(at: RowPath(block: 0, exercise: 0, set: 1)))
     }
 
+    @Test func anEditChangesOnlyALoggedRowAndKeepsItsTimeAndPartials() {
+        var blocks = Self.blocks()
+        let open = blocks
+        #expect(blocks.apply(.edit(rowID: Self.id(21), values: LiveValues(reps: 5)), at: Self.at) == .none)
+        #expect(blocks == open)
+
+        blocks.setLog(SetLog(weightKg: 100, reps: 8, partialReps: 2, rir: 2, completedAt: Self.at), at: Self.first)
+        _ = blocks.apply(.edit(rowID: Self.id(21), values: LiveValues(weightKg: 95, reps: 7, rir: 1)), at: Self.at.addingTimeInterval(120))
+        #expect(blocks.log(at: Self.first) == SetLog(weightKg: 95, reps: 7, partialReps: 2, rir: 1, completedAt: Self.at))
+    }
+
     @Test func aSetIsAddedOnceAndAGoneRowChangesNothing() {
         var blocks = Self.blocks()
         #expect(blocks.apply(.addSet(exerciseID: Self.id(2), setID: Self.id(23)), at: Self.at) == .added)
