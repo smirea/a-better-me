@@ -4,6 +4,23 @@ enum Neighbor {
     case previous, next
 }
 
+/// What `removeCapturingUndo(_:)` took out, so Undo reinserts only the removed exercise without reverting
+/// intervening reorders or edits.
+struct RemovedExercise: Equatable {
+    var item: BlockExercise
+    var blockID: WorkoutBlock.ID
+    var blockIndex: Int
+    var itemIndex: Int
+    var wasOnlyInBlock: Bool
+}
+
+/// What `removeBlockCapturingUndo(_:)` took out, so Undo reinserts only the removed block without reverting
+/// intervening reorders or edits.
+struct RemovedBlock: Equatable {
+    var block: WorkoutBlock
+    var index: Int
+}
+
 /// Every structural edit the builder's menus make to a workout. Rows find their exercise by ID, because a reorder can
 /// land between opening a menu and choosing an item.
 extension [WorkoutBlock] {
@@ -30,9 +47,27 @@ extension [WorkoutBlock] {
     }
 
     mutating func remove(_ id: BlockExercise.ID) {
-        guard let at = locate(id) else { return }
-        self[at.block].exercises.remove(at: at.item)
-        if self[at.block].exercises.isEmpty { remove(at: at.block) }
+        _ = removeCapturingUndo(id)
+    }
+
+    mutating func removeCapturingUndo(_ id: BlockExercise.ID) -> RemovedExercise? {
+        guard let at = locate(id) else { return nil }
+        let blockID = self[at.block].id
+        let item = self[at.block].exercises.remove(at: at.item)
+        let wasOnly = self[at.block].exercises.isEmpty
+        if wasOnly { remove(at: at.block) }
+        return RemovedExercise(item: item, blockID: blockID, blockIndex: at.block, itemIndex: at.item, wasOnlyInBlock: wasOnly)
+    }
+
+    mutating func restore(_ removed: RemovedExercise) {
+        guard locate(removed.item.id) == nil else { return }
+        if !removed.wasOnlyInBlock, let index = firstIndex(where: { $0.id == removed.blockID }) {
+            let at = Swift.min(removed.itemIndex, self[index].exercises.count)
+            self[index].exercises.insert(removed.item, at: at)
+        } else {
+            let at = Swift.min(removed.blockIndex, count)
+            insert(WorkoutBlock(id: removed.blockID, exercises: [removed.item]), at: at)
+        }
     }
 
     /// The copy lands right after the original: inside its superset, or as its own block when it stands alone. A
@@ -76,7 +111,21 @@ extension [WorkoutBlock] {
     }
 
     mutating func removeBlock(_ blockID: WorkoutBlock.ID) {
-        removeAll { $0.id == blockID }
+        _ = removeBlockCapturingUndo(blockID)
+    }
+
+    mutating func removeBlockCapturingUndo(_ blockID: WorkoutBlock.ID) -> RemovedBlock? {
+        guard let index = firstIndex(where: { $0.id == blockID }) else { return nil }
+        return RemovedBlock(block: remove(at: index), index: index)
+    }
+
+    mutating func restore(_ removed: RemovedBlock) {
+        guard !contains(where: { $0.id == removed.block.id }) else { return }
+        let existingIDs = Set(flatMap(\.exercises).map(\.id))
+        let exercises = removed.block.exercises.filter { !existingIDs.contains($0.id) }
+        guard !exercises.isEmpty else { return }
+        let at = Swift.min(removed.index, count)
+        insert(WorkoutBlock(id: removed.block.id, exercises: exercises), at: at)
     }
 
     func copy() -> [WorkoutBlock] {
@@ -94,6 +143,58 @@ extension BlockExercise {
         BlockExercise(exerciseID: exerciseID, sets: sets.map { $0.copyingTargets() }, restSeconds: restSeconds, note: note)
     }
 
+    /// "4 sets × 5–8 reps", "3 sets × 10 reps", "3 sets × 30s", "4 sets", or "Skipped" for a skipped cycle in a
+    /// periodized program. Counts working sets only, matching `WorkoutMetrics` and `WorkoutOverview`.
+    func setsSummary(in program: Program? = nil) -> String {
+        let resolved: [WorkoutSet]
+        if let program {
+            guard let cycleSets = program.sets(of: self, cycle: program.currentCycle) else { return "Skipped" }
+            resolved = cycleSets
+        } else {
+            resolved = sets
+        }
+        return WorkoutSet.setsSummary(resolved)
+    }
+}
+
+extension WorkoutSet {
+    /// Summarizes working sets into one compact line: "4 sets × 5–8 reps", "3 sets × 10 reps", "3 sets × 30s",
+    /// "4 sets", or "No sets".
+    static func setsSummary(_ sets: [WorkoutSet]) -> String {
+        let working = sets.filter { $0.type.isWorking }
+        guard !working.isEmpty else { return "No sets" }
+        let setPart = working.count == 1 ? "1 set" : "\(working.count) sets"
+
+        let repBounds: [(Int, Int)] = working.compactMap { set in
+            switch (set.target?.repsMin, set.target?.repsMax) {
+            case let (low?, high?): (min(low, high), max(low, high))
+            case let (reps?, nil), let (nil, reps?): (reps, reps)
+            case (nil, nil): nil
+            }
+        }
+        if let low = repBounds.map(\.0).min(), let high = repBounds.map(\.1).max() {
+            let repPart = low == high ? (low == 1 ? "1 rep" : "\(low) reps") : "\(low)–\(high) reps"
+            return "\(setPart) × \(repPart)"
+        }
+
+        let durations = working.compactMap { $0.target?.durationSeconds }
+        if let low = durations.min(), let high = durations.max() {
+            let durationPart: String = if low == high {
+                formatDuration(low)
+            } else if high < 60 {
+                "\(low)–\(high)s"
+            } else {
+                "\(formatDuration(low))–\(formatDuration(high))"
+            }
+            return "\(setPart) × \(durationPart)"
+        }
+
+        return setPart
+    }
+
+    private static func formatDuration(_ seconds: Int) -> String {
+        seconds < 60 ? "\(seconds)s" : seconds.minuteSecond
+    }
 }
 
 extension WorkoutSet {

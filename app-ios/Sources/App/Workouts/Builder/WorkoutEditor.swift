@@ -2,17 +2,19 @@ import Feedback
 import SwiftUI
 
 /// The workout detail body that a library workout, Create Workout, and a program day share: Target Muscles, the exercise
-/// list, and every edit menu. The caller adds the title, the toolbar, and the pinned button. A program day passes
-/// `program`, which adds the Day / Cycle toggle, Program Note, and per-cycle targets in Exercise Options.
+/// list, and every edit action. The caller adds the title, the toolbar, and the pinned button. A program day passes
+/// `program`, which adds the Day / Cycle toggle, Program Note, Move, and per-cycle targets.
 struct WorkoutEditor: View {
     @Binding var blocks: [WorkoutBlock]
     var program: ProgramDayContext?
 
     @Environment(ExerciseCatalog.self) private var catalog
+    @Environment(Toasts.self) private var toasts
     @Observe(ExerciseSettings.all) private var settings
     @Observe(AppSettings.current) private var defaults
     @State private var sheet: EditorSheet?
     @State private var fullscreenExercise: Exercise?
+    @State private var pendingAfterSheet: (@MainActor () -> Void)?
 
     var body: some View {
         // `blocks` decodes the template's JSON on every read, so one render reads it once.
@@ -36,16 +38,40 @@ struct WorkoutEditor: View {
             .onMove { blocks.move(fromOffsets: $0, toOffset: $1) }
             if current.isEmpty {
                 ContentUnavailableView("No Exercises", systemImage: "dumbbell", description: Text("Tap Add Exercises."))
+                    .padding(.horizontal, Theme.margin)
                     .plainRow()
             }
         }
         .flatPlainList()
-        .sheet(item: $sheet) { sheet in
+        .sheet(item: $sheet, onDismiss: runPending) { sheet in
             switch sheet {
             case .picker(let request):
                 ExercisePicker(mode: request.mode) { apply($0, for: request) }
             case .targets(let id):
                 if let binding = binding(for: id) { SetTargetsSheet(exercise: binding, allowsWarmUp: false) }
+            case .cycleTargets(let id):
+                if let program, let item = blocks.item(id) {
+                    CycleTargetsSheet(program: program.program, item: item) { card in
+                        dismissAndRun { program.openCard(id, card) }
+                    }
+                }
+            case .actions(let id):
+                if let at = blocks.locate(id) {
+                    let block = blocks[at.block]
+                    let item = block.exercises[at.item]
+                    ExerciseActionsSheet(
+                        item: item,
+                        block: block,
+                        blocks: $blocks,
+                        program: program,
+                        afterDismiss: dismissAndRun,
+                        onOpenTargets: { openTargets(for: item) },
+                        onSwap: { self.sheet = .picker(.swap(item.id, item.exerciseID)) },
+                        onAddToSuperset: { self.sheet = .picker(.addToSuperset($0)) },
+                        onRemoveExercise: { removeExercise(item) },
+                        onRemoveBlock: { removeBlock(block) }
+                    )
+                }
             case .info(let exerciseID):
                 ExerciseDetailSheet(exerciseID: exerciseID)
             }
@@ -70,6 +96,7 @@ struct WorkoutEditor: View {
                     .fixedSize()
                 }
             }
+            .padding(.horizontal, Theme.margin)
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(targets) { target in
@@ -79,9 +106,8 @@ struct WorkoutEditor: View {
                         ])
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, Theme.margin)
             }
-            .padding(.horizontal, -16)
             .scrollIndicators(.hidden)
         }
         .padding(.top, 8)
@@ -102,7 +128,9 @@ struct WorkoutEditor: View {
                     .foregroundStyle(Theme.textSecondary)
             }
         }
+        .padding(.horizontal, Theme.margin)
         .padding(.top, 12)
+        .padding(.bottom, 4)
     }
 
     private func binding(for id: BlockExercise.ID) -> Binding<BlockExercise>? {
@@ -124,6 +152,42 @@ struct WorkoutEditor: View {
             if let exerciseID = pick.exerciseIDs.first { blocks.swap(id, to: exerciseID) }
         }
     }
+
+    private func openTargets(for item: BlockExercise) {
+        if let program {
+            let cards = ProgramEditorRules.cards(of: program.program)
+            if cards.count == 1, let card = cards.first {
+                program.openCard(item.id, card)
+            } else {
+                sheet = .cycleTargets(item.id)
+            }
+        } else {
+            sheet = .targets(item.id)
+        }
+    }
+
+    private func removeExercise(_ item: BlockExercise) {
+        guard let removed = withAnimation(.snappy, { blocks.removeCapturingUndo(item.id) }) else { return }
+        let name = catalog.name(item.exerciseID)
+        toasts.show("Removed \(name)") { blocks.restore(removed) }
+    }
+
+    private func removeBlock(_ block: WorkoutBlock) {
+        guard let removed = withAnimation(.snappy, { blocks.removeBlockCapturingUndo(block.id) }) else { return }
+        let label = block.groupName.lowercased()
+        toasts.show("Removed \(label)") { blocks.restore(removed) }
+    }
+
+    private func dismissAndRun(_ action: @escaping @MainActor () -> Void) {
+        pendingAfterSheet = action
+        sheet = nil
+    }
+
+    private func runPending() {
+        guard let action = pendingAfterSheet else { return }
+        pendingAfterSheet = nil
+        action()
+    }
 }
 
 enum PickerRequest: Hashable {
@@ -139,12 +203,14 @@ enum PickerRequest: Hashable {
 enum EditorSheet: Hashable, Identifiable {
     case picker(PickerRequest)
     case targets(BlockExercise.ID)
+    case cycleTargets(BlockExercise.ID)
+    case actions(BlockExercise.ID)
     case info(ExerciseID)
 
     var id: Self { self }
 }
 
-/// One exercise, or a superset with its header and members. A block is one list row, so a reorder moves a superset whole.
+/// One exercise, or a superset grouped by a flush-left bar. A block is one list row, so a reorder moves a superset whole.
 private struct BlockView: View {
     let block: WorkoutBlock
     @Binding var blocks: [WorkoutBlock]
@@ -155,13 +221,7 @@ private struct BlockView: View {
     var body: some View {
         if block.isSuperset {
             VStack(alignment: .leading, spacing: 0) {
-                supersetHeader
                 ForEach(Array(block.exercises.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 {
-                        Divider()
-                            .overlay(Theme.separator)
-                            .padding(.leading, ExerciseTile.Size.regular.width + 16)
-                    }
                     ExerciseRow(
                         item: item,
                         inSuperset: true,
@@ -174,15 +234,8 @@ private struct BlockView: View {
                     )
                 }
             }
-            .padding(.leading, 15)
-            .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(Theme.textTertiary)
-                    .frame(width: 3)
-                    .padding(.top, 4)
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, 14)
+            .overlay(alignment: .leading) { SupersetBar() }
+            .padding(.vertical, 12)
             .feedback(self)
         } else if let item = block.exercises.first {
             ExerciseRow(
@@ -197,31 +250,6 @@ private struct BlockView: View {
             )
         }
     }
-
-    private var supersetHeader: some View {
-        let rounds = block.exercises.map(\.sets.count).max() ?? 0
-        return HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(block.groupName).font(AppFont.rowTitle)
-                Text(rounds == 1 ? "1 round" : "\(rounds) rounds")
-                    .font(AppFont.rowDetail)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            Spacer()
-            Menu {
-                Button("Add Exercises", systemImage: "plus") { sheet = .picker(.addToSuperset(block.id)) }
-                Button("Ungroup Exercises", systemImage: "rectangle.split.1x2") { blocks.ungroup(block.id) }
-                Button(role: .destructive) {
-                    blocks.removeBlock(block.id)
-                } label: {
-                    Label("Remove Superset", systemImage: "minus.circle")
-                    Text("Also removes all exercises from workout")
-                }
-            } label: {
-                OptionsLabel(title: "Superset Options")
-            }
-        }
-    }
 }
 
 private struct ExerciseRow: View {
@@ -233,13 +261,18 @@ private struct ExerciseRow: View {
     @Binding var sheet: EditorSheet?
     @Binding var fullscreenExercise: Exercise?
     let program: ProgramDayContext?
+
     @Environment(ExerciseCatalog.self) private var catalog
+    @Environment(Toasts.self) private var toasts
+    @State private var summaryMemo = ViewMemo<ExerciseSummaryKey, String>()
 
     var body: some View {
         let exercise = catalog.exercise(item.exerciseID)
         let name = catalog.name(item.exerciseID)
         let hasRep = exercise.map { MotionPaths.hasRep($0.id) } ?? false
-        let hasTargets = item.sets.contains { $0.target != nil }
+        let summary = summaryMemo(ExerciseSummaryKey(item: item, program: program?.program)) {
+            item.setsSummary(in: program?.program)
+        }
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 0) {
@@ -265,15 +298,9 @@ private struct ExerciseRow: View {
                             .foregroundStyle(Theme.textPrimary)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
-                        if program == nil {
-                            if hasTargets {
-                                ForEach(Array(item.sets.enumerated()), id: \.element.id) { index, set in
-                                    TargetLine(set: set, number: item.sets.number(at: index))
-                                }
-                            } else {
-                                Text("No target set").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
-                            }
-                        }
+                        Text(summary)
+                            .font(AppFont.rowDetail)
+                            .foregroundStyle(Theme.textSecondary)
                         if let exercise { MuscleTags(exercise: exercise) }
                     }
                     .padding(.leading, 16)
@@ -282,111 +309,59 @@ private struct ExerciseRow: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(name)
+                .accessibilityValue(summary)
                 .accessibilityHint("Opens exercise info")
-
-                optionsMenu(hasTargets: hasTargets, program: program)
             }
 
             if program != nil, let note = item.note, !note.isEmpty {
                 ProgramNoteView(note: note)
-                    .padding(.trailing, 8)
             }
         }
-        .padding(.top, inSuperset ? (isFirstInSuperset ? 6 : 10) : 10)
-        .padding(.bottom, inSuperset ? (isLastInSuperset ? 0 : 10) : 10)
+        .padding(.horizontal, Theme.margin)
+        .padding(.top, inSuperset ? (isFirstInSuperset ? 0 : 6) : 10)
+        .padding(.bottom, inSuperset ? (isLastInSuperset ? 0 : 6) : 10)
+        .background(Theme.background)
+        .rowSwipeActions(
+            leading: [
+                SwipeAction(title: "Swap", systemImage: "arrow.triangle.2.circlepath", tint: Theme.accent) {
+                    sheet = .picker(.swap(item.id, item.exerciseID))
+                },
+            ],
+            trailing: [
+                .destructive("Remove") { remove(name: name) },
+                SwipeAction(title: "Targets", systemImage: "scope") { openTargets() },
+                SwipeAction(title: "More", systemImage: "ellipsis") { sheet = .actions(item.id) },
+            ],
+            fullSwipe: true
+        )
+        .clipped()
         .feedback(self)
     }
 
-    private func optionsMenu(hasTargets: Bool, program: ProgramDayContext?) -> some View {
-        Menu {
-            Section(catalog.name(item.exerciseID)) {
-                Button { sheet = .info(item.exerciseID) } label: {
-                    Label("Info", systemImage: "chart.bar.fill")
-                }
-                if let program {
-                    programTargetsMenu(program, hasTargets: hasTargets)
-                } else {
-                    Button { sheet = .targets(item.id) } label: {
-                        Label("Targets", systemImage: "scope")
-                        Text(hasTargets ? "Edit targets" : "No target set")
-                    }
-                }
-                Menu {
-                    Button("Superset with previous", systemImage: "circle.lefthalf.filled") { blocks.superset(item.id, with: .previous) }
-                        .disabled(!blocks.canSuperset(item.id, with: .previous))
-                    Button("Superset with next", systemImage: "circle.righthalf.filled") { blocks.superset(item.id, with: .next) }
-                        .disabled(!blocks.canSuperset(item.id, with: .next))
-                    if inSuperset {
-                        Button("Remove from superset", systemImage: "rectangle.portrait.and.arrow.right") { blocks.detach(item.id) }
-                    }
-                } label: {
-                    Label("Superset", systemImage: "arrow.left.arrow.right")
-                }
-                Button { sheet = .picker(.swap(item.id, item.exerciseID)) } label: {
-                    Label("Swap", systemImage: "arrow.triangle.2.circlepath")
-                }
-                if let program {
-                    Button { program.move(item.id) } label: {
-                        Label("Move to a different day", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
-                    }
-                    Button { program.editNote(item.id) } label: {
-                        Label("Program Note", systemImage: "pin")
-                    }
-                }
-                Button("Duplicate Exercise", systemImage: "plus.square.on.square") { blocks.duplicate(item.id) }
-                Button("Remove from workout", systemImage: "minus.circle", role: .destructive) { blocks.remove(item.id) }
-            }
-        } label: {
-            OptionsLabel(title: "Exercise Options")
-        }
-    }
-
-    @ViewBuilder
-    private func programTargetsMenu(_ program: ProgramDayContext, hasTargets: Bool) -> some View {
-        let cards = ProgramEditorRules.cards(of: program.program)
-        if cards.count == 1, let card = cards.first {
-            Button { program.openCard(item.id, card) } label: {
-                Label("Targets", systemImage: "scope")
-                Text(hasTargets ? "Edit targets" : "No target set")
+    private func openTargets() {
+        if let program {
+            let cards = ProgramEditorRules.cards(of: program.program)
+            if cards.count == 1, let card = cards.first {
+                program.openCard(item.id, card)
+            } else {
+                sheet = .cycleTargets(item.id)
             }
         } else {
-            Menu {
-                ForEach(cards) { card in
-                    let sets = program.program.sets(of: item, cycle: card.cycle)
-                    Button { program.openCard(item.id, card) } label: {
-                        Text(card.title)
-                        Text(sets.map { $0.count == 1 ? "1 set" : "\($0.count) sets" } ?? "Skipped")
-                    }
-                }
-            } label: {
-                Label("Targets", systemImage: "scope")
-                Text("Edit targets")
-            }
+            sheet = .targets(item.id)
         }
     }
-}
 
-struct TargetLine: View {
-    let set: WorkoutSet
-    let number: Int
-
-    var body: some View {
-        HStack(spacing: 6) {
-            SetBadge(type: set.type, number: number, size: .compact)
-            Text(set.targets.repsText)
-                .font(AppFont.rowDetail)
-                .foregroundStyle(Theme.textSecondary)
-            Spacer()
-            if let rir = set.target?.rir { RIRBadge(rir: rir) }
-        }
+    private func remove(name: String) {
+        guard let removed = withAnimation(.snappy, { blocks.removeCapturingUndo(item.id) }) else { return }
+        toasts.show("Removed \(name)") { blocks.restore(removed) }
     }
 }
 
 extension View {
-    /// A full-bleed list row with no separator, for lists laid out flat without table cell chrome.
+    /// A full-bleed list row with no separator or insets, for flat lists whose rows manage their own margins.
     func plainRow() -> some View {
         listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 8))
+            .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
     }
 }

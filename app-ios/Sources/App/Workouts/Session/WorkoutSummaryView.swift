@@ -268,24 +268,12 @@ struct WorkoutSummaryView: View {
             ForEach(Array(nonEmpty.enumerated()), id: \.element.block.id) { index, entry in
                 if entry.block.isSuperset {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(entry.block.groupName)
-                            .font(AppFont.chip)
-                            .foregroundStyle(Theme.textSecondary)
-                            .padding(.bottom, 4)
                         ForEach(entry.items) { item in
-                            if item.id != entry.items.first?.id { Divider().overlay(Theme.separator) }
-                            exerciseRow(item, records: records.filter { $0.exerciseID == item.exerciseID }, horizontalPadding: 0)
+                            exerciseRow(item, records: records.filter { $0.exerciseID == item.exerciseID })
                         }
                     }
-                    .padding(.leading, 15)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(Theme.textTertiary)
-                            .frame(width: 3)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, Theme.margin)
-                    .padding(.vertical, 12)
+                    .overlay(alignment: .leading) { SupersetBar().padding(.vertical, 10) }
+                    .padding(.vertical, 6)
                 } else {
                     if index > 0, !nonEmpty[index - 1].block.isSuperset {
                         Divider().overlay(Theme.separator).padding(.horizontal, Theme.margin)
@@ -299,7 +287,7 @@ struct WorkoutSummaryView: View {
         .feedback("Exercise Details")
     }
 
-    private func exerciseRow(_ item: BlockExercise, records: [ExerciseRecord], horizontalPadding: CGFloat = Theme.margin) -> some View {
+    private func exerciseRow(_ item: BlockExercise, records: [ExerciseRecord]) -> some View {
         let isExpanded = expanded.contains(item.id)
         let exercise = catalog.exercise(item.exerciseID)
         let stats = exercise.map { SessionRecords.stats(of: [item], exercise: $0) } ?? ExerciseStats()
@@ -332,7 +320,7 @@ struct WorkoutSummaryView: View {
                     Text(volume(stats.volumeKg)).font(AppFont.number(15)).foregroundStyle(Theme.textPrimary)
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down").foregroundStyle(Theme.textSecondary)
                 }
-                .padding(.horizontal, horizontalPadding)
+                .padding(.horizontal, Theme.margin)
                 .padding(.vertical, 10)
                 .contentShape(Rectangle())
             }
@@ -340,14 +328,14 @@ struct WorkoutSummaryView: View {
             .accessibilityLabel("\(catalog.name(item.exerciseID)) details")
             if isExpanded {
                 ForEach(Array(item.sets.enumerated().filter { $0.element.isCompleted }), id: \.element.id) { index, set in
-                    setLine(set, number: item.sets.number(at: index), horizontalPadding: horizontalPadding)
+                    setLine(set, number: item.sets.number(at: index))
                 }
             }
         }
         .feedback("Exercise", data: (name: catalog.name(item.exerciseID), stats: stats, records: records))
     }
 
-    private func setLine(_ set: WorkoutSet, number: Int, horizontalPadding: CGFloat = Theme.margin) -> some View {
+    private func setLine(_ set: WorkoutSet, number: Int) -> some View {
         VStack(spacing: 0) {
             ForEach([set.log] + set.subSets.map(\.log), id: \.self) { log in
                 if let log {
@@ -357,7 +345,7 @@ struct WorkoutSummaryView: View {
                         Spacer()
                         if log.rir != nil { RIRBadge(rir: log.rir) }
                     }
-                    .padding(.horizontal, horizontalPadding)
+                    .padding(.horizontal, Theme.margin)
                     .frame(height: 40)
                     .accessibilityElement(children: .combine)
                 }

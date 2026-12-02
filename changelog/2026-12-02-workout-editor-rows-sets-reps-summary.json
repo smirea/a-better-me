@@ -1,0 +1,10 @@
+{
+	"title": "Workout editor rows: sets × reps summary, flush-left superset bar, and swipe actions",
+	"description": "Removed superset headers, inner dividers, and per-row options buttons; aligned thumbnails with a flush-left superset bar, added sets × reps lines, and moved row actions to swipe.",
+	"tasks": [
+		{
+			"id": "bdac675f-bb8d-4524-838f-6cd1662a7178",
+			"title": "6 Recomp v4 Home Feedback: update text, layout, and exercise row actions"
+		}
+	]
+}
