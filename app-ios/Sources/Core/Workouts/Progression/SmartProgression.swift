@@ -16,6 +16,8 @@ struct SetSuggestion: Hashable {
     var rir: Int?
     var adjustedReps: ClosedRange<Int>?
     var prefill = Values()
+    /// True when the weight was cross-estimated from a similar logged exercise because this exercise had no history.
+    var isEstimated = false
 
     var isEmpty: Bool { weight == nil && repsMin == nil && repsMax == nil }
 
@@ -63,6 +65,7 @@ struct ProgressionEvent: Hashable {
 
     var at: Date
     var rows: [Row]
+    var note: String?
 }
 
 enum SmartProgression {
@@ -80,9 +83,18 @@ enum SmartProgression {
     }
 
     /// Initial fill: a suggestion for every row of `sets`, keyed by set or sub-row id. `previous` is the exercise's last
-    /// performance, matched row by row like the Previous column. Weights in the result are in `unit`.
-    static func suggest(sets: [WorkoutSet], previous: [WorkoutSet], settings: ProgressionSettings, loadable: LoadableWeights, rirTracking: Bool, unit: WeightUnit) -> [UUID: SetSuggestion] {
-        compute(sets: sets, settings: settings, loadable: loadable, rirTracking: rirTracking, unit: unit) { index in
+    /// performance, matched row by row like the Previous column. When `previous` has no logged sets and `estimate` is
+    /// provided, working sets without an explicit target weight receive conservatively estimated starting weights marked
+    /// `isEstimated`. Weights in the result are in `unit`.
+    static func suggest(
+        sets: [WorkoutSet], previous: [WorkoutSet], settings: ProgressionSettings, loadable: LoadableWeights,
+        rirTracking: Bool, unit: WeightUnit, estimate: WeightEstimate? = nil
+    ) -> [UUID: SetSuggestion] {
+        let hasHistory = previous.contains(where: \.isCompleted)
+        return compute(
+            sets: sets, settings: settings, loadable: loadable, rirTracking: rirTracking, unit: unit,
+            estimate: hasHistory ? nil : estimate
+        ) { index in
             sets.previousSet(at: index, in: previous)?.log
         }
     }
@@ -93,13 +105,13 @@ enum SmartProgression {
     static func applyInSession(sets: [WorkoutSet], current: [UUID: SetSuggestion], settings: ProgressionSettings, loadable: LoadableWeights, rirTracking: Bool, unit: WeightUnit) -> [UUID: SetSuggestion] {
         let working = sets.filter { $0.type.isWorking }
         guard let latest = working.compactMap(\.log).max(by: { $0.completedAt < $1.completedAt }) else { return [:] }
-        let fresh = compute(sets: sets, settings: settings, loadable: loadable, rirTracking: rirTracking, unit: unit) { _ in latest }
+        let fresh = compute(sets: sets, settings: settings, loadable: loadable, rirTracking: rirTracking, unit: unit, estimate: nil) { _ in latest }
         let openRows = Set(working.filter { !$0.isCompleted }.flatMap { [$0.id] + $0.subSets.filter { $0.log == nil }.map(\.id) })
         return fresh.filter { openRows.contains($0.key) && current[$0.key] != $0.value }
     }
 
     /// The Event Log rows for the working sets of `sets` that have a suggestion, in set order.
-    static func event(at date: Date, sets: [WorkoutSet], suggestions: [UUID: SetSuggestion]) -> ProgressionEvent {
+    static func event(at date: Date, sets: [WorkoutSet], suggestions: [UUID: SetSuggestion], note: String? = nil) -> ProgressionEvent {
         let rows = sets.indices.compactMap { index -> ProgressionEvent.Row? in
             let set = sets[index]
             guard set.type.isWorking, let suggestion = suggestions[set.id], !suggestion.isEmpty else { return nil }
@@ -109,7 +121,7 @@ enum SmartProgression {
                 weight: suggestion.prefill.weight, reps: suggestion.prefill.reps, rir: suggestion.prefill.rir
             )
         }
-        return ProgressionEvent(at: date, rows: rows)
+        return ProgressionEvent(at: date, rows: rows, note: note)
     }
 
     private struct Performance {
@@ -117,7 +129,10 @@ enum SmartProgression {
         var repsToFailure: Double
     }
 
-    private static func compute(sets: [WorkoutSet], settings: ProgressionSettings, loadable: LoadableWeights, rirTracking: Bool, unit: WeightUnit, previousLog: (Int) -> SetLog?) -> [UUID: SetSuggestion] {
+    private static func compute(
+        sets: [WorkoutSet], settings: ProgressionSettings, loadable: LoadableWeights, rirTracking: Bool,
+        unit: WeightUnit, estimate: WeightEstimate?, previousLog: (Int) -> SetLog?
+    ) -> [UUID: SetSuggestion] {
         var result: [UUID: SetSuggestion] = [:]
         var prior: SetSuggestion?
         for (index, set) in sets.enumerated() {
@@ -126,21 +141,24 @@ enum SmartProgression {
             if let log = set.log {
                 suggestion = SetSuggestion(weight: log.weightKg.map(unit.fromKg), repsMin: log.reps, repsMax: log.reps, rir: log.rir)
             } else {
-                suggestion = suggest(set: set, previous: previous, prior: prior, settings: settings, loadable: loadable, rirTracking: rirTracking, unit: unit)
+                suggestion = suggest(set: set, previous: previous, prior: prior, settings: settings, loadable: loadable, rirTracking: rirTracking, unit: unit, estimate: estimate)
             }
             result[set.id] = suggestion
             for sub in set.subSets {
-                var row = SetSuggestion(rir: suggestion.prefill.rir)
+                var row = SetSuggestion(rir: suggestion.prefill.rir, isEstimated: suggestion.isEstimated)
                 row.weight = suggestion.weight.map { set.type == .drop ? loadable.nearest($0 / 2) : $0 }
                 row.prefill = SetSuggestion.Values(weight: row.weight, reps: nil, rir: row.rir)
                 result[sub.id] = row
             }
-            prior = suggestion
+            if set.type.isWorking { prior = suggestion }
         }
         return result
     }
 
-    private static func suggest(set: WorkoutSet, previous: SetLog?, prior: SetSuggestion?, settings: ProgressionSettings, loadable: LoadableWeights, rirTracking: Bool, unit: WeightUnit) -> SetSuggestion {
+    private static func suggest(
+        set: WorkoutSet, previous: SetLog?, prior: SetSuggestion?, settings: ProgressionSettings,
+        loadable: LoadableWeights, rirTracking: Bool, unit: WeightUnit, estimate: WeightEstimate?
+    ) -> SetSuggestion {
         let target = set.target
         let targetRir = target?.rir
         let repsMin = target?.repsMin ?? target?.repsMax
@@ -173,8 +191,13 @@ enum SmartProgression {
                 suggestion.repsMax = previous.reps
             }
             suggestion.prefill = SetSuggestion.Values(weight: suggestion.weight, reps: repsMax ?? previous.reps, rir: rir)
-        } else if let weight = prior?.weight {
+        } else if set.type.isWorking, let estimate, let estimatedWeight = estimate.weight(for: target, loadable: loadable, unit: unit) {
+            suggestion.weight = estimatedWeight
+            suggestion.isEstimated = true
+            suggestion.prefill = SetSuggestion.Values(weight: estimatedWeight, reps: repsMax, rir: rir)
+        } else if set.type.isWorking, let weight = prior?.weight {
             suggestion.weight = weight
+            suggestion.isEstimated = prior?.isEstimated ?? false
             suggestion.prefill = SetSuggestion.Values(weight: weight, reps: repsMax, rir: rir)
         } else {
             suggestion.prefill = SetSuggestion.Values(weight: nil, reps: repsMax, rir: rir)

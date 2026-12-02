@@ -61,6 +61,30 @@ extension SessionFlow {
         return sets
     }
 
+    /// Already-logged exercises in the current session, usable as live references when estimating an unlogged lift.
+    static func estimationHistory(in blocks: [WorkoutBlock], at date: Date) -> [EstimationHistory] {
+        var byID: [ExerciseID: EstimationHistory] = [:]
+        for block in blocks {
+            for item in block.exercises where item.sets.contains(where: { $0.type.isWorking && $0.isCompleted }) {
+                let latest = item.sets.compactMap { $0.type.isWorking ? $0.log?.completedAt : nil }.max() ?? date
+                if let existing = byID[item.exerciseID], existing.date >= latest { continue }
+                byID[item.exerciseID] = EstimationHistory(exerciseID: item.exerciseID, sets: item.sets, date: latest, equipment: item.equipment)
+            }
+        }
+        return Array(byID.values)
+    }
+
+    /// Combines finished history with fresher in-session logs (the newer entry per exercise wins).
+    static func mergingEstimationHistory(past: [EstimationHistory], inSession: [EstimationHistory]) -> [EstimationHistory] {
+        guard !inSession.isEmpty else { return past }
+        var byID = Dictionary(uniqueKeysWithValues: past.map { ($0.exerciseID, $0) })
+        for item in inSession {
+            if let existing = byID[item.exerciseID], existing.date > item.date { continue }
+            byID[item.exerciseID] = item
+        }
+        return Array(byID.values)
+    }
+
     /// "Log All Sets": every unlogged row that has numbers is logged with them. Rows with nothing to log stay open.
     static func logAll(_ blocks: [WorkoutBlock], at date: Date, entry: (UUID) -> SetEntry) -> [WorkoutBlock] {
         var blocks = blocks
@@ -258,10 +282,33 @@ extension SessionHistory {
             return SessionFlow.previousSets(in: sessions.map(\.blocks))
         }
     }
+
+    /// Each exercise's latest logged working performance across all earlier finished sessions (ignoring `withinProgram`),
+    /// used to estimate starting weights for exercises with no history of their own.
+    func estimationHistory(for session: WorkoutSession) -> [EstimationHistory] {
+        memo(EstimationHistoryKey(sessionID: session.id, startedAt: session.startedAt)) { _ in
+            var byID: [ExerciseID: EstimationHistory] = [:]
+            for past in earlier(than: session) {
+                for block in past.blocks {
+                    for item in block.exercises where byID[item.exerciseID] == nil && item.sets.contains(where: { $0.type.isWorking && $0.isCompleted }) {
+                        byID[item.exerciseID] = EstimationHistory(
+                            exerciseID: item.exerciseID, sets: item.sets, date: past.startedAt, equipment: item.equipment
+                        )
+                    }
+                }
+            }
+            return Array(byID.values)
+        }
+    }
 }
 
 private struct PreviousSetsKey: Hashable {
     var sessionID: UUID
     var startedAt: Date
     var programID: UUID?
+}
+
+private struct EstimationHistoryKey: Hashable {
+    var sessionID: UUID
+    var startedAt: Date
 }

@@ -7,6 +7,7 @@ struct SmartProgressionSheet: View {
     let sets: [WorkoutSet]
     let suggestions: [UUID: SetSuggestion]
     let events: [ProgressionEvent]
+    var estimate: WeightEstimate?
     let unit: WeightUnit
 
     @Environment(\.dismiss) private var dismiss
@@ -17,9 +18,16 @@ struct SmartProgressionSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if let estimate {
+                    Section { estimateBanner(estimate) }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Theme.margin, bottom: 0, trailing: Theme.margin))
+                }
                 if adjustedCount > 0 {
                     Section { banner }
                         .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 0, leading: Theme.margin, bottom: 0, trailing: Theme.margin))
                 }
                 if !noFills {
@@ -32,7 +40,7 @@ struct SmartProgressionSheet: View {
             }
             .flatList()
             .overlay {
-                if noFills, adjustedCount == 0 { ContentUnavailableView("No Fills Yet", systemImage: "wand.and.sparkles") }
+                if noFills, adjustedCount == 0, estimate == nil { ContentUnavailableView("No Fills Yet", systemImage: "wand.and.sparkles") }
             }
             .detailTitle("Smart Progression")
             .navigationDestination(isPresented: $isShowingSettings) { WorkoutSettingsView() }
@@ -50,6 +58,19 @@ struct SmartProgressionSheet: View {
     }
 
     private var noFills: Bool { events.allSatisfy(\.rows.isEmpty) }
+
+    private func estimateBanner(_ estimate: WeightEstimate) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "wand.and.stars").font(.title3).foregroundStyle(Theme.textSecondary).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Estimated from \(estimate.sourceExerciseName)").font(AppFont.rowTitle)
+                Text("No logged history yet. Remaining sets update from your first logged set.")
+                    .font(AppFont.rowDetail)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.vertical, 8)
+    }
 
     private var banner: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -70,6 +91,9 @@ struct SmartProgressionSheet: View {
     private func eventView(_ event: ProgressionEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(event.at.formatted(date: .omitted, time: .shortened)).font(AppFont.headline(14))
+            if let note = event.note {
+                Text(note).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+            }
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "wand.and.stars").foregroundStyle(Theme.textSecondary).padding(.top, 2)
                 VStack(spacing: 4) {

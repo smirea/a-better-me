@@ -31,6 +31,7 @@ struct SessionEditor: View {
     @Observe(ExerciseSettings.all) var exerciseSettings
     @Observe(AppSettings.current) var defaults
     @Observe(GymProfile.all) var gyms
+    @Observe(BodyWeight.latest) private var latestBodyWeight
     /// The session's row as it changes under the editor, which `session` cannot show once the cover is up.
     @Observe private var live: WorkoutSession?
 
@@ -40,6 +41,8 @@ struct SessionEditor: View {
     @State var sheet: Sheet?
     /// Each exercise's last logged sets, for the Previous column. Read once, since history can't change here.
     @State var previousSets: [ExerciseID: [WorkoutSet]] = [:]
+    /// All earlier exercises' latest working sets, ignoring `withinProgram`, for cross-exercise weight estimation.
+    @State var estimationHistory: [EstimationHistory] = []
     @State var loadings = LoadingCache()
     @State private var historyLoaded = false
     @State private var confirmingFinish = false
@@ -122,6 +125,7 @@ struct SessionEditor: View {
         .animation(.snappy(duration: 0.2), value: focus == nil)
         .task {
             previousSets = sessionHistory.previousSets(for: session, reference: defaults.workout.previousReference)
+            estimationHistory = sessionHistory.estimationHistory(for: session)
             historyLoaded = true
             ensureSuggestions()
             automateWarmUps()
@@ -132,6 +136,10 @@ struct SessionEditor: View {
             ensureSuggestions()
         }
         .onChange(of: blocks.flatMap(\.exercises).map { loadable(for: $0) }) {
+            guard mode == .live else { return }
+            ensureSuggestions()
+        }
+        .onChange(of: latestBodyWeight) {
             guard mode == .live else { return }
             ensureSuggestions()
         }
@@ -290,7 +298,18 @@ struct SessionEditor: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             .padding(.horizontal, Theme.margin)
-            chips(item: item, isSuperset: blocks[block].isSuperset, hiddenWarmUps: hiddenWarmUpCount(block: block, exercise: index))
+            VStack(alignment: .leading, spacing: 6) {
+                chips(item: item, isSuperset: blocks[block].isSuperset, hiddenWarmUps: hiddenWarmUpCount(block: block, exercise: index))
+                if let estimate = activeEstimate(block: block, exercise: index) {
+                    Text("Estimated from \(estimate.sourceExerciseName)")
+                        .font(AppFont.rowDetail)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, Theme.margin)
+                        .feedback("Weight Estimate Note", data: estimate.sourceExerciseName)
+                }
+            }
             setTable(block: block, exercise: index, fields: SetField.fields(for: exercise))
                 .feedback("Set Table", data: (exercise: catalog.name(item.exerciseID), sets: item.sets.count))
                 .padding(.horizontal, Theme.margin)
@@ -386,7 +405,8 @@ struct SessionEditor: View {
                 let item = blocks[position.block].exercises[position.exercise]
                 SmartProgressionSheet(
                     exerciseName: catalog.name(item.exerciseID), sets: item.sets,
-                    suggestions: store.suggestions[item.id] ?? [:], events: store.events[item.id] ?? [], unit: unit
+                    suggestions: store.suggestions[item.id] ?? [:], events: store.events[item.id] ?? [],
+                    estimate: activeEstimate(block: position.block, exercise: position.exercise), unit: unit
                 )
             }
         case .warmUp:
@@ -475,20 +495,57 @@ struct SessionEditor: View {
     }
 
     /// Suggests every exercise whose basis changed since its last fill: a new exercise, a Targets edit, an added set, or
-    /// equipment that loads different weights. The Event Log keeps earlier fills.
+    /// equipment that loads different weights. Exercises with no own history estimate conservatively from the closest
+    /// comparable logged lift. The Event Log keeps earlier fills.
     func ensureSuggestions() {
         guard mode == .live, historyLoaded else { return }
+        let bodyWeightKg = latestBodyWeight?.weightKg ?? defaults.profile.bodyWeightKg
+        let inSession = SessionFlow.estimationHistory(in: blocks, at: .now)
+        let history = SessionFlow.mergingEstimationHistory(past: estimationHistory, inSession: inSession)
         for item in blocks.flatMap(\.exercises) {
-            let basis = SuggestionBasis(planned: item.sets.map(\.planned), loadable: loadable(for: item))
-            guard store.suggestionBasis[item.id] != basis else { continue }
             let previous = previousSets[item.exerciseID] ?? []
+            let hasOwnHistory = previous.contains(where: \.isCompleted)
+            let basis = SuggestionBasis(
+                planned: item.sets.map(\.planned),
+                loadable: loadable(for: item),
+                bodyWeightKg: hasOwnHistory ? nil : bodyWeightKg
+            )
+            let needsRetryForNewHistory = !hasOwnHistory
+                && !item.hasLoggedSets
+                && store.estimates[item.id] == nil
+                && !(store.suggestions[item.id]?.values.contains { $0.weight != nil } ?? false)
+                && !inSession.isEmpty
+            guard store.suggestionBasis[item.id] != basis || needsRetryForNewHistory else { continue }
+
+            let estimate: WeightEstimate? = if !hasOwnHistory, !item.hasLoggedSets, let exercise = catalog.exercise(item.exerciseID) {
+                StartingWeightEstimator.estimate(
+                    for: exercise,
+                    targetEquipment: item.equipment,
+                    targetSet: item.sets.first(where: { $0.type.isWorking })?.target,
+                    history: history,
+                    exercises: { catalog.exercise($0) },
+                    equipment: catalog.equipment,
+                    availability: availability,
+                    bodyWeightKg: bodyWeightKg,
+                    referenceDate: session.startedAt
+                )
+            } else {
+                nil
+            }
+
             let suggestions = SmartProgression.suggest(
                 sets: item.sets, previous: previous, settings: progressionSettings(for: item.exerciseID),
-                loadable: basis.loadable, rirTracking: defaults.workout.rirTracking, unit: unit
+                loadable: basis.loadable, rirTracking: defaults.workout.rirTracking, unit: unit,
+                estimate: estimate
             )
+            let usedEstimate = suggestions.values.contains(where: \.isEstimated) ? estimate : nil
+            if store.suggestionBasis[item.id] == basis, usedEstimate == nil { continue }
+
             store.suggestions[item.id] = suggestions
+            store.estimates[item.id] = usedEstimate
             store.suggestionBasis[item.id] = basis
-            store.events[item.id, default: []].append(SmartProgression.event(at: .now, sets: item.sets, suggestions: suggestions))
+            let note = usedEstimate.map { "Estimated from \($0.sourceExerciseName)" }
+            store.events[item.id, default: []].append(SmartProgression.event(at: .now, sets: item.sets, suggestions: suggestions, note: note))
             applyProgression(to: item.id)
         }
     }
@@ -503,7 +560,10 @@ struct SessionEditor: View {
         )
         guard !changed.isEmpty else { return }
         store.suggestions[id] = current.merging(changed) { $1 }
-        for rowID in changed.keys { store.drafts[rowID] = nil }
+        for rowID in changed.keys {
+            store.drafts[rowID] = nil
+            store.confirmedWeightRows.remove(rowID)
+        }
         store.appliedRows.formUnion(changed.keys)
         store.events[id, default: []].append(SmartProgression.event(at: .now, sets: item.sets, suggestions: changed))
     }

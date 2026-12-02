@@ -30,6 +30,15 @@ struct LoadableWeights: Equatable {
         return loading.step(from: weight, up: false).flatMap { $0 > 0 ? $0 : nil }
     }
 
+    /// The lightest loadable weight at or above `weight`, or the heaviest loadable weight when `weight` exceeds it.
+    func ceil(_ weight: Double) -> Double {
+        guard let loading else {
+            return max(increment, (weight / increment - 1e-9).rounded(.up) * increment)
+        }
+        if let exact = exactly(weight, in: loading) { return exact }
+        return loading.step(from: weight, up: true) ?? loading.step(from: weight, up: false) ?? lightest
+    }
+
     /// The loadable weight closest to `weight`, the heavier one on a tie, and never below the lightest.
     func nearest(_ weight: Double) -> Double {
         let target = grain.map { (weight / $0).rounded() * $0 } ?? weight
