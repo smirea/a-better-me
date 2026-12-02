@@ -9,11 +9,11 @@ struct ExerciseActionsSheet: View {
     @Binding var blocks: [WorkoutBlock]
     let program: ProgramDayContext?
     let afterDismiss: (@escaping @MainActor () -> Void) -> Void
-    let onOpenTargets: () -> Void
-    let onSwap: () -> Void
-    let onAddToSuperset: (WorkoutBlock.ID) -> Void
-    let onRemoveExercise: () -> Void
-    let onRemoveBlock: () -> Void
+    let onOpenTargets: @MainActor () -> Void
+    let onSwap: @MainActor () -> Void
+    let onAddToSuperset: @MainActor (WorkoutBlock.ID) -> Void
+    let onRemoveExercise: @MainActor () -> Void
+    let onRemoveBlock: @MainActor () -> Void
 
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(\.dismiss) private var dismiss
@@ -53,14 +53,14 @@ struct ExerciseActionsSheet: View {
                         actionRow("Program Note", detail: item.note?.isEmpty == false ? item.note : nil, systemImage: "pin") {
                             afterDismiss { program.editNote(item.id) }
                         }
+                        .lineLimit(2)
                     }
                     actionRow("Duplicate Exercise", systemImage: "plus.square.on.square") {
                         blocks.duplicate(item.id)
                         dismiss()
                     }
                     destructiveRow("Remove from workout", systemImage: "trash") {
-                        onRemoveExercise()
-                        dismiss()
+                        afterDismiss(onRemoveExercise)
                     }
                 }
 
@@ -79,8 +79,7 @@ struct ExerciseActionsSheet: View {
                                 dismiss()
                             }
                             destructiveRow("Remove \(block.groupName)", systemImage: "minus.circle") {
-                                onRemoveBlock()
-                                dismiss()
+                                afterDismiss(onRemoveBlock)
                             }
                         } else {
                             if canPrevious {
