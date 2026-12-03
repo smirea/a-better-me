@@ -58,11 +58,7 @@ describe("Garmin metrics", () => {
     const series = computeWhoopStressSeries({
       heartRate,
       rawStress,
-      respiration: [],
-      motionMinutes,
       restingHeartRate: 60,
-      sleepStartSec: null,
-      sleepEndSec: null,
       stepMinutes: 3,
     });
 

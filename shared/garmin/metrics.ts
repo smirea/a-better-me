@@ -2,8 +2,9 @@
  * WHOOP-style Strain (0–21) and Stress Monitor (0.0–3.0) computed from Garmin CIRQA telemetry.
  *
  * Strain constants were fit to 167 HR-only WHOOP workouts + 6 dual-worn CIRQA/WHOOP days.
- * Stress Monitor weights were fit with 5-day leave-one-day-out cross-validation (6,099 paired minutes, r = 0.816
- * overall, r = 0.86–0.88 on full active days): concave Garmin stress mapping + HR elevation to fill `-2` motion gaps.
+ * Stress Monitor weights were fit on 2026-12-03 to 2,385 paired 5-minute WHOOP readings from 2026-11-24 to 2026-12-02,
+ * when both bands sat on one wrist: mean error 0.20 and r = 0.82 on days left out of the fit. The first fit (2026-11-20)
+ * ran 0.33 high on those days; in the week the WHOOP sat on the biceps it had read about 0.6 higher.
  */
 
 const STRAIN_RESTING_HR = 66;
@@ -12,6 +13,12 @@ const STRAIN_INTENSITY_EXP = 9.1804;
 const STRAIN_LOAD_SCALE = 31925.877;
 const STRAIN_CURVE_EXP = 0.3594;
 const MAX_ACTIVITY_GAP_SEC = 10;
+
+const STRESS_BASE = -0.127;
+const STRESS_PER_GARMIN_STRESS = 1.612;
+const STRESS_PER_40_BPM = 0.596;
+/** Garmin records no stress while the owner moves, so those minutes go by heart rate alone. */
+const STRESS_BASE_WITHOUT_GARMIN_STRESS = 0.943;
 
 export type SeriesPoint = [epochSec: number, value: number];
 export type MotionSpan = { start: number; end: number };
@@ -67,18 +74,14 @@ export function estimateStrain(
 }
 
 /**
- * Calibrated Garmin → WHOOP Stress Monitor (0.0–3.0) series sampled every `stepMinutes` (default 3 min).
- * Combines 1-min Garmin stress, 1-min HR above RHR, respiration, `-2` motion flags, and sleep state with a ±5 min
- * rolling window.
+ * Garmin → WHOOP Stress Monitor (0.0–3.0) series sampled every `stepMinutes` (default 3 min), from Garmin's 0–100
+ * stress and heart rate above resting, each averaged over ±5 min. Respiration, motion flags, and sleep state were
+ * dropped from the fit: they changed nothing on days left out of it.
  */
 export function computeWhoopStressSeries(input: {
   heartRate: SeriesPoint[];
   rawStress: SeriesPoint[];
-  respiration: SeriesPoint[];
-  motionMinutes: Set<number>;
   restingHeartRate: number;
-  sleepStartSec: number | null;
-  sleepEndSec: number | null;
   stepMinutes?: number;
 }): SeriesPoint[] {
   const step = input.stepMinutes ?? 3;
@@ -86,8 +89,6 @@ export function computeWhoopStressSeries(input: {
   for (const [sec, bpm] of input.heartRate) hrByMin.set(Math.floor(sec / 60), bpm);
   const stByMin = new Map<number, number>();
   for (const [sec, val] of input.rawStress) stByMin.set(Math.floor(sec / 60), val);
-  const rrByMin = new Map<number, number>();
-  for (const [sec, val] of input.respiration) rrByMin.set(Math.floor(sec / 60), val);
 
   const allMins = [...new Set([...hrByMin.keys(), ...stByMin.keys()])].sort((a, b) => a - b);
   if (allMins.length === 0) return [];
@@ -104,8 +105,6 @@ export function computeWhoopStressSeries(input: {
     let hrCount = 0;
     let stSum = 0;
     let stCount = 0;
-    let rrSum = 0;
-    let rrCount = 0;
     for (let d = -radius; d <= radius; d++) {
       const h = hrByMin.get(m + d);
       if (h != null) {
@@ -117,42 +116,18 @@ export function computeWhoopStressSeries(input: {
         stSum += s;
         stCount++;
       }
-      const r = rrByMin.get(m + d);
-      if (r != null) {
-        rrSum += r;
-        rrCount++;
-      }
     }
     if (hrCount === 0 && stCount === 0) continue;
 
-    const hr = hrCount > 0 ? hrSum / hrCount : rhr;
-    const hasSt = stCount > 0 ? 1 : 0;
-    const stFrac = (stCount > 0 ? stSum / stCount : 50) / 100;
-    const rr = rrCount > 0 ? rrSum / rrCount : 15;
-    const mot = input.motionMinutes.has(m) ? 1 : 0;
-    const sec = m * 60;
-    const slp =
-      input.sleepStartSec != null &&
-      input.sleepEndSec != null &&
-      sec >= input.sleepStartSec &&
-      sec <= input.sleepEndSec
-        ? 1
-        : 0;
-    const dhr = hr - rhr;
-
+    const aboveResting = (hrCount > 0 ? hrSum / hrCount - rhr : 0) / 40;
     const raw =
-      -0.454 +
-      3.975 * stFrac -
-      2.495 * stFrac * stFrac +
-      0.586 * (dhr / 40) -
-      0.299 * (Math.max(0, dhr - 15) / 40) +
-      0.112 * mot -
-      0.091 * slp +
-      0.243 * hasSt +
-      0.174 * ((rr - 15) / 10);
+      stCount > 0
+        ? STRESS_BASE +
+          STRESS_PER_GARMIN_STRESS * (stSum / stCount / 100) +
+          STRESS_PER_40_BPM * aboveResting
+        : STRESS_BASE_WITHOUT_GARMIN_STRESS + STRESS_PER_40_BPM * aboveResting;
 
-    const clamped = Math.round(Math.min(3, Math.max(0, raw)) * 100) / 100;
-    series.push([sec, clamped]);
+    series.push([m * 60, Math.round(Math.min(3, Math.max(0, raw)) * 100) / 100]);
   }
 
   return series;

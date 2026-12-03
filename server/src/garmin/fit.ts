@@ -17,7 +17,6 @@ export interface ParsedWellnessFit {
   heartRate: SeriesPoint[];
   rawStress: SeriesPoint[];
   bodyBattery: SeriesPoint[];
-  respiration: SeriesPoint[];
 }
 
 async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
@@ -110,7 +109,6 @@ export async function parseWellnessZip(zipBytes: Uint8Array): Promise<ParsedWell
   const heartRate = new Map<number, number>();
   const rawStress = new Map<number, number>();
   const bodyBattery = new Map<number, number>();
-  const respiration = new Map<number, number>();
 
   let restingHeartRate: number | null = null;
   let hrvLastNight: number | null = null;
@@ -152,13 +150,6 @@ export async function parseWellnessZip(zipBytes: Uint8Array): Promise<ParsedWell
         rawStress.set(sec, Math.round(level));
       const bb = msg["3"];
       if (typeof bb === "number" && bb >= 0 && bb <= 100) bodyBattery.set(sec, Math.round(bb));
-    }
-
-    for (const msg of messages.respirationRateMesgs ?? []) {
-      const sec = fitTimestampSec(msg.timestamp);
-      const rate = msg.respirationRate;
-      if (sec != null && typeof rate === "number" && rate > 0)
-        respiration.set(sec, Math.round(rate * 10) / 10);
     }
 
     for (const msg of messages.monitoringHrDataMesgs ?? []) {
@@ -205,6 +196,5 @@ export async function parseWellnessZip(zipBytes: Uint8Array): Promise<ParsedWell
     heartRate: toSortedSeries(heartRate),
     rawStress: toSortedSeries(rawStress),
     bodyBattery: toSortedSeries(bodyBattery),
-    respiration: toSortedSeries(respiration),
   };
 }

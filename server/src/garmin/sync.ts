@@ -714,7 +714,7 @@ export class GarminSyncer {
         });
       }
 
-      // 4. Per-day wellness FIT (1-min HR/stress/BB/respiration) + fallback Personal API 2-min HR
+      // 4. Per-day wellness FIT (1-min HR/stress/BB) + fallback Personal API 2-min HR
       const dayRows: RowOf<"garmin_days">[] = [];
       const syncedAt = new Date(now).toISOString();
 
@@ -792,23 +792,16 @@ export class GarminSyncer {
 
         const sleepStartIso = toIso(sleep?.sleepStartTimestampGMT);
         const sleepEndIso = toIso(sleep?.sleepEndTimestampGMT);
-        const sleepStartSec = sleepStartIso ? Math.floor(Date.parse(sleepStartIso) / 1000) : null;
-        const sleepEndSec = sleepEndIso ? Math.floor(Date.parse(sleepEndIso) / 1000) : null;
 
         const restingHr =
           count(summary?.heartRate?.restingValue) ?? count(parsedFit?.restingHeartRate);
         const rawStressSeries = parsedFit?.rawStress ?? [];
         const bodyBatterySeries = parsedFit?.bodyBattery ?? [];
-        const respirationSeries = parsedFit?.respiration ?? [];
 
         const stressSeries = computeWhoopStressSeries({
           heartRate: heartRateSeries,
           rawStress: rawStressSeries,
-          respiration: respirationSeries,
-          motionMinutes,
           restingHeartRate: restingHr ?? 62,
-          sleepStartSec,
-          sleepEndSec,
           stepMinutes: 3,
         });
 
