@@ -9,14 +9,24 @@ enum SupplementFormat {
         return "\(NumberText.plain(quantity)) \(unit(serving.unit, for: quantity))"
     }
 
-    /// The unit as typed, made plural for more than one when it ends in a singular word, so a serving of 1 capsule
-    /// taken twice reads "2 capsules" and 2 of "Veggie Capsule" reads "2 Veggie Capsules". Abbreviations ("g", "ml",
-    /// "CFU") and units already plural stay as typed.
+    /// The unit as typed, inflected to match `quantity` when it ends in an English word: pluralized above 1 (1 capsule
+    /// -> "2 capsules", 2 of "Veggie Capsule" -> "2 Veggie Capsules") and singularized for 0 < quantity <= 1 (1 of
+    /// "capsules" -> "1 capsule", 1 of "gummies" -> "1 gummy"). Abbreviations ("g", "ml", "CFU") stay as typed.
     static func unit(_ unit: String, for quantity: Double) -> String {
-        guard quantity > 1, let last = unit.split(separator: " ").last, last.count >= 4, last.allSatisfy(\.isLetter),
-              last.dropFirst() == last.dropFirst().lowercased(), last.last != "s" else { return unit }
-        if last.hasSuffix("y"), let before = last.dropLast().last, !"aeiou".contains(before) { return unit.dropLast() + "ies" }
-        return unit + (["ch", "sh", "x"].contains { last.hasSuffix($0) } ? "es" : "s")
+        guard let last = unit.split(separator: " ").last, last.count >= 4, last.allSatisfy(\.isLetter),
+              last.dropFirst() == last.dropFirst().lowercased() else { return unit }
+        if quantity > 1 {
+            guard last.last != "s" else { return unit }
+            if last.hasSuffix("y"), let before = last.dropLast().last, !"aeiou".contains(before) { return unit.dropLast() + "ies" }
+            return unit + (["ch", "sh", "x"].contains { last.hasSuffix($0) } ? "es" : "s")
+        }
+        if quantity > 0, quantity <= 1, last.last == "s",
+           !last.hasSuffix("ss"), !last.hasSuffix("us"), !last.hasSuffix("is") {
+            if last.hasSuffix("ies"), last.count >= 5 { return unit.dropLast(3) + "y" }
+            if ["ches", "shes", "xes"].contains(where: { last.hasSuffix($0) }), last.count >= 5 { return String(unit.dropLast(2)) }
+            return String(unit.dropLast())
+        }
+        return unit
     }
 
     /// "Every day", "Every Monday", "Mon, Wed, Fri", "Weekdays", "Every 3 days", "As needed".
