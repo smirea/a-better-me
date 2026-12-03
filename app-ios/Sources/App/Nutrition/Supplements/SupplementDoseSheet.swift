@@ -1,9 +1,9 @@
 import Feedback
 import SwiftUI
 
-/// A dose change, typed in the serving's unit: From Now On changes the plan from a day on, and Only changes one dose,
-/// `instance`, leaving the plan alone. Opened from a Food Log row, the instance is that day's dose; from a supplement's
-/// page, its next one.
+/// A dose change, typed in the serving's unit or nudged with serving-adapted − / + buttons: From Now On changes the
+/// plan from a day on, and Only changes one dose, `instance`, leaving the plan alone. Opened from a Food Log row, the
+/// instance is that day's dose; from a supplement's page, its next one.
 struct SupplementDoseSheet: View {
     let supplement: Supplement
     let instance: DaySupplement?
@@ -13,6 +13,7 @@ struct SupplementDoseSheet: View {
     @Environment(LocalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
+    @State private var stepTicks = 0
     @FocusState private var focused: Bool
 
     /// From a Food Log day: that day's dose, and the plan from that day or today, whichever is later.
@@ -29,20 +30,58 @@ struct SupplementDoseSheet: View {
     }
 
     var body: some View {
-        let servings = NumberText.parse(text).flatMap { $0 > 0 ? $0 / supplement.serving.quantity : nil }
+        let parsed = NumberText.parse(text).flatMap { $0.isFinite ? $0 : nil }
+        let servings = parsed.flatMap { $0 > 0 && supplement.serving.quantity > 0 ? $0 / supplement.serving.quantity : nil }
+        let decremented = SupplementDoseStepper.stepped(from: parsed, up: false, serving: supplement.serving)
+        let incremented = SupplementDoseStepper.stepped(from: parsed, up: true, serving: supplement.serving)
+        let stepSize = SupplementDoseStepper.step(for: supplement.serving)
+        let stepLabel = "\(NumberText.plain(stepSize)) \(SupplementFormat.unit(supplement.serving.unit, for: stepSize))"
+        let unitLabel = SupplementFormat.unit(
+            supplement.serving.unit,
+            for: parsed.flatMap { $0 > 0 ? $0 : nil } ?? supplement.serving.quantity
+        )
         NavigationStack {
             VStack(spacing: 20) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    TextField("Dose", text: $text)
-                        .keyboardType(.decimalPad)
-                        .font(AppFont.number(40))
-                        .multilineTextAlignment(.trailing)
-                        .fixedSize()
-                        .focused($focused)
-                        .accessibilityLabel("Dose")
-                    Text(supplement.serving.unit).font(AppFont.headline()).foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 12) {
+                    RoundIconButton("Decrease dose", systemImage: "minus") {
+                        if let decremented { applyStep(decremented) }
+                    }
+                    .disabled(decremented == nil)
+                    .accessibilityHint("Decreases by \(stepLabel)")
+
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(text.isEmpty ? "0" : text)
+                            .font(AppFont.number(40))
+                            .lineLimit(1)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 32)
+                            .overlay {
+                                TextField("0", text: $text)
+                                    .keyboardType(.decimalPad)
+                                    .font(AppFont.number(40))
+                                    .multilineTextAlignment(.trailing)
+                                    .focused($focused)
+                                    .accessibilityLabel("Dose")
+                            }
+                        Text(unitLabel)
+                            .font(AppFont.headline())
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                    .onTapGesture { focused = true }
+
+                    RoundIconButton("Increase dose", systemImage: "plus") {
+                        if let incremented { applyStep(incremented) }
+                    }
+                    .disabled(incremented == nil)
+                    .accessibilityHint("Increases by \(stepLabel)")
                 }
-                .frame(maxWidth: .infinity)
+                .sensoryFeedback(.selection, trigger: stepTicks)
                 Text("Plan: \(SupplementFormat.plan(supplement.plan(on: from), of: supplement.serving))")
                     .font(AppFont.rowDetail)
                     .foregroundStyle(Theme.textSecondary)
@@ -84,7 +123,12 @@ struct SupplementDoseSheet: View {
             }
             .onAppear { focused = true }
         }
-        .presentationDetents([.height(320)])
+        .presentationDetents([.height(instance == nil ? 260 : 320)])
         .feedback("SupplementDoseSheet")
+    }
+
+    private func applyStep(_ value: Double) {
+        text = NumberText.plain(value)
+        stepTicks += 1
     }
 }

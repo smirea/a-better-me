@@ -1,0 +1,10 @@
+{
+	"title": "Supplement dose sheet gets smart − / + glass buttons adapted to serving size",
+	"description": "Whole counts step by 1 (scaling up for larger drop counts), scoops by half servings, and mg/ml/g/IU by quarter-serving increments, snapping cleanly and stopping above zero.",
+	"tasks": [
+		{
+			"id": "c196d063-5a24-4161-bc10-eb51bbdb4cac",
+			"title": "1 Fasting Salts Original Dose Feedback: add plus minus buttons to dose text field"
+		}
+	]
+}
