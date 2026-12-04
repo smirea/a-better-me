@@ -64,6 +64,13 @@ struct NutritionModelTests {
         #expect(summed.amount(of: .netCarbs) == 20)
     }
 
+    @Test func sugarAlcoholsAndAlluloseSupplyNoCarbCaloriesInTheMacroShares() {
+        #expect(([.carbs: 8, .sugarAlcohols: 8] as NutrientAmounts).macroShare(.carbs) == nil)
+        let sweetened: NutrientAmounts = [.protein: 10, .carbs: 30, "er": 15, .allulose: 5]
+        #expect(sweetened.kcal(from: .carbs) == 40)
+        #expect(sweetened.macroShare(.carbs) == 0.5)
+    }
+
     @Test func aRecipeIsItsIngredientsDividedIntoItsServings() {
         var recipe = Recipe(name: "Bowl", servings: 4)
         recipe.cookedGrams = 800

@@ -51,7 +51,13 @@ typealias NutrientAmounts = [NutrientID: Double]
 extension Dictionary where Key == NutrientID, Value == Double {
     func scaled(by factor: Double) -> NutrientAmounts { mapValues { $0 * factor } }
 
-    func kcal(from id: NutrientID) -> Double { (self[id] ?? 0) * (id.kcalPerGram ?? 0) }
+    /// Sugar alcohols and allulose sit inside carbs on a label but supply next to nothing (erythritol, the usual one,
+    /// about 0.2 kcal/g), so a 0-calorie sweetener's carbs never read as carb calories.
+    func kcal(from id: NutrientID) -> Double {
+        let grams = self[id] ?? 0
+        let counted = id == .carbs ? Swift.max(0, grams - (sugarAlcoholTotal ?? 0) - (self[.allulose] ?? 0)) : grams
+        return counted * (id.kcalPerGram ?? 0)
+    }
 
     /// A macro's share of the calories protein, fat, and carbs supply, so the shares sum to 100% as MacroFactor's chips
     /// do, even when a label's energy disagrees with its macros. Net carbs count as carbs, so a summary showing them
