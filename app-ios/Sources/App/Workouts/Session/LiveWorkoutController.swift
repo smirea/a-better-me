@@ -94,6 +94,7 @@ final class LiveWorkoutController {
             Task { @MainActor in self?.track() }
         }
         if next != status { status = next }
+        live.restNotificationExercise = next?.current?.catalogID
         live.restNotificationBody = next.flatMap { status in status.current?.restNotificationBody(unit: status.unit) }
     }
 
@@ -183,6 +184,16 @@ final class LiveWorkoutController {
               !unreflectedWatchEvents.contains(where: { $0.event.id == event.id }) else { return }
         if case .start(let plan) = event.kind { return startFromWatch(plan, event: event, in: store) }
         if case .countBase(let baseID, let counts) = event.kind { return count(base: baseID, counts, for: event, in: store) }
+        // A draft can arrive in the same batch as the watch's start, before the inserted session is the live one;
+        // `startFromWatch` already gave it the live store, so the draft goes there rather than being dropped.
+        if case .draft(let rowID, let values) = event.kind, inputs.session == nil || inputs.session?.id == event.sessionID {
+            let isOpen = inputs.session.map { session in session.blocks.path(of: rowID).map { session.blocks.log(at: $0) == nil } ?? false } ?? true
+            if isOpen {
+                live.drafts[rowID] = SetEntry(values, keeping: live.drafts[rowID] ?? SetEntry())
+            }
+            unreflectedWatchEvents.append((event, .now))
+            return scheduleAcknowledgmentRetry()
+        }
         guard let session = inputs.session, session.id == event.sessionID else { return applyToStored(event, in: store) }
         if let command = event.kind.command {
             // The draft goes in before the write, so the copy that shows an unlogged row open already shows its values.
@@ -224,7 +235,7 @@ final class LiveWorkoutController {
             case .discard:
                 _ = try WorkoutSession.deleteOne(db, key: WorkoutSession.key(session.id))
                 return .applied
-            case .start, .select, .adjustRest, .skipRest, .countBase:
+            case .start, .select, .adjustRest, .skipRest, .countBase, .draft:
                 break
             }
             if session != existing { try session.updateChanges(db, from: existing) }
@@ -555,6 +566,9 @@ extension WatchEvent {
         case .pause: return workout.pausedAt != nil
         case .resume: return workout.pausedAt == nil
         case .adjustRest, .skipRest: return true
+        case .draft(let rowID, let values):
+            guard let path = workout.blocks.path(of: rowID), workout.blocks.log(at: path) == nil else { return true }
+            return workout.prefill[rowID] == values
         case .countBase(let baseID, let counts):
             return workout.exercises.values.allSatisfy { $0.plates?.baseID != baseID || $0.plates?.countsBase == counts }
         case .finish, .discard: return workout.endedAt != nil

@@ -63,6 +63,8 @@ final class LiveSessionStore {
     @ObservationIgnored var restNotificationBody: String? {
         didSet { if restNotificationBody != oldValue, let rest { scheduleNotification(at: rest.endsAt) } }
     }
+    /// That set's exercise, whose picture the notification carries. Set before the body, which reschedules.
+    @ObservationIgnored var restNotificationExercise: String?
 
     func startRest(seconds: Int, alerts: RestSettings, from start: Date = .now) {
         let next = LiveRest.afterLogging(TimeInterval(seconds), at: start, now: .now, replacing: rest)
@@ -159,10 +161,22 @@ final class LiveSessionStore {
             content.title = "Rest is over"
             content.body = restNotificationBody ?? "Time for your next set."
             content.sound = alerts.playSound ? .default : nil
+            if let attachment = restNotificationExercise.flatMap(Self.attachment) { content.attachments = [attachment] }
             let interval = max(1, date.timeIntervalSinceNow)
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: trigger))
         }
+    }
+}
+
+extension LiveSessionStore {
+    /// The exercise's picture from `ExerciseThumbnails`. The system moves an attachment's file into its own store, so
+    /// it gets a copy.
+    private static func attachment(for catalogID: String) -> UNNotificationAttachment? {
+        guard let picture = ExerciseThumbnails.existing(for: catalogID) else { return nil }
+        let copy = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).\(picture.url.pathExtension)")
+        guard (try? FileManager.default.copyItem(at: picture.url, to: copy)) != nil else { return nil }
+        return try? UNNotificationAttachment(identifier: "exercise", url: copy)
     }
 }
 

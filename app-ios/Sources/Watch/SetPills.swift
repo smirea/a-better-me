@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// What the Digital Crown edits on a page: the set to do next, or one logged set in the list under it. Nothing focused
-/// leaves the crown to scroll the page.
+/// What the Digital Crown edits on a page: the set to do next, the set after a rest, or one logged set in the list under
+/// it. Nothing focused leaves the crown to scroll the page.
 enum CrownTarget: Hashable {
     case current
+    case upNext
     case logged(UUID)
 }
 
 /// A set's values as pills, with RIR as the phone's circle on the reps pill's corner. Tapping a pill or the circle picks
-/// what the crown changes; `focus` is outlined. Without `onTap` it only shows the values, as the rest screen's next set.
+/// what the crown changes; `focus` is outlined. Without `onTap` it only shows the values.
 struct SetPills: View {
     let set: LiveSet
     let values: LiveValues
@@ -82,8 +83,8 @@ struct EditablePills: View {
     @State private var crown = 0.0
     /// The scale index the shown value sits nearest, so focusing a pill doesn't snap an untidy value.
     @State private var crownIndex = 0
-    /// A logged set takes the crown only once tapped. watchOS hands the crown to the first focusable view, and a rest
-    /// screen's logged sets took it from the page's scrolling.
+    /// A rest's next set and a logged set take the crown only once tapped. watchOS hands the crown to the first
+    /// focusable view, and a rest screen's logged sets took it from the page's scrolling.
     @State private var wantsCrown = false
 
     private var scale: [Double] { MetricScale.values(for: focus, unit: unit, loadableKg: loadableKg) }

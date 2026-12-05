@@ -53,12 +53,7 @@ private struct MainPage: View {
                 }
                 // The rest is only its countdown, across from the workout clock; the system time moves between them.
                 if let resting {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Text(timerInterval: resting.startedAt...resting.endsAt, countsDown: true)
-                            .font(AppFont.number(17))
-                            .foregroundStyle(Theme.lavender)
-                            .accessibilityLabel("Rest left")
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { RestCountdown(rest: resting) }
                 }
             }
         }
@@ -69,6 +64,41 @@ private struct MainPage: View {
             guard !Task.isCancelled else { return }
             restOver = true
         }
+    }
+}
+
+/// The rest's countdown inside a ring that fills as the rest elapses.
+private struct RestCountdown: View {
+    let rest: LiveRest
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.lavender.opacity(0.25), lineWidth: 3)
+            TimelineView(.animation(minimumInterval: 0.25)) { context in
+                Circle()
+                    .trim(from: 0, to: elapsed(at: context.date))
+                    .stroke(Theme.lavender, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            Text(timerInterval: rest.startedAt...rest.endsAt, countsDown: true)
+                .font(AppFont.number(12))
+                .monospacedDigit()
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 5)
+        }
+        .foregroundStyle(Theme.lavender)
+        .frame(width: 38, height: 38)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rest left")
+        .accessibilityValue(Text(timerInterval: rest.startedAt...rest.endsAt, countsDown: true))
+    }
+
+    private func elapsed(at date: Date) -> CGFloat {
+        let duration = rest.endsAt.timeIntervalSince(rest.startedAt)
+        guard duration > 0 else { return 1 }
+        return CGFloat(min(max(date.timeIntervalSince(rest.startedAt) / duration, 0), 1))
     }
 }
 

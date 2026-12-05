@@ -15,9 +15,11 @@ final class WatchMotion {
     /// rep still missing is asked again after a while, not on every change.
     @ObservationIgnored private var asked: [ExerciseID: Date] = [:]
 
-    private nonisolated static let directory = URL.applicationSupportDirectory.appending(path: "Motion")
+    /// Versioned, so reps drawn before the clear stage and full-width size are dropped and asked for again.
+    private nonisolated static let directory = URL.applicationSupportDirectory.appending(path: "Motion-2")
 
     private init() {
+        try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: "Motion"))
         let files = (try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: nil)) ?? []
         let strips = files.filter { $0.pathExtension == "json" }.compactMap { url in
             (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(MotionStrip.self, from: $0) }
@@ -88,8 +90,23 @@ final class WatchMotion {
         let height = strip.frameHeight
         guard image.height >= height * strip.frames else { return nil }
         return (0..<strip.frames).compactMap { index in
-            image.cropping(to: CGRect(x: 0, y: index * height, width: strip.frameWidth, height: height))
+            image.cropping(to: CGRect(x: 0, y: index * height, width: strip.frameWidth, height: height)).flatMap(keyed)
         }
+    }
+
+    /// The phone draws on a clear stage, which a JPEG stores as black. Each pixel's brightest channel becomes its alpha
+    /// with the colour kept as premultiplied, so over black it reads exactly as drawn and over the glow the black is gone.
+    private nonisolated static func keyed(_ frame: CGImage) -> CGImage? {
+        guard let context = CGContext(
+            data: nil, width: frame.width, height: frame.height, bitsPerComponent: 8, bytesPerRow: frame.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+        guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        for offset in stride(from: 0, to: frame.width * frame.height * 4, by: 4) {
+            pixels[offset + 3] = max(pixels[offset], pixels[offset + 1], pixels[offset + 2])
+        }
+        return context.makeImage()
     }
 }
 
@@ -114,7 +131,6 @@ struct MotionLoop: View {
                     Image(decorative: loaded.frames[index], scale: 2)
                         .resizable()
                         .scaledToFit()
-                        .clipShape(.rect(cornerRadius: 12))
                 }
             } else {
                 Image(systemName: "figure.strengthtraining.traditional")
