@@ -39,7 +39,7 @@ struct MotionFullscreen: View {
                 .background(Theme.background)
                 .navigationTitle(exercise.name)
                 .navigationBarTitleDisplayMode(.inline)
-                // The stage runs under the bar and may be white, where a white title would vanish.
+                // The rep runs under the bar, where a title would cover it.
                 .toolbar(removing: .title)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -60,9 +60,6 @@ struct MotionFullscreen: View {
         let styles = playback.frames > 0 ? playback.scene?.shared.styles : nil
         Menu("Display Options", systemImage: "slider.horizontal.3") {
             if let styles {
-                Picker("Stage", selection: Binding(get: { styles.stage(settings.stage).id }, set: { settings.stage = $0 })) {
-                    ForEach(styles.stages) { Text($0.label).tag($0.id) }
-                }
                 Picker("Equipment", selection: Binding(get: { styles.skin(settings.skin).id }, set: { settings.skin = $0 })) {
                     ForEach(styles.skins) { Text($0.label).tag($0.id) }
                 }

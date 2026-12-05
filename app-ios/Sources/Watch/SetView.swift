@@ -3,7 +3,8 @@ import WatchKit
 
 /// The set to do next: the exercise, its sets as dots, a pill per value with the RIR circle, and the plates for
 /// plate-loaded equipment. Tap a pill and turn the Digital Crown to change it; the big button logs the set with those
-/// values, and the one beside it skips the set unlogged. Below the fold, the exercise's logged sets edit the same way.
+/// values, and the one beside it skips the set unlogged. Below the fold, the exercise's rep loops full width, then its
+/// logged sets edit the same way.
 struct SetView: View {
     let workout: WatchWorkout
     let path: RowPath
@@ -49,6 +50,7 @@ struct SetView: View {
                     actions
                 }
                 .pageHeight()
+                RepUnderFold(exerciseID: item.exerciseID)
                 LoggedSets(workout: workout, block: path.block, exercise: path.exercise, crownTarget: $crownTarget)
             }
         }
@@ -58,6 +60,14 @@ struct SetView: View {
             crownTarget = .current
         }
         .onChange(of: row.id) { load() }
+        // A draft from the rest screen, which can land just after this screen appears, or from the phone's set table.
+        // Fields changed here keep their values.
+        .onChange(of: row.values) { old, drafted in
+            guard row.id == rowID else { return }
+            for field in row.editable where MetricScale.value(of: field, in: values) == MetricScale.value(of: field, in: old) {
+                MetricScale.set(MetricScale.value(of: field, in: drafted), of: field, in: &values)
+            }
+        }
         .onChange(of: values.weightKg) { updatePlan() }
         .onChange(of: row.plates) { updatePlan() }
     }
@@ -150,6 +160,18 @@ struct PlatesRow: View {
             }
             PlateLine(plan: plan, unit: unit, size: size)
         }
+    }
+}
+
+/// The rep at the screen's full width, first under the fold of the set and rest screens, clear of the page dots.
+struct RepUnderFold: View {
+    let exerciseID: ExerciseID
+
+    var body: some View {
+        MotionLoop(exerciseID: exerciseID)
+            .aspectRatio(CGFloat(3) / 2, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 30)
     }
 }
 

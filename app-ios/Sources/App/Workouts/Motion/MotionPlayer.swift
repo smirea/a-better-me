@@ -29,8 +29,10 @@ enum MotionPaths {
 final class MotionSettings {
     static let shared = MotionSettings()
 
-    /// A stage or skin id from `styles.json`; empty means its default, so a new default reaches whoever never chose.
-    var stage: String { didSet { defaults.set(stage, forKey: "motion.stage") } }
+    /// Every rep stands on a clear stage, on the phone as on every other surface (`ExerciseStills`), so it sits on the
+    /// screen's own background. The owner chose this over the pickable stages (2026-12-05).
+    let stage = ExerciseStills.stage
+    /// A skin id from `styles.json`; empty means its default, so a new default reaches whoever never chose.
     var skin: String { didSet { defaults.set(skin, forKey: "motion.skin") } }
     var tint: MotionTint { didSet { defaults.set(tint.rawValue, forKey: "motion.tint") } }
     var speed: Double { didSet { defaults.set(speed, forKey: "motion.speed") } }
@@ -38,7 +40,6 @@ final class MotionSettings {
     @ObservationIgnored private let defaults = UserDefaults.standard
 
     private init() {
-        stage = defaults.string(forKey: "motion.stage") ?? ""
         skin = defaults.string(forKey: "motion.skin") ?? ""
         tint = defaults.string(forKey: "motion.tint").flatMap(MotionTint.init) ?? .engagement
         let speed = defaults.double(forKey: "motion.speed")

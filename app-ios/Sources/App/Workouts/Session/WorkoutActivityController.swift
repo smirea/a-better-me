@@ -18,6 +18,7 @@ final class WorkoutActivityController {
 
     private var store: LocalStore?
     private var catalog: ExerciseCatalog?
+    private var drawnThumbnails = Set<String>()
     private var activity: Activity<WorkoutActivityAttributes>?
     private var lastSentStatus: LiveWorkoutStatus?
     /// ActivityKit's update and end are async; chaining them keeps a quick log-then-rest from landing out of order.
@@ -158,8 +159,28 @@ final class WorkoutActivityController {
         }
     }
 
+    /// The drawn rep once the app is in the foreground to draw it, and the catalog photo until then. Each rep is
+    /// drawn once per launch at most, so one that isn't on disk isn't retried on every change.
     private func writeThumbnail(_ catalogID: String) {
-        guard let url = ExerciseThumbnails.url(for: catalogID), !FileManager.default.fileExists(atPath: url.path),
+        guard let repURL = ExerciseThumbnails.repURL(for: catalogID), !FileManager.default.fileExists(atPath: repURL.path) else { return }
+        writePhoto(catalogID)
+        guard UIApplication.shared.applicationState == .active, drawnThumbnails.insert(catalogID).inserted else { return }
+        Task {
+            guard let png = await ExerciseStills.thumbnail(of: catalogID, side: ExerciseThumbnails.pixelSize) else {
+                drawnThumbnails.remove(catalogID)
+                return
+            }
+            do {
+                try FileManager.default.createDirectory(at: repURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try png.write(to: repURL, options: .atomic)
+            } catch {
+                Self.log.error("Writing the \(catalogID) thumbnail failed: \(String(describing: error))")
+            }
+        }
+    }
+
+    private func writePhoto(_ catalogID: String) {
+        guard let url = ExerciseThumbnails.photoURL(for: catalogID), !FileManager.default.fileExists(atPath: url.path),
               let name = catalog?.exercise(catalogID)?.images.first,
               let source = AssetStore.shared.url("ExerciseImages/\(name).webp"),
               let image = UIImage(contentsOfFile: source.path) else { return }

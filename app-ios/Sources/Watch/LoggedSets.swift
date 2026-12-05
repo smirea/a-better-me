@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Under the fold of the set and rest screens: the exercise's sets logged this session, newest at the bottom. Tap a
+/// Under the rep below the fold of the set and rest screens: the exercise's sets logged this session, newest at the bottom. Tap a
 /// pill or the RIR circle and turn the crown to correct one; the change goes out once the crown rests.
 struct LoggedSets: View {
     let workout: WatchWorkout
@@ -20,8 +20,7 @@ struct LoggedSets: View {
                     LoggedSetRow(workout: workout, path: path, crownTarget: crownTarget)
                 }
             }
-            // Clear of the page dots, so the list starts under the fold.
-            .padding(.top, 30)
+            .padding(.top, 12)
             .padding(.bottom, 8)
         }
     }

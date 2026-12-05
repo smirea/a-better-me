@@ -225,14 +225,16 @@ struct Thumbnail: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size < 32 ? size / 2 : size * 0.2)
-        content
+        let picture = set.flatMap { ExerciseThumbnails.existing(for: $0.catalogID) }
+        content(picture)
             .frame(width: size, height: size)
-            .background(Theme.surfaceRaised)
+            // The drawn rep stands on the activity's own background; a photo or a placeholder gets a tile.
+            .background(picture?.isRep == true ? .clear : Theme.surfaceRaised)
             .clipShape(shape)
     }
 
-    @ViewBuilder private var content: some View {
-        if let set, let url = ExerciseThumbnails.url(for: set.catalogID), let image = UIImage(contentsOfFile: url.path) {
+    @ViewBuilder private func content(_ picture: (url: URL, isRep: Bool)?) -> some View {
+        if let picture, let image = UIImage(contentsOfFile: picture.url.path) {
             Image(uiImage: image).resizable().scaledToFit()
         } else if let set {
             Text(initials(set.exerciseName))

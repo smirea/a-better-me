@@ -120,6 +120,16 @@ struct WatchWorkoutTests {
         #expect(workout.completedSets == 1)
     }
 
+    @Test func aDraftSetsWhatAnOpenRowLogsAndLeavesALoggedRowAlone() {
+        var workout = Self.workout()
+        workout.apply(Self.event(.log(rowID: Self.id(21), values: LiveValues(weightKg: 100, reps: 5)), after: 60))
+        workout.apply(Self.event(.draft(rowID: Self.id(22), values: LiveValues(weightKg: 105, reps: 4, rir: 1)), after: 70, id: 1))
+        workout.apply(Self.event(.draft(rowID: Self.id(21), values: LiveValues(weightKg: 90, reps: 9)), after: 75, id: 2))
+
+        #expect(workout.set(at: RowPath(block: 0, exercise: 0, set: 1)).values == LiveValues(weightKg: 105, reps: 4, rir: 1))
+        #expect(workout.set(at: RowPath(block: 0, exercise: 0, set: 0)).values == LiveValues(weightKg: 100, reps: 5))
+    }
+
     @Test func aSkippedSetIsOnlyEncodedWhenSkipped() throws {
         let plain = String(decoding: try JSONEncoder().encode(WorkoutSet(id: Self.id(1))), as: UTF8.self)
         #expect(!plain.contains("skipped"))

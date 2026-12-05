@@ -65,6 +65,8 @@ struct WatchEvent: Codable, Hashable, Sendable, Identifiable {
         /// The plate calculator counts the bar or machine `baseID` in the session's gym, or leaves it out, as tapping the
         /// bar on the phone's calculator does.
         case countBase(baseID: EquipmentID, counts: Bool)
+        /// The values an open row will log, set before logging it, as typing into the phone's set table does.
+        case draft(rowID: UUID, values: LiveValues)
     }
 
     var id = UUID()
@@ -118,6 +120,10 @@ extension WatchWorkout {
     mutating func apply(_ event: WatchEvent) {
         let at = event.at
         if case .countBase(let baseID, let counts) = event.kind { return count(base: baseID, counts) }
+        if case .draft(let rowID, let values) = event.kind {
+            if let path = blocks.path(of: rowID), blocks.log(at: path) == nil { prefill[rowID] = values }
+            return
+        }
         guard let command = event.kind.command else { return }
         switch command {
         case .log, .unlog, .skip, .addSet, .edit:
@@ -191,6 +197,21 @@ extension WatchWorkout {
     }
 }
 
+extension WatchEvent.Kind {
+    /// The row an edit or a draft sets values on.
+    var valuesRowID: UUID? {
+        switch self {
+        case .edit(let rowID, _), .draft(let rowID, _): rowID
+        default: nil
+        }
+    }
+
+    var isDraft: Bool {
+        if case .draft = self { return true }
+        return false
+    }
+}
+
 extension SetLog {
     init(_ values: LiveValues, at date: Date) {
         self.init(
@@ -241,13 +262,10 @@ struct WatchReplica: Codable, Hashable, Sendable {
     mutating func record(_ kind: WatchEvent.Kind, at date: Date) -> WatchEvent? {
         guard let sessionID = base?.sessionID else { return nil }
         let event = WatchEvent(sessionID: sessionID, at: date, kind: kind)
-        // The phone acknowledges an edit once its copy shows it, so after a newer edit of the row it would never
-        // acknowledge the older one, and the watch would replay it over the newer one until then.
-        if case .edit(let rowID, _) = kind {
-            outbox.removeAll { pending in
-                if case .edit(rowID, _) = pending.kind { return pending.sessionID == sessionID }
-                return false
-            }
+        // The phone acknowledges an edit or a draft once its copy shows it, so after a newer one for the row it would
+        // never acknowledge the older one, and the watch would replay it over the newer one until then.
+        if let rowID = kind.valuesRowID {
+            outbox.removeAll { $0.sessionID == sessionID && $0.kind.valuesRowID == rowID && $0.kind.isDraft == kind.isDraft }
         }
         outbox.append(event)
         return event
