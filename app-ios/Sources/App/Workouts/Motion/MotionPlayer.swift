@@ -65,9 +65,11 @@ actor MotionLibrary {
     private static let kept = 24
     private static let log = Logger(subsystem: "com.stefan.a-better-me", category: "motion")
 
-    /// Nil when the rep or something it needs isn't on disk yet, or the device has no Metal.
+    /// Nil when the rep or something it needs isn't on disk yet, the caller was cancelled, or the device has no Metal.
     func player(for exerciseID: ExerciseID) async -> Player? {
-        guard let engine = MotionEngine.shared, let scene = await scene(for: exerciseID, engine: engine),
+        guard !Task.isCancelled, let engine = MotionEngine.shared,
+              let scene = await scene(for: exerciseID, engine: engine),
+              !Task.isCancelled,
               let buffers = MotionFrameBuffers(scene: scene, device: engine.device) else { return nil }
         return Player(engine: engine, scene: scene, buffers: buffers)
     }
@@ -83,6 +85,7 @@ actor MotionLibrary {
         } catch {
             // A rep whose pack is still downloading is tried again the next time a player asks.
             scenes[exerciseID] = nil
+            recent.removeAll { $0 == exerciseID }
             if case MotionError.missing = error { return nil }
             Self.log.error("Rep \(exerciseID, privacy: .public) failed to load: \(String(describing: error), privacy: .public)")
             return nil
@@ -186,7 +189,7 @@ final class MotionPlayback {
     }
 }
 
-/// One display link for every player on screen.
+/// One display link for every player in a window.
 @MainActor
 final class MotionClock: NSObject {
     static let shared = MotionClock()
@@ -205,33 +208,60 @@ final class MotionClock: NSObject {
 
     func remove(_ player: MotionPlayerView) {
         players.remove(player)
-        guard players.count == 0 else { return }
+        stopIfEmpty()
+    }
+
+    private func stopIfEmpty() {
+        guard players.allObjects.isEmpty else { return }
         link?.invalidate()
         link = nil
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        for player in players.allObjects { player.tick(now: link.targetTimestamp) }
+        let active = players.allObjects
+        guard !active.isEmpty else {
+            stopIfEmpty()
+            return
+        }
+        for player in active { player.tick(now: link.targetTimestamp) }
     }
 }
 
-/// A Metal layer showing one exercise's rep. The main thread only decides what frame to draw; `MotionEngine` draws it.
+/// A Metal layer showing one exercise's rep. Loads lazily only once visible in the viewport, releases GPU buffers when
+/// detached, hidden, or scrolled far off-screen, and pauses while a covering modal sits above it.
 final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
+    private enum LoadState {
+        case idle
+        case loading(Task<Void, Never>)
+        case loaded(MotionLibrary.Player)
+        case failed
+    }
+
     var exerciseID: ExerciseID? {
-        didSet { if exerciseID != oldValue { reload() } }
+        didSet {
+            guard exerciseID != oldValue else { return }
+            reset()
+            prepareIfVisible()
+        }
     }
 
     var playback: MotionPlayback?
-    var onReady: (() -> Void)?
+    var onReady: ((ExerciseID) -> Void)?
     /// The asset store's phase when this player last tried to load, so a finished download retries.
     var assetPhase = AssetPhase.off {
-        didSet { if assetPhase != oldValue, player == nil { reload() } }
+        didSet {
+            guard assetPhase != oldValue else { return }
+            if case .failed = loadState {
+                loadState = .idle
+                prepareIfVisible()
+            }
+        }
     }
 
-    private var player: MotionLibrary.Player?
-    private var loading: Task<Void, Never>?
+    private var loadState = LoadState.idle
+    private var generation = 0
     private var inlineCamera: MotionCamera?
     private var cameraDirty = false
     private var inFlight = 0
@@ -245,6 +275,10 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     private weak var resetRecognizer: UITapGestureRecognizer?
 
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+
+    private var loadedPlayer: MotionLibrary.Player? {
+        if case .loaded(let player) = loadState { player } else { nil }
+    }
 
     init(interactive: Bool) {
         super.init(frame: .zero)
@@ -272,36 +306,175 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    private func reload() {
-        loading?.cancel()
-        player = nil
+    private func reset() {
+        generation += 1
+        cancelLoading()
+        loadState = .idle
         inlineCamera = nil
         cameraDirty = false
         reported = false
         lastFrame = nil
-        guard let exerciseID else { return }
-        loading = Task { [weak self] in
-            let player = await MotionLibrary.shared.player(for: exerciseID)
-            guard let self, !Task.isCancelled, self.exerciseID == exerciseID, let player else { return }
-            self.metalLayer.device = player.engine.device
-            self.player = player
-            self.inlineCamera = MotionCamera(view: Self.initialView, scene: player.scene)
-            self.playback?.attach(player.scene, startingAt: self.loopFrame(player.scene, now: CACurrentMediaTime()))
+    }
+
+    private func cancelLoading() {
+        if case .loading(let task) = loadState {
+            task.cancel()
+            loadState = .idle
         }
+    }
+
+    /// Releases GPU frame buffers while keeping `MotionLibrary`'s shared LRU scene cache warm and preserving an
+    /// interactive player's orbited camera if it scrolls back into view.
+    private func unload() {
+        cancelLoading()
+        if case .idle = loadState { return }
+        generation += 1
+        loadState = .idle
+        lastFrame = nil
+        reported = false
+    }
+
+    private func startLoading() {
+        guard case .idle = loadState, let exerciseID else { return }
+        let generation = self.generation
+        let task = Task { [weak self] in
+            let player = await MotionLibrary.shared.player(for: exerciseID)
+            guard let self, !Task.isCancelled, self.generation == generation, self.exerciseID == exerciseID else { return }
+            guard let player else {
+                self.loadState = .failed
+                return
+            }
+            self.metalLayer.device = player.engine.device
+            self.loadState = .loaded(player)
+            if self.inlineCamera == nil {
+                self.inlineCamera = MotionCamera(view: Self.initialView, scene: player.scene)
+            }
+            if let playback = self.playback, playback.scene == nil {
+                playback.attach(player.scene, startingAt: self.loopFrame(player.scene, now: CACurrentMediaTime()))
+            }
+        }
+        loadState = .loading(task)
+    }
+
+    private func resolveOwner() -> UIViewController? {
+        if let owner { return owner }
+        var responder = next
+        while let current = responder, !(current is UIViewController) { responder = current.next }
+        owner = responder as? UIViewController
+        return owner
+    }
+
+    private var isCoveredByModal: Bool {
+        var chains: [[MotionPresentedLayer]] = []
+        var ancestor = resolveOwner()
+        while let controller = ancestor {
+            if var current = controller.presentedViewController {
+                var chain: [MotionPresentedLayer] = []
+                while true {
+                    chain.append(Self.presentedLayer(for: current))
+                    guard let next = current.presentedViewController else { break }
+                    current = next
+                }
+                chains.append(chain)
+            }
+            ancestor = controller.parent
+        }
+        return !chains.isEmpty && MotionPresentation.isCovered(ancestorChains: chains)
+    }
+
+    private static func presentedLayer(for controller: UIViewController) -> MotionPresentedLayer {
+        if let search = controller as? UISearchController {
+            let showsResults = search.searchResultsController?.viewIfLoaded.map { $0.window != nil && !$0.isHidden } ?? false
+            return MotionPresentedLayer(
+                isBeingDismissed: controller.isBeingDismissed,
+                isSearchController: true,
+                obscuresBackground: search.obscuresBackgroundDuringPresentation && search.isActive,
+                showsSearchResults: showsResults
+            )
+        }
+        return MotionPresentedLayer(isBeingDismissed: controller.isBeingDismissed)
+    }
+
+    private func currentDemand() -> MotionPlayerDemand {
+        guard let window else {
+            return MotionPlayerDemand.evaluate(
+                inWindow: false, isHiddenInHierarchy: isHidden, isCoveredByModal: false,
+                hasDrawableSize: false, intersectsViewport: false, intersectsRetentionZone: false
+            )
+        }
+        var hidden = isHidden
+        var clipped = bounds
+        var current: UIView = self
+        while !hidden, let parent = current.superview {
+            if parent.isHidden {
+                hidden = true
+                break
+            }
+            clipped = current.convert(clipped, to: parent)
+            if parent.clipsToBounds {
+                clipped = clipped.intersection(parent.bounds)
+            }
+            current = parent
+        }
+        if hidden {
+            return MotionPlayerDemand.evaluate(
+                inWindow: true, isHiddenInHierarchy: true, isCoveredByModal: false,
+                hasDrawableSize: false, intersectsViewport: false, intersectsRetentionZone: false
+            )
+        }
+        let size = metalLayer.drawableSize
+        let hasSize = size.width >= 1 && size.height >= 1
+        let intersectsViewport = hasSize && !clipped.isNull && !clipped.isEmpty && clipped.intersects(window.bounds)
+        let retention = window.bounds.insetBy(dx: -window.bounds.width * 0.5, dy: -window.bounds.height * 0.5)
+        let intersectsRetention = hasSize && convert(bounds, to: window).intersects(retention)
+        return MotionPlayerDemand.evaluate(
+            inWindow: true,
+            isHiddenInHierarchy: false,
+            isCoveredByModal: isCoveredByModal,
+            hasDrawableSize: hasSize,
+            intersectsViewport: intersectsViewport,
+            intersectsRetentionZone: intersectsRetention
+        )
+    }
+
+    private func prepareIfVisible() {
+        switch currentDemand() {
+        case .active: startLoading()
+        case .pause: cancelLoading()
+        case .unload: unload()
+        }
+    }
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        owner = nil
+        if superview == nil { unload() }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { MotionClock.shared.remove(self) } else { MotionClock.shared.add(self) }
-        var responder = next
-        while let current = responder, !(current is UIViewController) { responder = current.next }
-        owner = responder as? UIViewController
+        owner = nil
+        if window == nil {
+            MotionClock.shared.remove(self)
+            unload()
+        } else {
+            _ = resolveOwner()
+            updateDrawableSize()
+            MotionClock.shared.add(self)
+            prepareIfVisible()
+        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        updateDrawableSize()
+        prepareIfVisible()
+    }
+
+    private func updateDrawableSize() {
         // The viewer caps its pixel ratio at 2; a small tile is cheap enough to draw at the screen's own.
         let scale = bounds.width > 200 ? min(traitCollection.displayScale, 2) : traitCollection.displayScale
+        guard scale > 0 else { return }
         metalLayer.contentsScale = scale
         metalLayer.drawableSize = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
     }
@@ -332,10 +505,23 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     fileprivate func tick(now: CFTimeInterval) {
         let elapsed = min(0.1, max(0, now - lastTick))
         lastTick = now
-        // A player under a sheet or cover keeps its last frame instead of drawing where nobody is looking.
-        guard let player, let window, !isHidden, inFlight < 2, owner?.presentedViewController == nil else { return }
+        guard UIApplication.shared.applicationState != .background else { return }
+        switch currentDemand() {
+        case .unload:
+            unload()
+            return
+        case .pause:
+            cancelLoading()
+            return
+        case .active:
+            break
+        }
+        guard let player = loadedPlayer else {
+            startLoading()
+            return
+        }
+        guard inFlight < 2 else { return }
         let size = metalLayer.drawableSize
-        guard size.width >= 1, size.height >= 1, convert(bounds, to: nil).intersects(window.bounds) else { return }
         let scene = player.scene
         let settings = MotionSettings.shared
 
@@ -368,27 +554,33 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
         if metalLayer.isOpaque != opaque { metalLayer.isOpaque = opaque }
 
         inFlight += 1
+        let generation = self.generation
         let layer = Unchecked(metalLayer)
         let view = Unchecked(self)
         player.engine.queue.async {
-            player.engine.draw(frame, scene: scene, buffers: player.buffers, into: layer.value) {
-                DispatchQueue.main.async { MainActor.assumeIsolated { view.value.drawn() } }
+            player.engine.draw(frame, scene: scene, buffers: player.buffers, into: layer.value) { presented in
+                DispatchQueue.main.async { MainActor.assumeIsolated { view.value.drawn(generation: generation, presented: presented) } }
             }
         }
     }
 
-    private func drawn() {
+    private func drawn(generation: Int, presented: Bool) {
         inFlight -= 1
-        guard !reported else { return }
+        guard generation == self.generation else { return }
+        if !presented {
+            lastFrame = nil
+            return
+        }
+        guard !reported, let exerciseID else { return }
         reported = true
-        onReady?()
+        onReady?(exerciseID)
     }
 
     // The viewer's OrbitControls: a drag turns the camera about its target by a full turn per view height, two
     // fingers slide the target across the view, and a pinch moves the camera along its line of sight.
 
     private func withCamera(_ change: (inout MotionCamera, MotionScene) -> Void) {
-        guard let scene = player?.scene else { return }
+        guard let scene = loadedPlayer?.scene else { return }
         if let playback {
             guard var camera = playback.camera else { return }
             change(&camera, scene)
@@ -441,7 +633,7 @@ final class MotionPlayerView: UIView, UIGestureRecognizerDelegate {
     @objc private func resetCamera() {
         if let playback {
             playback.show(nil)
-        } else if let scene = player?.scene {
+        } else if let scene = loadedPlayer?.scene {
             inlineCamera = MotionCamera(view: Self.initialView, scene: scene)
             cameraDirty = true
         }
@@ -473,7 +665,7 @@ struct MotionPlayer: UIViewRepresentable {
     let exerciseID: ExerciseID
     var playback: MotionPlayback?
     var interactive = false
-    var onReady: (() -> Void)?
+    var onReady: ((ExerciseID) -> Void)?
 
     func makeUIView(context: Context) -> MotionPlayerView {
         MotionPlayerView(interactive: interactive || playback != nil)
