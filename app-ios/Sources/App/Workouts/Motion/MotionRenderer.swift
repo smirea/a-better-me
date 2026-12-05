@@ -143,14 +143,14 @@ final class MotionEngine: @unchecked Sendable {
         return (color, depth)
     }
 
-    /// Draws one frame into the layer's next drawable and calls `done` once the GPU has finished with it.
-    func draw(_ frame: MotionFrame, scene: MotionScene, buffers: MotionFrameBuffers, into layer: CAMetalLayer, done: @escaping @Sendable () -> Void) {
+    /// Draws one frame into the layer's next drawable and calls `done` with whether a frame actually presented.
+    func draw(_ frame: MotionFrame, scene: MotionScene, buffers: MotionFrameBuffers, into layer: CAMetalLayer, done: @escaping @Sendable (Bool) -> Void) {
         guard frame.width > 0, frame.height > 0, let drawable = layer.nextDrawable(),
               drawable.texture.width == frame.width, drawable.texture.height == frame.height,
               let commandBuffer = commands.makeCommandBuffer(),
-              encode(frame, scene: scene, buffers: buffers, into: drawable.texture, on: commandBuffer) else { return done() }
+              encode(frame, scene: scene, buffers: buffers, into: drawable.texture, on: commandBuffer) else { return done(false) }
         commandBuffer.present(drawable)
-        commandBuffer.addCompletedHandler { _ in done() }
+        commandBuffer.addCompletedHandler { buffer in done(buffer.status == .completed) }
         commandBuffer.commit()
     }
 

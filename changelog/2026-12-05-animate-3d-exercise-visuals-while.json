@@ -1,0 +1,10 @@
+{
+	"title": "Animate 3D exercise visuals while searching and load list players lazily",
+	"description": "Exercise picker and library search results now play 3D reps instead of staying on fallback photos, loading and releasing players lazily as rows enter and leave view.",
+	"tasks": [
+		{
+			"id": "acd599bd-9189-4232-bd79-240c10000fd4",
+			"title": "1 Workout Feedback: lazy render dumbbell bench press animation"
+		}
+	]
+}

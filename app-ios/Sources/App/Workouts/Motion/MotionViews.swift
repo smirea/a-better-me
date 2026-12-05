@@ -11,10 +11,15 @@ struct MotionClip<Fallback: View>: View {
 
     var body: some View {
         ZStack {
-            if ready != exerciseID { fallback }
             // Non-interactive clips sit inside rows or buttons, where a hosted UIView would swallow taps.
-            MotionPlayer(exerciseID: exerciseID, interactive: interactive, onReady: { ready = exerciseID })
+            MotionPlayer(exerciseID: exerciseID, interactive: interactive, onReady: { ready = $0 })
                 .allowsHitTesting(interactive)
+            // Keep the fallback above the Metal layer until the current exercise draws its first frame, so a recycled
+            // cell never flashes the previous exercise's drawable while the new rep loads.
+            if ready != exerciseID {
+                fallback
+                    .allowsHitTesting(false)
+            }
         }
         .contentShape(.rect)
         // Decorative unless interactive, as the photo it replaces is: a row or button around it carries the name.
