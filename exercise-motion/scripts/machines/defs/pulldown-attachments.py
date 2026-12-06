@@ -266,7 +266,13 @@ def _front_pulldown(mid, name, plate):
         m.tube(lev.p(a1 + hax * 0.012), lev.p((gx + sx * 0.12, py, hz)), 0.014, "mat_chrome", n, 14)
         m.tube(lev.p(a0), lev.p(a1), 0.016, "mat_grip", n, 18, chamfer=0.003)
         m.disc(lev.p(a0 - hax * 0.006), lev.d(hax), 0.022, 0.012, "mat_rubber", n, 18)
-        m.handle(f"handle_{tag}", lev.p(c), lev.d(hax), lev.d((0, 1, 0)), 0.016, 0.13, "bar", node=n)
+        # Underhand, the palm faces back toward the lifter and up: "up" turned 65° about the handle, which is where an
+        # underhand hand settles on it with the forearm in line from the overhead reach down to the chest.
+        up = Vector((0, 1, 0))
+        up = (up - hax * up.dot(hax)).normalized()
+        r = math.radians(-65 * sx)
+        palm = up * math.cos(r) + hax.cross(up) * math.sin(r)
+        m.handle(f"handle_{tag}", lev.p(c), lev.d(hax), lev.d(palm), 0.016, 0.13, "bar", node=n)
         fwd = Vector((0, -math.sin(math.radians(20)), math.cos(math.radians(20))))
         _lever_tube(m, lev, n, [pivot, pivot + fwd * 0.50], 0.03, fillet=0.0)
         if plate:
@@ -461,8 +467,10 @@ def _loaded_back_extension(mid, name, plate):
     q = frame_quat(dorsal, b)
     m.box(foot - b * 0.015, (0.50, 0.03, 0.30), "mat_frame", rot=q, bevel=0.006, part="footplate")
     m.box(foot - b * 0.0005, (0.46, 0.003, 0.26), "mat_tread", rot=q, bevel=0.001)
-    m.footplate("feet", foot - dorsal * 0.12, b, dorsal, 0.46, 0.0, 0.24)
-    ankle = foot + b * 0.09
+    # From the heel edge, `up` toward the toes: plantFootFlat points the toes along it.
+    m.footplate("feet", foot + dorsal * 0.12, b, ventral, 0.46, 0.0, 0.24)
+    # The rollers hold the lower calves, where the lifter's shinBack anchor sits on this line (0.17 up from the plate).
+    ankle = foot + b * 0.17
     roller = ankle + dorsal * 0.115
     for s in (1, -1):
         m.revolve((s * 0.02, roller.y, roller.z), (s, 0, 0), [(0, 0), (0.05, 0.0), (0.056, 0.01), (0.056, 0.17), (0.05, 0.18), (0, 0.18)], "mat_pad", None, 24)
@@ -482,7 +490,9 @@ def _loaded_back_extension(mid, name, plate):
     for x in (0.36, -0.36):
         A.floor_foot(m, x, -1.00, 0.07, 0.08)
 
-    hip_c = foot + b * 0.76 + ventral * 0.16
+    # The bench's pad, moved to fit the 1.78 m lifter measured on this line: its face 14.4 cm in front of the calf
+    # roller's (the leg's thickness there) and its top edge 8.7 cm below the hip joint, so the pelvis folds over it.
+    hip_c = foot + b * 0.71 + ventral * 0.125
     m.node("hip_pad", hip_c)
     q2 = frame_quat(b, dorsal)
     for s in (1, -1):
@@ -554,14 +564,15 @@ def prop_parallel_bar():
         "prop-parallel-bar",
         "Parallel-Grip Lat Bar",
         kind="prop",
-        facing="Two pairs of neutral grips along Y (shoulder width x = ±0.21, wide x = ±0.29) on a crossbar 0.10 ahead (+Z); cable eye ahead (+Z), as prop-v-bar.",
+        facing="Two pairs of neutral grips along Y (shoulder width x = ±0.21, wide x = ±0.36) on a crossbar 0.10 ahead (+Z); cable eye ahead (+Z), as prop-v-bar.",
         notes="A crossbar with two pairs of parallel neutral handles (a MAG-style wide and medium grip in one).",
     )
     gl, r, bar_z = 0.13, 0.016, 0.10
-    m.tube((-0.34, 0, bar_z), (0.34, 0, bar_z), 0.0145, "mat_chrome", None, 18)
+    m.tube((-0.40, 0, bar_z), (0.40, 0, bar_z), 0.0145, "mat_chrome", None, 18)
     for s, tag in SIDES:
-        m.disc((s * 0.345, 0, bar_z), (1, 0, 0), 0.018, 0.012, "mat_rubber", None, 18)
-        for name, x in (("mid", 0.21), ("wide", 0.29)):
+        m.disc((s * 0.405, 0, bar_z), (1, 0, 0), 0.018, 0.012, "mat_rubber", None, 18)
+        # 15 cm between the pairs: a fist on one pair clears the posts of the other.
+        for name, x in (("mid", 0.21), ("wide", 0.36)):
             m.tube((s * x, -gl / 2, 0), (s * x, gl / 2, 0), r, "mat_grip", None, 20, chamfer=0.003)
             for sy in (1, -1):
                 m.sweep([(s * x, sy * (gl / 2 - 0.004), 0), (s * x, sy * (gl / 2 + 0.012), 0.01), (s * x, sy * 0.03, bar_z)], 0.0085, "mat_chrome", None, 12, fillet=0.025)
@@ -571,7 +582,7 @@ def prop_parallel_bar():
         m.sweep([(0, sy * 0.012, bar_z), (0, sy * 0.02, bar_z + 0.05), (0, 0, bar_z + 0.10)], 0.0075, "mat_chrome", None, 12, fillet=0.02)
     m.torus((0, 0, bar_z + 0.12), (1, 0, 0), 0.016, 0.005, "mat_chrome", None, 24, 10)
     m.point("eye", (0, 0, bar_z + 0.137))
-    m.collider("crossbar", "cylinder", (0.0145, 0.68, 0), (0, 0, bar_z), quat=Quaternion((0, 1, 0), math.pi / 2), mat="mat_chrome")
+    m.collider("crossbar", "cylinder", (0.0145, 0.80, 0), (0, 0, bar_z), mat="mat_chrome")
     return m
 
 
@@ -598,7 +609,7 @@ def prop_cable_ez_bar():
     m.tube((0, 0.018, 0), (0, 0.06, 0), 0.008, "mat_chrome", None, 12)
     m.torus((0, 0.072, 0), (0, 0, 1), 0.014, 0.0045, "mat_chrome", None, 24, 10)
     m.point("eye", (0, 0.08, 0))
-    m.collider("bar", "cylinder", (r, 0.70, 0), (0, 0, 0.015), quat=Quaternion((0, 0, 1), math.pi / 2), mat="mat_chrome")
+    m.collider("bar", "cylinder", (r, 0.70, 0), (0, 0, 0.015), mat="mat_chrome")
     return m
 
 
@@ -618,7 +629,7 @@ def prop_dual_cable_bar():
         m.torus((s * (half + 0.006), 0, 0), (0, 1, 0), 0.014, 0.0045, "mat_chrome", None, 24, 10)
         m.point(f"eye_{tag}", (s * (half + 0.02), 0, 0))
     m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), r, 0.80, "bar")
-    m.collider("bar", "cylinder", (r, 2 * half, 0), (0, 0, 0), quat=Quaternion((0, 0, 1), math.pi / 2), mat="mat_chrome")
+    m.collider("bar", "cylinder", (r, 2 * half, 0), (0, 0, 0), mat="mat_chrome")
     return m
 
 
