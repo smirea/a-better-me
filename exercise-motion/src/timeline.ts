@@ -54,7 +54,7 @@ const MAX_BOUNDED = 256;
 const PLANE_DEFINED = 0.6;
 /** A foot clears the higher of its two rests by this much halfway through a step, unless its touch says otherwise. */
 const LIFT = 0.06;
-/** Seconds a foot or hand takes to rise off its rest into the air, or come down onto the next, at most. */
+/** Seconds a foot or hand takes to reach a via key's pose, or return from it, at least. */
 export const RISE = 0.3;
 /** The average pace, in radians a second, at which a limb in the air turns its joints to where a key it passes holds them. */
 const REACH_RATE = 2;
@@ -596,9 +596,8 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
   const reachTime = (dofs: number[], a: Float64Array, b: Float64Array, span: number) =>
     Math.min(span, Math.max(RISE, Math.max(...dofs.map((d) => Math.abs(b[d] - a[d]))) / REACH_RATE));
   /**
-   * Goals that carry each touch in the air along its path at time `t`. With no key on the way, its anchors rise within
-   * `RISE` seconds of leaving, travel at that height, and come down in the last `RISE`: one bump over the whole air
-   * left a calf raise's free foot 0.4 cm over its plate for the first second of a three-second lowering. A key it
+   * Goals that carry each touch in the air along its path at time `t`. With no key on the way, its anchors follow one
+   * lifted curve from where they left to where they land, travelled at the part's eased pace (`16 a²(1-a)²`). A key it
    * passes poses it, and its limb's joints turn from the rest it left to that key's as soon as they comfortably can,
    * hold there to the next such key or turn on to it, and turn to the landing's as late: the joints, not a point,
    * because a point carried on a straight line, even in the pelvis's frame, swung a leg extension's free shin round
@@ -630,13 +629,14 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
         const target = dofs.map((d) => lerp(from[d], to[d], u));
         return [({ q, push }) => dofs.forEach((d, k) => push(TURN * (q[d] - target[k])))];
       }
-      const span = air.land - air.leave;
+      const along = minJerk((time - air.leave) / (air.land - air.leave));
       return anchorsOf(air.touch).map((anchor, i): Goal => {
         const { joint, local } = body.anchors[anchor];
-        const u = (time - air.leave) / span;
-        const edge = Math.min(1 / 3, RISE / span);
-        const target = new Vector3().lerpVectors(air.from[i], air.to[i], minJerk(u));
-        target.y += air.raise * minJerk(Math.min(1, u / edge, (1 - u) / edge));
+        const target = new Vector3().lerpVectors(air.from[i], air.to[i], along);
+        // One curve through the air, travelled at the part's pace: a rise timed apart from the travel left a step-down's
+        // foot 8 cm up with the travel done, and it dropped the rest in a fifth of the part, snapping the knee through
+        // 11° a frame. A parabola also landed at speed.
+        target.y += air.raise * 16 * along * along * (1 - along) * (1 - along);
         return pull(joint, local, () => target);
       });
     });
