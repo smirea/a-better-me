@@ -6,11 +6,13 @@ import { carryProp, graspProp, holdGrasp } from "../grasp";
 import { clamp, deg, rad } from "../math";
 import {
   cableAttachment,
+  cableEye,
   cableEyeAt,
   cableTether,
   latPulldownMachine,
   propHandles,
 } from "../machines";
+import type { CableAttachment } from "../machines";
 import { plantBothFeet, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
@@ -43,8 +45,8 @@ function upperChest(body: Body, frame: Frame, height: number, out = new Vector3(
   return out.lerpVectors(bandLow, bandHigh, clamp((height - bandLow.y) / (bandHigh.y - bandLow.y), 0, 1));
 }
 
-/** Pulls both hands to the upper chest, the bar just clear of it. End key only. */
-function handsAtChest(body: Body, weight: number): Goal {
+/** Pulls both hands to the upper chest, the bar `clear` in front of it. End key only. */
+function handsAtChest(body: Body, weight: number, clear: number): Goal {
   const hand = new Vector3();
   const chest = new Vector3();
   return ({ frame, push }) => {
@@ -52,7 +54,7 @@ function handsAtChest(body: Body, weight: number): Goal {
       anchorPoint(body, frame, `grip_${side}`, hand);
       upperChest(body, frame, hand.y, chest);
       push(weight * (hand.y - chest.y));
-      push(weight * (hand.z - (chest.z + 0.02)));
+      push(weight * (hand.z - (chest.z + clear)));
     }
   };
 }
@@ -74,14 +76,14 @@ function leanWithin(body: Body, lo: number, hi: number, weight: number): Goal {
 }
 
 /** The bar stays in front of the upper chest: it can touch it and never pass into it. */
-function barClearOfChest(body: Body, weight: number): Goal {
+function barClearOfChest(body: Body, weight: number, clear: number): Goal {
   const hand = new Vector3();
   const chest = new Vector3();
   return ({ frame, push }) => {
     for (const side of SIDES) {
       anchorPoint(body, frame, `grip_${side}`, hand);
       upperChest(body, frame, hand.y, chest);
-      push(weight * Math.min(0, hand.z - (chest.z + 0.02)));
+      push(weight * Math.min(0, hand.z - (chest.z + clear)));
     }
   };
 }
@@ -289,7 +291,7 @@ export interface PulldownOptions {
   loadKg: number;
   /** Half the distance between the hands, in metres, on the straight part of the bar. */
   grip: number;
-  style: "overhand" | "underhand";
+  style: "overhand" | "underhand" | "neutral";
   /** Keep the forearms under the hands seen from the front: a wide grip, whose elbows travel out under the bar. */
   forearmsStacked?: boolean;
   cues: PulldownCues;
@@ -300,6 +302,15 @@ export interface PulldownOptions {
   checks?: FormCheck[];
   /** How far through the rep a pose is (the hands' drop by default), for a grip whose elbows bend unevenly along it. */
   progress?: (body: Body, frame: Frame) => number;
+  /** Where the thigh roller sits on its rail, when this grip seats the lifter differently from the straight bar. */
+  thighPadOffset?: number;
+  /** An attachment held by a handle per hand instead of the lat bar's straight grip, such as the parallel-grip bar. */
+  attachment?: {
+    kind: CableAttachment;
+    handles: Record<"L" | "R", string>;
+    /** How far in front of the upper chest the hands stop, so a crossbar riding above them clears the chest. */
+    clearance: number;
+  };
 }
 
 /**
@@ -309,6 +320,16 @@ export interface PulldownOptions {
  */
 export function cablePulldown(options: PulldownOptions) {
   const { grip, style } = options;
+  const attached = options.attachment;
+  const held = attached ? cableAttachment("bar", attached.kind) : bar;
+  const heldHandles = attached ? propHandles(attached.kind) : null;
+  const graspOf = (side: "L" | "R") => graspProp(side, "bar", heldHandles ? heldHandles[attached!.handles[side]] : handles.grip);
+  // A crossbar with its handles on posts rides the eye well above the grips once the cable stands it up.
+  const eyeAbove = attached ? Math.hypot(...cableEye(attached.kind)) : EYE_ABOVE_GRIPS;
+  const chestClear = attached?.clearance ?? 0.02;
+  // holdGrasp's neutral style points the thumbs forward, but overhead and at the chest they point back toward the face,
+  // so an attachment's parallel handles orient the hands by their palm normals instead.
+  const handOptions = (at: number) => (attached ? { weight: 150, palm: 12, ...(style === "neutral" ? {} : { style }) } : { style, at });
   return composeExercise({
     id: options.id,
     catalogId: options.catalogId,
@@ -317,9 +338,9 @@ export function cablePulldown(options: PulldownOptions) {
     loadUnit: "total",
     machines: () =>
       latPulldownMachine({
-        thighPadOffset: THIGH_PAD,
+        thighPadOffset: options.thighPadOffset ?? THIGH_PAD,
         restCable: REST_CABLE,
-        bar: (_frame, _extras, propStates) => cableEyeAt(bar, propStates[0]),
+        bar: (_frame, _extras, propStates) => cableEyeAt(held, propStates[0]),
       }),
     setup(body, ctx) {
       const machine = ctx.machine!;
@@ -327,14 +348,14 @@ export function cablePulldown(options: PulldownOptions) {
       const padL = machine.surfaces!.thigh_pad_L;
       const padR = machine.surfaces!.thigh_pad_R;
       const pulley = machine.pulleys!.pulley.pos;
-      const gL = graspProp("L", "bar", handles.grip);
-      const gR = graspProp("R", "bar", handles.grip);
+      const gL = graspOf("L");
+      const gR = graspOf("R");
       const cable = cableTether(
         "cable",
         machine as unknown as Parameters<typeof cableTether>[1],
         "pulley",
-        bar,
-        [bar],
+        held,
+        [held],
       );
       const up = { ...UP, ...options.hints?.up };
       const down = { ...DOWN, ...options.hints?.down };
@@ -356,10 +377,10 @@ export function cablePulldown(options: PulldownOptions) {
           lockAngle(body, "ankle_L.dorsi", 2, 14),
           lockAngle(body, "ankle_R.dorsi", 2, 14),
           mirrored(body, 40),
-          barClearOfChest(body, 300),
+          barClearOfChest(body, 300, chestClear),
           claviclesWithArms(36),
-          ...holdGrasp(body, gL, ctx.live, { style, weight: 90, align: 16, wrist: 1, at: grip }),
-          ...holdGrasp(body, gR, ctx.live, { style, weight: 90, align: 16, wrist: 1, at: -grip }),
+          ...holdGrasp(body, gL, ctx.live, { weight: 90, align: 16, wrist: 1, ...handOptions(grip) }),
+          ...holdGrasp(body, gR, ctx.live, { weight: 90, align: 16, wrist: 1, ...handOptions(-grip) }),
           lockAngle(body, "lumbar.flex", -3, 20),
           lockAngle(body, "thoracic.flex", -3, 20),
           lockAngle(body, "neck.flex", 0, 6),
@@ -380,7 +401,7 @@ export function cablePulldown(options: PulldownOptions) {
             lockAngle(body, "elbow_L.flex", 5, 30),
             lockAngle(body, "elbow_R.flex", 5, 30),
           ],
-          end: [handsAtChest(body, 300)],
+          end: [handsAtChest(body, 300, chestClear)],
         },
         stiffness: { default: 0.3, root: 0.3 },
         extras: 0,
@@ -389,8 +410,8 @@ export function cablePulldown(options: PulldownOptions) {
           ? (frame) => options.progress!(body, frame)
           : (frame) => -anchorPoint(body, frame, "grip_L").y,
         ground: "pelvisBottom",
-        props: [bar],
-        propState: (frame) => [carry(body, frame, [pulley[0], pulley[1], pulley[2]])],
+        props: [held],
+        propState: (frame) => [carryProp(body, frame, held, [graspOf("L"), graspOf("R")], { toward: [pulley[0], pulley[1], pulley[2]] })],
         grasps: [gL, gR],
         tethers: [cable.def],
         tetherState: (frame, extras, propStates) => [cable.state(frame, extras, propStates)],
@@ -401,7 +422,7 @@ export function cablePulldown(options: PulldownOptions) {
             share: 1,
             grip: "hang",
             pulley: [pulley[0], pulley[1], pulley[2]],
-            eye: EYE_ABOVE_GRIPS,
+            eye: eyeAbove,
             rest: REST_CABLE,
           },
         ],
@@ -432,11 +453,4 @@ export function cablePulldown(options: PulldownOptions) {
       };
     },
   });
-}
-
-function carry(body: Body, frame: Frame, pulley: readonly [number, number, number]) {
-  return carryProp(body, frame, bar, [
-    graspProp("L", "bar", handles.grip),
-    graspProp("R", "bar", handles.grip),
-  ], { toward: pulley });
 }

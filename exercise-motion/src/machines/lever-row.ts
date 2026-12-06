@@ -1,4 +1,3 @@
-import { Euler, Quaternion, Vector3 } from "three";
 import { clamp, deg, rad } from "../math";
 import {
   defineMachine,
@@ -7,6 +6,7 @@ import {
   SEAT_PAD,
   slideY,
   THIGHS,
+  turnAbout,
   type Drive,
   type MachineInstance,
   type MachineSpec,
@@ -33,13 +33,6 @@ export function pullRange(spec: MachineSpec, sign: 1 | -1, pivot = "lever_L"): [
   const p = spec.anchors.pivots![pivot];
   const ends = [sign * deg(p.minAngleRad), sign * deg(p.maxAngleRad)];
   return [Math.min(...ends), Math.max(...ends)];
-}
-
-/** A node turned `angle` radians about `axis` (machine space), as the Euler offset the GLB node takes. */
-export function turnAbout(axis: number[], angle: number): NodeState {
-  const q = new Quaternion().setFromAxisAngle(new Vector3(axis[0], axis[1], axis[2]).normalize(), angle);
-  const e = new Euler().setFromQuaternion(q, "XYZ");
-  return { rotOffset: [e.x, e.y, e.z] };
 }
 
 const travel = (spec: MachineSpec, rail: string, v: number) => {

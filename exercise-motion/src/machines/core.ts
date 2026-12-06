@@ -438,6 +438,13 @@ export const rotY = (rad: number): NodeState => ({ rotOffset: [0, rad, 0] });
 export const slideY = (dy: number): NodeState => ({ posOffset: [0, dy, 0] });
 export const slideAlong = (dir: number[], t: number): NodeState => ({ posOffset: [dir[0] * t, dir[1] * t, dir[2] * t] });
 
+/** A node turned `radians` about an axle of any direction through its pivot (machine space). */
+export function turnAbout(axis: number[], radians: number): NodeState {
+  const q = new Quaternion().setFromAxisAngle(new Vector3(axis[0], axis[1], axis[2]).normalize(), radians);
+  const e = new Euler().setFromQuaternion(q, "XYZ");
+  return { rotOffset: [e.x, e.y, e.z] };
+}
+
 /** Weight-stack lift for a cable paid out from `pulley` to `handle`, beyond `restLength`. */
 export function stackLift(pulley: PulleySpec, handle: Vec3, restLength: number, maxTravel: number): number {
   const len = Math.hypot(handle[0] - pulley.pos[0], handle[1] - pulley.pos[1], handle[2] - pulley.pos[2]);
