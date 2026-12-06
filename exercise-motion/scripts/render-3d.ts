@@ -62,19 +62,33 @@ class CdpClient {
   }
 }
 
+/** Body regions a filmstrip can zoom on: the anchors that frame it, the way to look at it, and how much to show. */
+const ZOOMS: Record<string, { anchors: string[]; dir: [number, number, number]; radius: number }> = {
+  torso: { anchors: ["sternum", "belly", "elbowTip_L", "elbowTip_R"], dir: [-0.45, 0.25, 0.85], radius: 0.42 },
+  "torso-back": { anchors: ["upperBack", "sacrum", "elbowTip_L", "elbowTip_R"], dir: [0.45, 0.25, -0.85], radius: 0.42 },
+  "torso-side": { anchors: ["sternum", "belly", "upperBack"], dir: [-1, 0.15, 0.1], radius: 0.42 },
+  head: { anchors: ["forehead", "occiput", "sternum"], dir: [-0.6, 0.2, 0.75], radius: 0.3 },
+  hands: { anchors: ["grip_L", "grip_R"], dir: [-0.3, 0.4, 0.87], radius: 0.24 },
+  "hands-back": { anchors: ["grip_L", "grip_R"], dir: [0.3, 0.4, -0.87], radius: 0.24 },
+  hips: { anchors: ["pelvisFront", "sacrum", "kneeFront_L", "kneeFront_R"], dir: [-0.8, 0.2, 0.55], radius: 0.4 },
+  "hips-side": { anchors: ["pelvisFront", "sacrum", "kneeFront_L", "kneeFront_R"], dir: [-1, 0.1, 0.05], radius: 0.4 },
+  knees: { anchors: ["kneeFront_L", "kneeFront_R", "kneeBack_L", "kneeBack_R"], dir: [-0.8, 0.2, 0.55], radius: 0.3 },
+  feet: { anchors: ["heel_L", "heel_R", "toe_L", "toe_R"], dir: [-0.78, 0.34, 0.52], radius: 0.26 },
+};
+
 async function main() {
   const args = process.argv.slice(2);
   const flagValue = (name: string) => {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;
   };
-  const VALUE_FLAGS = new Set(["--out", "--views", "--setting", "--skin"]);
+  const VALUE_FLAGS = new Set(["--out", "--views", "--setting", "--skin", "--strip", "--frames", "--zoom", "--tile"]);
   // The app's inline player: the spec's opening camera in a frame of the detail sheet's shape.
   const app = args.includes("--app");
   const slug = args.find((a, i) => !a.startsWith("--") && !VALUE_FLAGS.has(args[i - 1] ?? ""));
   if (!slug) {
     throw new Error(
-      "Usage: render-3d.ts <slug> [--out /tmp/render-3d.png] [--views Side,Angle,Front] [--setting studio-light] [--skin graphite] [--closeups] [--app]",
+      "Usage: render-3d.ts <slug> [--out /tmp/render-3d.png] [--views Side,Angle,Front] [--setting studio-light] [--skin graphite] [--closeups] [--app] [--strip 8 | --frames 0,20,40] [--zoom torso,hands] [--tile 480]",
     );
   }
   const outPng = flagValue("--out") ?? `/tmp/motion-inspect/3d-${slug}.png`;
@@ -82,6 +96,13 @@ async function main() {
   const setting = flagValue("--setting") ?? "studio-light";
   const skin = flagValue("--skin") ?? DEFAULT_SKIN_ID;
   const closeups = args.includes("--closeups");
+  // A filmstrip: frames spread over the whole loop, the return included, since three stills hide what happens between.
+  const strip = flagValue("--strip") ? Number(flagValue("--strip")) : 0;
+  const explicitFrames = flagValue("--frames")?.split(",").map(Number);
+  const zooms = (flagValue("--zoom") ?? "").split(",").filter(Boolean);
+  for (const zoom of zooms) if (!ZOOMS[zoom]) throw new Error(`Unknown --zoom "${zoom}"; one of ${Object.keys(ZOOMS).join(", ")}`);
+  const filmstrip = strip > 0 || explicitFrames !== undefined;
+  const tile = flagValue("--tile") ? Number(flagValue("--tile")) : filmstrip ? 480 : 0;
 
   const spec = await loadSpec(slug);
   const catalog = loadAppCatalog();
@@ -210,11 +231,19 @@ async function main() {
   const total = sequence.poses.length;
   const peak = sequence.phases[1]?.from ?? Math.floor(total / 2);
   const mid = Math.floor(peak / 2);
-  const frames: [label: string, idx: number][] = [
-    ["start", 0],
-    ["mid", mid],
-    ["peak", peak],
-  ];
+  const frames: [label: string, idx: number][] = explicitFrames
+    ? explicitFrames.map((f) => [`f${f}`, Math.min(total - 1, Math.max(0, f))])
+    : strip > 0
+      ? Array.from({ length: strip }, (_, i) => {
+          const f = Math.round((i * total) / strip);
+          const phase = sequence.phases.find((p) => f >= p.from && f <= p.to);
+          return [phase?.name ?? "", f] as [string, number];
+        })
+      : [
+          ["start", 0],
+          ["mid", mid],
+          ["peak", peak],
+        ];
 
   try {
     let pageWs = "";
@@ -240,8 +269,8 @@ async function main() {
     await cdp.call("Page.enable");
     await cdp.call("Runtime.enable");
     await cdp.call("Emulation.setDeviceMetricsOverride", {
-      width: app ? 362 : 900,
-      height: app ? 420 : 600,
+      width: app ? 362 : tile || 900,
+      height: app ? 420 : tile || 600,
       deviceScaleFactor: app ? 2 : 1,
       mobile: false,
     });
@@ -290,12 +319,28 @@ async function main() {
         tiles.push(
           await captureTile(
             { ...(app ? { opening: true } : { view }), frame: frameIdx, focus: "full" },
-            `${view}-${label}`,
+            `${view}-${frameIdx}`,
             `${view} - ${label} (f${frameIdx})`,
           ),
         );
       }
       const row = join(tmpDir, `row-${view}.png`);
+      await $`magick ${tiles} +append ${row}`.quiet();
+      rowPngs.push(row);
+    }
+
+    for (const zoom of zooms) {
+      const tiles: string[] = [];
+      for (const [label, frameIdx] of frames) {
+        tiles.push(
+          await captureTile(
+            { view: "Angle", frame: frameIdx, focus: "full", lookAt: ZOOMS[zoom] },
+            `zoom-${zoom}-${frameIdx}`,
+            `${zoom} - ${label} (f${frameIdx})`,
+          ),
+        );
+      }
+      const row = join(tmpDir, `row-zoom-${zoom}.png`);
       await $`magick ${tiles} +append ${row}`.quiet();
       rowPngs.push(row);
     }
