@@ -77,7 +77,7 @@ const checks: FormCheck[] = [
       const frame = frames[bottom];
       const misses = SIDES.map((side) => {
         const hand = anchorPoint(body, frame, `grip_${side}`);
-        const thigh = anchorPoint(body, frame, `thighFront_${side}`);
+        const thigh = anchorPoint(body, frame, `thighFrontMid_${side}`);
         const hip = frame.pos[body.index[`hip_${side}`]].y;
         const knee = frame.pos[body.index[`knee_${side}`]].y;
         return { ahead: hand.z - thigh.z, between: hand.y <= hip && hand.y >= knee };
@@ -156,7 +156,7 @@ export const spec = composeExercise({
           }, 0.005, 0.05, 200),
           // Shoulders stay set: the bar clears the thighs with the upper arms a little forward, not by reaching.
           // The bar passes in front of the thighs, never into them.
-          within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).z - anchorPoint(body, frame, `thighFront_${side}`).z, 0.03, 1, 300),
+          within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).z - anchorPoint(body, frame, `thighFrontMid_${side}`).z, 0.03, 1, 300),
           angleWithin(body, `forearm_${side}.pron`, 60, 85, 80),
         ]),
         ...holdGrasp(body, gL, ctx.live, { style: "overhand", weight: 90, align: 16, at: GRIP }),

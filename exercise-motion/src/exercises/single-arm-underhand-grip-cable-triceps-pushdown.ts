@@ -174,7 +174,7 @@ export const spec = composeExercise({
           return deg(elbow.angleTo(new Vector3(pulley[0], pulley[1], pulley[2]).sub(grip)));
         }, 30, 180, 4),
         // The handle passes just in front of the thigh, never into it.
-        within(({ frame }) => anchorPoint(body, frame, "grip_R").z - anchorPoint(body, frame, "thighFront_R").z, 0.02, 1, 300),
+        within(({ frame }) => anchorPoint(body, frame, "grip_R").z - anchorPoint(body, frame, "thighFrontMid_R").z, 0.02, 1, 300),
         lockAngle(body, "lumbar.flex", 0, 60),
         lockAngle(body, "thoracic.flex", 0, 60),
         lockAngle(body, "lumbar.twist", 0, 60),

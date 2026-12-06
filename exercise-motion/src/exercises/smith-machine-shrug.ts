@@ -25,7 +25,7 @@ const BOTTOM_BAR = 0.72;
 const machine = smithCarriage({ pos: [0, 0, RAIL_Z], safetyY: BOTTOM_BAR - 0.1 });
 
 function barLead(body: Body, frame: Frame, barZ: number, side: Side): number {
-  return barZ - anchorPoint(body, frame, `thighFront_${side}`).z;
+  return barZ - anchorPoint(body, frame, `thighFrontMid_${side}`).z;
 }
 
 const shrug = (body: Body, frame: Frame) =>

@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, equipmentAllowance, fleshGive, selfCollisionPairs, SIDES, withGrips, type Body } from "./body";
+import { anchorPoint, clipAllowance, fleshGive, selfCollisionPairs, SIDES, withGrips, type Body } from "./body";
 import type { Analysis } from "./biomech";
 import { compileParts, propParts, signedDistance, surfaceSamples, type Shape } from "./equipment";
 import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
@@ -189,7 +189,7 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
       const value = allowed[collider.id] ?? (collider.contactAs ? allowed[collider.contactAs] : undefined);
       if (value !== undefined) declared = Math.max(declared ?? 0, value);
     }
-    return equipmentAllowance(collider, declared, shape.part.material === "pad");
+    return clipAllowance(collider, declared, shape.part.material === "pad");
   };
   const visible = body.colliders
     .map((collider, i) => (collider.visible ? i : -1))
