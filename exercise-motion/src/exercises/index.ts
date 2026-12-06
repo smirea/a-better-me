@@ -138,39 +138,40 @@ import { spec as ex134 } from "./seated-plate-loaded-machine-triceps-dip";
 import { spec as ex135 } from "./single-arm-dumbbell-row-elbow-in";
 import { spec as ex136 } from "./single-arm-landmine-press";
 import { spec as ex137 } from "./single-arm-underhand-grip-cable-triceps-pushdown";
-import { spec as ex138 } from "./slight-decline-dumbbell-bench-press";
-import { spec as ex139 } from "./smith-machine-back-squat";
-import { spec as ex140 } from "./smith-machine-bench-press";
-import { spec as ex141 } from "./smith-machine-good-morning";
-import { spec as ex142 } from "./smith-machine-overhead-press";
-import { spec as ex143 } from "./smith-machine-romanian-deadlift";
-import { spec as ex144 } from "./smith-machine-shrug";
-import { spec as ex145 } from "./smith-machine-split-squat";
-import { spec as ex146 } from "./standing-cable-leg-curl";
-import { spec as ex147 } from "./standing-dumbbell-biceps-curl";
-import { spec as ex148 } from "./standing-dumbbell-calf-raise";
-import { spec as ex149 } from "./standing-dumbbell-hammer-curl";
-import { spec as ex150 } from "./standing-dumbbell-lateral-raise";
-import { spec as ex151 } from "./standing-fat-grip-dumbbell-hammer-curl";
-import { spec as ex152 } from "./standing-machine-calf-raise";
-import { spec as ex153 } from "./standing-machine-chest-fly";
-import { spec as ex154 } from "./standing-machine-lateral-raise";
-import { spec as ex155 } from "./standing-machine-shrug";
-import { spec as ex156 } from "./standing-neutral-grip-plate-loaded-machine-chest-press";
-import { spec as ex157 } from "./standing-on-step-bodyweight-calf-raise";
-import { spec as ex158 } from "./standing-plate-loaded-machine-chest-press";
-import { spec as ex159 } from "./standing-plate-loaded-machine-lateral-raise";
-import { spec as ex160 } from "./strict-log-press";
-import { spec as ex161 } from "./suspension-trainer-inverted-row";
-import { spec as ex162 } from "./swiss-bar-bench-press";
-import { spec as ex163 } from "./trap-bar-block-pull";
-import { spec as ex164 } from "./trap-bar-split-squat";
-import { spec as ex165 } from "./ukranian-deadlift";
-import { spec as ex166 } from "./underhand-grip-cable-lat-pulldown";
-import { spec as ex167 } from "./vertical-leg-press";
-import { spec as ex168 } from "./weight-vest-squat";
-import { spec as ex169 } from "./wide-grip-cable-lat-pulldown";
-import { spec as ex170 } from "./wide-grip-ez-bar-biceps-curl";
+import { spec as ex138 } from "./single-leg-vertical-leg-press";
+import { spec as ex139 } from "./slight-decline-dumbbell-bench-press";
+import { spec as ex140 } from "./smith-machine-back-squat";
+import { spec as ex141 } from "./smith-machine-bench-press";
+import { spec as ex142 } from "./smith-machine-good-morning";
+import { spec as ex143 } from "./smith-machine-overhead-press";
+import { spec as ex144 } from "./smith-machine-romanian-deadlift";
+import { spec as ex145 } from "./smith-machine-shrug";
+import { spec as ex146 } from "./smith-machine-split-squat";
+import { spec as ex147 } from "./standing-cable-leg-curl";
+import { spec as ex148 } from "./standing-dumbbell-biceps-curl";
+import { spec as ex149 } from "./standing-dumbbell-calf-raise";
+import { spec as ex150 } from "./standing-dumbbell-hammer-curl";
+import { spec as ex151 } from "./standing-dumbbell-lateral-raise";
+import { spec as ex152 } from "./standing-fat-grip-dumbbell-hammer-curl";
+import { spec as ex153 } from "./standing-machine-calf-raise";
+import { spec as ex154 } from "./standing-machine-chest-fly";
+import { spec as ex155 } from "./standing-machine-lateral-raise";
+import { spec as ex156 } from "./standing-machine-shrug";
+import { spec as ex157 } from "./standing-neutral-grip-plate-loaded-machine-chest-press";
+import { spec as ex158 } from "./standing-on-step-bodyweight-calf-raise";
+import { spec as ex159 } from "./standing-plate-loaded-machine-chest-press";
+import { spec as ex160 } from "./standing-plate-loaded-machine-lateral-raise";
+import { spec as ex161 } from "./strict-log-press";
+import { spec as ex162 } from "./suspension-trainer-inverted-row";
+import { spec as ex163 } from "./swiss-bar-bench-press";
+import { spec as ex164 } from "./trap-bar-block-pull";
+import { spec as ex165 } from "./trap-bar-split-squat";
+import { spec as ex166 } from "./ukranian-deadlift";
+import { spec as ex167 } from "./underhand-grip-cable-lat-pulldown";
+import { spec as ex168 } from "./vertical-leg-press";
+import { spec as ex169 } from "./weight-vest-squat";
+import { spec as ex170 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex171 } from "./wide-grip-ez-bar-biceps-curl";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -344,4 +345,5 @@ export const EXERCISES: ExerciseSpec[] = [
   ex168,
   ex169,
   ex170,
+  ex171,
 ];
