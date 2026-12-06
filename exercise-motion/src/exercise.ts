@@ -1,4 +1,4 @@
-import { cablesTaut, handsAlongLoads, leastEffort, neutralPosture, overMidfoot } from "./effort";
+import { cablesTaut, handsAlongLoads, leastEffort, neutralPosture, overMidfoot, pathCourse } from "./effort";
 import { Vector3 } from "three";
 import {
   anchorPoint,
@@ -965,6 +965,9 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         if (!NEUTRAL_JOINTS.has(joint.name.replace(/_[LR]$/, ""))) continue;
         anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
       }
+      // And the joints the hints don't move, which the course holds to one place through the rep.
+      const course = pathCourse(body, samples, built.hints);
+      for (const d of course.heldDofs) anchoredKey[d] = PATH_ANCHOR;
       const probe = Float64Array.from(samples[0]);
       // Where each hand sits along a bar is held too. Nothing else says where on a bar a hand goes, and least effort
       // walked hands 5 to 8 cm along pushdown, curl and pulldown bars as the rep changed which spot was cheapest. A
@@ -989,6 +992,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
           };
         }),
         smoothness: bend,
+        course,
         held: [
           ...steady.map((read) => {
             // How fast the read moves with the joints, near the start of the rep.

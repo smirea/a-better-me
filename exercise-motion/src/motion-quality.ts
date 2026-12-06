@@ -3,6 +3,7 @@ import { anchorPoint, clavicleRhythm, sideSign, SIDES, type Body, type Frame, ty
 import { compileParts, signedDistance } from "./equipment";
 import type { Kinematics, RuleWaiver, Sequence } from "./exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
+import { hintedMotions } from "./effort";
 import { deg, quatFromRotVec } from "./math";
 import { sceneReadings } from "./scene-quality";
 import type { Issue } from "./validate";
@@ -318,15 +319,9 @@ function prepare(body: Body, sequence: Sequence, kin: Kinematics, context: Quali
   for (const action of context.actions)
     if (!(action in ACTION_KEYS)) throw new Error(`${sequence.id}: catalog joint action "${action}" has no entry in ACTION_KEYS`);
   const laterality = sequence.laterality ?? "bilateral";
-  const hinted = new Set<string>();
-  const { start, end } = context.hints;
-  for (const key of new Set([...Object.keys(start), ...Object.keys(end)])) {
-    if (Math.abs((start[key] ?? 0) - (end[key] ?? 0)) <= 5) continue;
-    if (key.startsWith("root.")) hinted.add(key === "root.pitch" || key === "root.yaw" || key === "root.roll" ? key : "root.pos");
-    else if (/_[LR]\./.test(key)) hinted.add(key);
-    else if (LIMB.test(key.split(".")[0])) for (const side of SIDES) hinted.add(key.replace(".", `_${side}.`));
-    else hinted.add(key);
-  }
+  // The pelvis's place is hinted in metres, so it moves once it changes by more than the 3 cm it may drift: read
+  // against the 5° the angles use, no hint ever moved it, and a pull-up's body counted as travelling 75 cm unasked.
+  const hinted = hintedMotions(context.hints);
   const hintedSides = new Set([...hinted].map(sideOf).filter((side): side is Side => side !== null));
   const sides: Side[] = laterality === "unilateral" && hintedSides.size === 1 ? [...hintedSides] : [...SIDES];
   const worked = new Set<string>();

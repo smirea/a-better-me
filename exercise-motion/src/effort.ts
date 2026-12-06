@@ -1,12 +1,12 @@
 import { statics, type Setup } from "./biomech";
-import { angles, clavicleRhythm, worldPoint, type Body } from "./body";
-import { Vector3 } from "three";
+import { angles, clavicleRhythm, SIDES, worldPoint, type Angles, type Body, type PoseHints } from "./body";
+import { Euler, Quaternion, Vector3 } from "three";
 import type { LoadAttachment } from "./exercise";
 import { leverForce, type Lever } from "./lever-force";
 import { pullForce, stopFactor } from "./load-force";
-import { deg, rad } from "./math";
+import { deg, quatFromRotVec, rad } from "./math";
 import { NEUTRAL_POSTURE, NEUTRAL_SYMMETRY, NEUTRAL_WORKED } from "./postures";
-import { jointRanges, limbAlongForce, type Goal } from "./solver";
+import { jointRanges, limbAlongForce, type Goal, type PathCourse } from "./solver";
 
 /** What a muscle group working flat out costs a pose, against a centimetre of miss on a contact or a grasp. */
 const EFFORT = 3;
@@ -287,11 +287,22 @@ export function neutralPosture(
   }
   const pairs: [number, number, number][] = [];
   if (options.bilateral) {
+    const limbPairs = new Map<boolean, [number, number, number][]>([
+      [true, []],
+      [false, []],
+    ]);
     for (const joint of body.joints) {
       if (joint.side !== "L" || (options.staggered && LEG_JOINT.test(joint.name))) continue;
       const twin = body.joints[body.index[`${joint.name.slice(0, -2)}_R`]];
-      if (joint.kind === "ball") pairs.push([joint.dofStart, twin.dofStart, 1], [joint.dofStart + 1, twin.dofStart + 1, -1], [joint.dofStart + 2, twin.dofStart + 2, -1]);
-      else joint.dofs.forEach((_, n) => pairs.push([joint.dofStart + n, twin.dofStart + n, 1]));
+      const into = limbPairs.get(LEG_JOINT.test(joint.name))!;
+      if (joint.kind === "ball") into.push([joint.dofStart, twin.dofStart, 1], [joint.dofStart + 1, twin.dofStart + 1, -1], [joint.dofStart + 2, twin.dofStart + 2, -1]);
+      else joint.dofs.forEach((_, n) => into.push([joint.dofStart + n, twin.dofStart + n, 1]));
+    }
+    // A pair of limbs the spec sets apart at either end (one hand on a wall, the other hanging) is no pair: pulling
+    // them alike mid-rep swung a calf raise's free arm 59° toward the braced one and back.
+    for (const limb of limbPairs.values()) {
+      const apart = options.ends.some((pose) => limb.some(([left, right, sign]) => Math.abs(pose[left] - sign * pose[right]) > rad(NEUTRAL_WORKED)));
+      if (!apart) pairs.push(...limb);
     }
   }
   const symmetry = EFFORT * NEUTRAL_SYMMETRY;
@@ -338,4 +349,209 @@ export function leastEffort(body: Body, setup: Setup, loadKg: number): Goal {
       push(EFFORT * END_OF_RANGE * strain);
     });
   };
+}
+
+const LIMB_JOINT = /^(clavicle|shoulder|elbow|forearm|wrist|hip|knee|ankle|toes)$/;
+/** Degrees a hint must change between the keys, or metres for the pelvis's place, to say the author meant it to move. */
+const HINT_MOVES = 5;
+const HINT_TRAVELS = 0.03;
+
+/**
+ * The motions a spec's two key hints move: `joint_L.motion` keys for limbs (a hint without a side moves both), plain
+ * keys for the spine and neck, `root.pitch`, `root.yaw`, `root.roll`, and `root.pos` for the pelvis's place. They say
+ * what the author meant the rep to move, which the motion rules and the path solve both read.
+ */
+export function hintedMotions(hints: { start: PoseHints; end: PoseHints }) {
+  const moved = new Set<string>();
+  for (const key of new Set([...Object.keys(hints.start), ...Object.keys(hints.end)])) {
+    const change = Math.abs((hints.start[key] ?? 0) - (hints.end[key] ?? 0));
+    if (/^root\.[xyz]$/.test(key)) {
+      if (change > HINT_TRAVELS) moved.add("root.pos");
+      continue;
+    }
+    if (change <= HINT_MOVES) continue;
+    if (key.startsWith("root.")) moved.add(key);
+    else if (/_[LR]\./.test(key)) moved.add(key);
+    else if (LIMB_JOINT.test(key.split(".")[0])) for (const side of SIDES) moved.add(key.replace(".", `_${side}.`));
+    else moved.add(key);
+  }
+  return moved;
+}
+
+/** What a radian of travel costs, as its square root: against the way a moving reading goes, and at all for one held. */
+const COURSE_MOVING = 10;
+const COURSE_HELD = 8;
+/** A reading whose ends lie closer than this, in radians, has no way to go and is held. */
+const COURSE_NET = rad(2);
+/** A metre of the pelvis's travel weighs as this many radians: 3 cm as about 5°, the motion rules' two limits. */
+const COURSE_METRE = 3;
+/** The shoulder's plane means nothing for an arm hanging close to the side. */
+const PLANE_DEFINED = rad(35);
+/** A limb whose ends point closer together than this has no sweep to keep to. */
+const SWEEP_DEFINED = rad(10);
+/** An elbow this close to straight leaves the arm's twist to the shoulder and the forearm together. */
+const STRAIGHT_ELBOW = rad(25);
+const LEG_KEY = /^(hip|knee|ankle|toes)_([LR])\./;
+/** The forearm and wrist follow the hand round its handle, so they keep their way but are never held. */
+const FOLLOWS_HAND = /^(forearm|wrist)_/;
+
+const courseEuler = new Euler();
+const courseQuat = new Quaternion();
+const courseStart = new Quaternion();
+
+/**
+ * How an effort-posed rep's readings may travel from knot to knot (`PathCourse`, `src/solver.ts`): every joint angle
+ * the motion rules read, the pelvis's turn against the first knot and its place. A reading keeps the way it goes
+ * between the rep's two ends, so nothing turns back inside a phase. A reading the hints don't move (a motion the
+ * author didn't ask for) is held as well, against every step: an unworked joint stays where the rep starts it. Least
+ * effort has no reason to keep either: a joint whose load barely changes with its angle swings wherever the effort of
+ * the moment is a little lower, and a redundant pair (the shoulder's twist and the forearm's turn with the elbow
+ * straight) trades its motion back and forth.
+ */
+export function pathCourse(
+  body: Body,
+  knots: Float64Array[],
+  hints: { start: PoseHints; end: PoseHints },
+): PathCourse & { heldDofs: number[] } {
+  const scratch: Angles = {};
+  const keys = Object.keys(angles(body, knots[0], scratch)).filter((key) => !/^shoulder_[LR]\.(flex|abd)$/.test(key));
+  const limbs = SIDES.flatMap((side) => [`upperArm_${side}`, `thigh_${side}`]);
+  const names = [
+    ...keys,
+    ...SIDES.map((side) => `clavicle_${side}.rhythm`),
+    ...limbs.flatMap((limb) => [`${limb}.x`, `${limb}.y`, `${limb}.z`, `${limb}.sweep`]),
+    "root.pitch",
+    "root.yaw",
+    "root.roll",
+    "root.x",
+    "root.y",
+    "root.z",
+  ];
+  quatFromRotVec(knots[0][3], knots[0][4], knots[0][5], courseStart).invert();
+  const sweepNormals = limbs.map(() => new Vector3());
+  const limbDirection = (q: Float64Array, a: Angles, limb: string, out: Vector3) => {
+    const side = limb.endsWith("_L") ? "L" : "R";
+    if (limb.startsWith("thigh")) {
+      const hip = body.joints[body.index[`hip_${side}`]].dofStart;
+      return out.copy(DOWN).applyQuaternion(quatFromRotVec(q[hip], q[hip + 1], q[hip + 2], courseQuat));
+    }
+    // The upper arm against the thorax, from the angles that read it the same way.
+    const elev = a[`shoulder_${side}.elev`];
+    const plane = a[`shoulder_${side}.plane`];
+    return out.set((side === "L" ? 1 : -1) * Math.sin(elev) * Math.cos(plane), -Math.cos(elev), Math.sin(elev) * Math.sin(plane));
+  };
+  const limbAt = new Vector3();
+  const read = (q: Float64Array, out: Float64Array) => {
+    const a = angles(body, q, scratch);
+    let j = 0;
+    for (const key of keys) out[j++] = a[key];
+    for (const side of SIDES) out[j++] = a[`clavicle_${side}.elev`] - rad(clavicleRhythm(deg(a[`shoulder_${side}.elev`])));
+    limbs.forEach((limb, i) => {
+      limbDirection(q, a, limb, limbAt);
+      out[j++] = limbAt.x;
+      out[j++] = limbAt.y;
+      out[j++] = limbAt.z;
+      out[j++] = Math.asin(Math.max(-1, Math.min(1, limbAt.dot(sweepNormals[i]))));
+    });
+    quatFromRotVec(q[3], q[4], q[5], courseQuat).premultiply(courseStart);
+    courseEuler.setFromQuaternion(courseQuat, "YXZ");
+    out[j++] = courseEuler.x;
+    out[j++] = courseEuler.y;
+    out[j++] = courseEuler.z;
+    for (let i = 0; i < 3; i++) out[j++] = COURSE_METRE * q[i];
+  };
+  // A limb turning about one axis stays in the plane of its start and end directions, whatever arc it draws.
+  const startLimb = new Vector3();
+  const sweeps = limbs.map((limb, i) => {
+    limbDirection(knots[0], angles(body, knots[0], scratch), limb, startLimb);
+    limbDirection(knots[knots.length - 1], angles(body, knots[knots.length - 1], scratch), limb, limbAt);
+    if (startLimb.angleTo(limbAt) < SWEEP_DEFINED) return false;
+    sweepNormals[i].crossVectors(startLimb, limbAt).normalize();
+    return true;
+  });
+  const count = names.length;
+  const readings = knots.map((knot) => {
+    const out = new Float64Array(count);
+    read(knot, out);
+    return out;
+  });
+  const wraps = names.map((name) => /\.(plane|twist|yaw|roll|pitch)$/.test(name));
+  const hinted = hintedMotions(hints);
+  const legMoves = new Set([...hinted].flatMap((key) => LEG_KEY.exec(key)?.[2] ?? []));
+  const anyLeg = legMoves.size > 0;
+  const armMoves = (side: string) => ["elev", "plane", "twist"].some((motion) => hinted.has(`shoulder_${side}.${motion}`));
+  const held = (name: string) => {
+    if (FOLLOWS_HAND.test(name)) return false;
+    const leg = LEG_KEY.exec(name);
+    if (leg) return !legMoves.has(leg[2]);
+    const arm = /^shoulder_([LR])\./.exec(name);
+    if (arm) return !armMoves(arm[1]);
+    const upper = /^upperArm_([LR])\.[xyz]$/.exec(name);
+    if (upper) return !armMoves(upper[1]);
+    // The collarbone rides with its arm by rhythm: what is held is how far it sits off that.
+    if (/^clavicle_[LR]\.elev$/.test(name)) return false;
+    const rhythm = /^clavicle_([LR])\.rhythm$/.exec(name);
+    if (rhythm) return !hinted.has(`clavicle_${rhythm[1]}.elev`);
+    if (name === "root.pitch") return !hinted.has(name) && !anyLeg;
+    if (/^root\.[xyz]$/.test(name)) return !hinted.has("root.pos") && !anyLeg;
+    return !hinted.has(name);
+  };
+  const direction = new Float64Array(count);
+  const weight = new Float64Array(count);
+  const last = readings.length - 1;
+  names.forEach((name, j) => {
+    const limb = /^(upperArm|thigh)_([LR])\.(x|y|z|sweep)$/.exec(name);
+    if (limb) {
+      const index = limbs.indexOf(`${limb[1]}_${limb[2]}`);
+      const moves = limb[1] === "thigh" ? legMoves.has(limb[2]) : armMoves(limb[2]);
+      // A held arm is held by where it points, which means something at any angle; a moving limb keeps to its sweep.
+      if (limb[3] === "sweep") weight[j] = moves && sweeps[index] ? COURSE_HELD : 0;
+      else weight[j] = limb[1] === "upperArm" && !moves ? COURSE_HELD : 0;
+      return;
+    }
+    // A held arm's elevation and plane are its direction above; the plane means nothing for an arm by the side.
+    if (/^shoulder_[LR]\.(elev|plane)$/.test(name) && held(name)) return;
+    if (name.endsWith(".plane") && readings.some((r) => r[keys.indexOf(name.replace(".plane", ".elev"))] < PLANE_DEFINED)) return;
+    let net = readings[last][j] - readings[0][j];
+    if (wraps[j]) net -= 2 * Math.PI * Math.round(net / (2 * Math.PI));
+    const holds = held(name);
+    direction[j] = holds || Math.abs(net) < COURSE_NET ? 0 : Math.sign(net);
+    weight[j] = holds ? COURSE_HELD : name.endsWith(".rhythm") ? 0 : COURSE_MOVING;
+  });
+  // The unknowns behind readings that are all held: the path solve holds the rep's two ends there only loosely, so a
+  // key that settled somewhere else (a chest fly's end key with the knees bent 45°) comes back to the rest of the rep.
+  const isHeld = (name: string) => weight[names.indexOf(name)] === COURSE_HELD;
+  const heldDofs: number[] = [];
+  for (const joint of body.joints) {
+    const start = joint.dofStart;
+    if (joint.kind === "root") {
+      // A pelvis that tips with the legs but is held square loosens too: its turn is one unknown.
+      if (["root.yaw", "root.roll"].every(isHeld)) heldDofs.push(start + 3, start + 4, start + 5);
+      if (["root.x", "root.y", "root.z"].every(isHeld)) heldDofs.push(start, start + 1, start + 2);
+      continue;
+    }
+    const own = keys.filter((key) => key.startsWith(`${joint.name}.`));
+    if (joint.kind === "ball") {
+      const side = joint.name.slice(-1);
+      const arm = joint.name.startsWith("shoulder") ? [`shoulder_${side}.twist`, `upperArm_${side}.x`] : own;
+      if (arm.every(isHeld)) heldDofs.push(start, start + 1, start + 2);
+      continue;
+    }
+    joint.dofs.forEach((dof, n) => {
+      const name = `${joint.name}.${dof.name}`;
+      if (isHeld(name === `${joint.name}.elev` && joint.name.startsWith("clavicle") ? name.replace(".elev", ".rhythm") : name)) heldDofs.push(start + n);
+    });
+  }
+  // With the elbow nearly straight the upper arm's twist and the forearm's turn do one job, and a key solved alone
+  // splits it anywhere: a triceps dip's lockout turned the forearm 48° back against the rest of the rep and the
+  // shoulder 20° on past it. Held loosely there too, the path solve splits it the way the rest of the rep does.
+  for (const k of [0, last]) {
+    const a = angles(body, knots[k], scratch);
+    for (const side of SIDES) {
+      if (a[`elbow_${side}.flex`] > STRAIGHT_ELBOW) continue;
+      const shoulder = body.joints[body.index[`shoulder_${side}`]].dofStart;
+      heldDofs.push(shoulder, shoulder + 1, shoulder + 2, body.joints[body.index[`forearm_${side}`]].dofStart);
+    }
+  }
+  return { count, read, direction, weight, wraps, heldDofs: [...new Set(heldDofs)] };
 }
