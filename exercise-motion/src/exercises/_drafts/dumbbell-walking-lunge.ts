@@ -1,14 +1,14 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
-import { everyFrame } from "../checks";
-import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../exercise";
-import { carryProp, graspProp } from "../grasp";
-import { deg } from "../math";
-import { dumbbellProp, propHandles } from "../machines";
-import { POSTURE_HINTS } from "../postures";
-import { composeExercise } from "../scene";
-import { holdShouldersSet } from "./_arms";
-import { angleWithin, keepAbove, kneeOffFootLine, lockAngle, plantFootFlat, within, type Goal } from "../solver";
+import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../../body";
+import { everyFrame } from "../../checks";
+import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
+import { carryProp, graspProp } from "../../grasp";
+import { deg } from "../../math";
+import { dumbbellProp, propHandles } from "../../machines";
+import { POSTURE_HINTS } from "../../postures";
+import { composeExercise } from "../../scene";
+import { holdShouldersSet } from "../_arms";
+import { angleWithin, keepAbove, kneeOffFootLine, lockAngle, plantFootFlat, within, type Goal } from "../../solver";
 
 const LOAD_KG = 12;
 /** Feet hip width apart, each this far off the midline: "an approximately hip-width stance". */

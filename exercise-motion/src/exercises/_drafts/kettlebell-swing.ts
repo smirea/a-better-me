@@ -1,15 +1,15 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame } from "../body";
-import { everyFrame } from "../checks";
-import type { FormCheck } from "../exercise";
-import { graspProp, keepGraspSpan, type Grasp } from "../grasp";
-import { deg } from "../math";
-import { kettlebellProp, propHandles } from "../machines";
-import { carryRigid, propPointAt } from "../machines/existing-equipment-props";
-import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
-import { composeExercise } from "../scene";
-import { angleWithin, lockAngle, mirrored, within } from "../solver";
-import { solesOnFloor } from "./_dumbbells";
+import { anchorPoint, SIDES, type Body, type Frame } from "../../body";
+import { everyFrame } from "../../checks";
+import type { FormCheck } from "../../exercise";
+import { graspProp, keepGraspSpan, type Grasp } from "../../grasp";
+import { deg } from "../../math";
+import { kettlebellProp, propHandles } from "../../machines";
+import { carryRigid, propPointAt } from "../../machines/existing-equipment-props";
+import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../../postures";
+import { composeExercise } from "../../scene";
+import { angleWithin, lockAngle, mirrored, within } from "../../solver";
+import { solesOnFloor } from "../_dumbbells";
 
 const LOAD_KG = 16;
 /** Heels this far off the midline: "near shoulder width apart", wide enough for the bell to pass between the thighs. */
@@ -159,7 +159,7 @@ export const spec = composeExercise({
       "root.z": -0.12,
       "root.pitch": 62,
       "hip.flex": 90,
-      "hip.abd": 12,
+      "hip.abd": 16,
       "knee.flex": 24,
       "ankle.dorsi": 4,
       "shoulder.elev": 22,
@@ -196,7 +196,7 @@ export const spec = composeExercise({
             ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, 85, 100, 60)),
             within(({ frame }) => jointMid(body, frame, "knee").z - bellAt(body, frame).z, 0.02, 0.08, 300),
           ],
-          duration: 0.55,
+          duration: 0.7,
           hold: 0.04,
           label: "Hike",
         },
@@ -207,7 +207,7 @@ export const spec = composeExercise({
             within(({ frame }) => armsAboveLevel(body, frame), -8, 4, 3),
             within(({ frame }) => hipOffLine(body, frame), 0, 2, 3),
           ],
-          duration: 0.55,
+          duration: 0.7,
           hold: 0.04,
           label: "Drive",
         },

@@ -1,22 +1,24 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
-import { everyFrame } from "../checks";
-import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../exercise";
-import { carryProp, graspProp } from "../grasp";
-import { deg } from "../math";
-import { dumbbellProp, propHandles } from "../machines";
-import { POSTURE_HINTS } from "../postures";
-import { composeExercise } from "../scene";
-import { angleWithin, lockAngle, plantFootFlat, within, type Goal } from "../solver";
+import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../../body";
+import { everyFrame } from "../../checks";
+import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
+import { carryProp, graspProp } from "../../grasp";
+import { deg } from "../../math";
+import { dumbbellProp, propHandles } from "../../machines";
+import { POSTURE_HINTS } from "../../postures";
+import { composeExercise } from "../../scene";
+import { angleWithin, lockAngle, plantFootFlat, within, type Goal } from "../../solver";
 
 const LOAD_KG = 24;
 /** Feet this far off the midline, about hip width. */
 const FOOT_X = 0.09;
 /** One step, heel to heel: "it is natural to take shorter strides" under a heavy carry. */
 const STEP = 0.55;
-/** Heel strike to midstance, and midstance to the other heel strike, in seconds: about 110 steps a minute. */
+/** Heel strike to midstance, midstance to the heel rising, and on to the other heel strike, in seconds: about 110 steps a minute. */
 const TO_MIDSTANCE = 0.2;
-const TO_STRIKE = 0.25;
+const TO_HEEL_OFF = 0.15;
+/** The stance heel is up only this long before the other heel lands: on its toes alone the foot is a base 8 cm long. */
+const TO_STRIKE = 0.1;
 /**
  * Heel strike to the rear toes leaving the floor, in seconds: the double support of a walk. Where the floor pushes
  * can't jump from one foot to the other, so it travels across under both feet in this time.
@@ -210,9 +212,31 @@ export const spec = composeExercise({
         label: `${sideSide(swing)} swing`,
       };
     };
+    /** Still flat on `side`, the weight passing ahead of it and the other leg reaching for its step. */
+    const heelOff = (side: Side): WaypointSpec => {
+      const swing = other(side);
+      const mid = midstance(side);
+      return {
+        hints: {
+          ...mid.hints,
+          "root.z": heelAt(side).z + 0.17,
+          "root.y": 0.96,
+          [`hip_${side}.flex`]: -5,
+          [`hip_${swing}.flex`]: 24,
+          [`knee_${swing}.flex`]: 25,
+          [`ankle_${swing}.dorsi`]: 4,
+        },
+        touching: mid.touching,
+        duration: TO_HEEL_OFF,
+        hold: 0,
+        ease: "linear",
+        side: swing,
+        label: `${sideSide(swing)} reach`,
+      };
+    };
     return {
       hints: { start: strike("R").hints, end: midstance("R").hints },
-      waypoints: [strike("R"), loading("R"), midstance("R"), strike("L"), loading("L"), midstance("L")],
+      waypoints: [strike("R"), loading("R"), midstance("R"), heelOff("R"), strike("L"), loading("L"), midstance("L"), heelOff("L")],
       touches,
       travel: [0, 0, 2 * STEP],
       goals: [

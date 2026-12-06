@@ -1,11 +1,11 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
-import { everyFrame } from "../checks";
-import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../exercise";
-import { deg } from "../math";
-import { POSTURE_HINTS } from "../postures";
-import { composeExercise } from "../scene";
-import { angleWithin, lockAngle, plantFootFlat, within } from "../solver";
+import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../../body";
+import { everyFrame } from "../../checks";
+import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
+import { deg } from "../../math";
+import { POSTURE_HINTS } from "../../postures";
+import { composeExercise } from "../../scene";
+import { angleWithin, lockAngle, plantFootFlat, within } from "../../solver";
 
 /** Feet this far off the midline, about hip width. */
 const FOOT_X = 0.09;
@@ -13,7 +13,9 @@ const FOOT_X = 0.09;
 const STEP = 0.7;
 const DOUBLE_SUPPORT = 0.1;
 const TO_MIDSTANCE = 0.2;
-const TO_STRIKE = 0.27;
+const TO_HEEL_OFF = 0.17;
+/** The stance heel is up only this long before the other heel lands: on its toes alone the foot is a base 8 cm long. */
+const TO_STRIKE = 0.1;
 /** How far each hand swings ahead of or behind its shoulder at heel strike. */
 const SWING = 0.1;
 
@@ -175,9 +177,32 @@ export const spec = composeExercise({
         label: `${Name(swing)} swing`,
       };
     };
+    /** Still flat on `side`, the weight passing ahead of it and the other leg reaching for its step. */
+    const heelOff = (side: Side): WaypointSpec => {
+      const swing = other(side);
+      const mid = midstance(side);
+      return {
+        hints: {
+          ...mid.hints,
+          "root.z": heelAt(side).z + 0.2,
+          "root.y": 0.96,
+          [`hip_${side}.flex`]: -6,
+          [`hip_${swing}.flex`]: 25,
+          [`knee_${swing}.flex`]: 25,
+          [`ankle_${swing}.dorsi`]: 4,
+        },
+        goals: armsWith(swing, 0.6),
+        touching: mid.touching,
+        duration: TO_HEEL_OFF,
+        hold: 0,
+        ease: "linear",
+        side: swing,
+        label: `${Name(swing)} reach`,
+      };
+    };
     return {
       hints: { start: strike("R").hints, end: midstance("R").hints },
-      waypoints: [strike("R"), loading("R"), midstance("R"), strike("L"), loading("L"), midstance("L")],
+      waypoints: [strike("R"), loading("R"), midstance("R"), heelOff("R"), strike("L"), loading("L"), midstance("L"), heelOff("L")],
       touches,
       travel: [0, 0, 2 * STEP],
       goals: [

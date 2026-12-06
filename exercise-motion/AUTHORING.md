@@ -351,7 +351,7 @@ waypoints: [
 support: { kind: "standing", contacts: [footContact("L")], stance: "staggered" },
 ```
 
-From `dumbbell-reverse-lunge.ts`: the front foot never lifts, the rear foot is a flat touch and a toes touch 68 cm back, and "steps 1 and 2 as a smooth and continuous movement" is the ease into and out of the landing. Key 1 is the bottom.
+From `_drafts/dumbbell-reverse-lunge.ts`, which doesn't pass yet (around the bottom hold its centre of pressure lands 5 to 10 cm behind the front heel, see the decision record): the front foot never lifts, the rear foot is a flat touch and a toes touch 68 cm back, and "steps 1 and 2 as a smooth and continuous movement" is the ease into and out of the landing. Key 1 is the bottom.
 
 ## Walking, carrying, lunging across the floor
 
@@ -363,7 +363,7 @@ touches, // a flat foot and its toes for each side, so a heel rising is the foot
 travel: [0, 0, 2 * STEP],
 ```
 
-From `dumbbell-farmers-carry.ts` and `walking.ts`: heel strike, a tenth of a second of double support while the rear foot pushes off its toes, then midstance over one foot with the other swinging through, on each side. `dumbbell-walking-lunge.ts` is the same loop with a lunge in each stance: land, lower, rise, swing the rear leg through.
+From `_drafts/dumbbell-farmers-carry.ts`: heel strike, a tenth of a second of double support while the rear foot pushes off its toes, midstance over one foot with the other swinging through, and the heel staying down until a tenth of a second before the other lands, on each side. On its toes alone a foot is a base 8 cm long, and a carry that rose onto them at midstance couldn't be balanced. The carry is balanced (1.7 cm) but doesn't pass yet: its hips and ankles are overloaded at 24 kg a hand and the trunk drifts. `_drafts/walking.ts` is the same loop with swinging arms and `_drafts/dumbbell-walking-lunge.ts` with a lunge in each stance; neither passes yet.
 
 ## Swinging a weight
 
@@ -377,7 +377,7 @@ waypoints: [
 ],
 ```
 
-From `kettlebell-swing.ts`.
+From `_drafts/kettlebell-swing.ts`: balanced with 8 cm to spare and all its form checks passing, but not through the gate yet. At 0.7 s a half the shoulders and forearms still pop 18 to 24° a frame (their twist and pronation, which nothing steers), and the chest, front delts and lats switch on three times a rep.
 
 ## Throwing or slamming a ball
 
@@ -388,7 +388,7 @@ releases: [{ prop: "ball", load: 0, from: 2, to: 4, rest: { pos: [0, RADIUS, 0.4
 waypoints: [pickUp, overhead, { hints: letGo, ease: "in", duration: 0.2, label: "Slam" }, { hints: swept, ease: "out", label: "Follow through" }, { hints: squatToBall, goals: ballAt(REST), label: "Squat to the ball" }],
 ```
 
-From `overhead-medicine-ball-slam.ts`.
+From `_drafts/overhead-medicine-ball-slam.ts`: balanced (3.6 cm) with the ball's flight and pick-up working, but not through the gate yet: squatting to the ball, the arms press into the thighs and the back rounds past the catalog's limit.
 
 ## Jumping and landing
 
@@ -400,7 +400,7 @@ Mark the waypoint a jump lands on with `flight: true`. Between the key before it
 { hints: squat, touching: ["feet", "balls", "hands"], duration: 0.5, ease: "out", label: "Squat down" },
 ```
 
-From `burpee.ts`, whose hands are a `free` touch so they can go overhead in the jump. A flight lifts everything: a spec whose own `support.contacts` would stay down through it (a plyometric push-up's toes) is refused, because the body would turn about them under its weight, which posing can't keep balanced.
+From `_drafts/burpee.ts`, whose hands are a `free` touch so they can go overhead in the jump; it doesn't pose yet (its plank doesn't reach the feet's spot). `_drafts/jump-rope.ts` is the simplest jump: two-footed hops on the balls of the feet, a landing that absorbs and a push-off into 0.2 s of flight. It is balanced (1.7 cm) with its checks passing, and fails the gate only on the knees' and wrists' quick changes of speed, and on its pelvis rising and falling inside what the timeline calls one phase. A flight lifts everything: a spec whose own `support.contacts` would stay down through it (a plyometric push-up's toes) is refused, because the body would turn about them under its weight, which posing can't keep balanced.
 
 ## Goals, key goals and extras
 

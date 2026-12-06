@@ -1,10 +1,10 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
-import { footContact, TOES_ONLY, palmContact, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../exercise";
-import { deg } from "../math";
-import { checkNeutralNeck, plantBothFeet, plantBothToes, POSTURE_HINTS } from "../postures";
-import { composeExercise } from "../scene";
-import { angleWithin, keepAbove, lockAngle, mirrored, palmOnFloor, within, type Goal } from "../solver";
+import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../../body";
+import { footContact, TOES_ONLY, palmContact, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
+import { deg } from "../../math";
+import { checkNeutralNeck, plantBothFeet, plantBothToes, POSTURE_HINTS } from "../../postures";
+import { composeExercise } from "../../scene";
+import { angleWithin, keepAbove, lockAngle, mirrored, palmOnFloor, within, type Goal } from "../../solver";
 
 /** Feet about hip width, heels on the floor's origin. */
 const FOOT_X = 0.13;

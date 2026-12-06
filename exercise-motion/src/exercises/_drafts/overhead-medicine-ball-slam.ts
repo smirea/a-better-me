@@ -1,23 +1,23 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame } from "../body";
-import { everyFrame } from "../checks";
-import type { FormCheck } from "../exercise";
-import type { PropState } from "../equipment";
-import { graspProp, handles, keepGraspSpan, type Grasp } from "../grasp";
-import { deg } from "../math";
-import { medicineBallProp } from "../machines";
-import { carryRigid } from "../machines/existing-equipment-props";
-import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
-import { composeExercise } from "../scene";
-import { angleWithin, lockAngle, mirrored, within } from "../solver";
-import { solesOnFloor } from "./_dumbbells";
+import { anchorPoint, SIDES, type Body, type Frame } from "../../body";
+import { everyFrame } from "../../checks";
+import type { FormCheck } from "../../exercise";
+import type { PropState } from "../../equipment";
+import { graspProp, handles, keepGraspSpan, type Grasp } from "../../grasp";
+import { deg } from "../../math";
+import { medicineBallProp } from "../../machines";
+import { carryRigid } from "../../machines/existing-equipment-props";
+import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../../postures";
+import { composeExercise } from "../../scene";
+import { angleWithin, lockAngle, mirrored, within } from "../../solver";
+import { solesOnFloor } from "../_dumbbells";
 
 const LOAD_KG = 6;
 const RADIUS = 0.14;
 /** Heels this far off the midline: "feet near shoulder width apart". */
 const STANCE_X = 0.17;
 /** Where the ball comes to a dead stop: on the floor in front of the toes, where a squat picks it up again. */
-const REST: PropState = { pos: [0, RADIUS, 0.42], quat: [0, 0, 0, 1] };
+const REST: PropState = { pos: [0, RADIUS, 0.38], quat: [0, 0, 0, 1] };
 
 const ball = medicineBallProp("ball");
 const grasps: Grasp[] = [
@@ -28,6 +28,14 @@ const ballAt = (body: Body, frame: Frame) => new Vector3(...carryRigid(body, fra
 
 const jointMid = (body: Body, frame: Frame, a: string) =>
   frame.pos[body.index[`${a}_L`]].clone().add(frame.pos[body.index[`${a}_R`]]).multiplyScalar(0.5);
+
+/** How far the trunk leans from upright, hips to shoulders, in degrees. */
+function trunkLean(body: Body, frame: Frame): number {
+  const trunk = jointMid(body, frame, "shoulder").sub(jointMid(body, frame, "hip"));
+  return deg(Math.atan2(Math.hypot(trunk.x, trunk.z), trunk.y));
+}
+
+const palmsHeight = (body: Body, frame: Frame) => (anchorPoint(body, frame, "palm_L").y + anchorPoint(body, frame, "palm_R").y) / 2;
 
 /** The arms' angle above level, shoulders to palms, in degrees: 90 is straight overhead. */
 function armsAboveLevel(body: Body, frame: Frame): number {
@@ -56,9 +64,10 @@ const checks: FormCheck[] = [
     evaluate: ({ body, frames, angles }) => {
       let low = Infinity;
       let at = 0;
+      // The sweep ends with the hands by the hips; the squat to the ball after it reaches lower with bent arms.
       frames.forEach((frame, f) => {
         const above = armsAboveLevel(body, frame);
-        if (above < low) [low, at] = [above, f];
+        if (palmsHeight(body, frame) > 0.4 && above < low) [low, at] = [above, f];
       });
       const bend = Math.max(...SIDES.map((side) => deg(angles[at][`elbow_${side}.flex`])));
       return { pass: bend <= 20, measured: `elbows bent ${bend.toFixed(0)}° at the end of the sweep` };
@@ -110,12 +119,12 @@ export const spec = composeExercise({
     const pickUp = {
       ...stand,
       ...palms,
-      "hip.abd": 14,
-      "hip.flex": 100,
-      "knee.flex": 100,
-      "ankle.dorsi": 25,
-      "root.y": 0.62,
-      "root.z": -0.15,
+      "hip.abd": 16,
+      "hip.flex": 115,
+      "knee.flex": 120,
+      "ankle.dorsi": 28,
+      "root.y": 0.52,
+      "root.z": -0.12,
       "root.pitch": 45,
       "shoulder.elev": 70,
       "elbow.flex": 10,
@@ -186,7 +195,7 @@ export const spec = composeExercise({
         },
         {
           hints: pickUp,
-          goals: [...ballNear(REST.pos, 0.01, 400), lockAngle(body, "lumbar.flex", 0, 20)],
+          goals: [...ballNear(REST.pos, 0.01, 400), lockAngle(body, "lumbar.flex", 0, 20), within(({ frame }) => trunkLean(body, frame), 35, 55, 60)],
           duration: 0.9,
           hold: 0.15,
           label: "Squat to the ball",
