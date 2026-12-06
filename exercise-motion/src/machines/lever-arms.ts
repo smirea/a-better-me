@@ -16,18 +16,30 @@ const range = (spec: MachineSpec, pivot: string, sign: 1 | -1): [number, number]
 export interface PreacherCurlState {
   /** How far the handle lever has curled up from straight elbows (deg). */
   curlDeg: number;
+  /**
+   * The combo machine's two settings. "extension" re-pins the plate horn 155° round the axle, behind and below it with
+   * the elbows bent, so the plates resist straightening them: the same pad, axle and bar serve a triceps extension.
+   */
+  mode: "curl" | "extension";
   seatOffset: number;
 }
 
-/** Plate-loaded preacher curl: one lever on an axle through the elbows, with a plate horn on the lifter's left. */
+/** How far the horn arm turns round the axle (deg, the curl's sense) for the triceps extension. */
+export const PREACHER_EXTENSION_HORN_DEG = 155;
+
+/** Plate-loaded preacher curl / triceps extension combo: one lever on an axle through the elbows, a plate horn on the lifter's left. */
 export const preacherCurlMachine = defineMachine<PreacherCurlState>({
   id: "preacher-curl-machine",
-  defaults: { curlDeg: 0, seatOffset: 0 },
+  defaults: { curlDeg: 0, mode: "curl", seatOffset: 0 },
   normalize: (s, spec) => {
     const [lo, hi] = range(spec, "lever", -1);
-    return { curlDeg: clamp(s.curlDeg, lo, hi), seatOffset: seatTravel(s, spec) };
+    return { curlDeg: clamp(s.curlDeg, lo, hi), mode: s.mode, seatOffset: seatTravel(s, spec) };
   },
-  nodes: (s) => ({ lever: rotX(-rad(s.curlDeg)), seat: slideY(s.seatOffset) }),
+  nodes: (s) => ({
+    lever: rotX(-rad(s.curlDeg)),
+    horn_arm: rotX(s.mode === "extension" ? -rad(PREACHER_EXTENSION_HORN_DEG) : 0),
+    seat: slideY(s.seatOffset),
+  }),
   contacts: (p) => ({
     [`${p}.arm_pad`]: { ...ARMS, chest: 0.03, abdomen: 0.02 },
     [`${p}.seat_pad`]: SEAT_PAD,

@@ -456,8 +456,15 @@ def preacher_curl_machine():
         g1 = Vector((sx * 0.28, bar.y, bar.z))
         m.tube(g0, g1, 0.017, "mat_grip", "lever", 18, chamfer=0.003)
         m.handle(f"handle_{tag}", (g0 + g1) / 2, (1, 0, 0), nrm, 0.017, (g1 - g0).length, "hang", node="lever")
-    horn_base = pivot + forearm * 0.20 + Vector((hub_x + 0.03, 0, 0))
-    _horn(m, "lever", horn_base, (1, 0, 0), "L", length=0.19)
+    # The horn rides its own arm outside the upright, re-pinned on the axle for the triceps extension: the factory's
+    # `mode: "extension"` turns it 155° round so the plates sit behind the axle and resist straightening the elbows.
+    arm_x = hub_x + 0.115
+    m.tube(Vector((hub_x + 0.04, pivot.y, pivot.z)), Vector((arm_x + 0.015, pivot.y, pivot.z)), 0.018, "mat_chrome", None, 14)
+    m.node("horn_arm", pivot, parent="lever")
+    m.disc(Vector((arm_x, pivot.y, pivot.z)), (1, 0, 0), 0.04, 0.02, "mat_frame", "horn_arm", 20, chamfer=0.003)
+    horn_base = pivot + forearm * 0.20 + Vector((arm_x + 0.01, 0, 0))
+    m.beam(Vector((arm_x, pivot.y, pivot.z)), Vector((arm_x, horn_base.y, horn_base.z)), 0.03, 0.03, node="horn_arm", up=(1, 0, 0))
+    _horn(m, "horn_arm", horn_base, (1, 0, 0), "L", length=0.19)
     # Rubber stop the lever rests on with the elbows straight.
     stop = pivot + forearm * 0.24 - nrm * 0.06 + Vector((hub_x - 0.01, 0, 0))
     m.box(stop + Vector((0, -0.03, 0)), (0.05, 0.03, 0.05), "mat_rubber", bevel=0.004)
