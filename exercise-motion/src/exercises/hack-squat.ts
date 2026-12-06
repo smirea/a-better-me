@@ -1,5 +1,4 @@
-import { Vector3 } from "three";
-import { anchorPoint, SIDES, worldPoint, type Body } from "../body";
+import { anchorPoint, SIDES, type Body } from "../body";
 import { everyFrame } from "../checks";
 import { footContact, type FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
@@ -13,8 +12,8 @@ import {
   POSTURE_HINTS,
 } from "../postures";
 import { composeExercise } from "../scene";
-import type { Goal } from "../solver";
-import { kneeOffFootLine, lockAngle, mirrored, restOnPlane } from "../solver";
+import { kneeOffFootLine, lockAngle, mirrored } from "../solver";
+import { HANDS_BY_HEAD, rideBackAndShoulderPads, slideBy } from "./_leg-machines";
 
 const KG = 80;
 const STANCE_X = 0.17;
@@ -28,28 +27,6 @@ const BOTTOM_TRAVEL = 0.08;
 const ALONG_RAIL = Math.SQRT1_2;
 
 const machine = hackSquatMachine({ drive: (_frame, extras) => ({ carriageTravel: extras[0] }) });
-const railDir = new Vector3(...machine.rails!.carriage.dir);
-
-/**
- * The shoulder pads ride the carriage, which the engine can't yet carry a pad contact on. Their plane slides down the
- * rail with the carriage's travel, so each shoulder's top is held on its pad's plane moved by the solved travel.
- */
-function shouldersUnderPads(body: Body, weight = 40): Goal[] {
-  return SIDES.map((side) => {
-    const pad = machine.surfaces![`shoulder_${side}`];
-    const origin = new Vector3(...pad.origin);
-    const normal = new Vector3(...pad.normal);
-    const { joint, local } = body.anchors[`shoulderTop_${side}`];
-    const p = new Vector3();
-    const at = new Vector3();
-    return ({ frame, q, push }) => {
-      worldPoint(frame, joint, local, p);
-      at.copy(origin).addScaledVector(railDir, q[body.dofCount]);
-      push(weight * (p.sub(at).dot(normal) + 0.01));
-    };
-  });
-}
-
 const checks = (body: Body): FormCheck[] => [
   ...SIDES.flatMap((side) => [
     checkJointWithinAt(
@@ -96,21 +73,10 @@ export const spec = composeExercise({
   loadUnit: "total",
   machines: machine,
   setup(body, ctx) {
-    const back = machine.surfaces!.back;
     const plate = machine.footplates!.footplate.surface;
     const grasps = [machine.grasp("L", "handle_L"), machine.grasp("R", "handle_R")];
     const stand = POSTURE_HINTS.standing;
-    const backN = new Vector3(...back.normal);
-    const backO = new Vector3(...back.origin);
-    const arms = {
-      "clavicle.elev": 8,
-      "clavicle.prot": 0,
-      "shoulder.elev": 85,
-      "shoulder.plane": 10,
-      "shoulder.twist": -70,
-      "elbow.flex": 120,
-      "forearm.pron": 0,
-    };
+    const arms = HANDS_BY_HEAD;
     return {
       hints: {
         start: { ...stand, ...arms, "root.y": 0.87, "root.z": -0.21, "root.pitch": -45, "hip.flex": 6, "hip.abd": 8, "hip.rot": 12, "knee.flex": 12, "ankle.dorsi": -22 },
@@ -119,10 +85,7 @@ export const spec = composeExercise({
       extras: 1,
       extraStart: [TOP_TRAVEL],
       goals: [
-        // The back pad slides along its own plane, so the pad's plane at bind holds wherever the carriage is.
-        restOnPlane(body, "upperBack", backO, backN, 38, 0.008),
-        restOnPlane(body, "sacrum", backO, backN, 38, 0.008),
-        ...shouldersUnderPads(body),
+        ...rideBackAndShoulderPads(body, machine.surfaces!, slideBy(machine.rails!.carriage.dir)),
         ...plantBothFeetOnPlate(body, plate, STANCE_X, HEEL_ALONG, TOE_OUT, 40),
         // Fists beside the head with the elbows out: the thumbs point back toward the pad, which no grip style names.
         ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live)),

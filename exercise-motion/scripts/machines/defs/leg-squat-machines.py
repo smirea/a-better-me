@@ -288,32 +288,30 @@ def pendulum_squat():
     edge = _fixed_footplate(m, cfg, width=0.74, length=0.60)
     m.node("arm", axle)
     back_assembly(m, "arm", bot)
-    # The arm reaches back from the axle as one beam, then forks round the lifter's head to the pad's sides: in the
-    # pad's frame the axle sits level with the hips, so a straight arm would cross the face.
-    fork = bot.p(0, 0.34, 0.80)
-    m.beam(axle, fork, 0.10, 0.08, node="arm", up=(1, 0, 0), part="arm_beam")
-    m.beam(bot.p(-0.36, 0.34, 0.80), bot.p(0.36, 0.34, 0.80), 0.08, 0.08, node="arm", up=bot.u)
+    # In the pad's frame the axle sits level with the hips, 1.3 m in front, so the arm runs straight back from it as two
+    # side beams beside the hips, outside the legs and far below the elbows, to a cross bar behind the pad.
+    cross = bot.p(0, 0.06, BACK_F - 0.14)
     for sx, tag in SIDES:
-        a = bot.p(sx * 0.36, 0.34, 0.80)
-        b = bot.p(sx * 0.36, 0.62, 0.05)
-        c = bot.p(sx * 0.36, 0.62, BACK_F - 0.10)
-        m.beam(a, b, 0.06, 0.07, node="arm", up=(1, 0, 0), part=f"fork_{tag}")
-        m.beam(b, c, 0.06, 0.07, node="arm", up=bot.u)
-        m.beam(c, bot.p(sx * 0.10, 0.62, BACK_F - 0.10), 0.05, 0.05, node="arm", up=bot.u)
-    _hub(m, "arm", axle, (1, 0, 0), r=0.08)
-    m.tube(axle - Vector((0.42, 0, 0)), axle + Vector((0.42, 0, 0)), 0.03, "mat_chrome", None, 18)
+        m.beam(Vector((sx * 0.47, axle.y, axle.z)), cross + Vector((sx * 0.47, 0, 0)), 0.06, 0.09, node="arm", up=(1, 0, 0), part=f"arm_{tag}")
+    m.beam(cross - Vector((0.50, 0, 0)), cross + Vector((0.50, 0, 0)), 0.08, 0.08, node="arm", up=bot.u)
+    m.beam(cross, bot.p(0, 0.06, BACK_F - 0.11), 0.06, 0.06, node="arm", up=bot.u)
+    m.beam(axle - Vector((0.50, 0, 0)), axle + Vector((0.50, 0, 0)), 0.08, 0.08, node="arm")
+    for sx in (1, -1):
+        _hub(m, "arm", axle + Vector((sx * 0.55, 0, 0)), (1, 0, 0), r=0.08)
+    m.tube(axle - Vector((0.64, 0, 0)), axle + Vector((0.64, 0, 0)), 0.03, "mat_chrome", None, 18)
     # Horns behind the pad, low on its back.
     horn_pair(m, "arm", bot.p(0, 0.30, BACK_F - 0.24), out_from=0.22, length=0.26)
     m.beam(bot.p(0, 0.30, BACK_F - 0.11), bot.p(0, 0.30, BACK_F - 0.24), 0.06, 0.06, node="arm", up=bot.u)
-    # Three-sided frame: front uprights carrying the axle, side rails back past the pad, a stop under the arm.
-    _squat_base(m, 0.45, -1.15, axle.z + 0.20, (-1.15, edge.z, axle.z + 0.20))
+    # Three-sided frame: front uprights carrying the axle, side rails back past the pad, a stop under the cross bar.
+    fx = 0.68
+    _squat_base(m, fx, -1.15, axle.z + 0.20, (-1.15, edge.z, axle.z + 0.20))
     for sx, tag in SIDES:
-        m.beam((sx * 0.45, 0.07, axle.z), (sx * 0.45, axle.y + 0.18, axle.z), 0.08, 0.08, up=(0, 0, 1), part=f"upright_{tag}")
-        m.beam((sx * 0.45, axle.y, axle.z), (sx * 0.42, axle.y, axle.z), 0.06, 0.06)
-        m.beam((sx * 0.45, 0.07, -1.10), (sx * 0.45, 0.95, -1.10), 0.07, 0.07, up=(0, 0, 1))
-        m.beam((sx * 0.45, 0.95, -1.10), (sx * 0.45, axle.y + 0.14, axle.z), 0.07, 0.07, up=(1, 0, 0))
-    m.beam((-0.45, axle.y + 0.18, axle.z), (0.45, axle.y + 0.18, axle.z), 0.08, 0.08)
-    stop = bot.p(0, 0.10, BACK_F - 0.20)
+        m.beam((sx * fx, 0.07, axle.z), (sx * fx, axle.y + 0.18, axle.z), 0.08, 0.08, up=(0, 0, 1), part=f"upright_{tag}")
+        m.beam((sx * fx, axle.y, axle.z), (sx * 0.62, axle.y, axle.z), 0.06, 0.06)
+        m.beam((sx * fx, 0.07, -1.10), (sx * fx, 1.20, -1.10), 0.07, 0.07, up=(0, 0, 1))
+        m.beam((sx * fx, 1.20, -1.10), (sx * fx, axle.y + 0.14, axle.z), 0.07, 0.07, up=(1, 0, 0))
+    m.beam((-fx, axle.y + 0.18, axle.z), (fx, axle.y + 0.18, axle.z), 0.08, 0.08)
+    stop = cross - Vector((0, 0.075, 0))
     m.beam((0, 0.07, stop.z), stop - Vector((0, 0.03, 0)), 0.07, 0.07, up=(0, 0, 1))
     m.disc(stop, (0, 1, 0), 0.04, 0.03, "mat_rubber", None, 20)
     m.pivot("arm", axle, (1, 0, 0), 0, 35, node="arm")
@@ -884,18 +882,19 @@ def lunge_machine():
         pv = Vector((sx * 0.40, pivot_y, pivot_z))
         m.node(n, pv)
         _hub(m, n, pv, (1, 0, 0), r=0.06)
-        end = Vector((sx * 0.40, 0.40, 0.02))
+        end = Vector((sx * 0.40, 0.40, 0.10))
         m.beam(pv, end, 0.06, 0.07, node=n, up=(1, 0, 0), part=n)
-        g = Vector((sx * 0.32, 0.40, 0.02))
-        m.beam(end, g + Vector((sx * 0.05, 0, 0)), 0.04, 0.04, node=n)
-        m.tube(g - Vector((0, 0.07, 0)), g + Vector((0, 0.07, 0)), 0.016, "mat_grip", n, 18, chamfer=0.003)
-        m.disc(g - Vector((0, 0.076, 0)), (0, 1, 0), 0.022, 0.012, "mat_rubber", n, 18)
-        m.beam(g + Vector((sx * 0.02, 0.07, 0)), end + Vector((0, 0.07, 0)), 0.03, 0.03, node=n)
-        m.handle(f"handle_{tag}", g, (0, 1, 0), (-sx, 0, 0), 0.016, 0.14, "neutral", node=n)
-        _horn(m, n, pv.lerp(end, 0.55) + Vector((sx * 0.04, 0, 0)), (sx, 0, 0), tag, 0.25)
+        # Suitcase-style grip running fore and aft, held with the arm hanging at the side.
+        g = Vector((sx * 0.31, 0.40, 0.01))
+        for dz in (-0.085, 0.085):
+            m.beam(Vector((sx * 0.40, 0.40, g.z + dz)), g + Vector((sx * 0.0, 0, dz)), 0.03, 0.03, node=n)
+        m.beam(Vector((sx * 0.40, 0.40, g.z - 0.10)), end, 0.04, 0.04, node=n)
+        m.tube(g - Vector((0, 0, 0.07)), g + Vector((0, 0, 0.07)), 0.016, "mat_grip", n, 18, chamfer=0.003)
+        m.handle(f"handle_{tag}", g, (0, 0, 1), (-sx, 0, 0), 0.016, 0.14, "neutral", node=n)
+        _horn(m, n, pv.lerp(end, 0.55) + Vector((sx * 0.035, 0, 0)), (sx, 0, 0), tag, 0.25)
         m.pivot(n, pv, (1, 0, 0), -35, 0, node=n)
-        m.box(Vector((sx * 0.40, 0.25, 0.02)), (0.06, 0.04, 0.06), "mat_rubber", bevel=0.008)
-        m.beam(Vector((sx * 0.40, 0.07, 0.02)), Vector((sx * 0.40, 0.23, 0.02)), 0.05, 0.05, up=(0, 0, 1))
+        m.box(Vector((sx * 0.40, 0.355, 0.02)), (0.06, 0.04, 0.06), "mat_rubber", bevel=0.008)
+        m.beam(Vector((sx * 0.40, 0.07, 0.02)), Vector((sx * 0.40, 0.335, 0.02)), 0.05, 0.05, up=(0, 0, 1))
     m.params.update({"platformY": py})
     return m
 
