@@ -3,7 +3,7 @@ import { anchorPoint, SIDES, type Body, type Frame } from "../body";
 import { footContact, type Contact, type FormCheck, type LoadAttachment, type RequiredContact, type Tempo } from "../exercise";
 import { holdGrasp, type LiveProps } from "../grasp";
 import { padLoad, padOnLimb, restOnPad, rideContact } from "../machine-contacts";
-import { hackSquatMachine, pendulumSquatMachine, pinLoadedSquatMachine, vSquatMachine } from "../machines";
+import { hackSquatMachine, leverageSquatMachine, pendulumSquatMachine, pinLoadedSquatMachine, vSquatMachine } from "../machines";
 import { machineSpec, type MachineInstance } from "../machines/core";
 import type { Vec3 } from "../math";
 import { checkFlatBack, checkJointRange, checkNeutralNeck, plantBothFeetOnPlate, POSTURE_HINTS } from "../postures";
@@ -13,8 +13,11 @@ import { checkKnees, checkKneesOverToes } from "./_g18-press-common";
 import { HANDS_BY_HEAD } from "./_leg-machines";
 import { checkControlledLowering } from "./_tempo";
 
-/** The back-pad squats: the hack squat's carriage on 45° rails, and the pendulum, V and pin-loaded squats' arms. */
-export type BackPadKind = "hack" | "pendulum" | "v" | "pin";
+/**
+ * The back-pad squats: the hack squat's carriage on 45° rails, and the pendulum, V and pin-loaded squats' arms. The
+ * leverage squat's yoke carries shoulder pads alone, with no back pad, as the lifter faces its column.
+ */
+export type BackPadKind = "hack" | "pendulum" | "v" | "pin" | "leverage";
 
 /** Skin of the back the pad carries: the shoulder blades and the buttocks, with the lower back's curve between them. */
 const BACK = ["blade_L", "blade_R", "glute_L", "glute_R"];
@@ -29,7 +32,7 @@ interface Rig {
   loads(): LoadAttachment[];
   contacts(): Contact[];
   /** Where the buttocks sit on the moving part, which stays the same while the lifter rides it without sliding. */
-  seat(body: Body): (frame: Frame) => number;
+  seat?(body: Body): (frame: Frame) => number;
 }
 
 /**
@@ -60,7 +63,7 @@ function rig(kind: BackPadKind): Rig {
       },
     };
   }
-  const build = kind === "pendulum" ? pendulumSquatMachine : kind === "v" ? vSquatMachine : pinLoadedSquatMachine;
+  const build = { pendulum: pendulumSquatMachine, v: vSquatMachine, pin: pinLoadedSquatMachine, leverage: leverageSquatMachine }[kind];
   const still = build({});
   let lift: (frame: Frame) => number = () => 0;
   const machine = build({ drive: (frame) => ({ liftDeg: lift(frame) }) });
@@ -83,14 +86,17 @@ function rig(kind: BackPadKind): Rig {
         if (kind === "pin" || !horn || !load.lever) return load;
         return { ...load, lever: { ...load.lever, horn: { at: horn.pos as Vec3, handle: still.surfaces![`shoulder_${side}`].origin as Vec3 } } };
       }),
-    contacts: () => [rideContact(machine, "back", "liftDeg", BACK)],
-    seat(body) {
-      const axle = machine.pivots![kind === "v" ? "lever" : "arm"].origin;
-      return (frame) => {
-        const p = anchorPoint(body, frame, "glute_L", at);
-        return Math.hypot(p.y - axle[1], p.z - axle[2]);
-      };
-    },
+    contacts: () => (kind === "leverage" ? [] : [rideContact(machine, "back", "liftDeg", BACK)]),
+    seat:
+      kind === "leverage"
+        ? undefined
+        : (body) => {
+            const axle = machine.pivots![kind === "v" ? "lever" : "arm"].origin;
+            return (frame) => {
+              const p = anchorPoint(body, frame, "glute_L", at);
+              return Math.hypot(p.y - axle[1], p.z - axle[2]);
+            };
+          },
   };
 }
 
@@ -115,6 +121,18 @@ export interface BackPadSquatOptions {
   cues: { knees: string; back: string; neck: string; lower: string };
   tempo?: Tempo;
   extraChecks?: FormCheck[];
+  /** Arm seeds for handles away from the head, and the footplate's part when the machine names it otherwise. */
+  arms?: Record<string, number>;
+  /** Holds beyond the pads, feet and grasps, where no back pad steadies the lifter. */
+  extraGoals?: (body: Body) => Goal[];
+  footPart?: string;
+  /** The hips' window at the top, where nothing behind the lifter stands them up. */
+  topHip?: [number, number];
+  /**
+   * Metres the sacrum travels back for each metre it drops, where no back pad keeps the hips on a path: a straight
+   * line between the top and the bottom bends the hips and knees together instead of hinging first.
+   */
+  hipPath?: number;
 }
 
 /** The hack squat's setup and cues, which its paused variant shares word for word. */
@@ -155,6 +173,31 @@ export const LEVER_SQUAT_CUES = {
   },
 };
 
+function hipLine(body: Body, back: number): (frame: Frame) => number {
+  const p = new Vector3();
+  return (frame) => {
+    anchorPoint(body, frame, "sacrum", p);
+    return p.z - back * p.y;
+  };
+}
+
+/**
+ * Facing the leverage squat's column with the yoke on the shoulders and the hands on its neutral handles. The handles
+ * hang off the yoke's front cross bar: elbows down and out keep the forearms under the bar and outside the arms
+ * reaching back over the shoulders.
+ */
+export const LEVERAGE_SETUP = {
+  kind: "leverage" as const,
+  footPart: "platform",
+  arms: { "clavicle.elev": 4, "clavicle.prot": 0, "shoulder.elev": 50, "shoulder.plane": 35, "shoulder.twist": 0, "elbow.flex": 110, "forearm.pron": 0 },
+  goals: (body: Body): Goal[] => [
+    ...SIDES.flatMap((side) => [lockAngle(body, `shoulder_${side}.plane`, 35, 2), lockAngle(body, `clavicle_${side}.elev`, 4, 6)]),
+    // No back pad holds the spine straight here, and the builder's locks let the top round 8°.
+    lockAngle(body, "lumbar.flex", 0, 60),
+    lockAngle(body, "thoracic.flex", 0, 60),
+  ],
+};
+
 export function backPadSquat(o: BackPadSquatOptions) {
   const r = rig(o.kind);
   const part = (name: string) => `${r.machine.id}.${name}`;
@@ -170,7 +213,7 @@ export function backPadSquat(o: BackPadSquatOptions) {
   ];
   const pose = (p: BackPadSquatOptions["top"]) => ({
     ...POSTURE_HINTS.standing,
-    ...HANDS_BY_HEAD,
+    ...(o.arms ?? HANDS_BY_HEAD),
     "root.y": p.y,
     "root.z": p.z,
     "root.pitch": p.pitch,
@@ -181,8 +224,11 @@ export function backPadSquat(o: BackPadSquatOptions) {
     "ankle.dorsi": p.ankle,
   });
   const ride = (body: Body, live: LiveProps): Goal[] => [
-    ...SIDES.flatMap((side) => restOnPad(body, r.machine, `shoulder_${side}`, live, `shoulderTop_${side}`, { sink: 0.01, weight: 60 })),
-    ...BACK.flatMap((anchor) => restOnPad(body, r.machine, "back", live, anchor, { weight: 120 })),
+    ...SIDES.flatMap((side) =>
+      // With no back pad behind the lifter, nothing else keeps the shoulders from sliding along the shoulder pads.
+      restOnPad(body, r.machine, `shoulder_${side}`, live, `shoulderTop_${side}`, { sink: 0.01, ...(r.seat ? { weight: 60 } : { weight: 200, along: [-0.01, 0.01] as [number, number] }) }),
+    ),
+    ...(r.seat ? BACK.flatMap((anchor) => restOnPad(body, r.machine, "back", live, anchor, { weight: 120 })) : []),
   ];
   return composeExercise({
     id: o.id,
@@ -201,6 +247,7 @@ export function backPadSquat(o: BackPadSquatOptions) {
           ...plantBothFeetOnPlate(body, plate, o.stanceX, o.heelAlong, o.toeOut, 100),
           // Fists beside the head with the elbows out: the thumbs point back toward the pad, which no grip style names.
           ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 120, wrist: 4 })),
+          ...(o.extraGoals?.(body) ?? []),
           mirrored(body, 40),
           lockAngle(body, "lumbar.flex", 0, 20),
           lockAngle(body, "thoracic.flex", 0, 20),
@@ -208,10 +255,13 @@ export function backPadSquat(o: BackPadSquatOptions) {
         ],
         effort: true,
         // "Continue keeping your back ... snugly in contact with the back pad": the lifter rides the pad, not slides on it.
-        steady: [r.seat(body)],
+        steady: r.seat ? [r.seat(body)] : o.hipPath !== undefined ? [hipLine(body, o.hipPath)] : [],
         stiffness: { default: 0.3, root: 0.3 },
         keyGoals: {
-          start: SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, o.lockout.lo + 2, o.lockout.hi - 2, 80)),
+          start: SIDES.flatMap((side) => [
+            angleWithin(body, `knee_${side}.flex`, o.lockout.lo + 2, o.lockout.hi - 2, 80),
+            ...(o.topHip ? [angleWithin(body, `hip_${side}.flex`, o.topHip[0], o.topHip[1], 80)] : []),
+          ]),
           end: SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, o.bottomKnee[0], o.bottomKnee[1], 80)),
         },
         progress: (frame) => -r.travel(frame),
@@ -224,15 +274,19 @@ export function backPadSquat(o: BackPadSquatOptions) {
           contacts: [...r.contacts(), ...SIDES.map((side) => footContact(side, { normal: plate.normal as Vec3 }))],
         },
         required: [
-          // The pad is crowned along its middle, where the spine meets it.
-          { label: "Upper back on the pad", anchor: "upperBack", part: part("back_pad") },
-          { label: "Hips on the pad", anchor: "glute_L", part: part("back_pad") },
+          ...(r.seat
+            ? [
+                // The pad is crowned along its middle, where the spine meets it.
+                { label: "Upper back on the pad", anchor: "upperBack", part: part("back_pad") },
+                { label: "Hips on the pad", anchor: "glute_L", part: part("back_pad") },
+              ]
+            : []),
           ...SIDES.flatMap((side): RequiredContact[] => {
             const name = side === "L" ? "Left" : "Right";
             return [
               { label: `${name} shoulder pad`, anchor: `shoulderTop_${side}`, part: part(`shoulder_pad_${side}`) },
-              { label: `${name} heel`, anchor: `heel_${side}`, part: part("footplate_plate") },
-              { label: `${name} forefoot`, anchor: `ballIn_${side}`, part: part("footplate_plate") },
+              { label: `${name} heel`, anchor: `heel_${side}`, part: part(o.footPart ?? "footplate_plate") },
+              { label: `${name} forefoot`, anchor: `ballIn_${side}`, part: part(o.footPart ?? "footplate_plate") },
             ];
           }),
         ],
