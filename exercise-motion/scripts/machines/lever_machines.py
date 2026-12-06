@@ -380,12 +380,18 @@ def seated_dip_machine():
 
 
 def ab_crunch_machine():
-    m = Machine(
+    return ab_crunch_frame(
         "ab-crunch-machine",
         "Ab Crunch Machine",
         facing="Lifter sits facing +Z against the low back pad, hands on the handles beside the head, elbows against the pads in front.",
         notes="`arm` turns about world X at the side axles; positive X rotation carries the handles and elbow pads forward and down.",
     )
+
+
+def ab_crunch_frame(mid, name, facing, notes, arm=None, plate=False):
+    """The seated crunch: seat, low back pad and a frame on side axles at the lifter's lower ribs. `arm(m, px, py, pz)`
+    builds what the frame carries in place of the overhead handles and elbow pads; `plate` swaps the stack for horns."""
+    m = Machine(mid, name, facing=facing, notes=notes)
     seat_top = 0.44
     _seat(m, seat_top, -0.10, 0.20, post_z=0.06)
     _back_pad(m, (0, 0.50, -0.13), 86, 0.46, width=0.34)
@@ -399,9 +405,20 @@ def ab_crunch_machine():
         x = sx * rail_x
         m.beam((x, 0.07, pz), (x, py - 0.04, pz), 0.07, 0.07, up=(0, 0, 1), part=f"upright_{tag}")
         m.beam((x, 0.07, pz - 0.45), (x, py * 0.6, pz - 0.03), 0.05, 0.05, up=(1, 0, 0))
-    travel, _ = A.stack_tower(m, 0, -0.80, 1, "stack", height=1.60, plates=12, part="stack_tower")
-    m.sweep([(rail_x, py, pz - 0.05), (0.2, 1.2, -0.5), (0, 1.64, -0.80)], 0.004, "mat_cable", None, 8)
+    travel = None
+    if not plate:
+        travel, _ = A.stack_tower(m, 0, -0.80, 1, "stack", height=1.60, plates=12, part="stack_tower")
+        m.sweep([(rail_x, py, pz - 0.05), (0.2, 1.2, -0.5), (0, 1.64, -0.80)], 0.004, "mat_cable", None, 8)
     m.node("arm", (0, py, pz))
+    (arm or _overhead_handles)(m, px, py, pz)
+    m.pivot("arm", Vector((0, py, pz)), (1, 0, 0), -5, 50, node="arm")
+    m.params["seatTopY"] = seat_top
+    if travel is not None:
+        m.params["stackTravel"] = travel
+    return m
+
+
+def _overhead_handles(m, px, py, pz):
     # Fitted to the seated lifter: elbows on the pads a little below the shoulders and in front of the chest, forearms
     # near plumb up to grips beside the head.
     hy, hx = 1.32, 0.165
@@ -426,9 +443,6 @@ def ab_crunch_machine():
         m.beam(Vector((sx * px, e.y, pad_c.z + 0.04)), Vector((sx * (elbow.x - 0.03), e.y, pad_c.z + 0.04)), 0.035, 0.035, node="arm")
         m.pad(pad_c, (0.12, 0.16, 0.06), node="arm", part=f"elbow_pad_{tag}", radius=0.02)
         m.surface(f"elbow_pad_{tag}", pad_c - Vector((0, 0, 0.03)), (0, 0, -1), (0, 1, 0), node="arm")
-    m.pivot("arm", Vector((0, py, pz)), (1, 0, 0), -5, 50, node="arm")
-    m.params.update({"seatTopY": seat_top, "stackTravel": travel})
-    return m
 
 
 LEVER_MACHINES = [
