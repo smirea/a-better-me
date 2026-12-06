@@ -1,5 +1,6 @@
 import { Matrix4, Vector3 } from "three";
 import {
+  anchorPoint,
   angles,
   BALL_LIMITS,
   fk,
@@ -545,6 +546,72 @@ export function braceHandOnSurface(
       push(weight * 0.15 * (1 - along.normalize().dot(ahead)));
     },
   ];
+}
+
+/**
+ * A hand flat on a surface wherever it lands: the heel of the hand, the palm and the knuckle pads on it, the palm
+ * facing into it, and the fingers along `fingers` when given. For postures that place the body by its contacts.
+ */
+export function palmFlatOn(body: Body, side: Side, surface: Surface, fingers?: Vector3, weight = 40, sink = 0.002): Goal[] {
+  const frame = surfaceFrame(surface);
+  const j = body.index[`wrist_${side}`];
+  const s = sideSign(side);
+  const facing = new Vector3();
+  const along = new Vector3();
+  const ahead = fingers?.clone().addScaledVector(frame.normal, -fingers.dot(frame.normal)).normalize();
+  return [
+    ...["palmHeel", "palm", "knuckles"].map((name) => restOnPlane(body, `${name}_${side}`, frame.origin, frame.normal, weight, sink)),
+    ({ frame: pose, push }) => {
+      facing.set(-s, 0, 0).applyQuaternion(pose.rot[j]);
+      push(weight * 0.25 * (facing.dot(frame.normal) + 1));
+      if (!ahead) return;
+      along.set(0, -1, 0).applyQuaternion(pose.rot[j]);
+      along.addScaledVector(frame.normal, -along.dot(frame.normal)).normalize();
+      push(weight * 0.15 * (1 - along.dot(ahead)));
+    },
+  ];
+}
+
+/** A foot flat on a surface wherever it lands: heel, both sides of the ball and the toe pads on it. */
+export function footFlatOn(body: Body, side: Side, surface: Surface, weight = 40, sink = 0): Goal[] {
+  const frame = surfaceFrame(surface);
+  return ["heel", "ballIn", "ballOut", "toe"].map((name) => restOnPlane(body, `${name}_${side}`, frame.origin, frame.normal, weight, sink));
+}
+
+/**
+ * Stands a foot on its heel alone, toes up off the surface (a heel walk, a heel-down hamstring bridge): the heel pad
+ * at `heel`, the rest of the sole kept above the surface, the foot turned out by `yaw`.
+ */
+export function plantHeel(body: Body, side: Side, surface: Surface, heel: Vector3, yaw = 0, weight = 40): Goal[] {
+  const frame = surfaceFrame(surface);
+  const at = onSurface(frame, heel);
+  const s = sideSign(side);
+  const forward = frame.forward.clone().applyAxisAngle(frame.normal, s * yaw);
+  const a = new Vector3();
+  const b = new Vector3();
+  return [
+    pin(body, `heel_${side}`, () => at, weight),
+    ...["ballIn", "ballOut", "toe"].map((name) => aboveSurface(body, `${name}_${side}`, frame, weight)),
+    ({ frame: pose, push }) => {
+      anchorPoint(body, pose, `toe_${side}`, a).sub(anchorPoint(body, pose, `heel_${side}`, b));
+      a.addScaledVector(frame.normal, -a.dot(frame.normal)).normalize();
+      push(weight * 0.2 * a.cross(forward).dot(frame.normal));
+    },
+  ];
+}
+
+/**
+ * Holds an anchor on a ball's surface (a stability ball under the hips, the feet or the back), pressed `sink` in.
+ * Pair it with a contact that has `curve: { center, radius }`.
+ */
+export function restOnBall(body: Body, anchor: string, center: Vector3, radius: number, weight = 40, sink = 0.01): Goal {
+  const a = body.anchors[anchor];
+  if (!a) throw new Error(`restOnBall: unknown anchor "${anchor}"`);
+  const p = new Vector3();
+  return ({ frame, push }) => {
+    worldPoint(frame, a.joint, a.local, p);
+    push(weight * (p.distanceTo(center) - radius + sink));
+  };
 }
 
 /** `braceHandOnSurface` on a horizontal floor at the height of `pos`. */

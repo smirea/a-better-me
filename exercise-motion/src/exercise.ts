@@ -68,6 +68,11 @@ export interface LoadAttachment {
   /** Fixed world-space force direction (normalized internally). Overrides gravity when set. */
   direction?: Vec3;
   /**
+   * A body anchor this point is pulled toward: a band looped round both thighs or both ankles pulls each one toward
+   * the other, so list one attachment per end, each `toward` the other. Overrides gravity when set.
+   */
+  toward?: string;
+  /**
    * A handle on a machine arm that turns about `axis` through `pivot`, in world space. The weight resists the arm's
    * turn, so it pushes the hand along the handle's arc, `axis × (anchor − pivot)`: the pivot takes every other push.
    * A stack resists with the logged weight's share whatever the arm's angle; choose `axis`'s sign so that is the way
@@ -93,24 +98,47 @@ export interface Contact {
    * press sled). A fixed surface leaves it unset.
    */
   share?: number;
+  /**
+   * How the surface lets the body slide: `free` for a slider or a towel on a smooth floor, which pushes only along
+   * its normal; a world direction for something that rolls that way (a wheel, a ball rolled forward), which holds by
+   * friction only across it. Unset, it grips every way.
+   */
+  slip?: "free" | Vec3;
+  /**
+   * A curved surface (a stability ball, a foam roller): the push at each anchor is along the line from the centre,
+   * or square to the axis for a cylinder, and an anchor carries while it touches the surface `radius` out.
+   */
+  curve?: { center: Vec3; radius: number; axis?: Vec3 };
 }
 
-const SOLE_ANCHORS = ["heel", "ballIn", "ballOut", "forefoot", "toe"];
-const PALM_ANCHORS = ["palmHeel", "knuckles", "fingertips"];
+const SOLE_ANCHORS = ["heel", "ballIn", "ballOut", "forefoot", "toe"] as const;
+const PALM_ANCHORS = ["palmHeel", "knuckles", "fingertips"] as const;
+/** The sole's anchors for a foot on its heel alone (toes up) or on its toes alone (heel up). */
+export const HEEL_ONLY = ["heel"] as const;
+export const TOES_ONLY = ["ballIn", "ballOut", "forefoot", "toe"] as const;
 
-/** A foot on a surface: the heel, both sides of the ball, the forefoot under the toe joint, and the toes. */
-export const footContact = (side: Side, on: Pick<Contact, "normal" | "share"> = {}): Contact => ({
-  kind: "rest",
-  anchors: SOLE_ANCHORS.map((point) => `${point}_${side}`),
-  ...on,
-});
+type SurfaceOf = Pick<Contact, "normal" | "share" | "slip" | "curve">;
 
-/** A flat hand on a surface: the heel of the hand, the knuckle pads and the fingertips. */
-export const palmContact = (side: Side, on: Pick<Contact, "normal" | "share"> = {}): Contact => ({
-  kind: "rest",
-  anchors: PALM_ANCHORS.map((point) => `${point}_${side}`),
-  ...on,
-});
+/**
+ * A foot on a surface: the heel, both sides of the ball, the forefoot under the toe joint, and the toes, or only
+ * `points` of them (`HEEL_ONLY`, `TOES_ONLY`).
+ */
+export const footContact = (
+  side: Side,
+  on: SurfaceOf & { points?: readonly (typeof SOLE_ANCHORS)[number][] } = {},
+): Contact => {
+  const { points = SOLE_ANCHORS, ...surface } = on;
+  return { kind: "rest", anchors: points.map((point) => `${point}_${side}`), ...surface };
+};
+
+/** A flat hand on a surface: the heel of the hand, the knuckle pads and the fingertips, or only `points` of them. */
+export const palmContact = (
+  side: Side,
+  on: SurfaceOf & { points?: readonly (typeof PALM_ANCHORS)[number][] } = {},
+): Contact => {
+  const { points = PALM_ANCHORS, ...surface } = on;
+  return { kind: "rest", anchors: points.map((point) => `${point}_${side}`), ...surface };
+};
 
 export interface Support {
   /**
@@ -148,6 +176,11 @@ export interface Support {
   stance?: "staggered";
   /** Joints carried by a bench, seat, pad, or floor, so their muscles hold no load. */
   passive?: string[];
+  /**
+   * Turning motions the exercise trains (`forearm.pron`, `wrist.dev`, `neck.twist`, or one side's `forearm_R.pron`),
+   * whose torque counts in full: the load analysis otherwise leaves most of a twist to the joint itself.
+   */
+  working?: string[];
   /** One part of the body pressed on or holding another: an elbow on a thigh, a hand on the hip, clasped hands. */
   braces?: Brace[];
 }

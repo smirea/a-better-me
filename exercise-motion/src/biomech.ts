@@ -21,7 +21,8 @@ const PASSIVE_SHOULDER_SUSPENSION = 0.4;
 const EFFORT = 0.01;
 /**
  * Motions that deep muscles this model leaves out and the joint itself largely hold (the hip's short rotators,
- * the spine's facets). Their torque counts for less, so a small twisting load can't max out a prime mover.
+ * the spine's facets). Their torque counts for less, so a small twisting load can't max out a prime mover, unless
+ * the exercise names the motion in `support.working`.
  */
 const SECONDARY_MOTION = /\.(rot|twist|dev|pron)$/;
 const SECONDARY_WEIGHT = 0.15;
@@ -158,6 +159,8 @@ interface Push {
    * hold one of six fixed world directions (`edge` -1). The part it rests on is pushed back as hard.
    */
   brace?: { on: Anchor; edge: number };
+  /** Which edge of its surface's friction cone a surface push is, for a curved surface whose normal turns. */
+  edge?: number;
   /** One hand's push from a bar two hands share: which load, along which of the bar's own axes, and its balance rows. */
   held?: { load: number; axis: number; sign: number; row: number };
   /** The rails' push on a bar two hands share, which acts on the bar alone: the first row of its balance. */
@@ -177,6 +180,38 @@ interface Push {
   width: number;
   /** Its push in the world this frame, in newtons at full strength. */
   world: Vector3;
+}
+
+/** How many edges a surface contact's friction cone has: four, two when it rolls one way, one when it slips. */
+const surfaceEdges = (contact: Contact) => (contact.kind === "hold" ? 0 : contact.slip === "free" ? 1 : contact.slip ? 2 : 4);
+
+/** One edge of a surface's friction cone about `normal`: across and along the surface, each way, or across a roll. */
+function surfaceEdge(normal: Vector3, slip: Contact["slip"], edge: number, out: Vector3) {
+  out.copy(normal);
+  if (slip === "free") return out;
+  const tangent = new Vector3();
+  if (slip) {
+    tangent.set(slip[0], slip[1], slip[2]).cross(normal);
+    if (tangent.lengthSq() < 1e-8) throw new Error("a rolling contact's direction runs along its normal");
+  } else {
+    tangent.set(1, 0, 0);
+    if (Math.abs(normal.x) > 0.9) tangent.set(0, 0, 1);
+    tangent.addScaledVector(normal, -tangent.dot(normal)).normalize();
+    if (edge >= 2) tangent.crossVectors(normal, tangent);
+  }
+  return out.addScaledVector(tangent.normalize(), (edge % 2 ? -1 : 1) * FRICTION);
+}
+
+/** The outward normal of a curved contact surface at a point, and how far the point sits off the surface. */
+function curveNormal(curve: NonNullable<Contact["curve"]>, point: Vector3, out: Vector3) {
+  out.set(point.x - curve.center[0], point.y - curve.center[1], point.z - curve.center[2]);
+  if (curve.axis) {
+    const axis = new Vector3(...curve.axis).normalize();
+    out.addScaledVector(axis, -out.dot(axis));
+  }
+  const off = out.length() - curve.radius;
+  out.normalize();
+  return off;
 }
 
 /** The contacts that hold the body up when a spec lists none: the feet when standing, the hands when hanging. */
@@ -381,6 +416,8 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     return chain;
   });
   const loadAnchors = sequence.loads.map((load) => body.anchors[load.anchor]);
+  for (const load of sequence.loads)
+    if (load.toward && !body.anchors[load.toward]) throw new Error(`load on ${load.anchor}: unknown toward anchor "${load.toward}"`);
   const masses = [
     ...body.segments.map((segment) => segment.mass),
     ...sequence.loads.map((load) => load.share * loadKg),
@@ -414,7 +451,13 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         const row = rowIndex.get(dof)!;
         rowScale[row] = Math.max(rowScale[row], Math.abs(entry.capacity));
       }
-  const secondary = rowNames.map((name) => SECONDARY_MOTION.test(name));
+  const working = new Set(sequence.support.working ?? []);
+  for (const name of working)
+    if (!rowNames.some((row) => SECONDARY_MOTION.test(row) && (row === name || row.replace(/_[LR]\./, ".") === name)))
+      throw new Error(`support.working: "${name}" is not a turning motion the load analysis discounts`);
+  const secondary = rowNames.map(
+    (name) => SECONDARY_MOTION.test(name) && !working.has(name) && !working.has(name.replace(/_[LR]\./, ".")),
+  );
   const motions = motionsOf(body, rowIndex, isPassive);
   const held = new Uint8Array(torqueRows);
   for (const list of motions) for (const motion of list) held[motion.row] = 1;
@@ -479,15 +522,9 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         return;
       }
       // A surface pushes along its normal and grips by friction, so its push stays inside a cone about the normal:
-      // any mix of these four edges of that cone.
-      const normal = normals[c];
-      const across = new Vector3(1, 0, 0);
-      if (Math.abs(normal.x) > 0.9) across.set(0, 0, 1);
-      across.addScaledVector(normal, -across.dot(normal)).normalize();
-      const along = new Vector3().crossVectors(normal, across);
-      for (const tangent of [across, along])
-        for (const sign of [1, -1])
-          addPush(anchor, normal.clone().addScaledVector(tangent, sign * FRICTION), c, slot);
+      // any mix of the edges of that cone. A curved surface turns its normal with the anchor, so those are per frame.
+      for (let edge = 0; edge < surfaceEdges(contact); edge++)
+        pushes[addPush(anchor, surfaceEdge(normals[c], contact.slip, edge, new Vector3()), c, slot)].edge = edge;
     });
   });
   // Rails under a bar in two hands push on the bar, which passes to each hand only what its own balance leaves.
@@ -690,6 +727,11 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         force.multiplyScalar(mass * G * taut);
       } else if (load?.lever) {
         leverForce(load.lever, at, mass, G, force);
+      } else if (load?.toward) {
+        const other = body.anchors[load.toward];
+        worldPoint(frame, other.joint, other.local, force).sub(at);
+        if (force.lengthSq() > 1e-8) force.normalize().multiplyScalar(mass * G);
+        else force.set(0, 0, 0);
       } else if (load?.direction) {
         force.set(load.direction[0], load.direction[1], load.direction[2]);
         if (force.lengthSq() > 1e-8) force.normalize();
@@ -763,7 +805,9 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       contact.anchors.forEach((name, slot) => {
         const anchor = body.anchors[name];
         worldPoint(frame, anchor.joint, anchor.local, anchorPoints[c][slot]);
-        heights[c][slot] = anchorPoints[c][slot].dot(normals[c]);
+        heights[c][slot] = contact.curve
+          ? curveNormal(contact.curve, anchorPoints[c][slot], far)
+          : anchorPoints[c][slot].dot(normals[c]);
         lowest = Math.min(lowest, heights[c][slot]);
       });
       for (let slot = 0; slot < contact.anchors.length; slot++) heights[c][slot] -= lowest;
@@ -816,6 +860,10 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         touching =
           clamp((within + LIFTED - off) / (LIFTED - TOUCHING), 0, 1) *
           clamp(1 + Math.min(along, length - along) / LIFTED, 0, 1);
+      } else if (push.contact >= 0 && contacts[push.contact].curve) {
+        const contact = contacts[push.contact];
+        curveNormal(contact.curve!, point, braceNormal);
+        surfaceEdge(braceNormal, contact.slip, push.edge!, direction);
       } else {
         direction.copy(push.direction);
         if (push.local) direction.applyQuaternion(frame.rot[push.point.joint]);

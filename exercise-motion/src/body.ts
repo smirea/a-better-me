@@ -401,13 +401,39 @@ export function createBody(height = 1.78, mass = 80): Body {
     skin(`ankleOuter_${side}`, `knee_${side}`, [s * 0.0365, -0.43, 0], [s, 0, 0]);
     skin(`heelBack_${side}`, `ankle_${side}`, [0, -0.04, -0.061], [0, 0, -1]);
     skin(`soleMid_${side}`, `ankle_${side}`, [0, -0.0637, 0.05], [0, -1, 0]);
+    // What the body lies, sits and kneels on: the shoulder blades, the side of the shoulder and the head, the kneecap,
+    // the shin, the back of the thigh and calf, and the outside edge of the foot.
+    skin(`blade_${side}`, "thoracic", [s * 0.08, 0.22, -0.0874], [0, 0, -1]);
+    skin(`shoulderSide_${side}`, `shoulder_${side}`, [s * 0.0586, -0.03, 0], [s, 0, 0]);
+    skin(`temple_${side}`, "neck", [s * 0.0738, 0.165, 0.02], [s, 0, 0]);
+    skin(`kneecap_${side}`, `knee_${side}`, [0, -0.01, 0.0539], [0, 0, 1]);
+    skin(`shin_${side}`, `knee_${side}`, [0, -0.2, 0.029], [0, 0, 1]);
+    skin(`thighBackMid_${side}`, `hip_${side}`, [0, -0.25, -0.06], [0, 0, -1]);
+    skin(`thighOuterMid_${side}`, `hip_${side}`, [s * 0.0646, -0.2, 0], [s, 0, 0]);
+    skin(`calf_${side}`, `knee_${side}`, [0, -0.2, -0.0813], [0, 0, -1]);
+    skin(`heelOuter_${side}`, `ankle_${side}`, [s * 0.0302, -0.05, -0.03], [s, 0, 0]);
+    skin(`footOuter_${side}`, `ankle_${side}`, [s * 0.0394, -0.06, 0.07], [s, -0.4, 0]);
+    skin(`thighFrontMid_${side}`, `hip_${side}`, [0, -0.22, 0.1207], [0, 0, 1]);
+    // The outside of the calf at its widest, 3 cm prouder than the line from the outer knee to the outer ankle.
+    skin(`calfOuter_${side}`, `knee_${side}`, [s * 0.0716, -0.15, -0.02], [s, 0, 0]);
+    // The back of the upper arm near the shoulder, 2 cm prouder than lower down: a supine arm's top rests on it.
+    skin(`upperArmBackHigh_${side}`, `shoulder_${side}`, [0, -0.1, -0.0667], [0, 0, -1]);
+    // The lower curve of the buttock, which a body reclined on the floor (a V-sit, a hollow hold) sits on.
+    skin(`gluteLow_${side}`, "pelvis", [s * 0.07, -0.087, -0.057], [0, -0.62, -0.78]);
   }
   skin("lowBack", "lumbar", [0, 0.04, -0.013], [0, 0, -1]);
+  skin("skullBack", "neck", [0, 0.15, -0.06], [0, 0, -1]);
+  skin("chest", "thoracic", [0, 0.16, 0.1532], [0, 0, 1]);
+  skin("seat", "pelvis", [0, -0.0743, -0.01], [0, -1, 0]);
   skin("neckBack", "neck", [0, 0.05, -0.037], [0, 0, -1]);
   skin("headBack", "neck", [0, 0.2, -0.051], [0, 0, -1]);
   skin("bellyFront", "lumbar", [0, 0.07, 0.137], [0, 0, 1]);
+  skin("bellyLow", "lumbar", [0, -0.05, 0.1509], [0, 0, 1]);
   skin("beltFront", "pelvis", [0, 0.02, 0.1256], [0, 0, 1]);
   skin("beltBack", "pelvis", [0, 0.02, -0.052], [0, 0, -1]);
+  // The brow and the tip of the nose, a face-down body's lowest points: the `forehead` anchor sits 3 cm inside the skin.
+  skin("brow", "neck", [0, 0.18, 0.1411], [0, 0.24, 0.97]);
+  skin("nose", "neck", [0, 0.14, 0.1412], [0, 0, 1]);
   for (const [name, normal] of [
     ["sternum", [0, 0, 1]],
     ["chestFront", [0, 0, 1]],

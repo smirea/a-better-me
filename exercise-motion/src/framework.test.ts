@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3 } from "three";
 import { analyze, statics } from "./biomech";
-import { anchorPoint, angles, createBody, fk, makePose, newFrame, type Body } from "./body";
+import { anchorPoint, angles, createBody, fk, interpolatePose, makePose, newFrame, type Body } from "./body";
 import { compileParts, signedDistance, sphere, capsule } from "./equipment";
 import { generate, kinematics, type ExerciseSpec } from "./exercise";
 import { solveBounded } from "./least-squares";
@@ -232,6 +232,18 @@ describe("exercise-motion framework invariants", () => {
     const [onArm, onThigh] = braced.reactions.map((reaction) => new Vector3(...reaction.force));
     expect(onArm.length()).toBeGreaterThan(20);
     expect(onArm.add(onThigh).length()).toBeLessThan(1e-6);
+  });
+
+  test("a root pitching through a handstand blends the short way across the half turn", () => {
+    const body = sharedBody;
+    const from = makePose(body, { "root.pitch": 170 });
+    const to = makePose(body, { "root.pitch": 190 });
+    const out = new Float64Array(from.length);
+    for (const [t, pitch] of [[0.25, 175], [0.5, 180], [0.75, 185]]) {
+      interpolatePose(body, from, to, t, out);
+      expect((out[3] * 180) / Math.PI).toBeCloseTo(pitch, 6);
+      expect(Math.hypot(out[4], out[5])).toBeLessThan(1e-9);
+    }
   });
 
   test("a muscle that switches on more than once on the way down and once on the way up is an error", () => {
