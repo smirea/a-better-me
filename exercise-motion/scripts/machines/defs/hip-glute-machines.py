@@ -452,18 +452,21 @@ def _hip_pad_lever(m, axle, pad_c, pad_n, plate, arm_x=0.30, horn_x=None, handle
         end = Vector((sx * arm_x, pc.y - n.y * 0.06, pc.z - n.z * 0.06))
         m.beam(a, end, 0.05, 0.06, node="lever", up=(1, 0, 0))
         m.beam(end, Vector((sx * 0.21, end.y, end.z)), 0.045, 0.045, node="lever")
+    # The pad's up runs across the hip crease toward the knees.
+    up = Vector((0, n.z, -n.y))
+    if up.z < 0:
+        up = -up
     if plate:
         _roller(m, "hip_pad", pc, (1, 0, 0), 0.07, 0.42, node="lever", shaft_from=(-arm_x, pc.y, pc.z))
         m.tube((0.21, pc.y, pc.z), (arm_x, pc.y, pc.z), 0.014, "mat_chrome", "lever", 14)
-        m.surface("hip_pad", pc + n * 0.07, n, Vector((0, n.z, -n.y)) if n.z <= 0 else Vector((0, -n.z, n.y)), node="lever")
+        m.surface("hip_pad", pc + n * 0.07, n, up, node="lever")
         m.point("hip_pad_axis", pc, node="lever")
         m.params["hipPadRadius"] = 0.07
     else:
-        up = Vector((0, -n.z, n.y)) if n.y > 0 else Vector((0, n.z, -n.y))
-        back = _pad(m, pc + n * 0.06, n, (0, 0, 1) if abs(n.z) < 0.5 else up, (0.40, 0.16), node="lever", part="hip_pad", thick=0.06)
+        back = _pad(m, pc + n * 0.06, n, up, (0.40, 0.16), node="lever", part="hip_pad", thick=0.06)
         m.beam(back, Vector((0.21, back.y, back.z)), 0.04, 0.04, node="lever")
         m.beam(back, Vector((-0.21, back.y, back.z)), 0.04, 0.04, node="lever")
-        m.surface("hip_pad", pc + n * 0.06, n, (0, 0, 1), node="lever")
+        m.surface("hip_pad", pc + n * 0.06, n, up, node="lever")
     if horn_x is not None:
         for sx, tag in SIDES:
             base = Vector((sx * (arm_x + 0.03), pc.y - n.y * 0.06, pc.z - n.z * 0.06 + 0.10))
@@ -473,13 +476,30 @@ def _hip_pad_lever(m, axle, pad_c, pad_n, plate, arm_x=0.30, horn_x=None, handle
         for sx, tag in SIDES:
             g = Vector((sx * (arm_x + 0.045), pc.y - n.y * 0.06 + 0.04, pc.z - n.z * 0.06))
             m.beam(Vector((sx * arm_x, g.y - 0.04, g.z)), Vector((sx * (arm_x + 0.045), g.y - 0.04, g.z)), 0.03, 0.03, node="lever")
-            _grip(m, f"pad_{tag}", g, g + Vector((0, 0.13, 0.03)), (-sx, 0, 0), node="lever")
+            # The grip starts 8 cm over its stub so the fist round its middle clears the lever's steel.
+            m.tube(g - Vector((0, 0.03, 0)), g + Vector((0, 0.045, 0)), 0.012, "mat_chrome", "lever", 14)
+            _grip(m, f"pad_{tag}", g + Vector((0, 0.04, 0)), g + Vector((0, 0.20, 0.035)), (-sx, 0, 0), node="lever")
     return Vector((0, ax.y, ax.z))
 
 
 def _thrust_body():
-    """The fitted thrust at its bottom: pelvis on the seat line, trunk 28 degrees up, upper back on the pad edge."""
+    """The fitted thrust at its bottom: pelvis just over the seat, trunk 28 degrees up, upper back on the pad edge."""
     return {"backEdge": (0, 0.52, -0.44), "heel": (0, 0.10, 0.39)}
+
+
+# Bottom of the seated thrust (dossier: trunk 25-35 degrees up, buttocks just over the seat): the pelvis at (0.43, 0),
+# its front 0.11 m out along the trunk's front axis (0, cos 28, sin 28). The pad sits on the hip creases there.
+_THRUST_FRONT = Vector((0, math.cos(math.radians(28)), math.sin(math.radians(28))))
+_THRUST_CREASE = Vector((0, 0.43, 0.0)) + Vector((0, math.sin(math.radians(28)), -math.cos(math.radians(28)))) * 0.02 + _THRUST_FRONT * 0.11
+
+
+def _shoulder_axle(m, edge, x):
+    """Axles 14 cm under the back pad's edge, so the pad's arc and the hips' arc about the shoulder blades share a centre."""
+    axle = Vector(edge) - Vector((0, 0.14, 0))
+    for sx in (1, -1):
+        m.beam((sx * x, 0.06, axle.z), (sx * x, axle.y + 0.05, axle.z), 0.07, 0.07, up=(0, 0, 1), part=f"upright_{'L' if sx > 0 else 'R'}")
+        m.beam((sx * 0.30, 0.06, axle.z), (sx * x, 0.06, axle.z), 0.06, 0.05)
+    return axle
 
 
 def hip_thrust_machine():
@@ -488,25 +508,21 @@ def hip_thrust_machine():
         "Hip Thrust Machine (Pin-Loaded)",
         facing="Lifter lies back facing +Z: shoulder blades on the back pad's front edge, buttocks over the seat, soles on the footplate, the hip pad across the hip creases.",
         notes=(
-            "`lever` turns about world X at its axles on the uprights past the footplate; positive X rotation lifts the hip "
-            "pad, and a cable from the lever's cam runs under the base to the stack behind the back pad. Settings: `seat` "
-            "height, `back_pad` fore-aft."
+            "`lever` turns about world X at axles under the back pad's edge; negative X rotation lifts the hip pad (the "
+            "factory's `thrustDeg` is positive up), and a cable from the lever's cam runs under the base to the stack "
+            "behind the back pad. Settings: `seat` height, `back_pad` fore-aft."
         ),
     )
     b = _thrust_body()
-    _thrust_frame(m, b["backEdge"], 0.25, 0, b["heel"], 15, -0.90, 0.92, seat_top=0.36)
-    axle = Vector((0, 0.62, 0.80))
-    for sx in (1, -1):
-        m.beam((sx * 0.38, 0.06, axle.z), (sx * 0.38, axle.y + 0.05, axle.z), 0.07, 0.07, up=(0, 0, 1), part=f"upright_{'L' if sx > 0 else 'R'}")
-        m.beam((sx * 0.30, 0.06, axle.z), (sx * 0.38, 0.06, axle.z), 0.06, 0.05)
-    m.beam((-0.38, axle.y + 0.10, axle.z), (0.38, axle.y + 0.10, axle.z), 0.06, 0.06)
-    tilt = math.radians(25)
-    pivot = _hip_pad_lever(m, axle, (0, 0.55, 0.04), (0, -math.cos(tilt), -math.sin(tilt)), plate=False, arm_x=0.32)
-    m.pivot("lever", pivot, (1, 0, 0), -2, 32, node="lever")
-    m.disc(axle + Vector((0.27, 0, 0)), (1, 0, 0), 0.09, 0.03, "mat_accent", "lever", 28)
+    _thrust_frame(m, b["backEdge"], 0.25, 0, b["heel"], 15, -0.90, 0.80, seat_top=0.36)
+    axle = _shoulder_axle(m, b["backEdge"], 0.40)
+    pivot = _hip_pad_lever(m, axle, _THRUST_CREASE + _THRUST_FRONT * 0.07, -_THRUST_FRONT, plate=False, arm_x=0.34)
+    # The pad drops 12 degrees below its bind (about 0.11 m) for the seat's lowest setting.
+    m.pivot("lever", pivot, (1, 0, 0), -40, 12, node="lever")
+    m.disc(axle + Vector((0.40 - 0.07, 0, 0)), (1, 0, 0), 0.09, 0.03, "mat_accent", "lever", 28)
     travel, _ = A.stack_tower(m, 0.0, -1.03, 1, "stack", height=1.40, plates=12, part="stack_tower")
-    m.sweep([(0.27, axle.y - 0.09, axle.z), (0.27, 0.10, axle.z + 0.02), (0.20, 0.10, -0.80), (0.0, 0.10, -0.86), (0.0, 0.20, -1.0)], 0.004, "mat_cable", None, 8)
-    m.params.update({"stackTravel": travel, "lifterBottom": {"pelvis": [0, 0.409, 0], "rootPitch": -62}, "lifterTop": {"pelvis": [0, 0.61, 0], "rootPitch": -88}})
+    m.sweep([(0.33, axle.y - 0.09, axle.z), (0.33, 0.10, axle.z - 0.02), (0.20, 0.10, -0.80), (0.0, 0.10, -0.86), (0.0, 0.20, -1.0)], 0.004, "mat_cable", None, 8)
+    m.params.update({"stackTravel": travel, "lifterBottom": {"pelvis": [0, 0.43, 0], "rootPitch": -62}, "lifterTop": {"pelvis": [0, 0.625, 0.0], "rootPitch": -90}})
     return m
 
 
@@ -515,17 +531,21 @@ def hip_thrust_machine_plate():
         "hip-thrust-machine-plate",
         "Hip Thrust Machine (Plate-Loaded)",
         facing="Lifter lies back facing +Z: shoulder blades on the back pad's front edge, buttocks over the seat, soles on the footplate, the roller across the hip creases.",
-        notes="`lever` turns about world X at its low axles beside the footplate; positive X rotation lifts the roller. Horns beside the hips.",
+        notes=(
+            "`lever` turns about world X at axles under the back pad's edge; negative X rotation lifts the roller (the "
+            "factory's `thrustDeg` is positive up). The lever rests on its safety stops at bind; horns beside the hips."
+        ),
     )
     b = _thrust_body()
-    _thrust_frame(m, b["backEdge"], 0.25, 0, b["heel"], 15, -0.80, 0.95, seat_top=0.36)
-    axle = (0, 0.33, 0.74)
+    _thrust_frame(m, b["backEdge"], 0.25, 0, b["heel"], 15, -0.80, 0.80, seat_top=0.36)
+    axle = _shoulder_axle(m, b["backEdge"], 0.42)
+    pivot = _hip_pad_lever(m, axle, _THRUST_CREASE + _THRUST_FRONT * 0.09, -_THRUST_FRONT, plate=True, arm_x=0.36, horn_x=0.70)
+    # The pad drops 12 degrees below its bind (about 0.11 m) for the seat's lowest setting.
+    m.pivot("lever", pivot, (1, 0, 0), -40, 12, node="lever")
     for sx in (1, -1):
-        m.beam((sx * 0.40, 0.06, 0.74), (sx * 0.40, 0.37, 0.74), 0.07, 0.07, up=(0, 0, 1), part=f"upright_{'L' if sx > 0 else 'R'}")
-        m.beam((sx * 0.30, 0.06, 0.74), (sx * 0.40, 0.06, 0.74), 0.06, 0.05)
-    pivot = _hip_pad_lever(m, axle, (0, 0.58, 0.07), (0, -0.883, -0.469), plate=True, arm_x=0.34, horn_x=0.62)
-    m.pivot("lever", pivot, (1, 0, 0), -2, 35, node="lever")
-    m.params.update({"lifterBottom": {"pelvis": [0, 0.409, 0], "rootPitch": -62}, "lifterTop": {"pelvis": [0, 0.61, 0], "rootPitch": -88}})
+        m.beam((sx * 0.36, 0.06, -0.20), (sx * 0.36, 0.40, -0.20), 0.05, 0.05, up=(0, 0, 1), part=f"safety_{'L' if sx > 0 else 'R'}")
+        m.box((sx * 0.36, 0.415, -0.20), (0.06, 0.03, 0.06), "mat_rubber", bevel=0.004)
+    m.params.update({"lifterBottom": {"pelvis": [0, 0.43, 0], "rootPitch": -62}, "lifterTop": {"pelvis": [0, 0.625, 0.0], "rootPitch": -90}})
     return m
 
 
@@ -541,7 +561,8 @@ def glute_drive():
         ),
     )
     edge = Vector((0, 0.56, -0.44))
-    _thrust_frame(m, edge, 0.80, 8, (0, 0.16, 0.40), 20, -1.25, 0.72)
+    # Nearly level, as on the real bench: a steeper pad meets the head and chest when the trunk is level at the top.
+    _thrust_frame(m, edge, 0.80, 3, (0, 0.16, 0.40), 20, -1.25, 0.72)
     for sx in (1, -1):
         m.beam((sx * 0.30, 0.07, -0.85), (sx * 0.12, 0.40, -0.85), 0.05, 0.05)
     # The axle sits 14 cm under the edge the shoulder blades turn on: the roller's arc and the hips' arc share a centre.

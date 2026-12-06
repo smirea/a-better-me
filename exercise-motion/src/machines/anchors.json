@@ -3355,12 +3355,12 @@
    ],
    "max": [
     0.74,
-    0.76592,
+    0.835697,
     0.765
    ]
   },
-  "tris": 6668,
-  "bytes": 194156,
+  "tris": 6780,
+  "bytes": 197612,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -3373,7 +3373,7 @@
   "params": {
    "backEdgeRadius": 0.035,
    "footSlope": 20,
-   "backPadSlope": 8,
+   "backPadSlope": 3,
    "hipPadRadius": 0.07,
    "lifterBottom": {
     "pelvis": [
@@ -3422,13 +3422,13 @@
     ],
     "pos": [
      0.0,
-     0.576059,
-     -0.841674
+     0.540989,
+     -0.841545
     ],
     "quat": [
      0.0,
-     0.997564,
-     0.069756,
+     0.999657,
+     0.026177,
      0.0
     ],
     "material": "pad",
@@ -3446,7 +3446,7 @@
     "pos": [
      0.0,
      0.216,
-     -0.847241
+     -0.843639
     ],
     "quat": [
      0.0,
@@ -3551,18 +3551,18 @@
     "shape": "cylinder",
     "size": [
      0.016,
-     0.133417,
+     0.163783,
      0.0
     ],
     "pos": [
      0.405,
-     0.684134,
-     0.159436
+     0.739134,
+     0.161936
     ],
     "quat": [
      0.0,
-     -0.159,
-     0.688999,
+     -0.151107,
+     0.690773,
      0.707107
     ],
     "material": "rubber",
@@ -3574,18 +3574,18 @@
     "shape": "cylinder",
     "size": [
      0.016,
-     0.133417,
+     0.163783,
      0.0
     ],
     "pos": [
      -0.405,
-     0.684134,
-     0.159436
+     0.739134,
+     0.161936
     ],
     "quat": [
      0.0,
-     -0.159,
-     0.688999,
+     -0.151107,
+     0.690773,
      0.707107
     ],
     "material": "rubber",
@@ -3642,13 +3642,13 @@
     "pad_L": {
      "pos": [
       0.405,
-      0.684134,
-      0.159436
+      0.739134,
+      0.161936
      ],
      "axis": [
       0.0,
-      0.974391,
-      0.22486
+      0.9769,
+      0.213697
      ],
      "palmNormal": [
       -1.0,
@@ -3656,20 +3656,20 @@
       0.0
      ],
      "radius": 0.016,
-     "length": 0.133417,
+     "length": 0.163783,
      "grip": "neutral",
      "node": "lever"
     },
     "pad_R": {
      "pos": [
       -0.405,
-      0.684134,
-      0.159436
+      0.739134,
+      0.161936
      ],
      "axis": [
       0.0,
-      0.974391,
-      0.22486
+      0.9769,
+      0.213697
      ],
      "palmNormal": [
       1.0,
@@ -3677,7 +3677,7 @@
       0.0
      ],
      "radius": 0.016,
-     "length": 0.133417,
+     "length": 0.163783,
      "grip": "neutral",
      "node": "lever"
     }
@@ -3686,18 +3686,18 @@
     "back_pad": {
      "origin": [
       0.0,
-      0.615669,
-      -0.836107
+      0.580934,
+      -0.839452
      ],
      "normal": [
       0.0,
-      0.990268,
-      0.139173
+      0.99863,
+      0.052336
      ],
      "up": [
       0.0,
-      0.139173,
-      -0.990268
+      0.052336,
+      -0.99863
      ],
      "node": "back_pad"
     },
@@ -3709,13 +3709,13 @@
      ],
      "normal": [
       0.0,
-      0.601815,
-      0.798636
+      0.669131,
+      0.743145
      ],
      "up": [
       0.0,
-      0.139173,
-      -0.990268
+      0.052336,
+      -0.99863
      ],
      "node": "back_pad"
     },
@@ -3801,8 +3801,8 @@
     "back_edge_axis": {
      "pos": [
       0.0,
-      0.530212,
-      -0.47953
+      0.52688,
+      -0.476784
      ],
      "node": "back_pad"
     },
@@ -3869,21 +3869,21 @@
   "kind": "machine",
   "file": "machines/hip-thrust-machine",
   "facing": "Lifter lies back facing +Z: shoulder blades on the back pad's front edge, buttocks over the seat, soles on the footplate, the hip pad across the hip creases.",
-  "notes": "`lever` turns about world X at its axles on the uprights past the footplate; positive X rotation lifts the hip pad, and a cable from the lever's cam runs under the base to the stack behind the back pad. Settings: `seat` height, `back_pad` fore-aft.",
+  "notes": "`lever` turns about world X at axles under the back pad's edge; negative X rotation lifts the hip pad (the factory's `thrustDeg` is positive up), and a cable from the lever's cam runs under the base to the stack behind the back pad. Settings: `seat` height, `back_pad` fore-aft.",
   "bounds": {
    "min": [
-    -0.415,
+    -0.435,
     0.0,
     -1.205
    ],
    "max": [
-    0.415,
+    0.435,
     1.46,
-    0.965
+    0.845
    ]
   },
-  "tris": 10972,
-  "bytes": 313952,
+  "tris": 10976,
+  "bytes": 315028,
   "materials": [
    "mat_accent",
    "mat_cable",
@@ -3904,7 +3904,7 @@
    "lifterBottom": {
     "pelvis": [
      0,
-     0.409,
+     0.43,
      0
     ],
     "rootPitch": -62
@@ -3912,10 +3912,10 @@
    "lifterTop": {
     "pelvis": [
      0,
-     0.61,
-     0
+     0.625,
+     0.0
     ],
-    "rootPitch": -88
+    "rootPitch": -90
    }
   },
   "nodes": {
@@ -3938,8 +3938,8 @@
    "lever": {
     "pivot": [
      0.0,
-     0.62,
-     0.8
+     0.38,
+     -0.44
     ],
     "parent": null
    },
@@ -4115,12 +4115,12 @@
     "size": [
      0.07,
      0.07,
-     0.61
+     0.37
     ],
     "pos": [
-     0.38,
-     0.365,
-     0.8
+     0.4,
+     0.245,
+     -0.44
     ],
     "quat": [
      0.0,
@@ -4137,12 +4137,12 @@
     "size": [
      0.07,
      0.07,
-     0.61
+     0.37
     ],
     "pos": [
-     -0.38,
-     0.365,
-     0.8
+     -0.4,
+     0.245,
+     -0.44
     ],
     "quat": [
      0.0,
@@ -4163,14 +4163,14 @@
     ],
     "pos": [
      0.0,
-     0.522811,
-     0.027321
+     0.571832,
+     0.052762
     ],
     "quat": [
      0.0,
-     0.0,
-     1.0,
-     -0.0
+     -0.241922,
+     0.970296,
+     0.0
     ],
     "material": "pad",
     "collide": true,
@@ -4181,18 +4181,18 @@
     "shape": "cylinder",
     "size": [
      0.016,
-     0.133417,
+     0.163783,
      0.0
     ],
     "pos": [
-     0.365,
-     0.709378,
-     0.080357
+     0.385,
+     0.811297,
+     0.112514
     ],
     "quat": [
      0.0,
-     -0.159,
-     0.688999,
+     -0.151107,
+     0.690773,
      0.707107
     ],
     "material": "rubber",
@@ -4204,18 +4204,18 @@
     "shape": "cylinder",
     "size": [
      0.016,
-     0.133417,
+     0.163783,
      0.0
     ],
     "pos": [
-     -0.365,
-     0.709378,
-     0.080357
+     -0.385,
+     0.811297,
+     0.112514
     ],
     "quat": [
      0.0,
-     -0.159,
-     0.688999,
+     -0.151107,
+     0.690773,
      0.707107
     ],
     "material": "rubber",
@@ -4289,14 +4289,14 @@
     },
     "pad_L": {
      "pos": [
-      0.365,
-      0.709378,
-      0.080357
+      0.385,
+      0.811297,
+      0.112514
      ],
      "axis": [
       0.0,
-      0.974391,
-      0.22486
+      0.9769,
+      0.213697
      ],
      "palmNormal": [
       -1.0,
@@ -4304,20 +4304,20 @@
       0.0
      ],
      "radius": 0.016,
-     "length": 0.133417,
+     "length": 0.163783,
      "grip": "neutral",
      "node": "lever"
     },
     "pad_R": {
      "pos": [
-      -0.365,
-      0.709378,
-      0.080357
+      -0.385,
+      0.811297,
+      0.112514
      ],
      "axis": [
       0.0,
-      0.974391,
-      0.22486
+      0.9769,
+      0.213697
      ],
      "palmNormal": [
       1.0,
@@ -4325,7 +4325,7 @@
       0.0
      ],
      "radius": 0.016,
-     "length": 0.133417,
+     "length": 0.163783,
      "grip": "neutral",
      "node": "lever"
     }
@@ -4405,18 +4405,18 @@
     "hip_pad": {
      "origin": [
       0.0,
-      0.492811,
-      0.013332
+      0.545343,
+      0.038678
      ],
      "normal": [
-      0.0,
-      -0.906308,
-      -0.422618
+      -0.0,
+      -0.882948,
+      -0.469472
      ],
      "up": [
       0.0,
-      0.0,
-      1.0
+      -0.469472,
+      0.882948
      ],
      "node": "lever"
     }
@@ -4465,16 +4465,16 @@
     "lever": {
      "origin": [
       0.0,
-      0.62,
-      0.8
+      0.38,
+      -0.44
      ],
      "axis": [
       1.0,
       0.0,
       0.0
      ],
-     "minAngleRad": -0.034907,
-     "maxAngleRad": 0.558505,
+     "minAngleRad": -0.698132,
+     "maxAngleRad": 0.20944,
      "nodeName": "lever"
     }
    },
@@ -4496,21 +4496,21 @@
   "kind": "machine",
   "file": "machines/hip-thrust-machine-plate",
   "facing": "Lifter lies back facing +Z: shoulder blades on the back pad's front edge, buttocks over the seat, soles on the footplate, the roller across the hip creases.",
-  "notes": "`lever` turns about world X at its low axles beside the footplate; positive X rotation lifts the roller. Horns beside the hips.",
+  "notes": "`lever` turns about world X at axles under the back pad's edge; negative X rotation lifts the roller (the factory's `thrustDeg` is positive up). The lever rests on its safety stops at bind; horns beside the hips.",
   "bounds": {
    "min": [
-    -0.62,
+    -0.7,
     0.0,
     -0.845
    ],
    "max": [
-    0.62,
-    0.819775,
-    0.995
+    0.7,
+    0.925519,
+    0.845
    ]
   },
-  "tris": 7328,
-  "bytes": 210980,
+  "tris": 7872,
+  "bytes": 226244,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -4529,7 +4529,7 @@
    "lifterBottom": {
     "pelvis": [
      0,
-     0.409,
+     0.43,
      0
     ],
     "rootPitch": -62
@@ -4537,10 +4537,10 @@
    "lifterTop": {
     "pelvis": [
      0,
-     0.61,
-     0
+     0.625,
+     0.0
     ],
-    "rootPitch": -88
+    "rootPitch": -90
    }
   },
   "nodes": {
@@ -4563,8 +4563,8 @@
    "lever": {
     "pivot": [
      0.0,
-     0.33,
-     0.74
+     0.38,
+     -0.44
     ],
     "parent": null
    }
@@ -4732,12 +4732,12 @@
     "size": [
      0.07,
      0.07,
-     0.31
+     0.37
     ],
     "pos": [
-     0.4,
-     0.215,
-     0.74
+     0.42,
+     0.245,
+     -0.44
     ],
     "quat": [
      0.0,
@@ -4754,12 +4754,12 @@
     "size": [
      0.07,
      0.07,
-     0.31
+     0.37
     ],
     "pos": [
-     -0.4,
-     0.215,
-     0.74
+     -0.42,
+     0.245,
+     -0.44
     ],
     "quat": [
      0.0,
@@ -4780,8 +4780,8 @@
     ],
     "pos": [
      0.0,
-     0.58,
-     0.07
+     0.615979,
+     0.076235
     ],
     "quat": [
      0.0,
@@ -4798,18 +4798,18 @@
     "shape": "cylinder",
     "size": [
      0.016,
-     0.133417,
+     0.163783,
      0.0
     ],
     "pos": [
-     0.385,
-     0.737989,
-     0.113145
+     0.405,
+     0.828956,
+     0.121904
     ],
     "quat": [
      0.0,
-     -0.159,
-     0.688999,
+     -0.151107,
+     0.690773,
      0.707107
     ],
     "material": "rubber",
@@ -4821,23 +4821,67 @@
     "shape": "cylinder",
     "size": [
      0.016,
-     0.133417,
+     0.163783,
      0.0
     ],
     "pos": [
-     -0.385,
-     0.737989,
-     0.113145
+     -0.405,
+     0.828956,
+     0.121904
     ],
     "quat": [
      0.0,
-     -0.159,
-     0.688999,
+     -0.151107,
+     0.690773,
      0.707107
     ],
     "material": "rubber",
     "collide": true,
     "node": "lever"
+   },
+   {
+    "id": "safety_L",
+    "shape": "box",
+    "size": [
+     0.05,
+     0.05,
+     0.34
+    ],
+    "pos": [
+     0.36,
+     0.23,
+     -0.2
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "safety_R",
+    "shape": "box",
+    "size": [
+     0.05,
+     0.05,
+     0.34
+    ],
+    "pos": [
+     -0.36,
+     0.23,
+     -0.2
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
    }
   ],
   "anchors": {
@@ -4884,14 +4928,14 @@
     },
     "pad_L": {
      "pos": [
-      0.385,
-      0.737989,
-      0.113145
+      0.405,
+      0.828956,
+      0.121904
      ],
      "axis": [
       0.0,
-      0.974391,
-      0.224859
+      0.9769,
+      0.213697
      ],
      "palmNormal": [
       -1.0,
@@ -4899,20 +4943,20 @@
       0.0
      ],
      "radius": 0.016,
-     "length": 0.133417,
+     "length": 0.163783,
      "grip": "neutral",
      "node": "lever"
     },
     "pad_R": {
      "pos": [
-      -0.385,
-      0.737989,
-      0.113145
+      -0.405,
+      0.828956,
+      0.121904
      ],
      "axis": [
       0.0,
-      0.974391,
-      0.224859
+      0.9769,
+      0.213697
      ],
      "palmNormal": [
       1.0,
@@ -4920,7 +4964,7 @@
       0.0
      ],
      "radius": 0.016,
-     "length": 0.133417,
+     "length": 0.163783,
      "grip": "neutral",
      "node": "lever"
     }
@@ -5000,18 +5044,18 @@
     "hip_pad": {
      "origin": [
       0.0,
-      0.518405,
-      0.037284
+      0.554401,
+      0.043493
      ],
      "normal": [
-      0.0,
-      -0.883155,
-      -0.469082
+      -0.0,
+      -0.882948,
+      -0.469472
      ],
      "up": [
       0.0,
-      -0.469082,
-      0.883155
+      -0.469472,
+      0.882948
      ],
      "node": "lever"
     }
@@ -5060,16 +5104,16 @@
     "lever": {
      "origin": [
       0.0,
-      0.33,
-      0.74
+      0.38,
+      -0.44
      ],
      "axis": [
       1.0,
       0.0,
       0.0
      ],
-     "minAngleRad": -0.034907,
-     "maxAngleRad": 0.610865,
+     "minAngleRad": -0.698132,
+     "maxAngleRad": 0.20944,
      "nodeName": "lever"
     }
    },
@@ -5085,40 +5129,40 @@
     "hip_pad_axis": {
      "pos": [
       0.0,
-      0.58,
-      0.07
+      0.615979,
+      0.076235
      ],
      "node": "lever"
     },
     "horn_L": {
      "pos": [
-      0.384,
-      0.632989,
-      0.198145
+      0.404,
+      0.668956,
+      0.204404
      ],
      "node": "lever"
     },
     "hornTip_L": {
      "pos": [
-      0.62,
-      0.632989,
-      0.198145
+      0.7,
+      0.668956,
+      0.204404
      ],
      "node": "lever"
     },
     "horn_R": {
      "pos": [
-      -0.384,
-      0.632989,
-      0.198145
+      -0.404,
+      0.668956,
+      0.204404
      ],
      "node": "lever"
     },
     "hornTip_R": {
      "pos": [
-      -0.62,
-      0.632989,
-      0.198145
+      -0.7,
+      0.668956,
+      0.204404
      ],
      "node": "lever"
     }

@@ -10,8 +10,8 @@ export interface HipThrustMachineState {
   backPadOffset: number;
 }
 
-/** Stack lift per radian of lever lift on the pin-loaded model (the pad travels about 1 m per radian). */
-const STACK_PER_RAD = 0.6;
+/** Stack lift per radian of lever lift on the pin-loaded model (the pad travels about 0.55 m per radian). */
+const STACK_PER_RAD = 0.5;
 
 const railTravel = (spec: MachineSpec, rail: string, t: number) => {
   const r = spec.anchors.rails![rail];
@@ -55,11 +55,11 @@ function hipThrust(id: string, opts: { stack: boolean; seat: boolean; sign: 1 | 
   });
 }
 
-/** Pin-loaded seated hip thrust: upper back on a bench edge, seat under the buttocks, a flat hip pad on a long lever. */
-export const hipThrustMachine = hipThrust("hip-thrust-machine", { stack: true, seat: true, sign: 1 });
+/** Pin-loaded seated hip thrust: upper back on a bench edge, seat under the buttocks, a flat hip pad on arms from under the edge. */
+export const hipThrustMachine = hipThrust("hip-thrust-machine", { stack: true, seat: true, sign: -1 });
 
-/** Plate-loaded seated hip thrust: as the pin model, with a roller on short arms from low axles and horns at the hips. */
-export const hipThrustMachinePlate = hipThrust("hip-thrust-machine-plate", { stack: false, seat: true, sign: 1 });
+/** Plate-loaded seated hip thrust: as the pin model, with a roller, horns beside the hips and safety stops. */
+export const hipThrustMachinePlate = hipThrust("hip-thrust-machine-plate", { stack: false, seat: true, sign: -1 });
 
 /** Glute Drive: a long back pad, no seat, a raised footplate, a roller on arms from axles under the pad's edge. */
 export const gluteDriveMachine = hipThrust("glute-drive", { stack: false, seat: false, sign: -1 });
