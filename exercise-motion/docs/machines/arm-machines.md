@@ -9,7 +9,7 @@ The `arm-machine` catalog cluster: single-joint curl, triceps, lateral-raise, fl
 - Every model comes as a pin version (one id) and a plate version (`-plate`), with the same geometry, except where noted. Pin versions have a `stack` node that rises by `stackLiftPerRad` (0.12 m/rad) times each lever's travel away from its rest pin, capped at `stackTravel`. Plate versions export `horn_X` / `hornTip_X` points on the arm nodes for `hornLoad` and `hornPlates`.
 - Seats are a `seat` surface on a `seat` node with a `seat` rail (Y). `seatOffset` in every factory moves it within the rail's limits.
 - Where both arms ride one cam (pin preacher family, pin side curl and pushdown, pullover), drive both handles from one angle: `leverAngles` in `src/exercises/_arm-lever.ts` takes the mean when the rig is `shared`.
-- Exercise helpers that already know these machines: `src/exercises/_pad-arm.ts` (pad-supported curls and extensions), `_high-curl.ts`, `_side-arm.ts` (curl and pushdown at the sides), `_overhead-triceps.ts`, `_standing-lateral.ts`, and `_arm-lever.ts` (`holdOnAxle`, `checkOnAxle`, `stackLoads`, `hornLoads`, `handleReach`, and `elbowBend`, an even progress measure for reps that lock out).
+- Exercise helpers that already know these machines: `src/exercises/_pad-arm.ts` (pad-supported curls and extensions), `_g20-pad-curls.ts` (preacher and high curls), `_side-arm.ts` (curl and pushdown at the sides), `_overhead-triceps.ts`, `_standing-lateral.ts`, and `_arm-lever.ts` (`holdOnAxle`, `checkOnAxle`, `stackLoads`, `hornLoads`, `handleReach`, and `elbowBend`, an even progress measure for reps that lock out).
 - Neutral grips on a turning lever: leave `holdGrasp`'s `style` unset. The style is read from the live handle axis and flips once the lever turns past about 90°. Hold the forearm with a `forearm_X.pron` goal instead. An overhand bar on a lever that turns past vertical needs `orient: false`.
 
 ## 1. Preacher, horizontal curl and triceps extension (pad-supported lever)
@@ -268,15 +268,13 @@ The 0.36 m reach is the preacher's. Everything else is fitted.
 - Surface and footplate `deck`, 0.74 m wide.
 - Rails `carriage_L` / `carriage_R`, pivots `arm_L` / `arm_R`.
 
-**Exercises.**
-- Proof: `lateral-raise-machine-front-raise`. The machine is placed side-on with `yawDeg: 90`, so the right arm's axle runs through the right shoulder.
-- Not written:
-  - `single-arm-lateral-raise-machine-shoulder-extension`
-  - `multi-flight-machine-pullover`
-  - `multi-flight-rear-delt-fly`
-  - `single-arm-multi-flight-rear-delt-fly`
+**Exercises** (builders in `src/exercises/_g20-multi-flight.ts`).
+- Side-on (`yawDeg: 90`), the right arm's axle through the right shoulder: `lateral-raise-machine-front-raise`, `multi-flight-machine-pullover`, `single-arm-lateral-raise-machine-shoulder-extension`.
+- Facing the column (`yawDeg: 180`) in a hip hinge, both carriages lowered to the shoulders: `multi-flight-rear-delt-fly`, `single-arm-multi-flight-rear-delt-fly`.
 
-**For authors.** Place the machine with the factory's `pos` / `yawDeg` so the working shoulder lands on an axle line, then set `axleY` to the shoulder's height.
+**For authors.**
+- Place the machine with the factory's `pos` / `yawDeg` so the working shoulder lands on an axle line, then set `axleY` to the shoulder's height.
+- The handle runs parallel to the axle, so nothing in the lever's geometry fixes where the hand sits on it: pass `at` to `holdGrasp`, or the solve slides the hand off an end. Side-on, the hand takes the handle near its tip, beside the thigh, so the rest of the handle runs out away from the body.
 
 ## 9. Pullover: `arm-pullover`, `arm-pullover-plate`
 
