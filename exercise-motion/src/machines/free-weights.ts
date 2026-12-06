@@ -25,7 +25,7 @@ export function propHandles(id: string): Record<string, HandleSpec> {
   return out;
 }
 
-function specColliders(id: string, propId: string): Part[] {
+export function specColliders(id: string, propId: string): Part[] {
   return machineSpec(id).parts.map((p) => ({
     id: `${propId}.${p.id}`,
     shape: p.shape,
@@ -110,6 +110,9 @@ export const CABLE_ATTACHMENTS = [
   "prop-rope-knot",
   "prop-cable-ball",
   "prop-ankle-cuff",
+  "prop-parallel-bar",
+  "prop-cable-ez-bar",
+  "prop-wrist-cuff",
 ] as const;
 export type CableAttachment = (typeof CABLE_ATTACHMENTS)[number];
 

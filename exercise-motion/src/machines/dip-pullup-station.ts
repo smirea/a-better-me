@@ -1,4 +1,4 @@
-import { BACK_PAD, defineMachine, HANDS } from "./core";
+import { ARMS, BACK_PAD, defineMachine, HANDS } from "./core";
 
 export type DipPullupStationState = Record<never, never>;
 
@@ -11,5 +11,6 @@ export const dipPullupStationMachine = defineMachine<DipPullupStationState>({
     [`${p}.dip_`]: HANDS,
     [`${p}.pullup_bar`]: HANDS,
     [`${p}.back_pad`]: BACK_PAD,
+    [`${p}.arm_pad_`]: ARMS,
   }),
 });

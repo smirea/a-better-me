@@ -1,6 +1,6 @@
 import { clamp } from "../math";
 import type { HandleTracker } from "./dual-adjustable-pulley";
-import { defineMachine, machineSpec, rotY, slideY, specParam, stackLift, swivelYaw, type MachineInstance } from "./core";
+import { defineMachine, HANDS, machineSpec, rotY, slideY, specParam, stackLift, swivelYaw, type MachineInstance } from "./core";
 
 export interface SingleCableTowerState {
   /** Cable exit height (m). */
@@ -29,7 +29,7 @@ const build = defineMachine<SingleCableTowerState>({
     pulley: rotY(s.swivel),
     stack: slideY(s.stack),
   }),
-  contacts: () => ({}),
+  contacts: (p) => ({ [`${p}.grip_`]: HANDS }),
 });
 
 /** Single adjustable column; with `handle`, the swivel tracks it and the stack lifts with cable payout. */

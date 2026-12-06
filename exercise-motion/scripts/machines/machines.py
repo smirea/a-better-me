@@ -357,6 +357,12 @@ def single_cable_tower():
     for sx in (1, -1):
         A.floor_foot(m, sx * 0.30, 0.30)
         A.floor_foot(m, sx * 0.30, -0.36)
+    # Grab bars on the column's sides for a free hand "grasping the station"; set back of the carriage's path.
+    for sx, tag in ((1, "L"), (-1, "R")):
+        for y in (1.02, 1.58):
+            m.tube((sx * 0.045, y, -0.07), (sx * 0.10, y, -0.07), 0.011, "mat_chrome", None, 12)
+        m.tube((sx * 0.10, 0.99, -0.07), (sx * 0.10, 1.61, -0.07), 0.016, "mat_grip", None, 18, chamfer=0.003)
+        m.handle(f"upright_{tag}", (sx * 0.10, 1.30, -0.07), (0, 1, 0), (-sx, 0, 0), 0.016, 0.52, "neutral")
     m.pulley("pulley", c["exit"], c["exit_dir"], node="pulley", stack="stack", ratio=0.5, stack_travel=c["travel"])
     m.rail("carriage", c["exit"], (0, 1, 0), c["min_exit"] - c["exit"].y, c["max_exit"] - c["exit"].y, node="carriage")
     m.params.update({"bindExitY": c["exit"].y, "stackTravel": c["travel"]})
@@ -930,9 +936,9 @@ def dip_pullup_station():
     m.beam((-px, 1.60, pz), (px, 1.60, pz), 0.06, 0.06)
     for sx in (1, -1):
         m.beam((sx * px, 0.07, -0.66), (sx * px, 1.0, pz - 0.04), 0.05, 0.05, up=(1, 0, 0))
-    # Back pad.
-    m.pad((0, 1.15, pz + 0.07), (0.30, 0.50, 0.07), part="back_pad")
-    m.surface("back", (0, 0.90, pz + 0.105), (0, 0, 1), (0, 1, 0))
+    # Back pad, high enough to brace the upper back in the captain's chair.
+    m.pad((0, 1.25, pz + 0.07), (0.30, 0.60, 0.07), part="back_pad")
+    m.surface("back", (0, 0.95, pz + 0.105), (0, 0, 1), (0, 1, 0))
     # Dip handles.
     dy, dx = 1.22, 0.275
     for sx, tag in ((1, "L"), (-1, "R")):
@@ -940,6 +946,10 @@ def dip_pullup_station():
         m.tube((sx * dx, dy, pz + 0.02), (sx * dx, dy, 0.33), 0.019, "mat_chrome", None, 20, chamfer=0.003, part=f"dip_{tag}")
         m.tube((sx * dx, dy, 0.02), (sx * dx, dy, 0.31), 0.0198, "mat_grip", None, 20, chamfer=0.003)
         m.handle(f"dip_{tag}", (sx * dx, dy, 0.165), (0, 0, 1), (-sx, 0, 0), 0.0198, 0.29, "neutral")
+        # Captain's chair: forearms on a pad over the back of each dip tube, hands round the tube's free front end.
+        m.pad((sx * dx, 1.27, -0.05), (0.10, 0.06, 0.30), radius=0.018, part=f"arm_pad_{tag}")
+        m.surface(f"arm_pad_{tag}", (sx * dx, 1.30, -0.05), (0, 1, 0), (0, 0, 1))
+        m.handle(f"captain_{tag}", (sx * dx, dy, 0.215), (0, 0, 1), (-sx, 0, 0), 0.0198, 0.19, "neutral")
         # Step for mounting.
         m.box((sx * px * 0.75, 0.40, pz + 0.12), (0.18, 0.02, 0.16), "mat_frame", bevel=0.004)
         m.box((sx * px * 0.75, 0.411, pz + 0.12), (0.16, 0.003, 0.14), "mat_tread", bevel=0.001)
@@ -959,6 +969,17 @@ def dip_pullup_station():
         m.tube((sx * 0.08, by, bz + 0.09), (sx * 0.37, by, bz + 0.09), 0.0168, "mat_grip", "pullup_bar", 20)
         m.tube((sx * 0.43, by, bz + 0.09), (sx * 0.60, by, bz + 0.09), 0.0168, "mat_grip", "pullup_bar", 20)
     m.handle("pullup", (0, by, bz + 0.09), (1, 0, 0), (0, 0, 1), 0.016, 1.2, "hang")
+    # Parallel pull-up handles, close and shoulder width, on ladders hung forward of the bar from side rails outside the
+    # hands, so nothing crosses above the head as the chin rises between the close pair.
+    hy, hz0, hz1 = 2.195, 0.505, 0.655
+    for sx, tag in ((1, "L"), (-1, "R")):
+        m.beam((sx * 0.30, by, bz + 0.09), (sx * 0.30, by, hz1 + 0.06), 0.04, 0.04)
+        for z in (hz0 - 0.02, hz1 + 0.02):
+            m.tube((sx * 0.30, by - 0.02, z), (sx * 0.30, hy, z), 0.012, "mat_frame", None, 12)
+            m.tube((sx * 0.085, hy, z), (sx * 0.30, hy, z), 0.014, "mat_frame", None, 14)
+        for name, x in (("neutralClose", 0.10), ("neutralMid", 0.21)):
+            m.tube((sx * x, hy, hz0 - 0.02), (sx * x, hy, hz1 + 0.02), 0.016, "mat_grip", None, 18, chamfer=0.003)
+            m.handle(f"{name}_{tag}", (sx * x, hy, (hz0 + hz1) / 2), (0, 0, 1), (-sx, 0, 0), 0.016, hz1 - hz0, "hang")
     m.beam((-px, h - 0.04, pz), (px, h - 0.04, pz), 0.06, 0.06)
     m.params.update({"dipY": dy, "dipHalfWidth": dx, "pullupY": by})
     return m

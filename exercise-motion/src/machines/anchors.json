@@ -2232,11 +2232,11 @@
    "max": [
     0.62,
     2.29,
-    0.665
+    0.715
    ]
   },
-  "tris": 4940,
-  "bytes": 141744,
+  "tris": 6748,
+  "bytes": 188892,
   "materials": [
    "mat_chrome",
    "mat_frame",
@@ -2310,12 +2310,12 @@
     "shape": "box",
     "size": [
      0.3,
-     0.5,
+     0.6,
      0.07
     ],
     "pos": [
      0.0,
-     1.15,
+     1.25,
      -0.25
     ],
     "quat": [
@@ -2372,6 +2372,50 @@
     "collide": true
    },
    {
+    "id": "arm_pad_L",
+    "shape": "box",
+    "size": [
+     0.1,
+     0.06,
+     0.3
+    ],
+    "pos": [
+     0.275,
+     1.27,
+     -0.05
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "grip_captain_L",
+    "shape": "cylinder",
+    "size": [
+     0.0198,
+     0.19,
+     0.0
+    ],
+    "pos": [
+     0.275,
+     1.22,
+     0.215
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
     "id": "dip_R",
     "shape": "cylinder",
     "size": [
@@ -2405,6 +2449,50 @@
      -0.275,
      1.22,
      0.165
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "arm_pad_R",
+    "shape": "box",
+    "size": [
+     0.1,
+     0.06,
+     0.3
+    ],
+    "pos": [
+     -0.275,
+     1.27,
+     -0.05
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "grip_captain_R",
+    "shape": "cylinder",
+    "size": [
+     0.0198,
+     0.19,
+     0.0
+    ],
+    "pos": [
+     -0.275,
+     1.22,
+     0.215
     ],
     "quat": [
      0.0,
@@ -2503,6 +2591,94 @@
     ],
     "material": "rubber",
     "collide": true
+   },
+   {
+    "id": "grip_neutralClose_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.1,
+     2.195,
+     0.58
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutralMid_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.21,
+     2.195,
+     0.58
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutralClose_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.1,
+     2.195,
+     0.58
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutralMid_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.21,
+     2.195,
+     0.58
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
    }
   ],
   "anchors": {
@@ -2527,6 +2703,26 @@
      "length": 0.29,
      "grip": "neutral"
     },
+    "captain_L": {
+     "pos": [
+      0.275,
+      1.22,
+      0.215
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0198,
+     "length": 0.19,
+     "grip": "neutral"
+    },
     "dip_R": {
      "pos": [
       -0.275,
@@ -2545,6 +2741,26 @@
      ],
      "radius": 0.0198,
      "length": 0.29,
+     "grip": "neutral"
+    },
+    "captain_R": {
+     "pos": [
+      -0.275,
+      1.22,
+      0.215
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0198,
+     "length": 0.19,
      "grip": "neutral"
     },
     "neutral_L": {
@@ -2606,13 +2822,93 @@
      "radius": 0.016,
      "length": 1.2,
      "grip": "hang"
+    },
+    "neutralClose_L": {
+     "pos": [
+      0.1,
+      2.195,
+      0.58
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.15,
+     "grip": "hang"
+    },
+    "neutralMid_L": {
+     "pos": [
+      0.21,
+      2.195,
+      0.58
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.15,
+     "grip": "hang"
+    },
+    "neutralClose_R": {
+     "pos": [
+      -0.1,
+      2.195,
+      0.58
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.15,
+     "grip": "hang"
+    },
+    "neutralMid_R": {
+     "pos": [
+      -0.21,
+      2.195,
+      0.58
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.15,
+     "grip": "hang"
     }
    },
    "surfaces": {
     "back": {
      "origin": [
       0.0,
-      0.9,
+      0.95,
       -0.215
      ],
      "normal": [
@@ -2624,6 +2920,40 @@
       0.0,
       1.0,
       0.0
+     ]
+    },
+    "arm_pad_L": {
+     "origin": [
+      0.275,
+      1.3,
+      -0.05
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "arm_pad_R": {
+     "origin": [
+      -0.275,
+      1.3,
+      -0.05
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
      ]
     }
    }
@@ -3007,6 +3337,1352 @@
       0.21
      ],
      "node": "pulley_R"
+    }
+   }
+  }
+ },
+ {
+  "id": "dual-cable-lat-pulldown",
+  "name": "Dual-Cable Lat Pulldown",
+  "kind": "machine",
+  "file": "machines/dual-cable-lat-pulldown",
+  "facing": "Lifter sits facing +Z toward the stacks, knees under the thigh roller; a cable drops to each hand from a swivel pulley over each shoulder.",
+  "notes": "Seat, roller and pulley height as `lat-pulldown`, with two cables 0.50 m apart, each on its own stack at 1:1. `pulley_L/R` turn about the boom line (Z) toward their handles.",
+  "bounds": {
+   "min": [
+    -0.485,
+    0.0,
+    -0.665
+   ],
+   "max": [
+    0.485,
+    2.235,
+    0.675
+   ]
+  },
+  "tris": 14620,
+  "bytes": 423028,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_chrome",
+   "mat_frame",
+   "mat_pad",
+   "mat_plate",
+   "mat_rubber",
+   "mat_stack"
+  ],
+  "params": {
+   "seatTopY": 0.47,
+   "stackTravel": 1.1400000000000001
+  },
+  "nodes": {
+   "stack_L": {
+    "pivot": [
+     0.24,
+     0.76,
+     0.5
+    ],
+    "parent": null
+   },
+   "stack_R": {
+    "pivot": [
+     -0.24,
+     0.76,
+     0.5
+    ],
+    "parent": null
+   },
+   "pulley_L": {
+    "pivot": [
+     0.25,
+     2.145,
+     -0.26
+    ],
+    "parent": null
+   },
+   "pulley_R": {
+    "pivot": [
+     -0.25,
+     2.145,
+     -0.26
+    ],
+    "parent": null
+   },
+   "thigh_pad": {
+    "pivot": [
+     0.0,
+     0.69,
+     -0.12
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "seat_pad",
+    "shape": "box",
+    "size": [
+     0.38,
+     0.07,
+     0.36
+    ],
+    "pos": [
+     0.0,
+     0.435,
+     -0.34
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "seat_post",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.32
+    ],
+    "pos": [
+     0.0,
+     0.23,
+     -0.34
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "column_L",
+    "shape": "box",
+    "size": [
+     0.44,
+     2.1,
+     0.3
+    ],
+    "pos": [
+     0.24,
+     1.05,
+     0.5
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "column_R",
+    "shape": "box",
+    "size": [
+     0.44,
+     2.1,
+     0.3
+    ],
+    "pos": [
+     -0.24,
+     1.05,
+     0.5
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "boom_L",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.92
+    ],
+    "pos": [
+     0.25,
+     2.2,
+     0.16
+    ],
+    "quat": [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "boom_R",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.92
+    ],
+    "pos": [
+     -0.25,
+     2.2,
+     0.16
+    ],
+    "quat": [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "thigh_pad",
+    "shape": "capsule",
+    "size": [
+     0.058,
+     0.32,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.69,
+     -0.12
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "thigh_pad"
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      -0.52
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "thigh_pad_L": {
+     "origin": [
+      0.12,
+      0.632,
+      -0.12
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    },
+    "thigh_pad_R": {
+     "origin": [
+      -0.12,
+      0.632,
+      -0.12
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    }
+   },
+   "pulleys": {
+    "pulley_L": {
+     "pos": [
+      0.25,
+      2.04,
+      -0.26
+     ],
+     "exitDir": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "nodeName": "pulley_L",
+     "stackNode": "stack_L",
+     "travelRatio": 1.0,
+     "stackTravel": 1.14
+    },
+    "pulley_R": {
+     "pos": [
+      -0.25,
+      2.04,
+      -0.26
+     ],
+     "exitDir": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "nodeName": "pulley_R",
+     "stackNode": "stack_R",
+     "travelRatio": 1.0,
+     "stackTravel": 1.14
+    }
+   },
+   "rails": {
+    "thigh_pad": {
+     "origin": [
+      0.0,
+      0.69,
+      -0.12
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.12,
+     "nodeName": "thigh_pad"
+    }
+   },
+   "pivots": {
+    "swivel_L": {
+     "origin": [
+      0.25,
+      2.145,
+      -0.26
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "minAngleRad": -1.047198,
+     "maxAngleRad": 1.047198,
+     "nodeName": "pulley_L"
+    },
+    "swivel_R": {
+     "origin": [
+      -0.25,
+      2.145,
+      -0.26
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "minAngleRad": -1.047198,
+     "maxAngleRad": 1.047198,
+     "nodeName": "pulley_R"
+    }
+   }
+  }
+ },
+ {
+  "id": "dual-cable-seated-row",
+  "name": "Dual-Cable Seated Row",
+  "kind": "machine",
+  "file": "machines/dual-cable-seated-row",
+  "facing": "Lifter sits facing +Z with feet on the footplates; a low cable to each hand from swivel pulleys either side of the plates.",
+  "notes": "Seat and footplates as `seated-cable-row`, with two pulleys 0.36 m apart, each on its own stack at 1:1. `pulley_L/R` turn about Y toward their handles.",
+  "bounds": {
+   "min": [
+    -0.485,
+    0.0,
+    -0.995
+   ],
+   "max": [
+    0.485,
+    1.66,
+    0.895
+   ]
+  },
+  "tris": 13356,
+  "bytes": 375972,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_chrome",
+   "mat_frame",
+   "mat_pad",
+   "mat_plate",
+   "mat_rubber",
+   "mat_stack",
+   "mat_tread"
+  ],
+  "params": {
+   "seatTopY": 0.44,
+   "stackTravel": 0.64
+  },
+  "nodes": {
+   "stack_L": {
+    "pivot": [
+     0.24,
+     0.76,
+     0.7
+    ],
+    "parent": null
+   },
+   "stack_R": {
+    "pivot": [
+     -0.24,
+     0.76,
+     0.7
+    ],
+    "parent": null
+   },
+   "pulley_L": {
+    "pivot": [
+     0.2,
+     0.52,
+     0.56
+    ],
+    "parent": null
+   },
+   "pulley_R": {
+    "pivot": [
+     -0.2,
+     0.52,
+     0.56
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "seat_pad",
+    "shape": "box",
+    "size": [
+     0.32,
+     0.07,
+     0.52
+    ],
+    "pos": [
+     0.0,
+     0.405,
+     -0.64
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "footplate_L",
+    "shape": "box",
+    "size": [
+     0.17,
+     0.3,
+     0.02
+    ],
+    "pos": [
+     0.15,
+     0.3,
+     0.3
+    ],
+    "quat": [
+     0.173648,
+     -0.0,
+     -0.0,
+     0.984808
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "footplate_R",
+    "shape": "box",
+    "size": [
+     0.17,
+     0.3,
+     0.02
+    ],
+    "pos": [
+     -0.15,
+     0.3,
+     0.3
+    ],
+    "quat": [
+     0.173648,
+     -0.0,
+     -0.0,
+     0.984808
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "column_L",
+    "shape": "box",
+    "size": [
+     0.44,
+     1.6,
+     0.3
+    ],
+    "pos": [
+     0.24,
+     0.8,
+     0.7
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "column_R",
+    "shape": "box",
+    "size": [
+     0.44,
+     1.6,
+     0.3
+    ],
+    "pos": [
+     -0.24,
+     0.8,
+     0.7
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "pulley_post_L",
+    "shape": "box",
+    "size": [
+     0.05,
+     0.05,
+     0.43
+    ],
+    "pos": [
+     0.2,
+     0.285,
+     0.56
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "pulley_post_R",
+    "shape": "box",
+    "size": [
+     0.05,
+     0.05,
+     0.43
+    ],
+    "pos": [
+     -0.2,
+     0.285,
+     0.56
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.44,
+      -0.8
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "foot_L": {
+     "origin": [
+      0.15,
+      0.163834,
+      0.235541
+     ],
+     "normal": [
+      0.0,
+      0.34202,
+      -0.939693
+     ],
+     "up": [
+      0.0,
+      0.939693,
+      0.34202
+     ]
+    },
+    "foot_R": {
+     "origin": [
+      -0.15,
+      0.163834,
+      0.235541
+     ],
+     "normal": [
+      0.0,
+      0.34202,
+      -0.939693
+     ],
+     "up": [
+      0.0,
+      0.939693,
+      0.34202
+     ]
+    }
+   },
+   "footplates": {
+    "foot_L": {
+     "surface": "foot_L",
+     "width": 0.15,
+     "minAlong": 0.0,
+     "maxAlong": 0.3
+    },
+    "foot_R": {
+     "surface": "foot_R",
+     "width": 0.15,
+     "minAlong": 0.0,
+     "maxAlong": 0.3
+    }
+   },
+   "pulleys": {
+    "pulley_L": {
+     "pos": [
+      0.2,
+      0.6,
+      0.48
+     ],
+     "exitDir": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "nodeName": "pulley_L",
+     "stackNode": "stack_L",
+     "travelRatio": 1.0,
+     "stackTravel": 0.64
+    },
+    "pulley_R": {
+     "pos": [
+      -0.2,
+      0.6,
+      0.48
+     ],
+     "exitDir": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "nodeName": "pulley_R",
+     "stackNode": "stack_R",
+     "travelRatio": 1.0,
+     "stackTravel": 0.64
+    }
+   },
+   "pivots": {
+    "swivel_L": {
+     "origin": [
+      0.2,
+      0.52,
+      0.56
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minAngleRad": -1.047198,
+     "maxAngleRad": 1.047198,
+     "nodeName": "pulley_L"
+    },
+    "swivel_R": {
+     "origin": [
+      -0.2,
+      0.52,
+      0.56
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minAngleRad": -1.047198,
+     "maxAngleRad": 1.047198,
+     "nodeName": "pulley_R"
+    }
+   }
+  }
+ },
+ {
+  "id": "front-pulldown",
+  "name": "Chest-Supported Front Pulldown (pin-loaded)",
+  "kind": "machine",
+  "file": "machines/front-pulldown",
+  "facing": "Lifter sits facing +Z with his chest on the pad and thighs under the roller; the arms come back over him from axles in front.",
+  "notes": "`arm_L/R` turn about their axles; a positive turn pulls the handles down from the rest stop. The chest pad slides along Z (`rails.chest_pad`).",
+  "bounds": {
+   "min": [
+    -0.505,
+    0.0,
+    -0.445
+   ],
+   "max": [
+    0.505,
+    2.047065,
+    1.75
+   ]
+  },
+  "tris": 17716,
+  "bytes": 494968,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_pad",
+   "mat_rubber",
+   "mat_stack"
+  ],
+  "params": {
+   "stackTravel": 0.7399999999999999,
+   "seatTopY": 0.47,
+   "leverRadius": 0.82,
+   "restDeg": 40,
+   "travelDeg": 90
+  },
+  "nodes": {
+   "seat": {
+    "pivot": [
+     0.0,
+     0.47,
+     -0.01
+    ],
+    "parent": null
+   },
+   "thigh_pad": {
+    "pivot": [
+     0.0,
+     0.64,
+     0.26
+    ],
+    "parent": null
+   },
+   "chest_pad": {
+    "pivot": [
+     0.0,
+     0.865,
+     0.135
+    ],
+    "parent": null
+   },
+   "arm_L": {
+    "pivot": [
+     0.46,
+     1.3,
+     0.88
+    ],
+    "parent": null
+   },
+   "arm_R": {
+    "pivot": [
+     -0.46,
+     1.3,
+     0.88
+    ],
+    "parent": null
+   },
+   "stack_L": {
+    "pivot": [
+     0.22,
+     0.76,
+     1.55
+    ],
+    "parent": null
+   },
+   "stack_R": {
+    "pivot": [
+     -0.22,
+     0.76,
+     1.55
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "seat_pad",
+    "shape": "box",
+    "size": [
+     0.36,
+     0.07,
+     0.34
+    ],
+    "pos": [
+     0.0,
+     0.435,
+     -0.01
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "seat"
+   },
+   {
+    "id": "seat_post",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.075,
+     0.2
+    ],
+    "pos": [
+     0.0,
+     0.17,
+     -0.02
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_L",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.288,
+     0.075
+    ],
+    "pos": [
+     0.38,
+     0.716,
+     0.88
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_R",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.288,
+     0.075
+    ],
+    "pos": [
+     -0.38,
+     0.716,
+     0.88
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "top_bar",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.76
+    ],
+    "pos": [
+     0.0,
+     1.33,
+     0.88
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "pad_post",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.95
+    ],
+    "pos": [
+     0.0,
+     0.545,
+     0.36
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "thigh_pad",
+    "shape": "capsule",
+    "size": [
+     0.058,
+     0.32,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.64,
+     0.26
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "thigh_pad"
+   },
+   {
+    "id": "chest_pad",
+    "shape": "box",
+    "size": [
+     0.28,
+     0.07,
+     0.27
+    ],
+    "pos": [
+     0.0,
+     0.869871,
+     0.169659
+    ],
+    "quat": [
+     0.0,
+     0.75471,
+     0.656059,
+     0.0
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "chest_pad"
+   },
+   {
+    "id": "grip_center",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.18,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     1.02,
+     0.44
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_handle_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     0.21,
+     1.827086,
+     0.251844
+    ],
+    "quat": [
+     -0.0,
+     0.015134,
+     0.172987,
+     0.984808
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_handle_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     -0.21,
+     1.827086,
+     0.251844
+    ],
+    "quat": [
+     -0.0,
+     0.085832,
+     0.98106,
+     0.173648
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "stack_tower_L",
+    "shape": "box",
+    "size": [
+     0.44,
+     1.7,
+     0.3
+    ],
+    "pos": [
+     0.22,
+     0.85,
+     1.55
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "stack_tower_R",
+    "shape": "box",
+    "size": [
+     0.44,
+     1.7,
+     0.3
+    ],
+    "pos": [
+     -0.22,
+     0.85,
+     1.55
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "center": {
+     "pos": [
+      0.0,
+      1.02,
+      0.44
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.18,
+     "grip": "bar"
+    },
+    "handle_L": {
+     "pos": [
+      0.21,
+      1.827086,
+      0.251844
+     ],
+     "axis": [
+      0.939693,
+      0.340719,
+      -0.029809
+     ],
+     "palmNormal": [
+      0.0,
+      0.766044,
+      0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "handle_R": {
+     "pos": [
+      -0.21,
+      1.827086,
+      0.251844
+     ],
+     "axis": [
+      -0.939693,
+      0.340719,
+      -0.029809
+     ],
+     "palmNormal": [
+      0.0,
+      0.766044,
+      0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "bar",
+     "node": "arm_R"
+    }
+   },
+   "surfaces": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      -0.01
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "seat"
+    },
+    "thigh_pad_L": {
+     "origin": [
+      0.12,
+      0.582,
+      0.26
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    },
+    "thigh_pad_R": {
+     "origin": [
+      -0.12,
+      0.582,
+      0.26
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    },
+    "chest": {
+     "origin": [
+      0.0,
+      0.865,
+      0.135
+     ],
+     "normal": [
+      0.0,
+      -0.139173,
+      -0.990268
+     ],
+     "up": [
+      0.0,
+      0.990268,
+      -0.139173
+     ],
+     "node": "chest_pad"
+    }
+   },
+   "rails": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      -0.01
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.06,
+     "maxTravel": 0.08,
+     "nodeName": "seat"
+    },
+    "thigh_pad": {
+     "origin": [
+      0.0,
+      0.64,
+      0.26
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.08,
+     "nodeName": "thigh_pad"
+    },
+    "chest_pad": {
+     "origin": [
+      0.0,
+      0.865,
+      0.135
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "minTravel": -0.06,
+     "maxTravel": 0.12,
+     "nodeName": "chest_pad"
+    }
+   },
+   "pivots": {
+    "arm_L": {
+     "origin": [
+      0.46,
+      1.3,
+      0.88
+     ],
+     "axis": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.570796,
+     "nodeName": "arm_L"
+    },
+    "arm_R": {
+     "origin": [
+      -0.46,
+      1.3,
+      0.88
+     ],
+     "axis": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.570796,
+     "nodeName": "arm_R"
     }
    }
   }
@@ -4434,6 +6110,1370 @@
   }
  },
  {
+  "id": "lever-pulldown",
+  "name": "Lever Lat Pulldown (pin-loaded)",
+  "kind": "machine",
+  "file": "machines/lever-pulldown",
+  "facing": "Lifter sits facing +Z toward the axles, thighs under the roller; the arms come back over his head from axles in front at head height.",
+  "notes": "`arm_L/R` turn about their axles (`pivots.arm_L/R`); a positive turn pulls the handles down from the rest stop. The axles tilt 5\u00b0 so the handles close in as they come down.",
+  "bounds": {
+   "min": [
+    -0.571938,
+    0.0,
+    -0.465
+   ],
+   "max": [
+    0.571938,
+    2.12288,
+    1.62
+   ]
+  },
+  "tris": 12764,
+  "bytes": 361664,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_pad",
+   "mat_rubber",
+   "mat_stack"
+  ],
+  "params": {
+   "stackTravel": 0.7399999999999999,
+   "seatTopY": 0.47,
+   "leverRadius": 0.85,
+   "restDeg": 35,
+   "travelDeg": 75
+  },
+  "nodes": {
+   "seat": {
+    "pivot": [
+     0.0,
+     0.47,
+     0.0
+    ],
+    "parent": null
+   },
+   "thigh_pad": {
+    "pivot": [
+     0.0,
+     0.66,
+     0.22
+    ],
+    "parent": null
+   },
+   "arm_L": {
+    "pivot": [
+     0.5,
+     1.344,
+     0.8
+    ],
+    "parent": null
+   },
+   "arm_R": {
+    "pivot": [
+     -0.5,
+     1.344,
+     0.8
+    ],
+    "parent": null
+   },
+   "stack": {
+    "pivot": [
+     0.0,
+     0.76,
+     1.4
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "seat_pad",
+    "shape": "box",
+    "size": [
+     0.38,
+     0.07,
+     0.36
+    ],
+    "pos": [
+     0.0,
+     0.435,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "seat"
+   },
+   {
+    "id": "seat_post",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.075,
+     0.2
+    ],
+    "pos": [
+     0.0,
+     0.17,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_L",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.332,
+     0.075
+    ],
+    "pos": [
+     0.42,
+     0.738,
+     0.8
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_R",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.332,
+     0.075
+    ],
+    "pos": [
+     -0.42,
+     0.738,
+     0.8
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "top_bar",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.84
+    ],
+    "pos": [
+     0.0,
+     1.374,
+     0.8
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "thigh_pad",
+    "shape": "capsule",
+    "size": [
+     0.058,
+     0.32,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.66,
+     0.22
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "thigh_pad"
+   },
+   {
+    "id": "grip_bar_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.31,
+     0.0
+    ],
+    "pos": [
+     0.337774,
+     1.832904,
+     0.093473
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_underhand_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.272863,
+     1.833924,
+     0.090223
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_overhand_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.312808,
+     1.833296,
+     0.092223
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_wide_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.422657,
+     1.831569,
+     0.097722
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_neutral_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.205926,
+     1.819633,
+     0.222663
+    ],
+    "quat": [
+     0.0,
+     -0.594272,
+     -0.414531,
+     0.689206
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_bar_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.31,
+     0.0
+    ],
+    "pos": [
+     -0.337774,
+     1.832904,
+     0.093473
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_underhand_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.272863,
+     1.833924,
+     0.090223
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_overhand_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.312808,
+     1.833296,
+     0.092223
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_wide_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.422657,
+     1.831569,
+     0.097722
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_neutral_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.205926,
+     1.819633,
+     0.222663
+    ],
+    "quat": [
+     0.0,
+     -0.565271,
+     -0.394301,
+     0.724566
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "stack_tower",
+    "shape": "box",
+    "size": [
+     0.44,
+     1.7,
+     0.3
+    ],
+    "pos": [
+     0.0,
+     0.85,
+     1.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "bar_L": {
+     "pos": [
+      0.337774,
+      1.832904,
+      0.093473
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.31,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "underhand_L": {
+     "pos": [
+      0.272863,
+      1.833924,
+      0.090223
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "overhand_L": {
+     "pos": [
+      0.312808,
+      1.833296,
+      0.092223
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "wide_L": {
+     "pos": [
+      0.422657,
+      1.831569,
+      0.097722
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "neutral_L": {
+     "pos": [
+      0.205926,
+      1.819633,
+      0.222663
+     ],
+     "axis": [
+      -0.04999,
+      -0.571394,
+      0.819152
+     ],
+     "palmNormal": [
+      -0.998626,
+      0.015702,
+      -0.04999
+     ],
+     "radius": 0.016,
+     "length": 0.14,
+     "grip": "neutral",
+     "node": "arm_L"
+    },
+    "bar_R": {
+     "pos": [
+      -0.337774,
+      1.832904,
+      0.093473
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.31,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "underhand_R": {
+     "pos": [
+      -0.272863,
+      1.833924,
+      0.090223
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "overhand_R": {
+     "pos": [
+      -0.312808,
+      1.833296,
+      0.092223
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "wide_R": {
+     "pos": [
+      -0.422657,
+      1.831569,
+      0.097722
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "neutral_R": {
+     "pos": [
+      -0.205926,
+      1.819633,
+      0.222663
+     ],
+     "axis": [
+      0.04999,
+      -0.571394,
+      0.819152
+     ],
+     "palmNormal": [
+      0.998626,
+      0.015702,
+      -0.04999
+     ],
+     "radius": 0.016,
+     "length": 0.14,
+     "grip": "neutral",
+     "node": "arm_R"
+    }
+   },
+   "surfaces": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "seat"
+    },
+    "thigh_pad_L": {
+     "origin": [
+      0.12,
+      0.602,
+      0.22
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    },
+    "thigh_pad_R": {
+     "origin": [
+      -0.12,
+      0.602,
+      0.22
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    }
+   },
+   "rails": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.06,
+     "maxTravel": 0.08,
+     "nodeName": "seat"
+    },
+    "thigh_pad": {
+     "origin": [
+      0.0,
+      0.66,
+      0.22
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.1,
+     "nodeName": "thigh_pad"
+    }
+   },
+   "pivots": {
+    "arm_L": {
+     "origin": [
+      0.5,
+      1.344,
+      0.8
+     ],
+     "axis": [
+      -0.996195,
+      0.087156,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.308997,
+     "nodeName": "arm_L"
+    },
+    "arm_R": {
+     "origin": [
+      -0.5,
+      1.344,
+      0.8
+     ],
+     "axis": [
+      -0.996195,
+      -0.087156,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.308997,
+     "nodeName": "arm_R"
+    }
+   },
+   "points": {
+    "barEnd_L": {
+     "pos": [
+      0.173,
+      1.835495,
+      0.085224
+     ],
+     "node": "arm_L"
+    },
+    "barEnd_R": {
+     "pos": [
+      -0.173,
+      1.835495,
+      0.085224
+     ],
+     "node": "arm_R"
+    }
+   }
+  }
+ },
+ {
+  "id": "loaded-back-extension",
+  "name": "45\u00b0 Back Extension Machine (pin-loaded)",
+  "kind": "machine",
+  "file": "machines/loaded-back-extension",
+  "facing": "Lifter faces down the slope toward +Z: feet on the rear footplate, calves under the roller, thighs on the hip pads, hands on the lever bar under his chest.",
+  "notes": "The body line is `back-extension-bench`'s raised 0.35 m. `lever` turns about X at its low axle; a positive turn lifts the bar from its rest stop.",
+  "bounds": {
+   "min": [
+    -0.395,
+    0.0,
+    -1.045
+   ],
+   "max": [
+    0.395,
+    1.51,
+    1.5
+   ]
+  },
+  "tris": 9860,
+  "bytes": 286084,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_pad",
+   "mat_rubber",
+   "mat_stack",
+   "mat_tread"
+  ],
+  "params": {
+   "stackTravel": 0.6159999999999999,
+   "raise": 0.35,
+   "leverLength": 0.49,
+   "restDeg": -40,
+   "travelDeg": 95
+  },
+  "nodes": {
+   "hip_pad": {
+    "pivot": [
+     0.0,
+     0.974264,
+     0.090538
+    ],
+    "parent": null
+   },
+   "lever": {
+    "pivot": [
+     0.0,
+     0.53963,
+     0.10963
+    ],
+    "parent": null
+   },
+   "stack": {
+    "pivot": [
+     0.0,
+     0.634,
+     1.3
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "footplate",
+    "shape": "box",
+    "size": [
+     0.5,
+     0.03,
+     0.3
+    ],
+    "pos": [
+     0.0,
+     0.539393,
+     -0.570607
+    ],
+    "quat": [
+     0.0,
+     0.92388,
+     0.382683,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "ankle_roller",
+    "shape": "capsule",
+    "size": [
+     0.056,
+     0.3,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.694957,
+     -0.577678
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "rear_leg",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     0.510392
+    ],
+    "pos": [
+     0.0,
+     0.28,
+     -0.805
+    ],
+    "quat": [
+     -0.328561,
+     -0.328561,
+     -0.626137,
+     0.626137
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "main_beam",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     0.774038
+    ],
+    "pos": [
+     0.0,
+     0.661421,
+     -0.313015
+    ],
+    "quat": [
+     -0.160812,
+     -0.160812,
+     -0.688578,
+     0.688578
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "front_leg",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.734518
+    ],
+    "pos": [
+     0.0,
+     0.433744,
+     0.049307
+    ],
+    "quat": [
+     0.0,
+     0.754331,
+     0.656494,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "hip_pad",
+    "shape": "box",
+    "size": [
+     0.4,
+     0.075,
+     0.3
+    ],
+    "pos": [
+     0.0,
+     0.974264,
+     0.090538
+    ],
+    "quat": [
+     -0.382683,
+     0.0,
+     -0.0,
+     0.92388
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "hip_pad"
+   },
+   {
+    "id": "upright_L",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.51763,
+     0.075
+    ],
+    "pos": [
+     0.24,
+     0.330815,
+     0.10963
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_R",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.51763,
+     0.075
+    ],
+    "pos": [
+     -0.24,
+     0.330815,
+     0.10963
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "grip_bar",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.58,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.224664,
+     0.484992
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "lever"
+   },
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.2,
+     0.224664,
+     0.484992
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "lever"
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     -0.2,
+     0.224664,
+     0.484992
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "lever"
+   },
+   {
+    "id": "stack_tower",
+    "shape": "box",
+    "size": [
+     0.44,
+     1.45,
+     0.3
+    ],
+    "pos": [
+     0.0,
+     0.725,
+     1.3
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "bar": {
+     "pos": [
+      0.0,
+      0.224664,
+      0.484992
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -0.766044,
+      -0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.58,
+     "grip": "bar",
+     "node": "lever"
+    },
+    "grip_L": {
+     "pos": [
+      0.2,
+      0.224664,
+      0.484992
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -0.766044,
+      -0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.12,
+     "grip": "bar",
+     "node": "lever"
+    },
+    "grip_R": {
+     "pos": [
+      -0.2,
+      0.224664,
+      0.484992
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -0.766044,
+      -0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.12,
+     "grip": "bar",
+     "node": "lever"
+    }
+   },
+   "surfaces": {
+    "feet": {
+     "origin": [
+      0.0,
+      0.466915,
+      -0.473379
+     ],
+     "normal": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      -0.707107
+     ]
+    },
+    "ankle_roller_L": {
+     "origin": [
+      0.1,
+      0.655359,
+      -0.53808
+     ],
+     "normal": [
+      -0.0,
+      -0.707107,
+      0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ]
+    },
+    "ankle_roller_R": {
+     "origin": [
+      -0.1,
+      0.655359,
+      -0.53808
+     ],
+     "normal": [
+      -0.0,
+      -0.707107,
+      0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ]
+    },
+    "hip_pad_L": {
+     "origin": [
+      0.105,
+      1.000781,
+      0.064022
+     ],
+     "normal": [
+      0.0,
+      0.707107,
+      -0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "node": "hip_pad"
+    },
+    "hip_pad_R": {
+     "origin": [
+      -0.105,
+      1.000781,
+      0.064022
+     ],
+     "normal": [
+      0.0,
+      0.707107,
+      -0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "node": "hip_pad"
+    }
+   },
+   "footplates": {
+    "feet": {
+     "surface": "feet",
+     "width": 0.46,
+     "minAlong": 0.0,
+     "maxAlong": 0.24
+    }
+   },
+   "rails": {
+    "hip_pad": {
+     "origin": [
+      0.0,
+      0.974264,
+      0.090538
+     ],
+     "dir": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.12,
+     "nodeName": "hip_pad"
+    }
+   },
+   "pivots": {
+    "lever": {
+     "origin": [
+      0.0,
+      0.53963,
+      0.10963
+     ],
+     "axis": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.658063,
+     "nodeName": "lever"
+    }
+   },
+   "points": {
+    "hip": {
+     "pos": [
+      0.0,
+      1.21963,
+      0.10963
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "olympic-incline-bench",
   "name": "Olympic Incline Bench",
   "kind": "machine",
@@ -5138,6 +8178,1128 @@
   }
  },
  {
+  "id": "plate-loaded-back-extension",
+  "name": "Plate-Loaded 45\u00b0 Back Extension",
+  "kind": "machine",
+  "file": "machines/plate-loaded-back-extension",
+  "facing": "Lifter faces down the slope toward +Z: feet on the rear footplate, calves under the roller, thighs on the hip pads, hands on the lever bar under his chest.",
+  "notes": "The body line is `back-extension-bench`'s raised 0.35 m. `lever` turns about X at its low axle; a positive turn lifts the bar from its rest stop.",
+  "bounds": {
+   "min": [
+    -0.55,
+    0.0,
+    -1.045
+   ],
+   "max": [
+    0.55,
+    1.09442,
+    1.095
+   ]
+  },
+  "tris": 6324,
+  "bytes": 181324,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_pad",
+   "mat_rubber",
+   "mat_tread"
+  ],
+  "params": {
+   "raise": 0.35,
+   "leverLength": 0.49,
+   "restDeg": -40,
+   "travelDeg": 95
+  },
+  "nodes": {
+   "hip_pad": {
+    "pivot": [
+     0.0,
+     0.974264,
+     0.090538
+    ],
+    "parent": null
+   },
+   "lever": {
+    "pivot": [
+     0.0,
+     0.53963,
+     0.10963
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "footplate",
+    "shape": "box",
+    "size": [
+     0.5,
+     0.03,
+     0.3
+    ],
+    "pos": [
+     0.0,
+     0.539393,
+     -0.570607
+    ],
+    "quat": [
+     0.0,
+     0.92388,
+     0.382683,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "ankle_roller",
+    "shape": "capsule",
+    "size": [
+     0.056,
+     0.3,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.694957,
+     -0.577678
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "rear_leg",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     0.510392
+    ],
+    "pos": [
+     0.0,
+     0.28,
+     -0.805
+    ],
+    "quat": [
+     -0.328561,
+     -0.328561,
+     -0.626137,
+     0.626137
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "main_beam",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     0.774038
+    ],
+    "pos": [
+     0.0,
+     0.661421,
+     -0.313015
+    ],
+    "quat": [
+     -0.160812,
+     -0.160812,
+     -0.688578,
+     0.688578
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "front_leg",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.734518
+    ],
+    "pos": [
+     0.0,
+     0.433744,
+     0.049307
+    ],
+    "quat": [
+     0.0,
+     0.754331,
+     0.656494,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "hip_pad",
+    "shape": "box",
+    "size": [
+     0.4,
+     0.075,
+     0.3
+    ],
+    "pos": [
+     0.0,
+     0.974264,
+     0.090538
+    ],
+    "quat": [
+     -0.382683,
+     0.0,
+     -0.0,
+     0.92388
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "hip_pad"
+   },
+   {
+    "id": "upright_L",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.51763,
+     0.075
+    ],
+    "pos": [
+     0.24,
+     0.330815,
+     0.10963
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_R",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.51763,
+     0.075
+    ],
+    "pos": [
+     -0.24,
+     0.330815,
+     0.10963
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "grip_bar",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.58,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.224664,
+     0.484992
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "lever"
+   },
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.2,
+     0.224664,
+     0.484992
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "lever"
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     -0.2,
+     0.224664,
+     0.484992
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "lever"
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "bar": {
+     "pos": [
+      0.0,
+      0.224664,
+      0.484992
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -0.766044,
+      -0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.58,
+     "grip": "bar",
+     "node": "lever"
+    },
+    "grip_L": {
+     "pos": [
+      0.2,
+      0.224664,
+      0.484992
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -0.766044,
+      -0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.12,
+     "grip": "bar",
+     "node": "lever"
+    },
+    "grip_R": {
+     "pos": [
+      -0.2,
+      0.224664,
+      0.484992
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -0.766044,
+      -0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.12,
+     "grip": "bar",
+     "node": "lever"
+    }
+   },
+   "surfaces": {
+    "feet": {
+     "origin": [
+      0.0,
+      0.466915,
+      -0.473379
+     ],
+     "normal": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      -0.707107
+     ]
+    },
+    "ankle_roller_L": {
+     "origin": [
+      0.1,
+      0.655359,
+      -0.53808
+     ],
+     "normal": [
+      -0.0,
+      -0.707107,
+      0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ]
+    },
+    "ankle_roller_R": {
+     "origin": [
+      -0.1,
+      0.655359,
+      -0.53808
+     ],
+     "normal": [
+      -0.0,
+      -0.707107,
+      0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ]
+    },
+    "hip_pad_L": {
+     "origin": [
+      0.105,
+      1.000781,
+      0.064022
+     ],
+     "normal": [
+      0.0,
+      0.707107,
+      -0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "node": "hip_pad"
+    },
+    "hip_pad_R": {
+     "origin": [
+      -0.105,
+      1.000781,
+      0.064022
+     ],
+     "normal": [
+      0.0,
+      0.707107,
+      -0.707107
+     ],
+     "up": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "node": "hip_pad"
+    }
+   },
+   "footplates": {
+    "feet": {
+     "surface": "feet",
+     "width": 0.46,
+     "minAlong": 0.0,
+     "maxAlong": 0.24
+    }
+   },
+   "rails": {
+    "hip_pad": {
+     "origin": [
+      0.0,
+      0.974264,
+      0.090538
+     ],
+     "dir": [
+      0.0,
+      0.707107,
+      0.707107
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.12,
+     "nodeName": "hip_pad"
+    }
+   },
+   "pivots": {
+    "lever": {
+     "origin": [
+      0.0,
+      0.53963,
+      0.10963
+     ],
+     "axis": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.658063,
+     "nodeName": "lever"
+    }
+   },
+   "points": {
+    "hip": {
+     "pos": [
+      0.0,
+      1.21963,
+      0.10963
+     ]
+    },
+    "horn_L": {
+     "pos": [
+      0.374,
+      0.346794,
+      0.339443
+     ],
+     "node": "lever"
+    },
+    "hornTip_L": {
+     "pos": [
+      0.55,
+      0.346794,
+      0.339443
+     ],
+     "node": "lever"
+    },
+    "horn_R": {
+     "pos": [
+      -0.374,
+      0.346794,
+      0.339443
+     ],
+     "node": "lever"
+    },
+    "hornTip_R": {
+     "pos": [
+      -0.55,
+      0.346794,
+      0.339443
+     ],
+     "node": "lever"
+    }
+   }
+  }
+ },
+ {
+  "id": "plate-loaded-front-pulldown",
+  "name": "Plate-Loaded Chest-Supported Front Pulldown",
+  "kind": "machine",
+  "file": "machines/plate-loaded-front-pulldown",
+  "facing": "Lifter sits facing +Z with his chest on the pad and thighs under the roller; the arms come back over him from axles in front.",
+  "notes": "`arm_L/R` turn about their axles; a positive turn pulls the handles down from the rest stop. The chest pad slides along Z (`rails.chest_pad`).",
+  "bounds": {
+   "min": [
+    -0.705,
+    0.0,
+    -0.445
+   ],
+   "max": [
+    0.705,
+    2.047065,
+    1.395
+   ]
+  },
+  "tris": 9112,
+  "bytes": 254700,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_pad",
+   "mat_rubber"
+  ],
+  "params": {
+   "seatTopY": 0.47,
+   "leverRadius": 0.82,
+   "restDeg": 40,
+   "travelDeg": 90
+  },
+  "nodes": {
+   "seat": {
+    "pivot": [
+     0.0,
+     0.47,
+     -0.01
+    ],
+    "parent": null
+   },
+   "thigh_pad": {
+    "pivot": [
+     0.0,
+     0.64,
+     0.26
+    ],
+    "parent": null
+   },
+   "chest_pad": {
+    "pivot": [
+     0.0,
+     0.865,
+     0.135
+    ],
+    "parent": null
+   },
+   "arm_L": {
+    "pivot": [
+     0.46,
+     1.3,
+     0.88
+    ],
+    "parent": null
+   },
+   "arm_R": {
+    "pivot": [
+     -0.46,
+     1.3,
+     0.88
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "seat_pad",
+    "shape": "box",
+    "size": [
+     0.36,
+     0.07,
+     0.34
+    ],
+    "pos": [
+     0.0,
+     0.435,
+     -0.01
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "seat"
+   },
+   {
+    "id": "seat_post",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.075,
+     0.2
+    ],
+    "pos": [
+     0.0,
+     0.17,
+     -0.02
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_L",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.288,
+     0.075
+    ],
+    "pos": [
+     0.38,
+     0.716,
+     0.88
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_R",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.288,
+     0.075
+    ],
+    "pos": [
+     -0.38,
+     0.716,
+     0.88
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "top_bar",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.76
+    ],
+    "pos": [
+     0.0,
+     1.33,
+     0.88
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "pad_post",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.95
+    ],
+    "pos": [
+     0.0,
+     0.545,
+     0.36
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "thigh_pad",
+    "shape": "capsule",
+    "size": [
+     0.058,
+     0.32,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.64,
+     0.26
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "thigh_pad"
+   },
+   {
+    "id": "chest_pad",
+    "shape": "box",
+    "size": [
+     0.28,
+     0.07,
+     0.27
+    ],
+    "pos": [
+     0.0,
+     0.869871,
+     0.169659
+    ],
+    "quat": [
+     0.0,
+     0.75471,
+     0.656059,
+     0.0
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "chest_pad"
+   },
+   {
+    "id": "grip_center",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.18,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     1.02,
+     0.44
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_handle_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     0.21,
+     1.827086,
+     0.251844
+    ],
+    "quat": [
+     -0.0,
+     0.015134,
+     0.172987,
+     0.984808
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_handle_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     -0.21,
+     1.827086,
+     0.251844
+    ],
+    "quat": [
+     -0.0,
+     0.085832,
+     0.98106,
+     0.173648
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "center": {
+     "pos": [
+      0.0,
+      1.02,
+      0.44
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.18,
+     "grip": "bar"
+    },
+    "handle_L": {
+     "pos": [
+      0.21,
+      1.827086,
+      0.251844
+     ],
+     "axis": [
+      0.939693,
+      0.340719,
+      -0.029809
+     ],
+     "palmNormal": [
+      0.0,
+      0.766044,
+      0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "handle_R": {
+     "pos": [
+      -0.21,
+      1.827086,
+      0.251844
+     ],
+     "axis": [
+      -0.939693,
+      0.340719,
+      -0.029809
+     ],
+     "palmNormal": [
+      0.0,
+      0.766044,
+      0.642788
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "bar",
+     "node": "arm_R"
+    }
+   },
+   "surfaces": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      -0.01
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "seat"
+    },
+    "thigh_pad_L": {
+     "origin": [
+      0.12,
+      0.582,
+      0.26
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    },
+    "thigh_pad_R": {
+     "origin": [
+      -0.12,
+      0.582,
+      0.26
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    },
+    "chest": {
+     "origin": [
+      0.0,
+      0.865,
+      0.135
+     ],
+     "normal": [
+      0.0,
+      -0.139173,
+      -0.990268
+     ],
+     "up": [
+      0.0,
+      0.990268,
+      -0.139173
+     ],
+     "node": "chest_pad"
+    }
+   },
+   "rails": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      -0.01
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.06,
+     "maxTravel": 0.08,
+     "nodeName": "seat"
+    },
+    "thigh_pad": {
+     "origin": [
+      0.0,
+      0.64,
+      0.26
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.08,
+     "nodeName": "thigh_pad"
+    },
+    "chest_pad": {
+     "origin": [
+      0.0,
+      0.865,
+      0.135
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "minTravel": -0.06,
+     "maxTravel": 0.12,
+     "nodeName": "chest_pad"
+    }
+   },
+   "pivots": {
+    "arm_L": {
+     "origin": [
+      0.46,
+      1.3,
+      0.88
+     ],
+     "axis": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.570796,
+     "nodeName": "arm_L"
+    },
+    "arm_R": {
+     "origin": [
+      -0.46,
+      1.3,
+      0.88
+     ],
+     "axis": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.570796,
+     "nodeName": "arm_R"
+    }
+   },
+   "points": {
+    "horn_L": {
+     "pos": [
+      0.509,
+      0.884308,
+      1.12
+     ],
+     "node": "arm_L"
+    },
+    "hornTip_L": {
+     "pos": [
+      0.705,
+      0.884308,
+      1.12
+     ],
+     "node": "arm_L"
+    },
+    "horn_R": {
+     "pos": [
+      -0.509,
+      0.884308,
+      1.12
+     ],
+     "node": "arm_R"
+    },
+    "hornTip_R": {
+     "pos": [
+      -0.705,
+      0.884308,
+      1.12
+     ],
+     "node": "arm_R"
+    }
+   }
+  }
+ },
+ {
   "id": "plate-loaded-incline-press",
   "name": "Plate-Loaded Incline Press",
   "kind": "machine",
@@ -5560,6 +9722,826 @@
       -0.685,
       1.392,
       -0.3535
+     ],
+     "node": "arm_R"
+    }
+   }
+  }
+ },
+ {
+  "id": "plate-loaded-lever-pulldown",
+  "name": "Plate-Loaded Iso-Lateral Lat Pulldown",
+  "kind": "machine",
+  "file": "machines/plate-loaded-lever-pulldown",
+  "facing": "Lifter sits facing +Z toward the axles, thighs under the roller; the arms come back over his head from axles in front at head height.",
+  "notes": "`arm_L/R` turn about their axles (`pivots.arm_L/R`); a positive turn pulls the handles down from the rest stop. The axles tilt 5\u00b0 so the handles close in as they come down.",
+  "bounds": {
+   "min": [
+    -0.726453,
+    0.0,
+    -0.465
+   ],
+   "max": [
+    0.726453,
+    2.12288,
+    1.345
+   ]
+  },
+  "tris": 8608,
+  "bytes": 239396,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_pad",
+   "mat_rubber"
+  ],
+  "params": {
+   "seatTopY": 0.47,
+   "leverRadius": 0.85,
+   "restDeg": 35,
+   "travelDeg": 75
+  },
+  "nodes": {
+   "seat": {
+    "pivot": [
+     0.0,
+     0.47,
+     0.0
+    ],
+    "parent": null
+   },
+   "thigh_pad": {
+    "pivot": [
+     0.0,
+     0.66,
+     0.22
+    ],
+    "parent": null
+   },
+   "arm_L": {
+    "pivot": [
+     0.5,
+     1.344,
+     0.8
+    ],
+    "parent": null
+   },
+   "arm_R": {
+    "pivot": [
+     -0.5,
+     1.344,
+     0.8
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "seat_pad",
+    "shape": "box",
+    "size": [
+     0.38,
+     0.07,
+     0.36
+    ],
+    "pos": [
+     0.0,
+     0.435,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "seat"
+   },
+   {
+    "id": "seat_post",
+    "shape": "box",
+    "size": [
+     0.075,
+     0.075,
+     0.2
+    ],
+    "pos": [
+     0.0,
+     0.17,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_L",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.332,
+     0.075
+    ],
+    "pos": [
+     0.42,
+     0.738,
+     0.8
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "upright_R",
+    "shape": "box",
+    "size": [
+     0.075,
+     1.332,
+     0.075
+    ],
+    "pos": [
+     -0.42,
+     0.738,
+     0.8
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "top_bar",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.07,
+     0.84
+    ],
+    "pos": [
+     0.0,
+     1.374,
+     0.8
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "thigh_pad",
+    "shape": "capsule",
+    "size": [
+     0.058,
+     0.32,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.66,
+     0.22
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "thigh_pad"
+   },
+   {
+    "id": "grip_bar_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.31,
+     0.0
+    ],
+    "pos": [
+     0.337774,
+     1.832904,
+     0.093473
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_underhand_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.272863,
+     1.833924,
+     0.090223
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_overhand_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.312808,
+     1.833296,
+     0.092223
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_wide_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.422657,
+     1.831569,
+     0.097722
+    ],
+    "quat": [
+     0.0,
+     -0.025004,
+     -0.007854,
+     0.999656
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_neutral_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.205926,
+     1.819633,
+     0.222663
+    ],
+    "quat": [
+     0.0,
+     -0.594272,
+     -0.414531,
+     0.689206
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_L"
+   },
+   {
+    "id": "grip_bar_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.31,
+     0.0
+    ],
+    "pos": [
+     -0.337774,
+     1.832904,
+     0.093473
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_underhand_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.272863,
+     1.833924,
+     0.090223
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_overhand_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.312808,
+     1.833296,
+     0.092223
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_wide_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.422657,
+     1.831569,
+     0.097722
+    ],
+    "quat": [
+     0.0,
+     -0.953717,
+     -0.299562,
+     0.026208
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   },
+   {
+    "id": "grip_neutral_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.205926,
+     1.819633,
+     0.222663
+    ],
+    "quat": [
+     0.0,
+     -0.565271,
+     -0.394301,
+     0.724566
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "arm_R"
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "bar_L": {
+     "pos": [
+      0.337774,
+      1.832904,
+      0.093473
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.31,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "underhand_L": {
+     "pos": [
+      0.272863,
+      1.833924,
+      0.090223
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "overhand_L": {
+     "pos": [
+      0.312808,
+      1.833296,
+      0.092223
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "wide_L": {
+     "pos": [
+      0.422657,
+      1.831569,
+      0.097722
+     ],
+     "axis": [
+      0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      -0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_L"
+    },
+    "neutral_L": {
+     "pos": [
+      0.205926,
+      1.819633,
+      0.222663
+     ],
+     "axis": [
+      -0.04999,
+      -0.571394,
+      0.819152
+     ],
+     "palmNormal": [
+      -0.998626,
+      0.015702,
+      -0.04999
+     ],
+     "radius": 0.016,
+     "length": 0.14,
+     "grip": "neutral",
+     "node": "arm_L"
+    },
+    "bar_R": {
+     "pos": [
+      -0.337774,
+      1.832904,
+      0.093473
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.31,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "underhand_R": {
+     "pos": [
+      -0.272863,
+      1.833924,
+      0.090223
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "overhand_R": {
+     "pos": [
+      -0.312808,
+      1.833296,
+      0.092223
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "wide_R": {
+     "pos": [
+      -0.422657,
+      1.831569,
+      0.097722
+     ],
+     "axis": [
+      -0.998626,
+      -0.015702,
+      0.04999
+     ],
+     "palmNormal": [
+      0.015702,
+      0.820526,
+      0.571394
+     ],
+     "radius": 0.016,
+     "length": 0.1,
+     "grip": "bar",
+     "node": "arm_R"
+    },
+    "neutral_R": {
+     "pos": [
+      -0.205926,
+      1.819633,
+      0.222663
+     ],
+     "axis": [
+      0.04999,
+      -0.571394,
+      0.819152
+     ],
+     "palmNormal": [
+      0.998626,
+      0.015702,
+      -0.04999
+     ],
+     "radius": 0.016,
+     "length": 0.14,
+     "grip": "neutral",
+     "node": "arm_R"
+    }
+   },
+   "surfaces": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "seat"
+    },
+    "thigh_pad_L": {
+     "origin": [
+      0.12,
+      0.602,
+      0.22
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    },
+    "thigh_pad_R": {
+     "origin": [
+      -0.12,
+      0.602,
+      0.22
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "thigh_pad"
+    }
+   },
+   "rails": {
+    "seat": {
+     "origin": [
+      0.0,
+      0.47,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.06,
+     "maxTravel": 0.08,
+     "nodeName": "seat"
+    },
+    "thigh_pad": {
+     "origin": [
+      0.0,
+      0.66,
+      0.22
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.1,
+     "nodeName": "thigh_pad"
+    }
+   },
+   "pivots": {
+    "arm_L": {
+     "origin": [
+      0.5,
+      1.344,
+      0.8
+     ],
+     "axis": [
+      -0.996195,
+      0.087156,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.308997,
+     "nodeName": "arm_L"
+    },
+    "arm_R": {
+     "origin": [
+      -0.5,
+      1.344,
+      0.8
+     ],
+     "axis": [
+      -0.996195,
+      -0.087156,
+      0.0
+     ],
+     "minAngleRad": 0.0,
+     "maxAngleRad": 1.308997,
+     "nodeName": "arm_R"
+    }
+   },
+   "points": {
+    "barEnd_L": {
+     "pos": [
+      0.173,
+      1.835495,
+      0.085224
+     ],
+     "node": "arm_L"
+    },
+    "horn_L": {
+     "pos": [
+      0.529597,
+      0.910917,
+      1.052911
+     ],
+     "node": "arm_L"
+    },
+    "hornTip_L": {
+     "pos": [
+      0.725328,
+      0.907839,
+      1.062709
+     ],
+     "node": "arm_L"
+    },
+    "barEnd_R": {
+     "pos": [
+      -0.173,
+      1.835495,
+      0.085224
+     ],
+     "node": "arm_R"
+    },
+    "horn_R": {
+     "pos": [
+      -0.529597,
+      0.910917,
+      1.052911
+     ],
+     "node": "arm_R"
+    },
+    "hornTip_R": {
+     "pos": [
+      -0.725328,
+      0.907839,
+      1.062709
      ],
      "node": "arm_R"
     }
@@ -9503,8 +14485,8 @@
     0.425
    ]
   },
-  "tris": 7188,
-  "bytes": 226856,
+  "tris": 7668,
+  "bytes": 242216,
   "materials": [
    "mat_accent",
    "mat_cable",
@@ -9633,9 +14615,95 @@
     ],
     "material": "steel",
     "collide": true
+   },
+   {
+    "id": "grip_upright_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.52,
+     0.0
+    ],
+    "pos": [
+     0.1,
+     1.3,
+     -0.07
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_upright_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.52,
+     0.0
+    ],
+    "pos": [
+     -0.1,
+     1.3,
+     -0.07
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
    }
   ],
   "anchors": {
+   "handles": {
+    "upright_L": {
+     "pos": [
+      0.1,
+      1.3,
+      -0.07
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.52,
+     "grip": "neutral"
+    },
+    "upright_R": {
+     "pos": [
+      -0.1,
+      1.3,
+      -0.07
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.52,
+     "grip": "neutral"
+    }
+   },
    "pulleys": {
     "pulley": {
      "pos": [
@@ -11163,6 +16231,53 @@
   }
  },
  {
+  "id": "prop-belt",
+  "name": "Dip Belt",
+  "kind": "prop",
+  "file": "machines/prop-belt",
+  "facing": "Worn round the hips: the origin is the pelvis joint, +Y up the spine, +Z the lifter's front; D-rings at the front either side.",
+  "notes": "A padded dip/pull-up belt fitted to the lifter's waist; the chain and plate hang from ring_L/ring_R. The belt squat uses the same belt.",
+  "bounds": {
+   "min": [
+    -0.170003,
+    -0.051916,
+    -0.103319
+   ],
+   "max": [
+    0.170003,
+    0.08,
+    0.155207
+   ]
+  },
+  "tris": 1608,
+  "bytes": 41076,
+  "materials": [
+   "mat_chrome",
+   "mat_pad"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [],
+  "anchors": {
+   "points": {
+    "ring_L": {
+     "pos": [
+      0.06297,
+      -0.046,
+      0.13504
+     ]
+    },
+    "ring_R": {
+     "pos": [
+      -0.06297,
+      -0.046,
+      0.13504
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-cable-ball",
   "name": "Cable Ball Stop",
   "kind": "prop",
@@ -11240,6 +16355,240 @@
      "pos": [
       0.0,
       0.022,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-cable-ez-bar",
+  "name": "Cable EZ Curl Bar",
+  "kind": "prop",
+  "file": "machines/prop-cable-ez-bar",
+  "facing": "Bar along X at the origin, cambers bending toward +Z as prop-ez-bar; swivel and cable eye above (+Y).",
+  "notes": "A 0.70 m multi-grip curl bar on a revolving centre swivel, for a cable column.",
+  "bounds": {
+   "min": [
+    -0.359,
+    -0.022,
+    -0.022
+   ],
+   "max": [
+    0.359,
+    0.0905,
+    0.051997
+   ]
+  },
+  "tris": 3456,
+  "bytes": 75492,
+  "materials": [
+   "mat_chrome",
+   "mat_grip",
+   "mat_rubber"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.0128,
+     0.077689,
+     0.0
+    ],
+    "pos": [
+     0.22,
+     0.0,
+     0.02
+    ],
+    "quat": [
+     0.0,
+     -0.957092,
+     0.0,
+     0.289784
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_straight_L",
+    "shape": "cylinder",
+    "size": [
+     0.0128,
+     0.09,
+     0.0
+    ],
+    "pos": [
+     0.3,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.0128,
+     0.077689,
+     0.0
+    ],
+    "pos": [
+     -0.22,
+     0.0,
+     0.02
+    ],
+    "quat": [
+     0.0,
+     -0.289784,
+     0.0,
+     0.957092
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_straight_R",
+    "shape": "cylinder",
+    "size": [
+     0.0128,
+     0.09,
+     0.0
+    ],
+    "pos": [
+     -0.3,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "bar",
+    "shape": "cylinder",
+    "size": [
+     0.0128,
+     0.7,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.015
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip_L": {
+     "pos": [
+      0.22,
+      0.0,
+      0.02
+     ],
+     "axis": [
+      -0.83205,
+      0.0,
+      0.5547
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0128,
+     "length": 0.077689,
+     "grip": "bar"
+    },
+    "straight_L": {
+     "pos": [
+      0.3,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0128,
+     "length": 0.09,
+     "grip": "bar"
+    },
+    "grip_R": {
+     "pos": [
+      -0.22,
+      0.0,
+      0.02
+     ],
+     "axis": [
+      0.83205,
+      0.0,
+      0.5547
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0128,
+     "length": 0.077689,
+     "grip": "bar"
+    },
+    "straight_R": {
+     "pos": [
+      -0.3,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0128,
+     "length": 0.09,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      0.08,
       0.0
      ]
     }
@@ -11347,6 +16696,120 @@
      "pos": [
       0.0,
       0.16,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-dual-cable-bar",
+  "name": "Dual Cable Bar",
+  "kind": "prop",
+  "file": "machines/prop-dual-cable-bar",
+  "facing": "Bar along X at the origin; a cable eye on each end cap (eye_L at +X, eye_R at -X), clipped to its own column.",
+  "notes": "A 1.02 m straight bar with a swivel eye on each end, for a cable on each end; no single centre eye.",
+  "bounds": {
+   "min": [
+    -0.5345,
+    -0.022,
+    -0.022
+   ],
+   "max": [
+    0.5345,
+    0.022,
+    0.022
+   ]
+  },
+  "tris": 1424,
+  "bytes": 37196,
+  "materials": [
+   "mat_chrome",
+   "mat_grip"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.014,
+     0.8,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "bar",
+    "shape": "cylinder",
+    "size": [
+     0.014,
+     1.02,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.014,
+     "length": 0.8,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "eye_L": {
+     "pos": [
+      0.53,
+      0.0,
+      0.0
+     ]
+    },
+    "eye_R": {
+     "pos": [
+      -0.53,
+      0.0,
       0.0
      ]
     }
@@ -12143,6 +17606,268 @@
    }
   ],
   "anchors": {}
+ },
+ {
+  "id": "prop-parallel-bar",
+  "name": "Parallel-Grip Lat Bar",
+  "kind": "prop",
+  "file": "machines/prop-parallel-bar",
+  "facing": "Two pairs of neutral grips along Y (shoulder width x = \u00b10.21, wide x = \u00b10.29) on a crossbar 0.10 ahead (+Z); cable eye ahead (+Z), as prop-v-bar.",
+  "notes": "A crossbar with two pairs of parallel neutral handles (a MAG-style wide and medium grip in one).",
+  "bounds": {
+   "min": [
+    -0.351,
+    -0.08295,
+    -0.016
+   ],
+   "max": [
+    0.351,
+    0.08295,
+    0.241
+   ]
+  },
+  "tris": 3456,
+  "bytes": 85848,
+  "materials": [
+   "mat_chrome",
+   "mat_grip",
+   "mat_rubber"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_mid_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     0.21,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_wide_L",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     0.29,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_mid_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     -0.21,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_wide_R",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     -0.29,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "crossbar",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.68,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.1
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "mid_L": {
+     "pos": [
+      0.21,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "neutral"
+    },
+    "wide_L": {
+     "pos": [
+      0.29,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "neutral"
+    },
+    "mid_R": {
+     "pos": [
+      -0.21,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "neutral"
+    },
+    "wide_R": {
+     "pos": [
+      -0.29,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.13,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "midCentre_L": {
+     "pos": [
+      0.21,
+      0.0,
+      0.0
+     ]
+    },
+    "wideCentre_L": {
+     "pos": [
+      0.29,
+      0.0,
+      0.0
+     ]
+    },
+    "midCentre_R": {
+     "pos": [
+      -0.21,
+      0.0,
+      0.0
+     ]
+    },
+    "wideCentre_R": {
+     "pos": [
+      -0.29,
+      0.0,
+      0.0
+     ]
+    },
+    "eye": {
+     "pos": [
+      0.0,
+      0.0,
+      0.237
+     ]
+    }
+   }
+  }
  },
  {
   "id": "prop-plate-10",
@@ -13552,6 +19277,46 @@
       0.0,
       0.0,
       0.24
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-wrist-cuff",
+  "name": "Wrist Cuff",
+  "kind": "prop",
+  "file": "machines/prop-wrist-cuff",
+  "facing": "Strap round the forearm 5 cm above the wrist, its axis along Y (+Y up the forearm toward the elbow); D-ring on the palm side (+Z).",
+  "notes": "An ankle-and-wrist cable cuff closed down to a forearm, 0.06 m tall; the cable clips to its D-ring.",
+  "bounds": {
+   "min": [
+    -0.041,
+    -0.0305,
+    -0.041
+   ],
+   "max": [
+    0.041,
+    0.03,
+    0.0755
+   ]
+  },
+  "tris": 1020,
+  "bytes": 27188,
+  "materials": [
+   "mat_chrome",
+   "mat_pad"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [],
+  "anchors": {
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      -0.025,
+      0.065
      ]
     }
    }
