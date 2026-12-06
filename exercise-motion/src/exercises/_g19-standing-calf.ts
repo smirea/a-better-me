@@ -243,8 +243,8 @@ export function standingCalfRaise(config: StandingCalfConfig) {
                 keepApart(body, [
                   [`foot_${free}`, `shank_${config.working}`],
                   [`shank_${free}`, `shank_${config.working}`],
-                  [`thigh_${free}`, `thigh_${config.working}`],
-                  [`shank_${free}`, `thigh_${config.working}`],
+                  [`thighShaft_${free}`, `thighShaft_${config.working}`],
+                  [`shank_${free}`, `thighShaft_${config.working}`],
                 ]),
                 // Standing on one leg the trunk stays square and upright over it, held by the hands on the yoke.
                 ...["lumbar.bend", "thoracic.bend", "lumbar.twist", "thoracic.twist"].map((key) => angleWithin(body, key, -3, 3, 60)),
