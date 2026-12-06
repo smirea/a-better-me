@@ -574,6 +574,70 @@ export function restOnPlane(
   };
 }
 
+/**
+ * Presses a body anchor on another part's skin anchor: the anchor sits `press` metres into the skin along its normal,
+ * at the skin point (offset by `at` in the skin's joint frame), or anywhere on the skin's tangent plane when `slide`.
+ * Pair it with a `Brace` in `support.braces` so the load analysis lets the two parts push on each other.
+ */
+export function touch(
+  body: Body,
+  anchor: string,
+  on: string,
+  options: { press?: number; weight?: number; slide?: boolean; at?: Vector3 } = {},
+): Goal {
+  const a = body.anchors[anchor];
+  const b = body.anchors[on];
+  if (!a) throw new Error(`touch: unknown anchor "${anchor}"`);
+  if (!b?.normal) throw new Error(`touch ${anchor}: "${on}" is not a skin anchor with a normal`);
+  const { press = 0, weight = 40, slide = false } = options;
+  const local = options.at ? b.local.clone().add(options.at) : b.local;
+  const p = new Vector3();
+  const t = new Vector3();
+  const n = new Vector3();
+  return ({ frame, push }) => {
+    worldPoint(frame, a.joint, a.local, p);
+    worldPoint(frame, b.joint, local, t);
+    n.copy(b.normal!).applyQuaternion(frame.rot[b.joint]);
+    p.sub(t);
+    const gap = p.dot(n);
+    push(weight * (gap + press));
+    if (slide) return;
+    p.addScaledVector(n, -gap);
+    push(weight * 0.6 * p.x);
+    push(weight * 0.6 * p.y);
+    push(weight * 0.6 * p.z);
+  };
+}
+
+/**
+ * Turns a palm to face into another part's skin at a skin anchor, as a hand laid on the body does, with the fingers
+ * along `fingers` (in the skin's joint frame) when given: along a limb's length, a flat hand lies on its curve.
+ */
+export function palmFacing(body: Body, side: Side, on: string, weight = 10, fingers?: Vector3): Goal {
+  const b = body.anchors[on];
+  if (!b?.normal) throw new Error(`palmFacing ${side}: "${on}" is not a skin anchor with a normal`);
+  const j = body.index[`wrist_${side}`];
+  const s = sideSign(side);
+  const n = new Vector3();
+  const palm = new Vector3();
+  const want = new Vector3();
+  const along = new Vector3();
+  return ({ frame, push }) => {
+    n.copy(b.normal!).applyQuaternion(frame.rot[b.joint]);
+    palm.set(-s, 0, 0).applyQuaternion(frame.rot[j]);
+    push(weight * (palm.x + n.x));
+    push(weight * (palm.y + n.y));
+    push(weight * (palm.z + n.z));
+    if (!fingers) return;
+    want.copy(fingers).applyQuaternion(frame.rot[b.joint]);
+    want.addScaledVector(n, -want.dot(n)).normalize();
+    along.set(0, -1, 0).applyQuaternion(frame.rot[j]);
+    push(weight * (along.x - want.x));
+    push(weight * (along.y - want.y));
+    push(weight * (along.z - want.z));
+  };
+}
+
 /** Keeps a body anchor at or above a minimum height `minY` (inequality constraint). */
 export function keepAbove(body: Body, anchor: string, minY: number, weight = 35): Goal {
   const { joint, local } = body.anchors[anchor] ?? {

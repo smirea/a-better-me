@@ -42,6 +42,8 @@ const FRICTION = 0.8;
 /** A contact point this far off its surface, in metres, carries everything it could; `LIFTED` and beyond, nothing. */
 const TOUCHING = 0.01;
 const LIFTED = 0.03;
+/** How far a braced anchor can slide off the skin point it rests on before it stops carrying, in metres. */
+const BRACE_SLIDE = 0.06;
 /** The most one contact point pushes, in bodyweights. */
 const REACH = 4;
 /** What a miss on whole-body balance costs against a miss on a joint's torque. Balance is physics, not a preference. */
@@ -151,6 +153,11 @@ interface Push {
   apart: boolean;
   /** The limb a held weight rests against, which is pushed back as hard as it pushes: its joint, length and reach. */
   limb?: { joint: number; length: number; within: number };
+  /**
+   * A body part pressed on another's skin: an edge of the friction cone about the skin's normal (`edge` 0-3), or for a
+   * hold one of six fixed world directions (`edge` -1). The part it rests on is pushed back as hard.
+   */
+  brace?: { on: Anchor; edge: number };
   /** One hand's push from a bar two hands share: which load, along which of the bar's own axes, and its balance rows. */
   held?: { load: number; axis: number; sign: number; row: number };
   /** The rails' push on a bar two hands share, which acts on the bar alone: the first row of its balance. */
@@ -505,6 +512,17 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         for (const sign of [1, -1])
           pushes[addPush(anchor, new Vector3(), -1, 0, false, grip)].held = { load: i, axis, sign, row: barRow[i] };
   });
+  for (const brace of sequence.support.braces ?? []) {
+    const on = body.anchors[brace.on];
+    if (!body.anchors[brace.anchor]) throw new Error(`brace: unknown anchor "${brace.anchor}"`);
+    if (!on?.normal) throw new Error(`brace ${brace.anchor} on ${brace.on}: "${brace.on}" is not a skin anchor with a normal`);
+    if (brace.kind === "hold") {
+      for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]])
+        pushes[addPush(brace.anchor, new Vector3(x, y, z), -1, 0, false, PRESS_GRIP)].brace = { on, edge: -1 };
+    } else {
+      for (let edge = 0; edge < 4; edge++) pushes[addPush(brace.anchor, new Vector3(), -1, 0)].brace = { on, edge };
+    }
+  }
   for (const [a, b] of sequence.support.bars ?? []) {
     addPush(a, new Vector3(), -1, 0, false, 0, b);
     addPush(a, new Vector3(), -1, 0, false, 0, b, true);
@@ -562,6 +580,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     const ends = [push.point.joint];
     if (push.counter) ends.push(push.counter.joint);
     if (push.limb) ends.push(push.limb.joint);
+    if (push.brace) ends.push(push.brace.on.joint);
     for (const end of ends)
       push.turns.push(
         ancestors[end].flatMap((j) =>
@@ -616,6 +635,8 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   const point = new Vector3();
   const far = new Vector3();
   const direction = new Vector3();
+  const braceNormal = new Vector3();
+  const braceAcross = new Vector3();
   // What each hand carries, in bodyweights: the most its grip can add along a bar, or a limb can push back on a
   // weight resting against it, is a share of that.
   const barLoad = (sequence.loads.reduce((sum, load) => sum + load.share, 0) * loadKg * G) / weight / 2;
@@ -766,6 +787,23 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         if (push.apart) direction.negate();
       } else if (push.held) {
         direction.copy(bars[push.held.load].axes[push.held.axis]).multiplyScalar(push.held.sign);
+      } else if (push.brace) {
+        const { on, edge } = push.brace;
+        braceNormal.copy(on.normal!).applyQuaternion(frame.rot[on.joint]);
+        worldPoint(frame, on.joint, on.local, far);
+        arm.subVectors(point, far);
+        const gap = arm.dot(braceNormal);
+        const slid = arm.addScaledVector(braceNormal, -gap).length();
+        touching =
+          clamp((LIFTED - gap) / (LIFTED - TOUCHING), 0, 1) * clamp((BRACE_SLIDE - slid) / (BRACE_SLIDE / 2), 0, 1);
+        if (edge < 0) direction.copy(push.direction);
+        else {
+          braceAcross.set(1, 0, 0);
+          if (Math.abs(braceNormal.x) > 0.9) braceAcross.set(0, 0, 1);
+          braceAcross.addScaledVector(braceNormal, -braceAcross.dot(braceNormal)).normalize();
+          if (edge >= 2) braceAcross.cross(braceNormal);
+          direction.copy(braceNormal).addScaledVector(braceAcross, (edge % 2 ? -1 : 1) * FRICTION);
+        }
       } else if (push.limb) {
         // Square to the limb, from its axis out to the hand, and only while the hand is alongside it and close.
         const { joint, length, within } = push.limb;
@@ -795,6 +833,11 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       let e = push.width;
       if (push.counter) {
         hi[push.column] = FRICTION * barLoad;
+        continue;
+      }
+      if (push.brace) {
+        if (e < rows.length) values[e++] = -push.grip * direction.length();
+        hi[push.column] = REACH * touching;
         continue;
       }
       if (push.limb) {
@@ -941,13 +984,13 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         total.add(far);
         totalMoment.add(moment.crossVectors(arm.subVectors(bars[0].eye, root), far));
       }
-      if (push.contact < 0 && !push.counter && !push.limb && !push.held) rail += push.world.z * x[push.column];
+      if (push.contact < 0 && !push.counter && !push.limb && !push.held && !push.brace) rail += push.world.z * x[push.column];
       else
         pushed.set(
           push.anchor,
           (pushed.get(push.anchor) ?? new Vector3()).addScaledVector(push.world, x[push.column]),
         );
-      if (push.counter || push.limb)
+      if (push.counter || push.limb || push.brace)
         pushed.set(
           `${push.anchor} across`,
           (pushed.get(`${push.anchor} across`) ?? new Vector3()).addScaledVector(push.world, -x[push.column]),

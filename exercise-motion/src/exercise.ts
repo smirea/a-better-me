@@ -148,6 +148,19 @@ export interface Support {
   stance?: "staggered";
   /** Joints carried by a bench, seat, pad, or floor, so their muscles hold no load. */
   passive?: string[];
+  /** One part of the body pressed on or holding another: an elbow on a thigh, a hand on the hip, clasped hands. */
+  braces?: Brace[];
+}
+
+/**
+ * A body anchor pressed on a skin anchor of another part, which pushes back as hard as it is pushed: a `rest` along
+ * the skin's normal and by friction, a `hold` (a hand gripping a wrist) any way. Both parts take the push, so it
+ * carries load between them without adding to what the floor holds. `on` must be a skin anchor (one with a normal).
+ */
+export interface Brace {
+  anchor: string;
+  on: string;
+  kind?: "rest" | "hold";
 }
 
 export interface RequiredContact {

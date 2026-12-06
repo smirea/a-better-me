@@ -3,7 +3,7 @@ import { anchorPoint, SIDES, sideSign, type Body, type Frame, type Side } from "
 import { everyFrame, within } from "./checks";
 import type { PadSurface } from "./equipment";
 import { pointOnPad } from "./equipment";
-import type { FormCheck } from "./exercise";
+import type { Brace, FormCheck } from "./exercise";
 import { deg } from "./math";
 import {
   braceHandOnSurface,
@@ -11,7 +11,9 @@ import {
   plantFoot,
   plantFootFlat,
   plantToe,
+  palmFacing,
   restOnPlane,
+  touch,
   type Goal,
 } from "./solver";
 import type { PoseHints } from "./body";
@@ -261,6 +263,81 @@ export function plantBothToes(
   }
   return out;
 }
+
+/** A body-on-body contact: the goals that keep it touching and the brace that lets it carry load. */
+export interface BodyBrace {
+  goals: Goal[];
+  brace: Brace;
+  /** The finger pose for a hand laid flat on the body: put it in the plan's `grips` for that hand. */
+  grip?: "open";
+}
+
+/**
+ * One part of the body on another: `anchor` pressed on the skin anchor `on`. Spread `goals` into the plan's goals and
+ * put `brace` in `support.braces`. `hold` is for a hand gripping (a wrist, the other hand), which can pull too.
+ */
+export function bodyBrace(
+  body: Body,
+  anchor: string,
+  on: string,
+  options: {
+    kind?: "rest" | "hold";
+    press?: number;
+    weight?: number;
+    slide?: boolean;
+    at?: Vector3;
+    /** For a palm: which way the fingers point, in the frame of the joint `on` rides. */
+    fingers?: Vector3;
+  } = {},
+): BodyBrace {
+  const { kind = "rest", fingers, ...touching } = options;
+  const palm = /^palm_([LR])$/.exec(anchor)?.[1] as Side | undefined;
+  // The palm anchor sits on the flat-hand contact plane, a little proud of the relaxed palm's skin.
+  const goals = [touch(body, anchor, on, { press: palm ? 0 : undefined, ...touching })];
+  if (!palm) return { goals, brace: { anchor, on, kind } };
+  goals.push(palmFacing(body, palm, on, (touching.weight ?? 40) / 4, fingers));
+  return { goals, brace: { anchor, on, kind }, grip: kind === "rest" ? "open" : undefined };
+}
+
+const other = (side: Side): Side => (side === "L" ? "R" : "L");
+
+/** The back of the upper arm just above the elbow against the inside of the thigh: a concentration curl. */
+export const elbowOnThigh = (body: Body, side: Side, thigh: Side = side, weight = 40) =>
+  bodyBrace(body, `upperArmBackLow_${side}`, `thighInnerLow_${thigh}`, { weight });
+
+/** A palm on the iliac crest: the hand on the hip. */
+export const handOnHip = (body: Body, side: Side, weight = 30) =>
+  bodyBrace(body, `palm_${side}`, `iliac_${side}`, { weight, fingers: new Vector3(0, -0.4, 1) });
+
+/** A palm on the front of the thigh above the knee, fingers down the thigh: a hand steadying itself on a knee. */
+export const handOnThigh = (body: Body, side: Side, thigh: Side = side, weight = 30) =>
+  bodyBrace(body, `palm_${side}`, `thighFrontLow_${thigh}`, { weight, fingers: new Vector3(0, -1, 0) });
+
+/** A palm on the top of the opposite shoulder. */
+export const handOnShoulder = (body: Body, side: Side, weight = 30) =>
+  bodyBrace(body, `palm_${side}`, `shoulderTop_${other(side)}`, { weight, fingers: new Vector3(0, 0, -1) });
+
+/** A palm on the back of the head, a little to its own side so both hands fit there. */
+export const handBehindHead = (body: Body, side: Side, weight = 30) =>
+  bodyBrace(body, `palm_${side}`, "headBack", {
+    weight,
+    at: new Vector3(sideSign(side) * 0.035, 0, 0),
+    fingers: new Vector3(-sideSign(side), 0.3, 0),
+  });
+
+/** Arms crossed on the chest: each palm on the opposite pectoral. */
+export const armsCrossed = (body: Body, weight = 30): BodyBrace[] =>
+  SIDES.map((side) =>
+    bodyBrace(body, `palm_${side}`, `pec_${other(side)}`, { weight, fingers: new Vector3(-sideSign(side), 0.6, 0) }),
+  );
+
+/** A hand gripping the working arm to steady it, at one of that arm's skin anchors (`upperArmFront_R`, `forearmBack_R`). */
+export const supportArm = (body: Body, side: Side, on: string, weight = 30) =>
+  bodyBrace(body, `palm_${side}`, on, { kind: "hold", weight });
+
+/** Hands clasped: `side`'s palm over the back of the other hand. */
+export const clasp = (body: Body, side: Side, weight = 30) =>
+  bodyBrace(body, `palm_${side}`, `handBack_${other(side)}`, { kind: "hold", weight, fingers: new Vector3(0, -1, 0) });
 
 /** Reusable form checks quoting catalog cues. */
 

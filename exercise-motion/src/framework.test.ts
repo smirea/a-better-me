@@ -14,9 +14,9 @@ import { validateGlbMotion } from "./glb-collision";
 import { carryProp, graspHandleAt, graspProp, graspWorld, gripCenter } from "./grasp";
 import { dualAdjustablePulleyMachine, dumbbellProp, loadedBarbell, propHandles } from "./machines";
 import { machineSpec, swivelYaw } from "./machines/core";
-import { plantBothFeet, POSTURE_HINTS } from "./postures";
+import { elbowOnThigh, plantBothFeet, POSTURE_HINTS } from "./postures";
 import { applySkinToObject3D, getSkin } from "./skin";
-import { balance, mirrored, pin } from "./solver";
+import { balance, mirrored, pin, solve } from "./solver";
 import { validateLoad, validateMotion } from "./validate";
 import { catalogSlugMap, loadAppCatalog } from "../scripts/catalog-io";
 
@@ -201,6 +201,37 @@ describe("exercise-motion framework invariants", () => {
     const left = (muscle: (typeof MUSCLES)[number]) => solved.activation[MUSCLES.indexOf(muscle) * 2];
     expect(left("upper_back")).toBeGreaterThan(0.3);
     expect(left("chest")).toBeLessThan(0.1);
+  });
+
+  test("an upper arm braced on the thigh takes the held weight off the shoulder, pushing the thigh back as hard as it is pushed", () => {
+    const body = sharedBody;
+    const brace = elbowOnThigh(body, "R");
+    const start = makePose(body, {
+      ...POSTURE_HINTS.seated,
+      "root.pitch": 30,
+      "hip.abd": 25,
+      "shoulder_R.elev": 30,
+      "shoulder_R.plane": 100,
+      "elbow_R.flex": 60,
+    });
+    const priorWeights = new Float64Array(start.length).fill(0.05);
+    const { q } = solve(body, start, { goals: brace.goals, prior: start, priorWeights, selfPairs: [], iterations: 60 });
+    const frame = fk(body, q, newFrame(body));
+    const at = (braces: (typeof brace.brace)[]) =>
+      statics(
+        body,
+        {
+          loads: [{ anchor: "grip_R", share: 1, grip: "hang" }],
+          support: { kind: "seated", passive: ["hip", "knee", "ankle", "lumbar", "thoracic", "neck"], braces },
+        },
+        10,
+      )(frame, angles(body, q));
+    const delts = (solved: ReturnType<typeof at>) => solved.activation[MUSCLES.indexOf("front_delts") * 2 + 1];
+    const braced = at([brace.brace]);
+    expect(delts(braced)).toBeLessThan(delts(at([])) / 2);
+    const [onArm, onThigh] = braced.reactions.map((reaction) => new Vector3(...reaction.force));
+    expect(onArm.length()).toBeGreaterThan(20);
+    expect(onArm.add(onThigh).length()).toBeLessThan(1e-6);
   });
 
   test("a muscle that switches on more than once on the way down and once on the way up is an error", () => {
