@@ -1,27 +1,21 @@
-/**
- * Not in the library yet: the proof for `momentum` loads. The pose is balanced with the bell's weight alone, and QA
- * with its weight and its swing, so at the float the bell's pull tips the centre of pressure 16 cm off the feet; it
- * also shrugs and cocks the wrists. What it needs: the swing's own pull in the solve's balance (dynamic balance, as
- * the carry), then a pass on the shoulders and wrists.
- */
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame } from "../../body";
-import { everyFrame } from "../../checks";
-import type { FormCheck } from "../../exercise";
-import { graspProp, keepGraspSpan, type Grasp } from "../../grasp";
-import { deg } from "../../math";
-import { kettlebellProp, propHandles } from "../../machines";
-import { carryRigid, propPointAt } from "../../machines/existing-equipment-props";
-import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../../postures";
-import { composeExercise } from "../../scene";
-import { angleWithin, lockAngle, mirrored, within } from "../../solver";
-import { solesOnFloor } from "../_dumbbells";
+import { anchorPoint, SIDES, type Body, type Frame } from "../body";
+import { everyFrame } from "../checks";
+import type { FormCheck } from "../exercise";
+import { graspProp, keepGraspSpan, type Grasp } from "../grasp";
+import { deg } from "../math";
+import { kettlebellProp, propHandles } from "../machines";
+import { carryRigid, propPointAt } from "../machines/existing-equipment-props";
+import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
+import { composeExercise } from "../scene";
+import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { solesOnFloor } from "./_dumbbells";
 
 const LOAD_KG = 16;
-/** Heels this far off the midline: "near shoulder width apart". */
-const STANCE_X = 0.17;
-/** Each hand this far off the middle of the handle, the two close together across its top. */
-const HAND_X = 0.028;
+/** Heels this far off the midline: "near shoulder width apart", wide enough for the bell to pass between the thighs. */
+const STANCE_X = 0.2;
+/** Each hand this far off the middle of the handle: side by side across it, wrapping onto the horns 13 cm apart. */
+const HAND_X = 0.042;
 
 const kb = kettlebellProp("kb");
 const handle = propHandles("prop-kettlebell").grip;
@@ -165,7 +159,7 @@ export const spec = composeExercise({
       "root.z": -0.12,
       "root.pitch": 62,
       "hip.flex": 90,
-      "hip.abd": 8,
+      "hip.abd": 12,
       "knee.flex": 24,
       "ankle.dorsi": 4,
       "shoulder.elev": 22,
@@ -194,22 +188,33 @@ export const spec = composeExercise({
         lockAngle(body, "thoracic.flex", 0, 30),
         lockAngle(body, "neck.flex", 0, 6),
       ],
-      effort: true,
-      keyGoals: {
-        start: [
-          ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, 85, 100, 60)),
-          within(({ frame }) => jointMid(body, frame, "knee").z - bellAt(body, frame).z, 0.02, 0.08, 300),
-        ],
-        end: [
-          ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, -2, 4, 60)),
-          within(({ frame }) => armsAboveLevel(body, frame), -8, 4, 3),
-          within(({ frame }) => hipOffLine(body, frame), 0, 2, 3),
-        ],
-      },
-      stiffness: { default: 0.3, root: 0.3 },
       // A pendulum: the bell turns round at each end of its arc, so each half of the swing starts and stops at rest.
-      tempo: { lower: 0.55, bottom: 0.04, raise: 0.55, top: 0.04 },
-      phaseLabels: ["Hike", "Back", "Drive", "Float"],
+      waypoints: [
+        {
+          hints: hiked,
+          goals: [
+            ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, 85, 100, 60)),
+            within(({ frame }) => jointMid(body, frame, "knee").z - bellAt(body, frame).z, 0.02, 0.08, 300),
+          ],
+          duration: 0.55,
+          hold: 0.04,
+          label: "Hike",
+        },
+        {
+          hints: floated,
+          goals: [
+            ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, -2, 4, 60)),
+            within(({ frame }) => armsAboveLevel(body, frame), -8, 4, 3),
+            within(({ frame }) => hipOffLine(body, frame), 0, 2, 3),
+          ],
+          duration: 0.55,
+          hold: 0.04,
+          label: "Drive",
+        },
+      ],
+      effort: true,
+      keyGoals: { start: [], end: [] },
+      stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -mid(body, frame, "grip").y,
       ground: "heel_L",
       props: [kb],

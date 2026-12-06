@@ -2,6 +2,7 @@ import { Euler, Quaternion, Vector3 } from "three";
 import { anchorPoint, clavicleRhythm, sideSign, SIDES, type Body, type Frame, type Side } from "./body";
 import { compileParts, signedDistance } from "./equipment";
 import type { Kinematics, RuleWaiver, Sequence } from "./exercise";
+import { isReleased } from "./release";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
 import { deg, quatFromRotVec } from "./math";
 import { limbOf, requiredAt } from "./schedule";
@@ -771,6 +772,7 @@ function grips(rep: Rep, out: Findings, limits: Limits) {
     if (!CYLINDER_GRIPS.has(grasp.grip)) continue;
     const along: number[] = [];
     for (let f = 0; f < rep.count; f++) {
+      if (grasp.prop && isReleased(sequence, grasp.prop, f)) continue;
       const handle = graspHandleAt(grasp, sequence.props, sequence.propStates[f]);
       along.push(gripCenter(body, kin.frames[f], grasp.side, grasp.grip, grasp.handle.radius).sub(handle.pos).dot(handle.axis));
     }

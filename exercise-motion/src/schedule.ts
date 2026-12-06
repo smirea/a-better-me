@@ -58,3 +58,11 @@ export function floorShift(sequence: Partial<Pick<Sequence, "travel" | "poses">>
   const share = f / sequence.poses.length;
   return out.set(sequence.travel[0] * share, sequence.travel[1] * share, sequence.travel[2] * share);
 }
+
+/**
+ * Whether a rep's weight moves while what carries it changes, or a load swings: a foot or hand that comes and goes, a
+ * flight, travel, a load with momentum or one let go of. Its balance is dynamic (`planBalance`), and its accelerations are read at the
+ * pace it moves. Every other rep is balanced pose by pose, as if held still.
+ */
+export const movesItsWeight = (rep: Partial<Pick<Sequence, "touches" | "flight" | "travel" | "released">> & { loads: { momentum?: boolean }[] }) =>
+  Boolean(rep.touches?.length || rep.flight?.length || rep.travel || rep.released?.length || rep.loads.some((load) => load.momentum));

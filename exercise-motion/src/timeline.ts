@@ -1,8 +1,10 @@
 import { Vector3 } from "three";
-import { anchorPoint, angles, centerOfMass, fk, interpolatePose, makePose, newFrame, type Body, type Frame, type PoseHints } from "./body";
+import { contactsOf as everyContact, heldLoads, statics } from "./biomech";
+import { anchorPoint, angles, centerOfMass, fk, interpolatePose, makePose, newFrame, worldPoint, type Body, type Frame, type PoseHints } from "./body";
+import { movingAccelerations, planBalance, type PlanFrame } from "./dynamics";
 import type { Built, Contact, Ease, ExerciseSpec, Phase, ScheduledTouch, Touch } from "./exercise";
 import { lerp, minJerk } from "./math";
-import { limbOf } from "./schedule";
+import { contactsDown, limbOf } from "./schedule";
 import { solve, solvePath, type Goal, type Obstacle, type PathOptions, type SolveOptions } from "./solver";
 
 /** Gravity, in m/s², for the fall of a flight. */
@@ -14,6 +16,12 @@ const MIN_KNOTS = 2;
 const MAX_KNOTS = 9;
 /** A flight is posed at no fewer knots than this, so its arc is drawn and not cut across. */
 const FLIGHT_KNOTS = 4;
+/**
+ * The fewest frames between two knots of a rep whose weight moves. Its balance reads accelerations, and a knot a frame
+ * from the next turns each knot's millimetres of solve noise into metres per second squared: a walk's 0.1 s parts,
+ * posed at a knot a frame, threw where the floor pushes 40 cm from one frame to the next.
+ */
+const KNOT_GAP = 3;
 /** Less change than this in a part's progress, in its own units, and the part follows the blend of its keys instead. */
 const PROGRESS_SPAN = 0.015;
 /** What a radian off the blend of its two keys costs a knot whose part has no progress to follow. */
@@ -49,6 +57,20 @@ const LIFT = 0.06;
 /** The travel to a key and the pause at it, unless the waypoint gives them. */
 const DURATION = 1.2;
 const HOLD = 0.15;
+const FPS = 30;
+/**
+ * How far inside the base the balance plan keeps where the floor pushes, in metres: the gate's centimetre, and room
+ * for what the solve misses its aims by.
+ */
+const PLAN_MARGIN = 0.03;
+/** A rep whose every frame on the ground keeps this much is balanced, and planned no further. */
+const PLANNED = 0.015;
+/** What a metre off its planned place across the floor costs a knot's centre of mass. */
+const AIM = 600;
+/** Rounds of planning the balance and relaxing the knots toward it, the passes each relaxes, and path solves at most. */
+const PLAN_ROUNDS = 3;
+const PLAN_PASSES = 2;
+const PATH_ROUNDS = 4;
 
 const EASES: Record<Ease, (u: number) => number> = {
   smooth: minJerk,
@@ -110,9 +132,11 @@ export interface TimelineKit {
   settle: (seed: Float64Array, options: SolveOptions, others?: Float64Array[]) => Float64Array;
   /**
    * What every pose answers to while `contacts` carry the lifter, or in the air (`null`): balance and effort among
-   * them. Without contacts (`undefined`), what every pose of the spec answers to.
+   * them. Without contacts (`undefined`), what every pose of the spec answers to. With `motion`, the pose is one
+   * moment of a rep whose weight moves: its effort counts each mass's acceleration there, and its balance is left to
+   * the plan (`planBalance`).
    */
-  poseGoals: (contacts: Contact[] | null | undefined) => Goal[];
+  poseGoals: (contacts: Contact[] | null | undefined, motion?: KnotMotion) => Goal[];
   /** The joint-solve's neutral posture over these keys, two-sided or not. */
   neutral: (keys: Float64Array[], bilateral: boolean) => Goal;
   /** What the finished path holds at one value: the spec's `steady` reads and each hand's place along a bar. */
@@ -136,6 +160,14 @@ export interface TimelineKit {
   effort: boolean;
 }
 
+/** Each mass's acceleration at one knot of a rep whose weight moves: the body's segments, then the loads. */
+export interface KnotMotion {
+  accel: Vector3[];
+  spin: Vector3[];
+  /** Which loads are out of the hands there (`Built.releases`). */
+  gone?: boolean[];
+}
+
 export interface TimelineRep {
   poses: Float64Array[];
   s: number[];
@@ -144,6 +176,7 @@ export interface TimelineRep {
   end: Float64Array;
   touches?: ScheduledTouch[];
   flight?: [number, number][];
+  released?: { prop: string; load: number; frames: [number, number][] }[];
 }
 
 interface Part {
@@ -184,6 +217,19 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
   for (const touch of touches)
     if (!downAt.some((down) => down.has(touch.name))) throw new Error(`${spec.id}: touch "${touch.name}" is never down`);
   if (waypoints[0].flight && loopMode !== "cycle") throw new Error(`${spec.id}: waypoint 0 has nothing to fly from`);
+  // A plyometric push-up's hands leave while its toes stay down: the body would turn about them as one under its
+  // weight, which keeps the floor's push on a toe base 4 cm long only if the turn is integrated, not posed.
+  if (waypoints.some((wp) => wp.flight) && built.support.contacts?.length)
+    throw new Error(`${spec.id}: a flight lifts everything; contacts that stay down through it aren't modelled`);
+
+  const releases = built.releases ?? [];
+  // A rep whose weight moves while what carries it changes is balanced on its path, not pose by pose.
+  const dynamic =
+    touches.length > 0 ||
+    waypoints.some((wp) => wp.flight) ||
+    Boolean(built.travel) ||
+    built.loads.some((load) => load.momentum) ||
+    releases.length > 0;
 
   const partCount = loopMode === "cycle" ? keyCount : keyCount - 1;
   const parts: Part[] = [];
@@ -195,7 +241,8 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     if (!(duration > 0)) throw new Error(`${spec.id}: waypoint ${to} needs a positive duration`);
     const flight = wp.flight ?? false;
     if (flight && wp.ease && wp.ease !== "linear") throw new Error(`${spec.id}: waypoint ${to} is a flight, which keeps one pace`);
-    const knots = Math.min(MAX_KNOTS, Math.max(flight ? FLIGHT_KNOTS : MIN_KNOTS, Math.round(duration / KNOT_SPACING)));
+    const wanted = Math.min(MAX_KNOTS, Math.max(flight ? FLIGHT_KNOTS : MIN_KNOTS, Math.round(duration / KNOT_SPACING)));
+    const knots = dynamic ? Math.min(wanted, Math.max(flight ? 1 : 0, Math.floor((duration * FPS) / KNOT_GAP) - 1)) : wanted;
     parts.push({
       from: p,
       to,
@@ -213,6 +260,30 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
   const keyKnot = waypoints.map((_, k) => (k < partCount ? parts[k].first : knotIndex));
   const knotTotal = loopMode === "cycle" ? knotIndex : knotIndex + 1;
   const partOfKnot = (i: number) => parts.find((part) => i > part.first && i <= part.first + part.knots)!;
+  if (releases.length && loopMode !== "cycle") throw new Error(`${spec.id}: a rep that lets go of a prop has to cycle`);
+  // The parts each prop is out of the hands through: from the one leaving the key that lets go to the one arriving at
+  // the key that picks it up.
+  const goneParts = releases.map((release) => {
+    if (!built.props.some((prop) => prop.id === release.prop)) throw new Error(`${spec.id}: release of unknown prop "${release.prop}"`);
+    if (!built.loads[release.load]) throw new Error(`${spec.id}: release of "${release.prop}" names no load ${release.load}`);
+    if (release.from === release.to || !waypoints[release.from] || !waypoints[release.to])
+      throw new Error(`${spec.id}: release of "${release.prop}" needs two different waypoints`);
+    const gone = new Set<number>();
+    for (let p = release.from; ; p = (p + 1) % partCount) {
+      gone.add(p);
+      if (parts[p].to === release.to) break;
+    }
+    return gone;
+  });
+  /** Which loads are out of the hands at key `k`, or through the part its knot `i` is in. */
+  const goneAtKey = (k: number) => built.loads.map((_, l) => releases.some((release, r) => release.load === l && goneParts[r].has(k) && k !== release.from));
+  const goneAtKnot = (i: number) => {
+    const key = keyKnot.indexOf(i);
+    if (key >= 0) return goneAtKey(key);
+    const p = parts.indexOf(partOfKnot(i));
+    return built.loads.map((_, l) => releases.some((release, r) => release.load === l && goneParts[r].has(p)));
+  };
+  if (dynamic && !kit.effort) throw new Error(`${spec.id}: a rep whose weight moves is balanced by least effort; set effort`);
 
   // Touches on the same anchors belong to one foot or hand, which is in the air only while none of them is down: a
   // foot rolling from flat onto its toes never leaves the floor.
@@ -234,6 +305,9 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     const shared = [...downAt[k]].filter((name) => sides.every((part) => anyDown(kin.get(name)!, part.down)));
     return shared.length || built.support.contacts?.length ? shared : [...downAt[k]];
   };
+  // Where the weight moves, a key is first balanced over what it stands on, as its frame is read; the plan then moves
+  // it over what carries it on either side as fast as it can get there.
+  const keyBase = (k: number) => (dynamic ? [...downAt[k]] : baseAt(k));
   // A rep without touches keeps the spec's own contacts all through, as a two-key rep does.
   const contactsOf = (names: Iterable<string>) => {
     if (!touches.length) return undefined;
@@ -284,7 +358,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       wp.extras ?? built.extraStart,
       `waypoint[${k}]`,
       undefined,
-      kit.poseGoals(contactsOf(baseAt(k))),
+      kit.poseGoals(contactsOf(keyBase(k))),
     ),
   );
 
@@ -339,7 +413,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       wp.extras ?? built.extraStart,
       `waypoint[${k}]`,
       keys[k],
-      kit.poseGoals(contactsOf(baseAt(k))),
+      kit.poseGoals(contactsOf(keyBase(k))),
     );
   });
 
@@ -399,7 +473,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
   const swingGoals = (t: number): Goal[] =>
     airs.flatMap((air) => {
       const time = t < air.leave ? t + loopTime : t;
-      if (time <= air.leave || time >= air.land) return [];
+      if (air.touch.free || time <= air.leave || time >= air.land) return [];
       const u = (time - air.leave) / (air.land - air.leave);
       const along = minJerk(u);
       return anchorsOf(air.touch).map((anchor, i) => {
@@ -428,7 +502,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
         wp.extras ?? built.extraStart,
         `waypoint[${k}]`,
         keys[k],
-        kit.poseGoals(contactsOf(baseAt(k))),
+        kit.poseGoals(contactsOf(keyBase(k))),
       );
     });
 
@@ -507,6 +581,22 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
         push(key === undefined ? 0 : BETWEEN * (value < lo[j] ? value - lo[j] : value > hi[j] ? value - hi[j] : 0));
       }
     };
+  // Once its balance is planned, each knot of a rep whose weight moves aims its centre of mass where the plan puts it
+  // across the floor, and its effort counts the accelerations the plan leaves it with.
+  let planned: { aims: Vector3[]; motions: KnotMotion[] } | null = null;
+  const aimGoal = (i: number): Goal => {
+    const com = new Vector3();
+    return ({ frame, push }) => {
+      const aim = planned!.aims[i];
+      centerOfMass(body, frame, com);
+      push(AIM * (com.x - aim.x));
+      push(AIM * (com.z - aim.z));
+    };
+  };
+  /** What a pose standing on `contacts` answers to at knot `i`: planned once the plan is made, balanced still before. */
+  const standingGoals = (contacts: Contact[] | null | undefined, i: number): Goal[] =>
+    planned ? [...kit.poseGoals(contacts, planned.motions[i]), aimGoal(i)] : kit.poseGoals(contacts);
+
   /** Everything a knot between keys answers to, but for its pull toward its neighbours, with the task read off `ends`. */
   const knotGoals = (i: number, ends: Float64Array[]): Goal[] => {
     const part = partOfKnot(i);
@@ -514,7 +604,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     const u = (i - part.first) / (part.knots + 1);
     const t = timeOfKnot(i);
     const goals: Goal[] = [
-      ...kit.poseGoals(part.flight ? null : contactsOf(part.down)),
+      ...(part.flight ? kit.poseGoals(null) : standingGoals(contactsOf(part.down), i)),
       ...alongOf(part),
       ...touchGoals(part.down),
       ...stayGoals(part.from, part.down, true),
@@ -546,11 +636,190 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
   blendWeights.fill(200, n);
   const blendFor = (part: Part, i: number) =>
     interpolatePose(body, keys[part.from], arrival(part, keys), (i - part.first) / (part.knots + 1), new Float64Array(width));
-  const neighbour = (i: number) => {
-    if (loopMode !== "cycle") return knots[Math.min(Math.max(i, 0), knotTotal - 1)];
-    if (i < 0) return moved(knots[i + knotTotal], -1);
-    if (i >= knotTotal) return moved(knots[i - knotTotal], 1);
-    return knots[i];
+  /** The knot `i` stands for, past either end of a cycle wrapping round and of a pingpong held. */
+  const knotOf = (i: number) => (loopMode === "cycle" ? ((i % knotTotal) + knotTotal) % knotTotal : Math.min(Math.max(i, 0), knotTotal - 1));
+  const neighbourIn = (list: Float64Array[], i: number) => {
+    if (loopMode !== "cycle") return list[knotOf(i)];
+    if (i < 0) return moved(list[i + knotTotal], -1);
+    if (i >= knotTotal) return moved(list[i - knotTotal], 1);
+    return list[i];
+  };
+  const neighbour = (i: number) => neighbourIn(knots, i);
+
+  /**
+   * The rep as it plays from `list`: each part eased over its duration along the knots, the pause at its arrival key,
+   * in the frame of the floor. With each frame, which knots it blends and by how much, and where each knot plays.
+   */
+  const play = (list: Float64Array[]) => {
+    const poses: Float64Array[] = [];
+    const s: number[] = [];
+    const phases: Phase[] = [];
+    const down = new Map<string, boolean[]>(touches.map((touch) => [touch.name, []]));
+    const air: boolean[] = [];
+    const gone: boolean[][] = releases.map(() => []);
+    const blend: { knot: number; weight: number }[][] = [];
+    const knotFrame = new Float64Array(knotTotal).fill(-1);
+    const mark = (downNow: Set<string>, inAir: boolean) => {
+      for (const touch of touches) down.get(touch.name)!.push(downNow.has(touch.name));
+      air.push(inAir);
+    };
+    const at = (x: number) => {
+      const i = Math.floor(x);
+      const t = x - i;
+      const p0 = neighbourIn(list, i - 1);
+      const p1 = neighbourIn(list, i);
+      const p2 = neighbourIn(list, i + 1);
+      const p3 = neighbourIn(list, i + 2);
+      const weights = [-t + 2 * t * t - t * t * t, 2 - 5 * t * t + 3 * t * t * t, t + 4 * t * t - 3 * t * t * t, -t * t + t * t * t];
+      blend.push(weights.flatMap((weight, k) => (weight ? [{ knot: knotOf(i - 1 + k), weight: weight / 2 }] : [])));
+      return Float64Array.from(p1, (_, d) => catmullRom(p0[d], p1[d], p2[d], p3[d], t));
+    };
+    const sequenceOf = (forward: Part[], backward: boolean) => {
+      for (const part of forward) {
+        const count = Math.max(2, Math.round(part.duration * FPS));
+        const from = backward ? part.to : part.from;
+        const to = backward ? part.from : part.to;
+        const startIdx = poses.length;
+        for (let f = 0; f < count; f++) {
+          const u = part.ease(f / count);
+          const x = part.first + (backward ? 1 - u : u) * (part.knots + 1);
+          poses.push(at(x));
+          s.push(lerp(from / Math.max(1, keyCount - 1), to / Math.max(1, keyCount - 1), u));
+          mark(f === 0 ? downAt[from] : part.down, part.flight && f > 0);
+          const p = parts.indexOf(part);
+          releases.forEach((release, r) => gone[r].push(goneParts[r].has(p) && (f > 0 || from !== release.from)));
+        }
+        if (!backward)
+          for (let j = 0; j <= part.knots; j++)
+            if (knotFrame[part.first + j] < 0) knotFrame[part.first + j] = startIdx + count * easeInverse(part.ease, j / (part.knots + 1));
+        if (!backward && knotFrame[knotOf(part.first + part.knots + 1)] < 0) knotFrame[knotOf(part.first + part.knots + 1)] = poses.length;
+        const half = backward || parts.indexOf(part) >= Math.ceil(partCount / 2);
+        phases.push({ name: half ? "raise" : "lower", label: waypoints[to].label, from: startIdx, to: poses.length - 1 });
+        const hold = backward ? (waypoints[to].hold ?? HOLD) : part.hold;
+        const holdFrames = Math.round(hold * FPS);
+        if (holdFrames > 0) {
+          const holdStart = poses.length;
+          const wraps = to === 0 && !backward && loopMode === "cycle";
+          const pose = wraps ? moved(list[keyKnot[0]], 1) : list[keyKnot[to]];
+          for (let f = 0; f < holdFrames; f++) {
+            poses.push(Float64Array.from(pose));
+            blend.push([{ knot: keyKnot[to], weight: 1 }]);
+            s.push(to / Math.max(1, keyCount - 1));
+            mark(downAt[to], false);
+            releases.forEach((release, r) => gone[r].push(goneParts[r].has(parts.indexOf(part)) && to !== release.to));
+          }
+          phases.push({ name: to === 0 ? "top" : "bottom", from: holdStart, to: poses.length - 1 });
+        }
+      }
+    };
+    sequenceOf(parts, false);
+    if (loopMode === "pingpong") sequenceOf([...parts].reverse(), true);
+    knotFrame.forEach((frame, i) => (knotFrame[i] = frame % poses.length));
+    return { poses, s, phases, down, air, gone, blend, knotFrame };
+  };
+  /** The playback's poses with the floor's travel taken out at a steady pace, in place. */
+  const onTheSpot = (poses: Float64Array[]) => {
+    if (!built.travel) return poses;
+    const total = poses.length;
+    poses.forEach((pose, f) => {
+      const loops = f / total;
+      pose[0] -= travel.x * loops;
+      pose[1] -= travel.y * loops;
+      pose[2] -= travel.z * loops;
+    });
+    return poses;
+  };
+  const ranges = (flags: boolean[]) => {
+    const out: [number, number][] = [];
+    flags.forEach((flag, f) => {
+      if (!flag) return;
+      const last = out[out.length - 1];
+      if (last && last[1] === f - 1) last[1] = f;
+      else out.push([f, f]);
+    });
+    return out;
+  };
+
+  // What the plan reads the rep with, made once the schedule's frames are known: the contacts as the load analysis
+  // takes them, and the knots a flight carries.
+  let planKit: {
+    schedule: { touches: ScheduledTouch[]; flight: [number, number][] };
+    own: number;
+    supportOf: ReturnType<typeof statics>["supportOf"];
+    flying: { knot: number; from: number; to: number; u: number }[];
+  } | null = null;
+  const loadAnchors = built.loads.map((load) => body.anchors[load.anchor]);
+  const held = heldLoads(body, built.loads);
+  /** The least margin left at any frame on the ground the last time the balance was planned, in metres. */
+  let lastMargin = -Infinity;
+  /**
+   * Plans the balance of the rep the knots play now: where the floor pushes at each frame, read as the gate reads it,
+   * and how far to move each knot across the floor to keep that inside the base (`planBalance`). Sets each knot's aim
+   * and the accelerations its effort counts, and says whether the rep is balanced already.
+   */
+  const planOnce = (): boolean => {
+    const playback = play(knots);
+    onTheSpot(playback.poses);
+    const count = playback.poses.length;
+    if (!planKit) {
+      const schedule = {
+        touches: touches.map((touch) => ({ ...touch, down: ranges(playback.down.get(touch.name)!) })),
+        flight: ranges(playback.air),
+      };
+      const setup = { loads: built.loads, support: built.support, ...schedule };
+      planKit = {
+        schedule,
+        own: everyContact(setup).length - touches.reduce((sum, touch) => sum + touch.contacts.length, 0),
+        supportOf: statics(body, setup, spec.defaultLoadKg).supportOf,
+        flying: parts.flatMap((part) =>
+          part.flight
+            ? Array.from({ length: part.knots }, (_, j) => ({
+                knot: part.first + j + 1,
+                from: part.first,
+                to: knotOf(part.first + part.knots + 1),
+                u: (j + 1) / (part.knots + 1),
+              }))
+            : [],
+        ),
+      };
+    }
+    const { schedule, own, supportOf, flying } = planKit;
+    const frames = playback.poses.map((pose) => fk(body, pose, newFrame(body)));
+    const points = frames.map((frame) => [
+      ...body.segments.map((segment) => worldPoint(frame, segment.joint, segment.com)),
+      ...loadAnchors.map((anchor) => worldPoint(frame, anchor.joint, anchor.local)),
+    ]);
+    const accel = movingAccelerations(points, FPS, playback.air, held);
+    let now = Infinity;
+    const planFrames = frames.map((frame, f): PlanFrame => {
+      const gone = releases.length ? built.loads.map((_, l) => releases.some((release, r) => release.load === l && playback.gone[r][f])) : undefined;
+      const support = playback.air[f] ? null : supportOf(frame, { accel: accel[f] }, contactsDown(own, schedule, f), gone);
+      if (!support) return { shift: 0, lever: 0 };
+      now = Math.min(now, support.margin);
+      return { cop: support.cop, base: support.base, shift: support.shift, lever: support.lever };
+    });
+    const plan = planBalance({ frames: planFrames, blend: playback.blend, knots: knotTotal, fps: FPS, air: playback.air, flying, margin: PLAN_MARGIN });
+    const state = (planned ??= {
+      aims: knots.map(() => new Vector3()),
+      motions: knots.map((_, i) => ({
+        accel: points[0].map(() => new Vector3()),
+        spin: body.joints.map(() => new Vector3()),
+        ...(releases.length ? { gone: goneAtKnot(i) } : {}),
+      })),
+    });
+    const com = new Vector3();
+    knots.forEach((knot, i) => {
+      centerOfMass(body, fk(body, knot, scratch), com);
+      state.aims[i].set(com.x + plan.shift[0][i], com.y, com.z + plan.shift[1][i]);
+      const at = playback.knotFrame[i];
+      const lo = Math.floor(at) % count;
+      const hi = (lo + 1) % count;
+      const t = at - Math.floor(at);
+      const moving = new Vector3(lerp(plan.accel[0][lo], plan.accel[0][hi], t), 0, lerp(plan.accel[1][lo], plan.accel[1][hi], t));
+      state.motions[i].accel.forEach((a, m) => a.lerpVectors(accel[lo][m], accel[hi][m], t).add(moving));
+    });
+    lastMargin = now;
+    return now >= PLANNED;
   };
 
   if (!kit.effort) {
@@ -584,7 +853,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
         wp.extras ?? built.extraStart,
         `waypoint[${part.to}]`,
         previous,
-        kit.poseGoals(contactsOf(baseAt(part.to))),
+        kit.poseGoals(contactsOf(keyBase(part.to))),
       );
       knots[keyKnot[part.to]] = keys[part.to];
     });
@@ -608,9 +877,11 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       const mine = holding.flatMap((entry, h) => (entry.knots.includes(i) ? [h] : []));
       return ({ frame, push }) => mine.forEach((h) => push(kit.steadyWeight * (holding[h].read(frame) - held[h])));
     });
-    const keyOptions = keyKnot.map((i, k) => [...kit.poseGoals(contactsOf(baseAt(k))), ...keyGoals(k)]);
+    const keyPoseGoals = (k: number) => [...standingGoals(contactsOf(keyBase(k)), keyKnot[k]), ...keyGoals(k)];
+    let keyOptions = keyKnot.map((_, k) => keyPoseGoals(k));
+    const relax = (passes: number) => {
     let change = [Infinity, Infinity];
-    for (let pass = 0; pass < RELAXATIONS && Math.max(...change) > SETTLED; pass++) {
+    for (let pass = 0; pass < passes && Math.max(...change) > SETTLED; pass++) {
       bound(keyKnot.map((i) => knots[i]));
       holding.forEach(({ read, knots: over }, h) => {
         held[h] = over.reduce((sum, i) => sum + read(fk(body, knots[i], scratch)), 0) / over.length;
@@ -635,6 +906,23 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       }
       change = [change[1], most];
     }
+    };
+    relax(RELAXATIONS);
+
+    // A rep whose weight moves is balanced on its path: the plan moves each knot across the floor until where the
+    // floor pushes, read from the frames as the gate reads them, stays inside what carries the lifter at every frame,
+    // and the knots relax toward it.
+    if (dynamic) {
+      for (let round = 0; round < PLAN_ROUNDS; round++) {
+        const balanced = planOnce();
+        if (round === 0) {
+          for (let i = 0; i < knotTotal; i++) if (!keyKnot.includes(i)) goalsOf[i] = knotGoals(i, keys);
+          keyOptions = keyKnot.map((_, k) => keyPoseGoals(k));
+        }
+        if (balanced) break;
+        relax(PLAN_PASSES);
+      }
+    }
 
     // The whole path at once: neutral joins here, steady reads and grips along bars are held at one value, and each
     // knot answers to its neighbours exactly.
@@ -644,6 +932,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     const hinted = waypoints.map((wp) => makePose(body, wp.hints));
     const twoSided = kit.neutral(hinted, true);
     const oneSided = kit.neutral(hinted, false);
+    const pathSolve = () => {
     const solved = solvePath(body, knots, {
       knots: knots.map((relaxed, i) => {
         const key = keyKnot.indexOf(i);
@@ -661,83 +950,29 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       iterations: 80,
     });
     solved.knots.forEach((pose, i) => (knots[i] = shortest(body, pose)));
-  }
-
-  // Timing: each part eased over its duration along the knots, the pause at its arrival key, and the floor's travel
-  // taken out at a steady pace.
-  const knotAt = (x: number) => {
-    const i = Math.floor(x);
-    const t = x - i;
-    const p0 = neighbour(i - 1);
-    const p1 = neighbour(i);
-    const p2 = neighbour(i + 1);
-    const p3 = neighbour(i + 2);
-    return Float64Array.from(p1, (_, d) => catmullRom(p0[d], p1[d], p2[d], p3[d], t));
-  };
-  const poses: Float64Array[] = [];
-  const s: number[] = [];
-  const phases: Phase[] = [];
-  const downFrames = new Map<string, boolean[]>(touches.map((touch) => [touch.name, []]));
-  const flightFrames: boolean[] = [];
-  const mark = (down: Set<string>, airborne: boolean) => {
-    for (const touch of touches) downFrames.get(touch.name)!.push(down.has(touch.name));
-    flightFrames.push(airborne);
-  };
-  const sequenceOf = (forward: Part[], backward: boolean) => {
-    for (const part of forward) {
-      const count = Math.max(2, Math.round(part.duration * 30));
-      const from = backward ? part.to : part.from;
-      const to = backward ? part.from : part.to;
-      const startIdx = poses.length;
-      for (let f = 0; f < count; f++) {
-        const u = part.ease(f / count);
-        const x = part.first + (backward ? 1 - u : u) * (part.knots + 1);
-        poses.push(knotAt(x));
-        s.push(lerp(from / Math.max(1, keyCount - 1), to / Math.max(1, keyCount - 1), u));
-        mark(f === 0 ? downAt[from] : part.down, part.flight && f > 0);
+    };
+    pathSolve();
+    if (dynamic) {
+      // Each path solve moves the knots off the plan a little, so it is planned again and solved again from there,
+      // and the best balanced of the paths is kept.
+      let best: { margin: number; knots: Float64Array[] } = { margin: -Infinity, knots: knots.map((knot) => Float64Array.from(knot)) };
+      for (let round = 0; round < PATH_ROUNDS; round++) {
+        const balanced = planOnce();
+        if (lastMargin > best.margin) best = { margin: lastMargin, knots: knots.map((knot) => Float64Array.from(knot)) };
+        if (balanced) break;
+        pathSolve();
       }
-      const half = backward || parts.indexOf(part) >= Math.ceil(partCount / 2);
-      phases.push({ name: half ? "raise" : "lower", label: waypoints[to].label, from: startIdx, to: poses.length - 1 });
-      const hold = backward ? (waypoints[to].hold ?? HOLD) : part.hold;
-      const holdFrames = Math.round(hold * 30);
-      if (holdFrames > 0) {
-        const holdStart = poses.length;
-        const at = to === 0 && !backward && loopMode === "cycle" ? moved(knots[keyKnot[0]], 1) : knots[keyKnot[to]];
-        for (let f = 0; f < holdFrames; f++) {
-          poses.push(Float64Array.from(at));
-          s.push(to / Math.max(1, keyCount - 1));
-          mark(downAt[to], false);
-        }
-        phases.push({ name: to === 0 ? "top" : "bottom", from: holdStart, to: poses.length - 1 });
-      }
+      if (planOnce() || lastMargin >= best.margin) best.knots = knots;
+      best.knots.forEach((knot, i) => (knots[i] = knot));
     }
-  };
-  sequenceOf(parts, false);
-  if (loopMode === "pingpong") sequenceOf([...parts].reverse(), true);
-  if (built.travel) {
-    const total = poses.length;
-    poses.forEach((pose, f) => {
-      const loops = f / total;
-      pose[0] -= travel.x * loops;
-      pose[1] -= travel.y * loops;
-      pose[2] -= travel.z * loops;
-    });
   }
 
-  const ranges = (flags: boolean[]) => {
-    const out: [number, number][] = [];
-    flags.forEach((flag, f) => {
-      if (!flag) return;
-      const last = out[out.length - 1];
-      if (last && last[1] === f - 1) last[1] = f;
-      else out.push([f, f]);
-    });
-    return out;
-  };
+  const { poses, s: progress, phases, down: downFrames, air: flightFrames, gone: goneFrames } = play(knots);
+  onTheSpot(poses);
   const flight = ranges(flightFrames);
   return {
     poses,
-    s,
+    s: progress,
     phases,
     start: knots[keyKnot[0]],
     end: knots[keyKnot[Math.min(1, keyCount - 1)]],
@@ -752,5 +987,6 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
         }
       : {}),
     ...(flight.length ? { flight } : {}),
+    ...(releases.length ? { released: releases.map((release, r) => ({ prop: release.prop, load: release.load, frames: ranges(goneFrames[r]) })) } : {}),
   };
 }
