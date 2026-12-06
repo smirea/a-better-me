@@ -66,6 +66,18 @@ RIG = {
     "reverse-hyper": {"pendulum": ("pivot", 60), "strap": ("pivot", -60)},
     "reverse-hyper-lever": {"lever": ("pivot", 60), "roller": ("rail", 0.08)},
     "reverse-hyper-pin": {"lever": ("pivot", 60), "stack": ("off", (0, 0.12, 0))},
+    "hack-squat": {"carriage": ("rail", 0.55)},
+    "pendulum-squat": {"arm": ("rot", 25)},
+    "pendulum-squat-v-squat": {"lever": ("rot", -23)},
+    "pendulum-squat-pin-loaded": {"arm": ("rot", -25), "stack": ("off", (0, 0.04, 0))},
+    "leverage-squat": {"lever": ("rot", 28)},
+    "belt-squat-lever": {"lever": ("rot", 20), "safety_arm": ("yaw", 90)},
+    "belt-squat-pulley": {"trolley": ("rail", 0.4)},
+    "horizontal-hack": {"carriage": ("rail", 0.48), "stack": ("off", (0, 0.48, 0))},
+    "horizontal-hack-seated": {"carriage": ("rail", 0.40)},
+    "vertical-leg-press": {"sled": ("rail", 0.5)},
+    "leverage-leg-press": {"arm": ("rot", -30)},
+    "lunge-machine": {"lever_L": ("rot", -30), "lever_R": ("rot", -30), "slider": ("rail", -0.3)},
 }
 
 

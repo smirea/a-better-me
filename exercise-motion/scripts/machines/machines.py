@@ -617,12 +617,18 @@ def _bar(m, node, center, shaft_half, sleeve_from, sleeve_to, knurl=True, r=0.01
 # ---------------------------------------------------------------------------
 
 
+def _rot_yz(p, deg):
+    """A vector turned about world X; positive turns +Y toward +Z, as three's rotation does."""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return Vector((p.x, c * p.y - s * p.z, s * p.y + c * p.z))
+
+
 def leg_press_45():
     m = Machine(
         "leg-press-45",
         "45° Leg Press",
         facing="Lifter reclines facing +Z, feet on the sled's footplate; the sled rides two rails up and away at 45°.",
-        notes="Sled bind is the bottom stop; travel is along `rails.sled` (0 to 0.62 m).",
+        notes="Sled bind is the bottom stop; travel is along `rails.sled` (0 to 0.62 m). `back` turns about world X at the seat's back edge, from 30° above level (bind, most reclined) to 50°. `stop_L/R` swing about the rails to clear the sled.",
     )
     d = Vector((0, S2, S2))
     u = Vector((0, S2, -S2))
@@ -640,16 +646,29 @@ def leg_press_45():
     pad_t = 0.075
     m.pad(seat_j + Vector((0, 0, 0.02)) + seat_up * 0.17 - seat_n * pad_t / 2, (0.42, pad_t, 0.34), rot=frame_quat(seat_up, seat_n), part="seat_pad")
     # Long enough to carry the head: a lifter holding the head up off a short pad works the neck through every rep.
-    m.pad(seat_j + back_up * 0.48 - back_n * pad_t / 2, (0.42, pad_t, 0.94), rot=frame_quat(back_up, back_n), part="back_pad")
-    m.box(seat_j + back_up * 0.42 - back_n * (pad_t + 0.008), (0.36, 0.014, 0.78), "mat_frame", rot=frame_quat(back_up, back_n), bevel=0.003)
+    # The backrest hinges at the seat's back edge and rests on a ratchet ladder: 30° is its most reclined notch.
+    m.node("back", seat_j)
+    m.pad(seat_j + back_up * 0.48 - back_n * pad_t / 2, (0.42, pad_t, 0.94), node="back", rot=frame_quat(back_up, back_n), part="back_pad")
+    m.box(seat_j + back_up * 0.42 - back_n * (pad_t + 0.008), (0.36, 0.014, 0.78), "mat_frame", node="back", rot=frame_quat(back_up, back_n), bevel=0.003)
     m.box(seat_j + Vector((0, 0, 0.02)) + seat_up * 0.17 - seat_n * (pad_t + 0.008), (0.36, 0.014, 0.30), "mat_frame", rot=frame_quat(seat_up, seat_n), bevel=0.003)
     m.surface("seat", seat_j + Vector((0, 0, 0.02)), seat_n, seat_up)
-    m.surface("back", seat_j, back_n, back_up)
+    m.surface("back", seat_j, back_n, back_up, node="back")
+    m.pivot("back", seat_j, (1, 0, 0), 0, 20, node="back")
     # Seat frame.
+    hinge = seat_j - back_n * (pad_t + 0.03)
     for sx in (1, -1):
         m.beam((sx * 0.16, 0.07, -0.30), seat_j + Vector((sx * 0.16, -pad_t - 0.03, 0.10)), 0.06, 0.06, up=(1, 0, 0))
-        m.beam((sx * 0.16, 0.07, -1.05), seat_j + back_up * 0.62 + Vector((sx * 0.16, 0, 0)) - back_n * (pad_t + 0.03), 0.06, 0.06, up=(1, 0, 0))
-        m.beam(seat_j + Vector((sx * 0.16, -pad_t - 0.03, 0.10)), seat_j + back_up * 0.62 + Vector((sx * 0.16, 0, 0)) - back_n * (pad_t + 0.03), 0.05, 0.05, up=(1, 0, 0))
+        m.beam(seat_j + Vector((sx * 0.16, -pad_t - 0.03, 0.10)), hinge + Vector((sx * 0.16, 0, 0)), 0.05, 0.05, up=(1, 0, 0))
+        m.beam(hinge + Vector((sx * 0.16, 0, 0)), hinge + back_up * 0.62 + Vector((sx * 0.16, 0, 0)), 0.05, 0.05, node="back", up=back_n)
+        # The strut under the back drops onto a ladder laid along the chord of its arc, so every notch from 30° to 50°
+        # lands within a centimetre of a rung.
+        strut0 = hinge + back_up * 0.52 + Vector((sx * 0.16, 0, 0))
+        strut1 = strut0 - back_n * 0.16
+        m.beam(strut0, strut1, 0.04, 0.04, node="back", up=back_up)
+        lo = strut1
+        hi = seat_j + _rot_yz(strut1 - seat_j, 20)
+        m.beam(lo - (hi - lo).normalized() * 0.04, hi + (hi - lo).normalized() * 0.04, 0.05, 0.03, up=back_n)
+        m.beam((sx * 0.16, 0.07, -1.05), lo - Vector((0, 0.02, 0)), 0.06, 0.06, up=(1, 0, 0))
     # Side handles beside the hips, nearly upright: the forearm of a reclined lifter reaching down and forward meets them
     # square with the thumb up the handle. Fore-aft handles forced ~30° of wrist deviation and flared elbows.
     ha = math.radians(75)
@@ -706,7 +725,20 @@ def leg_press_45():
         m.tube(lever0, lever0 + Vector((sx * 0.06, 0, 0)) + u * 0.10, 0.014, "mat_grip", "sled", 14)
     m.footplate("sled", p0 - u * 0.31, nrm, u, 0.72, 0.0, 0.62, node="sled")
     m.rail("sled", p0, d, 0.0, 0.62, node="sled")
-    m.params.update({"railDir": list(d), "footplateCenter": list(p0)})
+    # Safety stops: a latch beside each rail that turns about the rail's direction. At bind it hangs clear below the
+    # rail; turned 90° inward it sits under the sled's bearing, catching the sled 0.10 m above its bottom stop.
+    for sx, tag in ((1, "L"), (-1, "R")):
+        at = r0 + d * (0.14 + 0.10 - 0.045 - 0.02)
+        piv = at + Vector((sx * 0.40, 0, 0)) - u * 0.03
+        m.beam(at + Vector((sx * 0.36, 0, 0)) - u * 0.06, at + Vector((sx * 0.43, 0, 0)) - u * 0.06, 0.04, 0.04, up=u)
+        m.node(f"stop_{tag}", piv)
+        m.disc(piv, d, 0.022, 0.05, "mat_chrome", f"stop_{tag}", 16)
+        m.beam(piv, piv - u * 0.075, 0.03, 0.04, node=f"stop_{tag}", up=d, part=f"stop_{tag}")
+        m.point(f"stop_{tag}", piv, node=f"stop_{tag}")
+        m.pivot(f"stop_{tag}", piv, d, -90 if sx > 0 else 0, 0 if sx > 0 else 90, node=f"stop_{tag}")
+        lever0 = body_c + Vector((sx * 0.35, 0, 0)) + u * 0.20
+        m.point(f"release_{tag}", lever0 + Vector((sx * 0.06, 0, 0)) + u * 0.10, node="sled")
+    m.params.update({"railDir": list(d), "footplateCenter": list(p0), "backDeg": 30, "safetyTravel": 0.10})
     return m
 
 
@@ -715,7 +747,7 @@ def seated_leg_press():
         "seated-leg-press",
         "Seated Leg Press (pin-loaded)",
         facing="Lifter sits reclined facing +Z, feet on the footplate; the plate's sled rolls away along +Z on two rails.",
-        notes="Selectorized: the sled pulls the weight stack behind the plate one for one. Sled bind is the stack resting on its pin; travel is along `rails.sled`.",
+        notes="Selectorized: the sled pulls the weight stack behind the plate one for one. Sled bind is the stack resting on its pin; travel is along `rails.sled`. The seat carriage slides along `rails.seat` (-0.20 to +0.12 m, + toward the plate).",
     )
     seat_top = 0.48
     pad_t = 0.07
@@ -725,29 +757,40 @@ def seated_leg_press():
     back_up = Vector((0, math.cos(ba), -math.sin(ba)))
     back_n = Vector((0, math.sin(ba), math.cos(ba)))
     b0 = Vector((0, seat_top + 0.02, -0.20))
-    m.pad((0, seat_top - pad_t / 2, 0.0), (0.42, pad_t, 0.40), part="seat_pad")
-    m.box((0, seat_top - pad_t - 0.008, 0.0), (0.36, 0.014, 0.36), "mat_frame", bevel=0.003)
-    m.surface("seat", (0, seat_top, 0.0), (0, 1, 0), (0, 0, 1))
-    m.pad(b0 + back_up * 0.42 - back_n * pad_t / 2, (0.42, pad_t, 0.84), rot=frame_quat(back_up, back_n), part="back_pad")
-    m.box(b0 + back_up * 0.40 - back_n * (pad_t + 0.008), (0.36, 0.014, 0.76), "mat_frame", rot=frame_quat(back_up, back_n), bevel=0.003)
-    m.surface("back", b0, back_n, back_up)
-    # Seat and back frame.
-    m.beam((0, 0.07, 0.0), (0, seat_top - pad_t - 0.016, 0.0), 0.08, 0.08, up=(0, 0, 1), part="seat_post")
+    # Seat, back and handles ride one carriage on a track along Z, so the seat-to-plate distance adjusts; bind is the
+    # notch the canonical lifter uses.
+    sn = "seat"
+    m.node(sn, (0, seat_top, 0.0))
+    m.pad((0, seat_top - pad_t / 2, 0.0), (0.42, pad_t, 0.40), node=sn, part="seat_pad")
+    m.box((0, seat_top - pad_t - 0.008, 0.0), (0.36, 0.014, 0.36), "mat_frame", node=sn, bevel=0.003)
+    m.surface("seat", (0, seat_top, 0.0), (0, 1, 0), (0, 0, 1), node=sn)
+    m.pad(b0 + back_up * 0.42 - back_n * pad_t / 2, (0.42, pad_t, 0.84), node=sn, rot=frame_quat(back_up, back_n), part="back_pad")
+    m.box(b0 + back_up * 0.40 - back_n * (pad_t + 0.008), (0.36, 0.014, 0.76), "mat_frame", node=sn, rot=frame_quat(back_up, back_n), bevel=0.003)
+    m.surface("back", b0, back_n, back_up, node=sn)
+    track_y = 0.24
+    m.beam((0, track_y - 0.03, -0.74), (0, track_y - 0.03, 0.30), 0.10, 0.06, part="seat_track")
+    for z in (-0.66, 0.0):
+        m.beam((0, 0.07, z), (0, track_y - 0.06, z), 0.08, 0.08, up=(0, 0, 1))
+    m.box((0, track_y + 0.03, 0.0), (0.14, 0.06, 0.30), "mat_frame", node=sn, bevel=0.01)
+    m.beam((0, track_y + 0.06, 0.0), (0, seat_top - pad_t - 0.016, 0.0), 0.08, 0.08, node=sn, up=(0, 0, 1), part="seat_post")
+    m.box((0, track_y + 0.03, -0.42), (0.14, 0.06, 0.20), "mat_frame", node=sn, bevel=0.01)
+    A.pop_pin(m, (0.07, track_y + 0.03, 0.08), (1, 0, 0), node=sn)
     for sx in (1, -1):
-        m.beam((sx * 0.16, seat_top - pad_t - 0.03, 0.16), (sx * 0.16, seat_top - pad_t - 0.03, -0.18), 0.05, 0.05)
+        m.beam((sx * 0.16, seat_top - pad_t - 0.03, 0.16), (sx * 0.16, seat_top - pad_t - 0.03, -0.18), 0.05, 0.05, node=sn)
         top = b0 + back_up * 0.70 + Vector((sx * 0.16, 0, 0)) - back_n * (pad_t + 0.03)
-        m.beam((sx * 0.16, seat_top - pad_t - 0.03, -0.18), top, 0.05, 0.05, up=(1, 0, 0))
-        m.beam((sx * 0.16, 0.07, -0.62), top - back_up * 0.25, 0.06, 0.06, up=(1, 0, 0))
+        m.beam((sx * 0.16, seat_top - pad_t - 0.03, -0.18), top, 0.05, 0.05, node=sn, up=(1, 0, 0))
+        m.beam((sx * 0.05, track_y + 0.06, -0.42), top - back_up * 0.25, 0.05, 0.05, node=sn, up=(1, 0, 0))
     # Side handles beside the hips, leaning forward: a seated hand reaching down and forward meets them square.
     ha = math.radians(55)
     axis = Vector((0, math.sin(ha), math.cos(ha)))
     for sx, tag in ((1, "L"), (-1, "R")):
         c = Vector((sx * 0.30, 0.44, 0.04))
         lo, hi = c - axis * 0.11, c + axis * 0.11
-        m.beam((sx * 0.16, seat_top - pad_t - 0.03, lo.z - 0.03), lo - axis * 0.03, 0.04, 0.04)
-        m.tube(lo - axis * 0.03, hi + axis * 0.02, 0.012, "mat_chrome", None, 14)
-        m.tube(lo, hi, 0.016, "mat_grip", None, 18, chamfer=0.003)
-        m.handle(f"handle_{tag}", c, axis, (-sx, 0, 0), 0.016, 0.22, "neutral")
+        m.beam((sx * 0.16, seat_top - pad_t - 0.03, lo.z - 0.03), lo - axis * 0.03, 0.04, 0.04, node=sn)
+        m.tube(lo - axis * 0.03, hi + axis * 0.02, 0.012, "mat_chrome", sn, 14)
+        m.tube(lo, hi, 0.016, "mat_grip", sn, 18, chamfer=0.003)
+        m.handle(f"handle_{tag}", c, axis, (-sx, 0, 0), 0.016, 0.22, "neutral", node=sn)
+    m.rail("seat", (0, seat_top, 0.0), (0, 0, 1), -0.20, 0.12, node=sn)
 
     # Base.
     for sx in (1, -1):
