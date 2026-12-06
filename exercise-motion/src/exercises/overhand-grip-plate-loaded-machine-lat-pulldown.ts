@@ -1,5 +1,5 @@
 import { plateLoadedLeverPulldownMachine } from "../machines";
-import { LEANING_OVERHAND, leverPulldown } from "./_lever-pulldown";
+import { LEANING_OVERHAND, leverPulldown } from "./_g16-lever-pulldown";
 
 export const spec = leverPulldown({
   id: "overhand-grip-plate-loaded-machine-lat-pulldown",
@@ -22,6 +22,7 @@ export const spec = leverPulldown({
       "Pull through your available range of motion until you can no longer drive your elbows closer toward your torso, which often results in the handles finishing below the height of your ears and a little higher than the top of your shoulders.",
     torso: "Maintain the same slight backward lean of your torso that you adopted while setting up, rather than progressively leaning further backward.",
     scapulae: "Simultaneously pull your shoulder blades down away from your ears.",
+    flare: "Allow your elbows to naturally flare out from the midline of your body, in a manner that feels comfortable to you, during the initial portion of the pull.",
     lower: "There is no need to perform this step extremely slowly, but you should avoid letting the machine’s resistance yank your arms up in an uncontrolled fashion.",
   },
 });
