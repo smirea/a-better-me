@@ -1,20 +1,18 @@
-import { LYING_PRESS_LIFT, lyingChestPressNeutralMachine } from "../machines";
-import { LYING, LYING_LOCKOUT, LYING_STRETCH } from "./lying-pin-loaded-machine-chest-press";
-import { leverChestPress } from "./_lever-chest-press";
+import { lyingChestPress } from "./_g17-lying-chest-press";
 
-export const spec = leverChestPress({
+export const spec = lyingChestPress({
   id: "lying-neutral-grip-pin-loaded-machine-chest-press",
   catalogId: "39d5c6f170d880e2bb3ccc67aa1c3276",
   name: "Lying Neutral Grip Pin-Loaded Machine Chest Press",
   defaultLoadKg: 55,
-  machine: lyingChestPressNeutralMachine,
-  sign: -1,
+  loadUnit: "total",
+  machine: "pinNeutral",
+  grip: "neutral",
+  arms: "both",
   posture: "lying",
-  // Thumbs lead toward the head, which the world-fixed neutral style (thumbs forward) would flip.
-  load: { lift: LYING_PRESS_LIFT },
-  forearm: "plumb",
-  hints: { body: LYING, start: { ...LYING_STRETCH, "shoulder.plane": -15, "shoulder.twist": 0, "forearm.pron": 0 }, end: { ...LYING_LOCKOUT, "shoulder.plane": 10, "shoulder.twist": -5, "forearm.pron": 0 } },
-  stance: { x: 0.27, heelZ: 0.62 },
-  pressCue: "Press the handles up until you have straightened your elbows, keeping your forearms vertical.",
-  lowerCue: "Lower the handles in a controlled manner until they are back at your lower chest.",
+  pressCue: "Press the handles upward until you have straightened your elbows.",
+  lowerCue: "Reverse the movement by lowering the handles in a controlled manner toward the starting position.",
+  forearmCue: "While motion simultaneously occurs at your shoulders and elbows, your elbows should remain stacked under your wrists and the handles when viewed from the side.",
+  wristCue: "Hold the handles on top of the bases of your palms (AKA heels of your hands) with mostly straight wrists that allow for a comfortable and stable grip that you will maintain throughout your set.",
+  bladesCue: "Throughout your set, continue keeping your shoulder blades pulled back together, back and buttocks snugly against the pad, and feet planted on the ground.",
 });

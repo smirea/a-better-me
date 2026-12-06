@@ -1,24 +1,19 @@
-import { LYING_PRESS_LIFT, lyingChestPressMachine } from "../machines";
-import { POSTURE_HINTS } from "../postures";
-import { leverChestPress } from "./_lever-chest-press";
+import { lyingChestPress } from "./_g17-lying-chest-press";
 
-export const LYING = { ...POSTURE_HINTS.supineFlat, "root.y": 0.55, "root.z": 0.17, "hip.flex": 20, "knee.flex": 80, "clavicle.prot": -12 };
-export const LYING_STRETCH = { "shoulder.elev": 60, "shoulder.plane": 0, "shoulder.twist": 40, "elbow.flex": 95, "forearm.pron": 80 };
-export const LYING_LOCKOUT = { "shoulder.elev": 80, "shoulder.plane": 30, "shoulder.twist": -10, "elbow.flex": 8, "forearm.pron": 80 };
-
-export const spec = leverChestPress({
+export const spec = lyingChestPress({
   id: "lying-pin-loaded-machine-chest-press",
   catalogId: "2695c6f170d8800798edcc4962b408a1",
   name: "Lying Pin-Loaded Machine Chest Press",
   defaultLoadKg: 60,
-  machine: lyingChestPressMachine,
-  sign: -1,
+  loadUnit: "total",
+  machine: "pin",
+  grip: "overhand",
+  arms: "both",
   posture: "lying",
-  style: "overhand",
-  load: { lift: LYING_PRESS_LIFT },
-  forearm: "plumb",
-  hints: { body: LYING, start: LYING_STRETCH, end: LYING_LOCKOUT },
-  stance: { x: 0.27, heelZ: 0.62 },
-  pressCue: "Press the handles up until you have straightened your elbows, keeping your forearms vertical.",
-  lowerCue: "Lower the handles in a controlled manner until they are back at your lower chest.",
+  pressCue: "Press the handles upward until you have straightened your elbows.",
+  lowerCue: "Reverse the movement by lowering the handles in a controlled manner toward the starting position.",
+  forearmCue: "While motion simultaneously occurs at your shoulders and elbows, your elbows should remain stacked under your wrists and the handles when viewed from the side.",
+  wristCue: "Hold the handles on top of the bases of your palms (AKA heels of your hands) with mostly straight wrists that allow for a comfortable and stable grip that you will maintain throughout your set.",
+  bladesCue: "Throughout your set, continue keeping your shoulder blades pulled back together, back and buttocks snugly against the pad, and feet planted on the ground.",
+  gripCue: { lo: 1.15, hi: 1.5, cue: "Placing your hands moderately outside shoulder width can work well for many people." },
 });

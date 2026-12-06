@@ -122,7 +122,10 @@ def _lying_press(mid, name, plate, grip, decline=False):
             _grip(m, n, g0, g1)
             m.handle(f"handle_{tag}", (g0 + g1) / 2, (0, 0, 1), (-sx * 0.87, 0.5, 0), 0.016, (g1 - g0).length, "neutral", node=n)
         if plate:
-            _horn(m, n, pivot.lerp(mount, 0.30) + Vector((sx * 0.035, 0, 0)), (sx, 0, 0), tag)
+            # The horn stands out past the upright beside the axle: on a horn at the arm's face the plates hung through it.
+            root = pivot.lerp(mount, 0.30)
+            m.beam(root, root + Vector((sx * 0.15, 0, 0)), 0.05, 0.05, node=n, up=(0, 1, 0))
+            _horn(m, n, root + Vector((sx * 0.15, 0, 0)), (sx, 0, 0), tag)
         else:
             m.beam(pivot, pivot + Vector((0, 0.12, -0.10)), 0.05, 0.04, node=n, up=(1, 0, 0))
         # The arm rests on a rubber stop on the upright's inner face.
