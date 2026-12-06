@@ -6595,22 +6595,22 @@
   "name": "Leverage Leg Press (plate-loaded)",
   "kind": "machine",
   "file": "machines/leverage-leg-press",
-  "facing": "Lifter reclines on the seat facing +Z with his feet on the footplate, which rides an arm pivoting low at the front.",
-  "notes": "`arm` turns about world X at its front pivot; negative X rotation presses the plate away. Bind rests the arm on its stop with the plate nearest the seat (0\u00b0); the press runs to about -32\u00b0.",
+  "facing": "Lifter reclines on the seat facing +Z with his feet on the footplate, which hangs from an overhead axle on two arms.",
+  "notes": "`arm` turns about world X at the overhead axle; negative X rotation swings the plate up and away. Bind rests the arms on their stops with the plate nearest the seat (0\u00b0); the press runs to about -27\u00b0.",
   "bounds": {
    "min": [
-    -0.43,
+    -0.67,
     0.0,
     -0.945
    ],
    "max": [
-    0.43,
-    0.91283,
+    0.67,
+    1.74,
     1.495
    ]
   },
-  "tris": 4464,
-  "bytes": 128864,
+  "tris": 6012,
+  "bytes": 172308,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -6627,8 +6627,8 @@
    "arm": {
     "pivot": [
      0.0,
-     0.3,
-     1.25
+     1.6,
+     0.365766
     ],
     "parent": null
    }
@@ -6745,6 +6745,50 @@
     "collide": true
    },
    {
+    "id": "post_L",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     1.63
+    ],
+    "pos": [
+     0.56,
+     0.885,
+     0.365766
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "post_R",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.08,
+     1.63
+    ],
+    "pos": [
+     -0.56,
+     0.885,
+     0.365766
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
     "id": "footplate",
     "shape": "box",
     "size": [
@@ -6754,37 +6798,60 @@
     ],
     "pos": [
      0.0,
-     0.655487,
-     0.672124
+     0.658326,
+     0.548921
     ],
     "quat": [
-     -0.5,
+     -0.573576,
      0.0,
      -0.0,
-     0.866025
+     0.819152
     ],
     "material": "steel",
     "collide": true,
     "node": "arm"
    },
    {
-    "id": "arm_beam",
+    "id": "arm_L",
     "shape": "box",
     "size": [
-     0.1,
-     0.08,
-     0.592501
+     0.07,
+     0.06,
+     0.994929
     ],
     "pos": [
-     0.0,
-     0.456244,
-     0.998301
+     0.4,
+     1.117876,
+     0.488353
     ],
     "quat": [
-     -0.680003,
-     -0.680003,
-     -0.193898,
-     0.193898
+     0.434044,
+     0.434044,
+     -0.558217,
+     0.558217
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "arm"
+   },
+   {
+    "id": "arm_R",
+    "shape": "box",
+    "size": [
+     0.07,
+     0.06,
+     0.994929
+    ],
+    "pos": [
+     -0.4,
+     1.117876,
+     0.488353
+    ],
+    "quat": [
+     0.434044,
+     0.434044,
+     -0.558217,
+     0.558217
     ],
     "material": "steel",
     "collide": true,
@@ -6872,18 +6939,18 @@
     "footplate": {
      "origin": [
       0.0,
-      0.42175,
-      0.516969
+      0.401197,
+      0.436711
      ],
      "normal": [
       0.0,
-      0.5,
-      -0.866025
+      0.34202,
+      -0.939693
      ],
      "up": [
       0.0,
-      0.866025,
-      0.5
+      0.939693,
+      0.34202
      ],
      "node": "arm"
     }
@@ -6900,15 +6967,15 @@
     "arm": {
      "origin": [
       0.0,
-      0.3,
-      1.25
+      1.6,
+      0.365766
      ],
      "axis": [
       1.0,
       0.0,
       0.0
      ],
-     "minAngleRad": -0.698132,
+     "minAngleRad": -0.610865,
      "maxAngleRad": 0.0,
      "nodeName": "arm"
     }
@@ -6916,33 +6983,33 @@
    "points": {
     "horn_L": {
      "pos": [
-      0.174,
-      0.471868,
-      0.973131
+      0.414,
+      0.69552,
+      0.739112
      ],
      "node": "arm"
     },
     "hornTip_L": {
      "pos": [
-      0.43,
-      0.471868,
-      0.973131
+      0.67,
+      0.69552,
+      0.739112
      ],
      "node": "arm"
     },
     "horn_R": {
      "pos": [
-      -0.174,
-      0.471868,
-      0.973131
+      -0.414,
+      0.69552,
+      0.739112
      ],
      "node": "arm"
     },
     "hornTip_R": {
      "pos": [
-      -0.43,
-      0.471868,
-      0.973131
+      -0.67,
+      0.69552,
+      0.739112
      ],
      "node": "arm"
     }

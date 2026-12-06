@@ -794,8 +794,8 @@ def leverage_leg_press():
     m = Machine(
         "leverage-leg-press",
         "Leverage Leg Press (plate-loaded)",
-        facing="Lifter reclines on the seat facing +Z with his feet on the footplate, which rides an arm pivoting low at the front.",
-        notes="`arm` turns about world X at its front pivot; negative X rotation presses the plate away. Bind rests the arm on its stop with the plate nearest the seat (0°); the press runs to about -32°.",
+        facing="Lifter reclines on the seat facing +Z with his feet on the footplate, which hangs from an overhead axle on two arms.",
+        notes="`arm` turns about world X at the overhead axle; negative X rotation swings the plate up and away. Bind rests the arms on their stops with the plate nearest the seat (0°); the press runs to about -27°.",
     )
     seat_top = 0.42
     m.pad((0, seat_top - 0.035, -0.02), (0.42, 0.07, 0.38), part="seat_pad")
@@ -821,29 +821,36 @@ def leverage_leg_press():
         A.floor_beam_z(m, sx * 0.30, -0.90, 1.45, w=0.08)
     for z in (-0.90, 0.0, 1.45):
         m.beam((-0.30, 0.042, z), (0.30, 0.042, z), 0.08, 0.06)
-    # Arm: pivots low in front, rises to the footplate, which leans back 30° toward the lifter at bind.
-    pivot = yz(0.30, 1.25)
-    m.node("arm", pivot)
-    _hub(m, "arm", pivot, (1, 0, 0), r=0.08)
-    for sx in (1, -1):
-        m.beam((sx * 0.14, 0.07, pivot.z), (sx * 0.14, pivot.y + 0.04, pivot.z), 0.08, 0.08, up=(0, 0, 1))
-    m.tube(pivot - Vector((0.18, 0, 0)), pivot + Vector((0.18, 0, 0)), 0.025, "mat_chrome", None, 16)
-    t = rad(30)
+    # The footplate hangs from an overhead axle on a long arm per side. The long radius keeps the plate's turn over the
+    # stroke to about 25°, which the knee's own straightening cancels at the ankle, and the swing rises along the legs.
+    t = rad(20)
     up = yz(math.cos(t), math.sin(t))
     nrm = yz(math.sin(t), -math.cos(t))
-    e0 = yz(0.42, 0.52)
+    e0 = yz(0.40, 0.44)
     length = 0.56
     pc = e0 + up * (length / 2)
+    pivot = yz(1.60, pc.z - 0.17)
+    m.node("arm", pivot)
+    for sx, tag in SIDES:
+        m.beam((sx * 0.56, 0.07, pivot.z), (sx * 0.56, pivot.y + 0.10, pivot.z), 0.08, 0.08, up=(0, 0, 1), part=f"post_{tag}")
+        m.beam((sx * 0.56, 0.07, pivot.z + 0.70), (sx * 0.56, pivot.y - 0.10, pivot.z + 0.05), 0.06, 0.06, up=(1, 0, 0))
+        A.floor_beam_z(m, sx * 0.56, pivot.z - 0.20, pivot.z + 0.80, w=0.08)
+        _hub(m, "arm", pivot + Vector((sx * 0.46, 0, 0)), (1, 0, 0), r=0.07)
+    m.beam((-0.56, pivot.y + 0.10, pivot.z), (0.56, pivot.y + 0.10, pivot.z), 0.08, 0.08)
+    m.tube(pivot - Vector((0.52, 0, 0)), pivot + Vector((0.52, 0, 0)), 0.025, "mat_chrome", None, 16)
     q = frame_quat(up, nrm)
     m.box(pc - nrm * 0.014, (0.66, 0.028, length + 0.02), "mat_frame", node="arm", rot=q, bevel=0.008, part="footplate")
     m.box(pc + nrm * 0.0015, (0.62, 0.004, length - 0.04), "mat_tread", node="arm", rot=q, bevel=0.002)
     m.footplate("footplate", e0, nrm, up, 0.62, 0.0, length, node="arm")
-    back = pc - nrm * 0.10
-    m.beam(pivot, back, 0.10, 0.08, node="arm", up=(1, 0, 0), part="arm_beam")
-    m.box(back, (0.50, 0.08, 0.30), "mat_frame", node="arm", rot=q, bevel=0.012)
-    horn_pair(m, "arm", pivot.lerp(back, 0.55), out_from=0.16, length=0.27)
-    m.box((0, pivot.y + 0.40, pivot.z + 0.12), (0.10, 0.06, 0.06), "mat_rubber", bevel=0.01)
-    m.pivot("arm", pivot, (1, 0, 0), -40, 0, node="arm")
+    back = pc - nrm * 0.08
+    m.box(back, (0.80, 0.06, 0.20), "mat_frame", node="arm", rot=q, bevel=0.012)
+    for sx, tag in SIDES:
+        m.beam(pivot + Vector((sx * 0.40, 0, 0)), back + Vector((sx * 0.40, 0, 0)), 0.07, 0.06, node="arm", up=(1, 0, 0), part=f"arm_{tag}")
+    horn_pair(m, "arm", back - nrm * 0.10 + up * 0.10, out_from=0.40, length=0.27)
+    # Rubber stops on the posts behind the arms: the arms rest on them with the plate nearest the seat.
+    for sx in (1, -1):
+        m.box((sx * 0.48, pivot.y - 0.35, pivot.z - 0.06), (0.08, 0.06, 0.06), "mat_rubber", bevel=0.01)
+    m.pivot("arm", pivot, (1, 0, 0), -35, 0, node="arm")
     m.params.update({"seatTopY": seat_top})
     return m
 
