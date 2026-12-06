@@ -454,3 +454,18 @@ export function strapTether(
     },
   };
 }
+
+/** A band drawn between two body anchors (a pull-apart's hands, a mini band round the knees), clipped to the second. */
+export function bandTether(id: string, body: Body, from: string, to: string): { def: TetherDef; state: (frame: Frame) => TetherState } {
+  for (const anchor of [from, to]) if (!body.anchors[anchor]) throw new Error(`bandTether: unknown anchor "${anchor}"`);
+  const a = new Vector3();
+  const b = new Vector3();
+  return {
+    def: { id, kind: "band", attach: { anchor: to } },
+    state: (frame) => {
+      anchorPoint(body, frame, from, a);
+      anchorPoint(body, frame, to, b);
+      return { points: [[a.x, a.y, a.z], [b.x, b.y, b.z]] };
+    },
+  };
+}
