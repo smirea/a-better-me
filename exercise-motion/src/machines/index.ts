@@ -3,6 +3,15 @@ import { MACHINES, SPECS } from "./core";
 
 export * from "./adjustable-bench";
 export * from "./aerobic-step";
+export * from "./arm-high-curl";
+export * from "./arm-lateral-raise";
+export * from "./arm-levers";
+export * from "./arm-multi-flight";
+export * from "./arm-overhead-triceps";
+export * from "./arm-pad-levers";
+export * from "./arm-pullover";
+export * from "./arm-rotator-cuff";
+export * from "./arm-side-levers";
 export * from "./back-extension-bench";
 export * from "./chest-press-machine";
 export * from "./core";
