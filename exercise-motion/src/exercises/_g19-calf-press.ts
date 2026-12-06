@@ -157,7 +157,7 @@ export function calfPress(config: CalfPressConfig) {
                 ...plantFootFlat(body, free, 0, FREE_HEEL, 0.1, 200),
                 keepApart(body, [[`thigh_${free}`, `thigh_${config.working!}`], [`shank_${free}`, `shank_${config.working!}`]]),
               ]
-            : [mirrored(body, 6)]),
+            : [mirrored(body, 30)]),
         ],
         keyGoals: {
           start: feet.map((side) => angleWithin(body, `ankle_${side}.dorsi`, 19, 24, 200)),
