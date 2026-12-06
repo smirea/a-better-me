@@ -855,6 +855,15 @@ export function angles(body: Body, q: ArrayLike<number>, out: Angles = {}): Angl
   return out;
 }
 
+/** An upper arm's turn against the thorax, which a shrug doesn't change, or a thigh's against the pelvis. */
+export function limbTurn(body: Body, q: ArrayLike<number>, joint: "shoulder" | "hip", side: Side, out: Quaternion) {
+  const ball = body.joints[body.index[`${joint}_${side}`]];
+  const i = ball.dofStart;
+  quatFromRotVec(q[i], q[i + 1], q[i + 2], out);
+  if (joint === "shoulder") out.premultiply(localRotation(body.joints[ball.parent], q, qb));
+  return out;
+}
+
 export type PoseHints = Record<string, number>;
 
 const hint = (hints: PoseHints, joint: Joint, motion: string) => {

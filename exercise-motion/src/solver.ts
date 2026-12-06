@@ -358,10 +358,18 @@ export interface PathOptions {
 export interface PathCourse {
   count: number;
   read: (q: Float64Array, out: Float64Array) => void;
-  /** Per reading: +1 or -1 for the way it travels from the first knot to the last, 0 to hold it. */
-  direction: ArrayLike<number>;
-  /** Per reading, what a unit of travel the wrong way costs, as the square root. Zero leaves the reading alone. */
-  weight: ArrayLike<number>;
+  /**
+   * Per step from a knot to the next, then per reading: +1 or -1 for the way it travels through that part of the rep,
+   * 0 to hold it.
+   */
+  direction: ArrayLike<number>[];
+  /** Per step, then per reading: what a unit of travel the wrong way costs, as the square root. Zero leaves it alone. */
+  weight: ArrayLike<number>[];
+  /**
+   * Per step, then per reading: how far a step may go on its way before the rest of it costs as travel the wrong way
+   * does, so a reading spreads its motion along the path rather than making it all in a few knots. Zero leaves it free.
+   */
+  pace?: ArrayLike<number>[];
   /** Readings that wrap a full turn, so a step across ±π is the short way round. */
   wraps?: ArrayLike<boolean>;
 }
@@ -370,8 +378,8 @@ export interface PathCourse {
 const COURSE_ROUNDING = 0.015;
 
 /** The residual of one step of a reading and its slope: the square root of a rounded absolute value of the wrong-way part. */
-function courseStep(direction: number, weight: number, step: number): [number, number] {
-  const wrong = direction ? -direction * step : Math.abs(step);
+function courseStep(direction: number, weight: number, step: number, allowance = 0): [number, number] {
+  const wrong = (direction ? -direction * step : Math.abs(step)) - allowance;
   if (wrong <= 0) return [0, 0];
   const root = Math.sqrt(wrong * wrong + COURSE_ROUNDING * COURSE_ROUNDING);
   const rounded = root - COURSE_ROUNDING;
@@ -385,6 +393,16 @@ function courseStep(direction: number, weight: number, step: number): [number, n
 function courseDelta(course: PathCourse, j: number, from: number, to: number) {
   const step = to - from;
   return course.wraps?.[j] ? step - 2 * Math.PI * Math.round(step / (2 * Math.PI)) : step;
+}
+
+/** The residuals of one step of reading `j` and their slopes with the step: the way it may go, and its pace. */
+function courseTerms(course: PathCourse, k: number, j: number, step: number): [number, number][] {
+  const weight = course.weight[k][j];
+  if (!weight) return [];
+  const terms = [courseStep(course.direction[k][j], weight, step)];
+  const pace = course.pace?.[k][j];
+  if (pace) terms.push(courseStep(-course.direction[k][j], weight, step, pace));
+  return terms;
 }
 
 /**
@@ -407,6 +425,7 @@ function addCourse(
     course.read(knot, out);
     return out;
   });
+  // Each reading moves with a few joints only, so its slopes are kept as the joints it moves with and how fast.
   const slopes = knots.map((knot, k) => {
     const J = new Float64Array(m * width);
     probe.set(knot);
@@ -416,29 +435,36 @@ function addCourse(
       probe[d] = knot[d];
       for (let j = 0; j < m; j++) J[j * width + d] = courseDelta(course, j, readings[k][j], shifted[j]) / 1e-6;
     }
-    return J;
+    return Array.from({ length: m }, (_, j) => {
+      const joints: number[] = [];
+      for (let d = 0; d < width; d++) if (J[j * width + d]) joints.push(d);
+      return { joints, rates: joints.map((d) => J[j * width + d]) };
+    });
   });
   for (let k = 0; k + 1 < knots.length; k++) {
     const [a, b] = [k * width, (k + 1) * width];
-    for (let j = 0; j < m; j++) {
-      if (!course.weight[j]) continue;
-      const [r, slope] = courseStep(course.direction[j], course.weight[j], courseDelta(course, j, readings[k][j], readings[k + 1][j]));
-      if (!slope) continue;
-      const row = j * width;
-      const from = slopes[k];
-      const to = slopes[k + 1];
-      for (let p = 0; p < width; p++) {
-        const fp = -slope * from[row + p];
-        const tp = slope * to[row + p];
-        g[a + p] += fp * r;
-        g[b + p] += tp * r;
-        if (fp) for (let q = 0; q <= p; q++) A[(a + p) * size + a + q] += fp * -slope * from[row + q];
-        if (tp) {
-          for (let q = 0; q <= p; q++) A[(b + p) * size + b + q] += tp * slope * to[row + q];
-          for (let q = 0; q < width; q++) A[(b + p) * size + a + q] += tp * -slope * from[row + q];
-        }
+    for (let j = 0; j < m; j++)
+      for (const [r, slope] of courseTerms(course, k, j, courseDelta(course, j, readings[k][j], readings[k + 1][j]))) {
+        if (!slope) continue;
+        const from = slopes[k][j];
+        const to = slopes[k + 1][j];
+        // The residual's gradient is -slope along the knot before and +slope along the knot after.
+        const sides = [
+          { base: a, joints: from.joints, rates: from.rates.map((rate) => -slope * rate) },
+          { base: b, joints: to.joints, rates: to.rates.map((rate) => slope * rate) },
+        ];
+        for (const side of sides) side.joints.forEach((d, i) => (g[side.base + d] += side.rates[i] * r));
+        for (const row of sides)
+          for (const col of sides) {
+            if (col.base > row.base) continue;
+            row.joints.forEach((p, i) => {
+              col.joints.forEach((q, n) => {
+                if (col.base === row.base && q > p) return;
+                A[(row.base + p) * size + col.base + q] += row.rates[i] * col.rates[n];
+              });
+            });
+          }
       }
-    }
   }
 }
 
@@ -446,10 +472,8 @@ function addCourse(
 function courseCost(course: PathCourse, readings: Float64Array[]) {
   let cost = 0;
   for (let k = 0; k + 1 < readings.length; k++)
-    for (let j = 0; j < course.count; j++) {
-      if (!course.weight[j]) continue;
-      cost += courseStep(course.direction[j], course.weight[j], courseDelta(course, j, readings[k][j], readings[k + 1][j]))[0] ** 2;
-    }
+    for (let j = 0; j < course.count; j++)
+      for (const [r] of courseTerms(course, k, j, courseDelta(course, j, readings[k][j], readings[k + 1][j]))) cost += r * r;
   return cost;
 }
 

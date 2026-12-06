@@ -4,6 +4,7 @@ import { compileParts, signedDistance } from "./equipment";
 import type { Kinematics, RuleWaiver, Sequence } from "./exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
 import { hintedMotions } from "./effort";
+import { limbSweep, onSweep } from "./limb-path";
 import { deg, quatFromRotVec } from "./math";
 import { limbOf, requiredAt } from "./schedule";
 import { sceneReadings } from "./scene-quality";
@@ -356,6 +357,8 @@ const trunkWorked = (rep: Rep) => rep.worked.has("lumbar.flex") || rep.hinted.ha
 
 /** The shoulder's elevation and plane are ill-defined where the arm hangs, and its other angles where it points along an axis. */
 const SHOULDER_DERIVED = /^shoulder_[LR]\.(flex|abd)$/;
+/** A ball joint's own angles, read for turning back as the limb's sweep instead. */
+const BALL_ANGLE = /^(shoulder_[LR]\.(elev|plane|flex|abd|twist)|hip_[LR]\.(flex|abd|rot))$/;
 
 /**
  * The joints of each limb that is off the ground at some frame of `from`..`to`: a leg stepping through or an arm
@@ -392,11 +395,7 @@ function motionShape(rep: Rep, out: Findings, limits: Limits) {
     const frames = [phase.from, phase.to];
     const swinging = swingingJoints(body, sequence, phase.from, phase.to);
     for (const [key, series] of rep.angle) {
-      if (SHOULDER_DERIVED.test(key) || swinging.has(key.split(".")[0])) continue;
-      if (key.endsWith(".plane")) {
-        const elev = rep.angle.get(key.replace(".plane", ".elev"))!;
-        if (elev.slice(phase.from, phase.to + 1).some((value) => value < 35)) continue;
-      }
+      if (BALL_ANGLE.test(key) || swinging.has(key.split(".")[0])) continue;
       const { back, range } = turnBack(series, phase.from, phase.to);
       const floor = /^(forearm|wrist)_/.test(key) ? limits.reversalHand : limits.reversal;
       out.note("reversal", key, frames, back, Math.max(floor, limits.reversalShare * range), (worst) => ({
@@ -420,26 +419,40 @@ function motionShape(rep: Rep, out: Findings, limits: Limits) {
         detail: `its path turns back ${cm(worst)} ${axis === "x" ? "side to side" : axis === "y" ? "up and down" : "front to back"} inside one phase`,
       }));
     }
-    // A limb that swings out of its own sweep and back: an upper arm against the trunk, a thigh against the pelvis.
-    // A joint turning about one axis keeps the limb in the plane of its start and end, whatever arc it draws; the
-    // elbows flaring wide mid-press, or an arm sweeping behind the body on the way up, leave it.
+    // An upper arm against the trunk and a thigh against the pelvis, read as a viewer sees them (`limbSweep`): how far
+    // along the great circle through its start and end it has swung, how far it has rolled about its own length
+    // beyond what swinging turns it, and how far off the circle it sits. A ball joint's own angles mix as the limb
+    // travels: a seated chest press's elevation dips 13° mid-lower while the elbow stays 13 cm below the shoulder.
+    // A joint turning about one axis keeps the limb on its circle, whatever arc it draws; the elbows flaring wide
+    // mid-press, or an arm sweeping behind the body on the way up, leave it.
     for (const side of SIDES)
-      for (const [limb, from, to, frameOf] of [
-        ["upper arm", `shoulder_${side}`, `elbow_${side}`, body.index.thoracic],
-        ["thigh", `hip_${side}`, `knee_${side}`, 0],
+      for (const [limb, joint, frameOf] of [
+        ["upper arm", "shoulder", body.index.thoracic],
+        ["thigh", "hip", 0],
       ] as const) {
-        if (swinging.has(from)) continue;
-        const dirs = Array.from({ length: phase.to - phase.from + 1 }, (_, i) => {
+        const ball = `${joint}_${side}`;
+        if (swinging.has(ball)) continue;
+        const turns = Array.from({ length: phase.to - phase.from + 1 }, (_, i) => {
           const frame = kin.frames[phase.from + i];
-          return local(frame, frameOf, frame.pos[body.index[to]].clone().sub(frame.pos[body.index[from]])).normalize();
+          return quat.copy(frame.rot[frameOf]).invert().multiply(frame.rot[body.index[ball]]).clone();
         });
-        const first = dirs[0];
-        const last = dirs[dirs.length - 1];
-        if (first.angleTo(last) < (10 * Math.PI) / 180) continue;
-        const normal = first.clone().cross(last).normalize();
-        const off = Math.max(...dirs.map((dir) => Math.abs(deg(Math.asin(Math.max(-1, Math.min(1, dir.dot(normal))))))));
-        out.note("reversal", `${from.split("_")[0] === "shoulder" ? "elbow" : "knee"}_${side}.sweep`, frames, off, limits.sweep, (worst) => ({
-          title: `${pretty(`${limb.replace(" ", "_")}_${side}`).replace("_", " ")} swings out of its sweep mid-${phase.name}`,
+        const sweep = limbSweep(turns);
+        const read = turns.map((turn) => onSweep(sweep, turn, { swing: 0, off: 0, roll: 0 }));
+        const name = `${pretty(`${limb.replace(" ", "_")}_${side}`).replace("_", " ")}`;
+        for (const [motion, verb] of [
+          ["swing", "swings back"],
+          ["roll", "rolls back"],
+        ] as const) {
+          const { back, range } = turnBack(unwrap(read.map((r) => deg(r[motion]))));
+          out.note("reversal", `${ball}.${motion}`, frames, back, Math.max(limits.reversal, limits.reversalShare * range), (worst) => ({
+            title: `${name} turns back mid-${phase.name}`,
+            detail: `it ${verb} ${dg(worst)} ${motion === "swing" ? "along its own path" : "about its own length"} inside one phase`,
+          }));
+        }
+        if (!sweep.swept) continue;
+        const off = Math.max(...read.map((r) => Math.abs(deg(r.off))));
+        out.note("reversal", `${joint === "shoulder" ? "elbow" : "knee"}_${side}.sweep`, frames, off, limits.sweep, (worst) => ({
+          title: `${name} swings out of its sweep mid-${phase.name}`,
           detail: `it leaves the plane it moves in by ${dg(worst)} and comes back inside one phase`,
         }));
       }
