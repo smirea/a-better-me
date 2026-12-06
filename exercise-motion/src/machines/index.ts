@@ -11,12 +11,15 @@ export * from "./dip-pullup-station";
 export * from "./dual-adjustable-pulley";
 export * from "./free-weights";
 export * from "./ghd";
+export * from "./glute-kickback";
+export * from "./hip-thrust-machine";
 export * from "./landmine";
 export * from "./lat-pulldown";
 export * from "./leg-extension";
 export * from "./leg-press-45";
 export * from "./lever-arms";
 export * from "./lever-press";
+export * from "./multi-hip";
 export * from "./olympic-incline-bench";
 export * from "./pec-deck";
 export * from "./plyo-box";
@@ -30,6 +33,7 @@ export * from "./single-cable-tower";
 export * from "./skins";
 export * from "./slant-board";
 export * from "./smith-machine";
+export * from "./standing-hip-thrust";
 export * from "./t-bar-row";
 
 for (const spec of Object.values(SPECS)) {
