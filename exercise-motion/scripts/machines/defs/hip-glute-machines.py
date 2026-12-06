@@ -47,13 +47,14 @@ def _grip(m, name, a, b, palm, node=None, grip="neutral", r=0.016, cap=True):
     m.handle(name, (a + b) / 2, axis, palm, r, (b - a).length, grip, node=node)
 
 
-def _horn(m, node, base, out, tag, length=0.24):
-    """Plate horn along `out`: a collar to stop the plates, then a 50 mm sleeve; `horn_<tag>`/`hornTip_<tag>` points."""
+def _horn(m, node, base, out, tag, length=0.24, collar=0.0):
+    """Plate horn along `out`: a collar `collar` out along the sleeve to stop the plates, then a 50 mm sleeve;
+    `horn_<tag>`/`hornTip_<tag>` points."""
     d = Vector(out).normalized()
     b = Vector(base)
-    m.disc(b + d * 0.006, d, 0.05, 0.012, "mat_chrome", node, 24, chamfer=0.002)
+    m.disc(b + d * (collar + 0.006), d, 0.05, 0.012, "mat_chrome", node, 24, chamfer=0.002)
     m.tube(b + d * 0.012, b + d * length, 0.0245, "mat_chrome", node, 20, chamfer=0.003)
-    m.point(f"horn_{tag}", b + d * 0.014, node=node)
+    m.point(f"horn_{tag}", b + d * (collar + 0.014), node=node)
     m.point(f"hornTip_{tag}", b + d * length, node=node)
 
 
@@ -460,7 +461,7 @@ def _hip_pad_lever(m, axle, pad_c, pad_n, plate, arm_x=0.30, horn_x=None, handle
     if plate:
         _roller(m, "hip_pad", pc, (1, 0, 0), 0.07, 0.42, node="lever", shaft_from=(-arm_x, pc.y, pc.z))
         m.tube((0.21, pc.y, pc.z), (arm_x, pc.y, pc.z), 0.014, "mat_chrome", "lever", 14)
-        m.surface("hip_pad", pc + n * 0.07, n, up, node="lever")
+        m.surface("hip_pad", pc + n * 0.07, n, up, node="lever", radius=0.07)
         m.point("hip_pad_axis", pc, node="lever")
         m.params["hipPadRadius"] = 0.07
     else:
@@ -472,7 +473,8 @@ def _hip_pad_lever(m, axle, pad_c, pad_n, plate, arm_x=0.30, horn_x=None, handle
         for sx, tag in SIDES:
             base = Vector((sx * (arm_x + 0.03), pc.y - n.y * 0.06, pc.z - n.z * 0.06 + 0.10))
             m.beam(Vector((sx * arm_x, base.y, base.z - 0.10)), Vector((sx * arm_x, base.y, base.z)), 0.045, 0.045, node="lever")
-            _horn(m, "lever", base, (sx, 0, 0), tag, length=horn_x - arm_x - 0.03)
+            # The collar stands 7 cm out along the horn, so the plates clear the hand on the arm's grip beside them.
+            _horn(m, "lever", base, (sx, 0, 0), tag, length=horn_x - arm_x - 0.03, collar=0.07)
     if handles == "pad":
         for sx, tag in SIDES:
             g = Vector((sx * (arm_x + 0.045), pc.y - n.y * 0.06 + 0.04, pc.z - n.z * 0.06))
