@@ -51,6 +51,8 @@ export interface Collider {
 export interface Anchor {
   joint: number;
   local: Vector3;
+  /** The skin's outward normal at the anchor, in the joint's frame, for anchors measured on the lifter's skin. */
+  normal?: Vector3;
 }
 
 export interface Body {
@@ -106,7 +108,9 @@ export const BALL_LIMITS: Record<string, [number, number]> = {
 const ELEVATION_BY_PLANE: [number, number][] = [
   [-180, 30],
   [-135, 45],
-  [-90, 60],
+  // McKenzie et al. 2022 measured 89° (SD 9) of maximal shoulder extension in resistance-trained lifters, with the
+  // shoulder girdle free; the clavicle carries part of that here, so the glenohumeral share stays a little under it.
+  [-90, 80],
   [-45, 115],
   [0, 180],
   [90, 180],
@@ -136,6 +140,8 @@ const TOE_ANCHORS: Record<string, Vec3> = {
 export const PALM_PLANE = 0.029;
 /** The bar radius the grip anchors are placed for: a 29 mm bar. */
 export const GRIP_RADIUS = 0.0145;
+/** The way a kettlebell handle runs through a racked hand, in the wrist's frame: from the heel of the hand to the web of the thumb. */
+export const RACK_SHAFT: Vec3 = [0, -Math.SQRT1_2, Math.SQRT1_2];
 
 export function createBody(height = 1.78, mass = 80): Body {
   const k = height / 1.78;
@@ -283,6 +289,12 @@ export function createBody(height = 1.78, mass = 80): Body {
       local: new Vector3(local[0] * k, local[1] * k, local[2] * k),
     };
   };
+  // Points cast onto MakeHuman's bind mesh from inside the segment, with the skin's outward normal: what a brace,
+  // a strap or a resting contact presses on.
+  const skin = (name: string, joint: string, local: Vec3, normal: Vec3) => {
+    anchor(name, joint, local);
+    anchors[name].normal = new Vector3(...normal).normalize();
+  };
   anchor("traps", "thoracic", [0, 0.3, -0.068]);
   anchor("upperBack", "thoracic", [0, 0.21, -0.085]);
   anchor("sternum", "thoracic", [0, 0.12, 0.143]);
@@ -345,6 +357,68 @@ export function createBody(height = 1.78, mass = 80): Body {
       anchor(`${name}_${side}`, `toes_${side}`, [s * x - toes.x / k, y - toes.y / k, z - toes.z / k]);
     // The top of the toes, on their capsule, for a foot resting on its laces.
     anchor(`toesTop_${side}`, `toes_${side}`, [-s * 0.01, 0.006, 0.036]);
+
+    // The diagonal of a kettlebell rack: the handle runs from the heel of the hand to the web of the thumb, deep in
+    // the palm, with the bell on the back of the forearm.
+    anchor(`rack_${side}`, `wrist_${side}`, [-s * (PALM_PLANE + GRIP_RADIUS - 0.004), -0.055, 0.004]);
+    // A false grip: the bar on the heel of the hand, the wrist flexed over it, the thumb alongside the fingers.
+    anchor(`false_${side}`, `wrist_${side}`, [-s * (PALM_PLANE + GRIP_RADIUS - 0.004), -0.04, 0]);
+    // Finger roll: the bar in the last finger joints, the fingers opened round it.
+    anchor(`fingers_${side}`, `wrist_${side}`, [-s * (PALM_PLANE + GRIP_RADIUS - 0.006), -0.15, 0]);
+    // The flat face of a closed fist's first knuckles, for a fist on the floor; measured on the hand in its `fist` grip.
+    skin(`fistKnuckles_${side}`, `wrist_${side}`, [-s * 0.029, -0.132, 0.02], [0, -1, 0]);
+    skin(`handBack_${side}`, `wrist_${side}`, [s * 0.0126, -0.07, 0], [s, 0, 0]);
+    // Arm: the outside and inside of the upper arm, the crook of the elbow (a Zercher bar), the ulnar border near the
+    // elbow (a forearm plank), the forearm's flexor and extensor faces, and a cuff round the wrist.
+    skin(`upperArmOuter_${side}`, `shoulder_${side}`, [s * 0.044, -0.15, 0], [s, 0, 0]);
+    skin(`upperArmInner_${side}`, `shoulder_${side}`, [-s * 0.0515, -0.15, 0], [-s, 0, 0]);
+    skin(`upperArmFront_${side}`, `shoulder_${side}`, [0, -0.15, 0.05], [0, 0, 1]);
+    skin(`upperArmBackLow_${side}`, `shoulder_${side}`, [0, -0.28, -0.0315], [0, 0, -1]);
+    skin(`elbowCrook_${side}`, `elbow_${side}`, [0, -0.03, 0.0415], [0, 0, 1]);
+    skin(`forearmProx_${side}`, `elbow_${side}`, [-s * 0.011, -0.06, -0.038], [-s * 0.3, 0, -1]);
+    skin(`forearmFront_${side}`, `forearm_${side}`, [-s * 0.037, -0.13, 0], [-s, 0, 0]);
+    skin(`forearmBack_${side}`, `forearm_${side}`, [s * 0.028, -0.13, 0], [s, 0, 0]);
+    anchor(`wristCuff_${side}`, `forearm_${side}`, [0, -0.21, 0]);
+    // Trunk: the iliac crest a hand sets on, the side of the hips a belt or band crosses, the flank over the ribs,
+    // the pectoral a crossed hand lies on.
+    skin(`iliac_${side}`, "pelvis", [s * 0.143, 0.06, 0], [s, 0, 0]);
+    skin(`beltSide_${side}`, "pelvis", [s * 0.138, 0, 0], [s, 0, 0]);
+    skin(`flank_${side}`, "thoracic", [s * 0.185, 0.1, 0.02], [s, 0, 0]);
+    skin(`pec_${side}`, "thoracic", [s * 0.09, 0.17, 0.16], [0, 0, 1]);
+    // Leg: the greater trochanter, the buttock, the thigh's four faces just above the knee, both sides of the knee,
+    // the top of the calf, both malleoli, the back of the heel and the middle of the sole.
+    skin(`hipOuter_${side}`, `hip_${side}`, [s * 0.057, -0.06, 0], [s, 0, 0]);
+    skin(`glute_${side}`, "pelvis", [s * 0.07, -0.03, -0.075], [0, 0, -1]);
+    skin(`thighFrontLow_${side}`, `hip_${side}`, [0, -0.37, 0.075], [0, 0, 1]);
+    skin(`thighBackLow_${side}`, `hip_${side}`, [0, -0.37, -0.049], [0, 0, -1]);
+    skin(`thighOuterLow_${side}`, `hip_${side}`, [s * 0.047, -0.37, 0], [s, 0, 0]);
+    skin(`thighInnerLow_${side}`, `hip_${side}`, [-s * 0.0665, -0.37, 0], [-s, 0, 0]);
+    skin(`thighInnerMid_${side}`, `hip_${side}`, [-s * 0.0855, -0.3, 0], [-s, 0, 0]);
+    skin(`kneeOuter_${side}`, `knee_${side}`, [s * 0.0496, 0.01, 0], [s, 0, 0]);
+    skin(`kneeInner_${side}`, `knee_${side}`, [-s * 0.053, 0.01, 0], [-s, 0, 0]);
+    skin(`calfTop_${side}`, `knee_${side}`, [0, -0.08, -0.097], [0, 0, -1]);
+    skin(`ankleInner_${side}`, `knee_${side}`, [-s * 0.023, -0.42, 0], [-s, 0, 0]);
+    skin(`ankleOuter_${side}`, `knee_${side}`, [s * 0.0365, -0.43, 0], [s, 0, 0]);
+    skin(`heelBack_${side}`, `ankle_${side}`, [0, -0.04, -0.061], [0, 0, -1]);
+    skin(`soleMid_${side}`, `ankle_${side}`, [0, -0.0637, 0.05], [0, -1, 0]);
+  }
+  skin("lowBack", "lumbar", [0, 0.04, -0.013], [0, 0, -1]);
+  skin("neckBack", "neck", [0, 0.05, -0.037], [0, 0, -1]);
+  skin("headBack", "neck", [0, 0.2, -0.051], [0, 0, -1]);
+  skin("bellyFront", "lumbar", [0, 0.07, 0.137], [0, 0, 1]);
+  skin("beltFront", "pelvis", [0, 0.02, 0.1256], [0, 0, 1]);
+  skin("beltBack", "pelvis", [0, 0.02, -0.052], [0, 0, -1]);
+  for (const [name, normal] of [
+    ["sternum", [0, 0, 1]],
+    ["chestFront", [0, 0, 1]],
+  ] as const)
+    anchors[name].normal = new Vector3(...normal);
+  for (const side of SIDES) {
+    const s = sideSign(side);
+    anchors[`shoulderTop_${side}`].normal = new Vector3(s * 0.35, 0.82, -0.45).normalize();
+    anchors[`frontRack_${side}`].normal = new Vector3(0, 0.46, 0.88).normalize();
+    anchors[`upperArmBack_${side}`].normal = new Vector3(0, 0, -1);
+    anchors[`palm_${side}`].normal = new Vector3(-s, 0, 0);
   }
 
   return {
@@ -599,12 +673,32 @@ export function interpolatePose(
     if (joint.kind === "root") for (let n = 0; n < 3; n++) out[n] = a[n] + (b[n] - a[n]) * t;
     quatFromRotVec(a[r], a[r + 1], a[r + 2], qa);
     quatFromRotVec(b[r], b[r + 1], b[r + 2], qb);
-    const v = rotVecFromQuat(qa.slerp(qb, t));
+    const v = nearestTurn(rotVecFromQuat(qa.slerp(qb, t)), a, b, r, t);
     out[r] = v[0];
     out[r + 1] = v[1];
     out[r + 2] = v[2];
   }
   return out;
+}
+
+/**
+ * The same rotation as `v`, written as the rotation vector nearest the straight blend of the two ends' vectors. A
+ * vector only reaches half a turn, so a root that pitches through a handstand would otherwise flip from +180° to
+ * -180° midway and the solve would start each frame on the far side of the turn.
+ */
+function nearestTurn(v: Vec3, a: ArrayLike<number>, b: ArrayLike<number>, r: number, t: number): Vec3 {
+  const angle = Math.hypot(v[0], v[1], v[2]);
+  if (angle < 1e-9) return v;
+  const blend = [0, 1, 2].map((n) => a[r + n] + (b[r + n] - a[r + n]) * t);
+  let best = v;
+  let bestDistance = Infinity;
+  for (const turns of [0, -1, 1]) {
+    const scale = (angle + turns * 2 * Math.PI) / angle;
+    const candidate: Vec3 = [v[0] * scale, v[1] * scale, v[2] * scale];
+    const distance = Math.hypot(candidate[0] - blend[0], candidate[1] - blend[1], candidate[2] - blend[2]);
+    if (distance < bestDistance - 1e-12) [best, bestDistance] = [candidate, distance];
+  }
+  return best;
 }
 
 /** Capsule pairs that can physically meet, with how far soft tissue lets each pair press together in metres. */

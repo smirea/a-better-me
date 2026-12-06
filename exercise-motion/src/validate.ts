@@ -3,7 +3,7 @@ import { anchorPoint, selfCollisionPairs, SIDES, type Body } from "./body";
 import type { Analysis } from "./biomech";
 import { compileParts, propParts, signedDistance, surfaceSamples, type Shape } from "./equipment";
 import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
-import { CYLINDER_GRIPS, graspHandleAt, gripCenter, propEye, propPointWorld } from "./grasp";
+import { CYLINDER_GRIPS, graspHandleAt, gripCenter, gripShaft, propEye, propPointWorld } from "./grasp";
 import { machineSpec } from "./machines/core";
 import { closestSegments, deg, quatFromRotVec, rad, rotVecFromQuat } from "./math";
 import { MUSCLE_NAMES, MUSCLES, TENDONS, type Muscle } from "./muscles";
@@ -400,7 +400,7 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
           }));
         }
       }
-      const shaft = new Vector3(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${grasp.side}`]]);
+      const shaft = gripShaft(grasp.grip).applyQuaternion(frame.rot[body.index[`wrist_${grasp.side}`]]);
       const twist = deg(Math.acos(Math.min(1, Math.abs(shaft.dot(handle.axis)))));
       if (twist > LIMITS.gripTwist) {
         collector.add(`grip-twist:${grasp.side}`, f, twist, (worst) => ({

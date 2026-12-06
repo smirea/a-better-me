@@ -12,7 +12,7 @@ import {
   Vector3,
   Vector4,
 } from "three";
-import { GRIP_RADIUS, PALM_PLANE, sideSign, SIDES, type Body, type Frame, type Side } from "../src/body";
+import { GRIP_RADIUS, PALM_PLANE, RACK_SHAFT, sideSign, SIDES, type Body, type Frame, type Side } from "../src/body";
 import type { HandGrip, HandGripConfig } from "../src/contracts";
 import { clamp, closestSegments, rad, solveCholesky } from "../src/math";
 import { MUSCLES } from "../src/muscles";
@@ -45,12 +45,21 @@ const GRIP_SIZE: Record<HandGrip, number> = {
   open: 0,
   "flat-floor": 0,
   relaxed: 0,
+  rack: 0.016,
+  false: GRIP_RADIUS,
+  fingers: GRIP_RADIUS,
+  cup: 0.081,
+  ball: 0.12,
+  palm: 0,
 };
 
 /** Each finger's spread from the hand's long axis, in degrees toward the thumb, index to little finger. */
 const SPREAD: Partial<Record<HandGrip, number[]>> = {
   "flat-floor": [12, 1, -9, -19],
   open: [6, 0, -5, -11],
+  palm: [6, 0, -5, -11],
+  ball: [10, 1, -8, -16],
+  cup: [4, 0, -4, -8],
 };
 
 /** Anatomical flexion, in degrees from straight, of each finger's three joints for the grips that don't close on anything. */
@@ -332,13 +341,17 @@ export class HandRig {
     const shape: HandShape | null =
       g === "bar" || g === "neutral" || g === "hook"
         ? cylinder(anchor("grip"), radius)
-        : g === "press"
-          ? cylinder(anchor("press"), radius)
+        : g === "press" || g === "false" || g === "fingers"
+          ? cylinder(anchor(g), radius)
+          : g === "rack"
+            ? { kind: "cylinder", center: anchor("rack").addScaledVector(palm, radius - GRIP_RADIUS), axis: new Vector3(...RACK_SHAFT), radius }
+          : g === "ball"
+            ? { kind: "sphere", center: anchor("palm").addScaledVector(palm, radius - 0.003), radius }
           : g === "fist"
             ? { kind: "cylinder", center: anchor("grip").setX(-s * (PALM_PLANE + radius - 0.003)), axis: Z_AXIS.clone(), radius }
             : g === "ball-stop"
               ? { kind: "sphere", center: anchor("grip").setX(-s * (PALM_PLANE + radius - 0.004)).setY(-0.1), radius }
-              : g === "flat-floor" || g === "open"
+              : g === "flat-floor" || g === "open" || g === "palm" || g === "cup"
                 ? plane
                 : null;
 
@@ -438,12 +451,13 @@ export class HandRig {
       const padDir = new Vector3(0, 0, 1).applyQuaternion(fingers[0].rot[2]);
       target = tip.addScaledVector(padDir, fingerBone(0, 2).pad + 2 * radius + pads[2]);
       onShape = false;
-    } else if (shape?.kind === "plane") {
+    } else if (shape?.kind === "plane" || grip === "ball") {
+      // Spread off the side of the hand and laid on the surface: a floor, a plate's face, a ball's curve.
       const spread = rad(grip === "flat-floor" ? 52 : 34);
       const reach = thumb[1].bone.length + thumb[2].bone.tip;
       const base = thumb[1].position.clone();
       target = base.addScaledVector(new Vector3(0, -Math.cos(spread), Math.sin(spread)), reach * 0.92);
-      target.addScaledVector(shape.normal, pads[2] - clearance(shape, target, target));
+      target.addScaledVector(outward(shape!, target), pads[2] - clearance(shape!, target, target));
     } else {
       // Closed around the far side of the handle from the palm, level with the index finger's knuckle, and laid over
       // any finger that already wraps that far. A hook carries on a little further round, under the fingertips.
@@ -472,8 +486,9 @@ export class HandRig {
         for (let i = 0; i < 3; i++) {
           const c = this.skinClearance(shape, side, 0, pos, rot, i);
           r.push(40 * Math.max(0, -SKIN - c));
-          if (onShape && shape.kind !== "plane" && i === 1) r.push(0.6 * c);
-          if (shape.kind === "plane" && i > 0) r.push(4 * c);
+          const lies = shape.kind === "plane" || grip === "ball";
+          if (onShape && !lies && i === 1) r.push(0.6 * c);
+          if (lies && i > 0) r.push(4 * c);
         }
       }
       // Never through a finger.
