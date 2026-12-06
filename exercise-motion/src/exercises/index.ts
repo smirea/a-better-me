@@ -259,13 +259,15 @@ import { spec as ex255 } from "./underhand-wide-grip-cable-lat-pulldown";
 import { spec as ex256 } from "./vertical-leg-press";
 import { spec as ex257 } from "./weight-vest-squat";
 import { spec as ex258 } from "./weighted-machine-sissy-squat";
-import { spec as ex259 } from "./wide-grip-behind-the-neck-cable-lat-pulldown";
-import { spec as ex260 } from "./wide-grip-cable-lat-pulldown";
-import { spec as ex261 } from "./wide-grip-cable-row";
-import { spec as ex262 } from "./wide-grip-ez-bar-biceps-curl";
-import { spec as ex263 } from "./wide-grip-pin-loaded-machine-lat-pulldown";
-import { spec as ex264 } from "./wide-grip-pin-loaded-machine-row";
-import { spec as ex265 } from "./wide-grip-plate-loaded-machine-lat-pulldown";
+import { spec as ex259 } from "./weighted-wall-sit";
+import { spec as ex260 } from "./weighted-wall-squat";
+import { spec as ex261 } from "./wide-grip-behind-the-neck-cable-lat-pulldown";
+import { spec as ex262 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex263 } from "./wide-grip-cable-row";
+import { spec as ex264 } from "./wide-grip-ez-bar-biceps-curl";
+import { spec as ex265 } from "./wide-grip-pin-loaded-machine-lat-pulldown";
+import { spec as ex266 } from "./wide-grip-pin-loaded-machine-row";
+import { spec as ex267 } from "./wide-grip-plate-loaded-machine-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -534,4 +536,6 @@ export const EXERCISES: ExerciseSpec[] = [
   ex263,
   ex264,
   ex265,
+  ex266,
+  ex267,
 ];
