@@ -12,8 +12,9 @@ import { jointRanges } from "../src/solver";
 import { validateGlbMotion } from "../src/glb-collision";
 import { validateSkinMotion } from "../src/skin-collision";
 import { contactSheet } from "../src/sheet";
-import { runChecks, validateLoad, validateMotion } from "../src/validate";
-import { listedMuscles, loadSpec } from "./catalog-io";
+import { validateQuality } from "../src/motion-quality";
+import { gate, runChecks, validateLoad, validateMotion } from "../src/validate";
+import { listedMuscles, loadSpec, qualityContext } from "./catalog-io";
 import { generated, warm } from "./motion-cache";
 
 const MAJOR = ["hip_L.flex", "hip_R.flex", "knee_L.flex", "knee_R.flex", "ankle_L.dorsi", "ankle_R.dorsi", "lumbar.flex", "thoracic.flex", "neck.flex", "shoulder_L.elev", "shoulder_R.elev", "elbow_L.flex", "elbow_R.flex", "wrist_L.flex", "wrist_L.dev"];
@@ -88,19 +89,21 @@ async function main() {
       const analysis = analyze(body, sequence, kin);
       const glbIssues = await validateGlbMotion(body, sequence, kin);
       const meshIssues = await validateSkinMotion(body, sequence, kin);
-      const issues = [
+      const qualityIssues = await validateQuality(body, sequence, kin, qualityContext(spec, built));
+      const issues = gate([
         ...validateMotion(body, sequence, kin),
         ...glbIssues,
         ...meshIssues,
+        ...qualityIssues,
         ...validateLoad(sequence, analysis, listedMuscles(spec)),
-      ];
+      ]);
       const errors = issues.filter((i) => i.severity === "error");
       const checks = runChecks(body, built, sequence, kin);
       const failedChecks = checks.filter((c) => !c.pass);
       const ok = errors.length === 0 && failedChecks.length === 0 && checks.length >= 2;
       if (!ok) failed++;
       console.log(
-        `${ok ? "PASS" : "FAIL"}  ${slug.padEnd(46)} err=${errors.length} warn=${issues.length - errors.length} glb=${glbIssues.length} mesh=${meshIssues.length} checks=${checks.length - failedChecks.length}/${checks.length}`,
+        `${ok ? "PASS" : "FAIL"}  ${slug.padEnd(46)} err=${errors.length} warn=${issues.length - errors.length} glb=${glbIssues.length} mesh=${meshIssues.length} quality=${qualityIssues.length} checks=${checks.length - failedChecks.length}/${checks.length}`,
       );
       const at = (i: (typeof issues)[number]) =>
         explainAll ? ` (frames ${i.frames.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(", ")})` : "";

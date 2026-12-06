@@ -276,6 +276,13 @@ export const spec = composeExercise({
         rest: REST_CABLE,
       })),
       support: { kind: "standing" },
+      waivers: [
+        {
+          rule: "asymmetric-path",
+          reason:
+            "The arms start crossed, one over the other: \"Return to being centered between the cables with your arms crossed in front of your torso\".",
+        },
+      ],
       required: SIDES.flatMap((side) =>
         (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
           label: `${side === "L" ? "Left" : "Right"} ${part}`,
