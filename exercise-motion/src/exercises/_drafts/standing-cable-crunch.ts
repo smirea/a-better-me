@@ -242,7 +242,7 @@ export const spec = composeExercise({
           angleWithin(body, `wrist_${side}.flex`, -15, 15, 60),
           angleWithin(body, `wrist_${side}.dev`, -15, 15, 60),
           // No thumb convention: the strand leaves each fist on the thumb's side, so the thumbs follow the hub.
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16 }),
           thumbTowardHub(body, rope, side, 100),
           // The hands sit beside the head, as in the catalog's frames.
           within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).distanceTo(anchorPoint(body, frame, `headSide_${side}`)), 0.06, 0.13, 600),

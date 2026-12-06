@@ -27,7 +27,7 @@ import {
   type TetherDef,
   type TetherState,
 } from "./equipment";
-import { graspHandleAt, gripCenter, resolveGrips, SHORT_HANDLE, type Grasp } from "./grasp";
+import { graspHandleAt, gripCenter, resolveGrips, SHORT_HANDLE, straightWrists, type Grasp } from "./grasp";
 import type { Lever } from "./lever-force";
 import { lerp, minJerk, type Vec3 } from "./math";
 import type { QualityRule } from "./motion-quality";
@@ -646,15 +646,17 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   const free = priorWeights(body, built.stiffness, built.extras, 0);
   const seedOnly = new Float64Array(n + built.extras).fill(0.02);
   const laterality = built.laterality ?? spec.laterality ?? "bilateral";
+  const wrists = straightWrists(body, built.grasps ?? [], grips);
   const everyPose = built.effort
     ? [
         ...built.goals,
+        ...wrists,
         ...cablesTaut(body, built.loads),
         ...handsAlongLoads(body, built.loads),
         ...overMidfoot(body, built, spec.defaultLoadKg),
         leastEffort(body, built, spec.defaultLoadKg),
       ]
-    : built.goals;
+    : [...built.goals, ...wrists];
   // Muscle effort has creases where a muscle switches on or a contact lets go, and a solve can stall on one. Starting
   // again from where it stalled gets it across, so an effort-posed solve repeats until it stops finding anything.
   const settleFrom = (seed: Float64Array, options: Parameters<typeof solve>[2]) => {

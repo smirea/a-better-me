@@ -138,7 +138,7 @@ export function specialtyBench(o: SpecialtyBenchOptions) {
           },
           ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.3, 0, 120),
           ...SIDES.flatMap((side) =>
-            holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: o.style, weight: 80, align: 6, wrist: 1 }),
+            holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: o.style, weight: 80, align: 6 }),
           ),
           keepGraspSpan(body, grasps[0], grasps[1], bar, 60),
           ...SIDES.flatMap((side) => [

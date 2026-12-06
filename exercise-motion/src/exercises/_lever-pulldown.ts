@@ -241,7 +241,7 @@ export function leverPulldown(config: LeverPulldownConfig): ExerciseSpec {
           ...pads.map((p, i) => restOnPlane(body, `thighFront_${SIDES[i]}`, new Vector3(...p.origin), new Vector3(...p.normal), 50, 0.004)),
           ...torso,
           mirrored(body, 40),
-          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: config.style === "neutral" ? "neutral" : config.style, weight: 250, align: 16, wrist: 1 })),
+          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: config.style === "neutral" ? "neutral" : config.style, weight: 250, align: 16 })),
           ({ angles: a, push }) => {
             for (const side of SIDES) push(36 * (a[`clavicle_${side}.elev`] - rad(clavicleRhythm(deg(a[`shoulder_${side}.elev`])))));
           },

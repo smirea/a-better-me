@@ -201,7 +201,7 @@ export const spec = composeExercise({
         ...SIDES.map((side) => within(({ frame }) => ankleOffRoller(body, frame, side, ROLLER_AXIS), -0.006, 0.002, 300)),
         ...SIDES.map((side) => within(({ frame }) => anchorPoint(body, frame, `instep_${side}`).x * (side === "L" ? 1 : -1), 0.08, 0.13, 100)),
         ...SIDES.flatMap((side) =>
-          holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 80, align: 6, wrist: 1 }),
+          holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 80, align: 6 }),
         ),
         ...SIDES.flatMap((side) => [
           angleWithin(body, `clavicle_${side}.prot`, -28, -10, 40),

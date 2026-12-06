@@ -123,7 +123,7 @@ export const spec = composeExercise({
       },
       goals: [
         ...SIDES.flatMap((side, i) => [
-          ...holdGrasp(body, grasps[i], ctx.live, { weight: 200, align: 8, palm: 12, wrist: 1 }),
+          ...holdGrasp(body, grasps[i], ctx.live, { weight: 200, align: 8, palm: 12 }),
           angleWithin(body, `forearm_${side}.pron`, -12, 12, 60),
           angleWithin(body, `clavicle_${side}.elev`, -4, 14, 40),
           angleWithin(body, `hip_${side}.abd`, 3, 10, 40),

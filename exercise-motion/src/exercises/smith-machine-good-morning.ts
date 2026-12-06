@@ -141,7 +141,6 @@ export const spec = composeExercise({
             style: "overhand",
             weight: 80,
             align: 3,
-            wrist: 0,
           }),
           // The elbows stay down along the back, holding the bar to it. With the torso tipped, the cheapest place for
           // a hanging arm is under it, which swung the elbows over the head and twisted the shoulders past their stops.

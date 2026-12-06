@@ -237,7 +237,7 @@ export const spec = composeExercise({
           angleWithin(body, `wrist_${side}.dev`, -12, 12, 60),
           within(({ frame }) => armRaise(body, frame, side) / 57, 78 / 57, 96 / 57, 300),
           within(({ frame }) => palmDown(body, frame, side), 0.85, 1, 200),
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 0, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 0 }),
         ]),
         within(({ frame }) => torsoTilt(body, frame) / 57, 0, 5 / 57, 300),
         leftOverRight(body, 300),

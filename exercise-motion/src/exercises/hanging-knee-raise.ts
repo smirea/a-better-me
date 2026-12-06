@@ -183,7 +183,7 @@ export const spec = composeExercise({
       },
       goals: [
         ...SIDES.flatMap((side) => [
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 200, align: 6, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 200, align: 6 }),
           angleWithin(body, `elbow_${side}.flex`, 0, 10, 60),
           // Knees march straight up toward the chest rather than splaying apart.
           angleWithin(body, `hip_${side}.abd`, -2, 12, 40),

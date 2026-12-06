@@ -161,7 +161,7 @@ export function standingLeverRow<S>(config: StandingLeverRowConfig<S>) {
             ]),
           ),
           ...SIDES.flatMap((side, i) => [
-            ...holdGrasp(body, grasps[i], ctx.live, { style: config.style, weight: 400, align: 16, wrist: 1 }),
+            ...holdGrasp(body, grasps[i], ctx.live, { style: config.style, weight: 400, align: 16 }),
             angleWithin(body, `knee_${side}.flex`, 15, 35, 60),
             angleWithin(body, `hip_${side}.flex`, 65, 95, 60),
           ]),

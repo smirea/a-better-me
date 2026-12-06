@@ -87,7 +87,7 @@ export const spec = composeExercise({
         ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.6, BOX_TOP, 140),
         mirrored(body, 40),
         ...SIDES.flatMap((side) => [
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? HAND : -HAND, style: "overhand", weight: 80, align: 6, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? HAND : -HAND, style: "overhand", weight: 80, align: 6 }),
           angleWithin(body, `elbow_${side}.flex`, 2, 8, 60),
           within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
           within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).z - anchorPoint(body, frame, "pelvisFront").z, 0.08, 0.4, 100),

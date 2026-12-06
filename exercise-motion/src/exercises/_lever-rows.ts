@@ -140,7 +140,7 @@ export function seatedLeverRow(config: SeatedLeverRowConfig) {
               [`upperarm_${side}`, "chest"],
             ]),
           ),
-          ...SIDES.flatMap((side, i) => holdGrasp(body, grasps[i], ctx.live, { style: config.style, weight: 500, align: 16, wrist: 1 })),
+          ...SIDES.flatMap((side, i) => holdGrasp(body, grasps[i], ctx.live, { style: config.style, weight: 500, align: 16 })),
         ],
         effort: true,
         steady: [(frame) => frame.pos[0].z],

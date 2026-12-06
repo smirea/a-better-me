@@ -126,7 +126,7 @@ export const spec = composeExercise({
         // "tucking your chin and lifting your head slightly up to keep your face off the bench".
         angleWithin(body, "neck.flex", -35, -10, 20),
         ...SIDES.flatMap((side) => [
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 90, align: 10, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 90, align: 10 }),
           lockAngle(body, `knee_${side}.flex`, 10, 30),
           angleWithin(body, `hip_${side}.flex`, -5, 10, 30),
         ]),

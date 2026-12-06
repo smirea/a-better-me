@@ -264,7 +264,6 @@ export const spec = composeExercise({
             style: "overhand",
             weight: 80,
             align: 6,
-            wrist: 1,
           }),
         ),
         ...SIDES.flatMap((side) => [

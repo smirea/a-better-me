@@ -148,7 +148,7 @@ export function machineBackExtension(config: {
           mirrored(body, 40),
           ...SIDES.map((s) => lockAngle(body, `knee_${s}.flex`, 3, 60)),
           ...SIDES.map((s) => lockAngle(body, `elbow_${s}.flex`, 3, 60)),
-          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "overhand", weight: 250, align: 16, wrist: 1 })),
+          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "overhand", weight: 250, align: 16 })),
           lockAngle(body, "lumbar.flex", 0, 40),
           lockAngle(body, "thoracic.flex", 4, 25),
           lockAngle(body, "neck.flex", 0, 10),

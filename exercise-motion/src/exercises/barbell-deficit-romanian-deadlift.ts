@@ -163,7 +163,7 @@ export const spec = composeExercise({
         ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.1, DEFICIT, 140),
         mirrored(body, 40),
         ...SIDES.flatMap((side) => [
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 80, align: 6, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 80, align: 6 }),
           angleWithin(body, `elbow_${side}.flex`, 3, 8, 60),
           angleWithin(body, `knee_${side}.flex`, 9, 20, 60),
           within(({ frame }) => frame.pos[body.index[`knee_${side}`]].z - frame.pos[body.index[`ankle_${side}`]].z, -0.03, 0.03, 300),

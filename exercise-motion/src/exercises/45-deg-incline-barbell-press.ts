@@ -193,7 +193,7 @@ export const spec = composeExercise({
       goals: [
         ...lieOnBench(body, seat),
         ...SIDES.flatMap((side) =>
-          holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 80, align: 6, wrist: 1 }),
+          holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 80, align: 6 }),
         ),
         ...SIDES.flatMap((side) => [
           angleWithin(body, `clavicle_${side}.prot`, -28, -10, 40),

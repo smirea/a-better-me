@@ -117,7 +117,7 @@ export const spec = composeExercise({
           130,
         ),
         // The catalog leaves the palms free to turn with the handles, so no grip style pins the thumbs.
-        ...SIDES.flatMap((side, i) => holdGrasp(body, grasps[i], ctx.live, { weight: 400, align: 16, wrist: 1 })),
+        ...SIDES.flatMap((side, i) => holdGrasp(body, grasps[i], ctx.live, { weight: 400, align: 16 })),
       ],
       effort: true,
       steady: [
