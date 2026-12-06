@@ -137,6 +137,9 @@ function closestAlong(point: Vector3, a: Vector3, b: Vector3) {
   return length < 1e-12 ? 0 : Math.min(1, Math.max(0, onI.subVectors(point, a).dot(along) / length));
 }
 
+/** Two capsules whose thickest ends couldn't overlap by more than this aren't measured past their closest points. */
+const FAR_APART = -0.05;
+
 /**
  * How far two of the body's capsules overlap, positive when they intersect: the most their radii, tapered along them,
  * reach past the distance between two points of their axes. Where the axes come closest is only one candidate: two
@@ -145,15 +148,32 @@ function closestAlong(point: Vector3, a: Vector3, b: Vector3) {
  * of the other, covers the thick ends.
  */
 export function capsulePenetration(body: Body, capsules: CapsuleWorld, i: number, j: number) {
-  const [ai, bi, aj, bj] = [capsules.a[i], capsules.b[i], capsules.a[j], capsules.b[j]];
+  const ai = capsules.a[i];
+  const bi = capsules.b[i];
+  const aj = capsules.a[j];
+  const bj = capsules.b[j];
   const ci = body.colliders[i];
   const cj = body.colliders[j];
-  const depth = (s: number, t: number) =>
-    ci.ra + (ci.rb - ci.ra) * s + cj.ra + (cj.rb - cj.ra) * t - onI.lerpVectors(ai, bi, s).distanceTo(onJ.lerpVectors(aj, bj, t));
   const hit = closestSegments(ai, bi, aj, bj);
-  let worst = ci.ra + (ci.rb - ci.ra) * hit.s + cj.ra + (cj.rb - cj.ra) * hit.t - hit.distance;
-  worst = Math.max(worst, depth(0, closestAlong(ai, aj, bj)), depth(1, closestAlong(bi, aj, bj)));
-  worst = Math.max(worst, depth(closestAlong(aj, ai, bi), 0), depth(closestAlong(bj, ai, bi), 1));
+  const closest = ci.ra + (ci.rb - ci.ra) * hit.s + cj.ra + (cj.rb - cj.ra) * hit.t - hit.distance;
+  const reach = Math.max(ci.ra, ci.rb) + Math.max(cj.ra, cj.rb) - hit.distance;
+  if (reach < FAR_APART || reach - closest < 1e-6) return closest;
+  let worst = closest;
+  for (let end = 0; end < 4; end++) {
+    const onFirst = end < 2;
+    const at = end % 2;
+    const point = onFirst ? (at ? bi : ai) : at ? bj : aj;
+    const u = onFirst ? closestAlong(point, aj, bj) : closestAlong(point, ai, bi);
+    const s = onFirst ? at : u;
+    const t = onFirst ? u : at;
+    const depth =
+      ci.ra +
+      (ci.rb - ci.ra) * s +
+      cj.ra +
+      (cj.rb - cj.ra) * t -
+      onI.lerpVectors(ai, bi, s).distanceTo(onJ.lerpVectors(aj, bj, t));
+    if (depth > worst) worst = depth;
+  }
   return worst;
 }
 
