@@ -378,14 +378,15 @@ def hip_abductor_3d():
     _backrest(m, (0, AB3D_SEAT_TOP + 0.02, -0.125), 0.66, 0.38)
     m.beam((0, AB3D_SEAT_TOP - 0.05, -0.30), (0, AB3D_SEAT_TOP - 0.02, -0.22), 0.06, 0.05, up=(1, 0, 0))
     _side_handles(m, 0.26, AB3D_SEAT_TOP + HANDLE_ABOVE_SEAT, -0.22, -0.02, -0.30)
-    # Lap belt: its two ends hang from the seat's sides; the buckle closes over `pelvisFront` (`points.belt_*`).
+    # Lap belt: its two ends hang from the seat's sides behind the hip joints, where the thighs don't sweep as they
+    # open and drop; the buckle closes over `pelvisFront` (`points.belt_*`).
     for sx, tag in SIDES:
-        a = Vector((sx * 0.20, AB3D_SEAT_TOP - 0.03, 0.02))
+        a = Vector((sx * 0.20, AB3D_SEAT_TOP - 0.03, -0.07))
         m.box(a + Vector((0, -0.01, 0)), (0.02, 0.04, 0.05), "mat_frame", bevel=0.003)
         m.box(a + Vector((sx * 0.012, 0.06, 0)), (0.006, 0.12, 0.045), "mat_rubber", bevel=0.0015)
         m.point(f"belt_{tag}", a + Vector((0, 0.03, 0)))
     m.point("belt_buckle", (0, AB3D_HIP_Y - 0.02, 0.12))
-    m.beam((-0.20, AB3D_SEAT_TOP - 0.05, 0.02), (0.20, AB3D_SEAT_TOP - 0.05, 0.02), 0.03, 0.03)
+    m.beam((-0.20, AB3D_SEAT_TOP - 0.05, -0.07), (0.20, AB3D_SEAT_TOP - 0.05, -0.07), 0.03, 0.03)
 
     knee = hip_l + Vector((0, 0, THIGH))
     pad_size = (0.05, 0.24, 0.13)
