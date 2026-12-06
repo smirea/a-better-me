@@ -81,6 +81,7 @@ class OwnerSpace extends SpaceObject<Env> {
     if (pathname === "/ramble-live") return this.rambleLive();
     try {
       this.quota?.assertAdmitted();
+      this.ensureMigrated();
       if (pathname === "/dump") return Response.json(this.space.dump());
       if (pathname === "/garmin/status") return Response.json(this.garmin.status());
       if (pathname === "/garmin/sync") return await this.handleGarminSync(url);
@@ -107,6 +108,7 @@ class OwnerSpace extends SpaceObject<Env> {
     const skipped = this.quota?.consumeSkippedBackup() ?? null;
     if (!skipped) return;
     try {
+      this.ensureMigrated();
       const tables = this.space.dump();
       const at = new Date();
       console.log(`Ran deferred backup to ${await backup(tables, this.env.BACKUPS, at)}`);
