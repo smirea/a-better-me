@@ -5,6 +5,7 @@ import {
   BALL_LIMITS,
   fk,
   fleshGive,
+  hipLine,
   newFrame,
   selfCollisionPairs,
   shoulderElevationLimit,
@@ -1245,7 +1246,7 @@ const LEG_JOINTS = /^(hip|knee|ankle|toes)_/;
 export function mirrored(body: Body, weight: number, options: { legs?: boolean } = {}): Goal {
   const { legs = true } = options;
   const pairs: [number, number, number][] = [];
-  const zero: number[] = [0, 4, 5];
+  const zero: number[] = [0];
   for (const joint of body.joints) {
     if (joint.side === null && joint.kind === "ball")
       zero.push(joint.dofStart + 1, joint.dofStart + 2);
@@ -1265,5 +1266,18 @@ export function mirrored(body: Body, weight: number, options: { legs?: boolean }
   return ({ q, push }) => {
     for (const [left, right, sign] of pairs) push(weight * (q[left] - sign * q[right]));
     for (const index of zero) push(weight * q[index]);
+    squareHips(weight, q, push);
   };
+}
+
+const hips = new Vector3();
+/**
+ * Lays the hip line along the room's left-right axis, either way round, so a lifter turned to face the other way is as
+ * square as one facing forward and the pelvis pitches freely: read off its rotation vector's components instead, a
+ * half turn about the vertical was the farthest a pose could be from square.
+ */
+export function squareHips(weight: number, q: ArrayLike<number>, push: (r: number) => void) {
+  hipLine(q, hips);
+  push(weight * hips.y);
+  push(weight * hips.z);
 }

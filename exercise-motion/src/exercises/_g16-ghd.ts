@@ -7,7 +7,7 @@ import type { Brace, CheckContext, FormCheck, RequiredContact, RuleWaiver } from
 import { deg, type Vec3 } from "../math";
 import { ghdMachine, machineSpec } from "../machines";
 import { bodyBrace, type BodyBrace } from "../postures";
-import { angleWithin, keepApart, lockAngle, plantFootFlat, type Goal } from "../solver";
+import { angleWithin, keepApart, lockAngle, plantFootFlat, squareHips, type Goal } from "../solver";
 
 const hipPad = machineSpec("ghd").parts.find((p) => p.id === "hip_pad")!;
 export interface Pad {
@@ -150,7 +150,7 @@ const LEGS = /^(hip|knee|ankle|toes)_/;
  */
 export function mirroredLegs(body: Body, weight: number): Goal {
   const pairs: [number, number, number][] = [];
-  const zero: number[] = [0, 4, 5];
+  const zero: number[] = [0];
   for (const joint of body.joints) {
     if (joint.side === null && joint.kind === "ball") zero.push(joint.dofStart + 1, joint.dofStart + 2);
     if (joint.side !== "L" || !LEGS.test(joint.name)) continue;
@@ -161,6 +161,7 @@ export function mirroredLegs(body: Body, weight: number): Goal {
   return ({ q, push }) => {
     for (const [left, right, sign] of pairs) push(weight * (q[left] - sign * q[right]));
     for (const index of zero) push(weight * q[index]);
+    squareHips(weight, q, push);
   };
 }
 
@@ -184,9 +185,7 @@ export function checkArmsHeld(cue: string, maxDeg = 10, plane = true): FormCheck
  * rollers, toes up (seated on the pad facing the plate's side) or down (kneeling or lying over the pad).
  */
 export function ghdStation(travel: number, toes: "up" | "down") {
-  // Toes up, the lifter faces the plate: the machine turns to face them, since a lifter turned 180° sits where the
-  // solver's rotation vector is singular and the solve flips between poses.
-  const machine = ghdMachine({ footTravel: travel, yawDeg: toes === "up" ? 180 : 0 });
+  const machine = ghdMachine({ footTravel: travel });
   const padPart = machine.equipment.find((p) => p.id === "ghd.hip_pad")!;
   const pad: Pad = { center: new Vector3(...(padPart.pos as Vec3)), radius: PAD.radius };
   const feet = machine.surfaces!.feet;
@@ -203,6 +202,8 @@ export function ghdStation(travel: number, toes: "up" | "down") {
     machine,
     plate,
     pad,
+    /** Which way along Z the plate lies from the pad: the way a lifter seated toes up faces. */
+    toward: Math.sign(plate.origin.z - pad.center.z),
     padCurve: { center: pad.center.toArray() as Vec3, radius: pad.radius, axis: [1, 0, 0] as Vec3 },
     ankle: new Vector3(0, ankleY, plate.origin.z + plate.normal.z * ANKLE_OFF_SOLE),
     underRoller,

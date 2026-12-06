@@ -1013,6 +1013,12 @@ function nearestVector(v: Vec3, target: ArrayLike<number>): Vec3 {
   return best;
 }
 
+const hipQuat = new Quaternion();
+/** The line through the hips in the room, pointing left: the pelvis's own left axis, which pitching about it never moves. */
+export function hipLine(q: ArrayLike<number>, out = new Vector3()) {
+  return out.set(1, 0, 0).applyQuaternion(quatFromRotVec(q[3], q[4], q[5], hipQuat));
+}
+
 /**
  * Writes every ball joint's and the pelvis's turn along a path of poses on one branch, in place: the shortest vector at
  * the first pose, then at each pose the vector for its turn nearest the pose before. A turn stored near a whole turn

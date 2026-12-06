@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from "three";
-import { anchorPoint, clavicleRhythm, sideSign, SIDES, type Body, type Frame, type Side } from "./body";
+import { anchorPoint, clavicleRhythm, makePose, sideSign, SIDES, type Body, type Frame, type Side } from "./body";
 import { compileParts, signedDistance } from "./equipment";
 import type { Kinematics, RuleWaiver, Sequence } from "./exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
@@ -275,11 +275,15 @@ function rootTurns(poses: ArrayLike<number>[]) {
   });
 }
 
-/** The pelvis's absolute turn left, in degrees, or null when it lies too flat for a turn to mean anything. */
-function rootYaw(pose: ArrayLike<number>) {
-  quatFromRotVec(pose[3], pose[4], pose[5], quat);
-  euler.setFromQuaternion(quat, "YXZ");
-  return Math.abs(deg(euler.x)) > 60 ? null : deg(euler.y);
+const across = new Vector3();
+/**
+ * The way the pelvis faces in the room, in degrees: the heading of the line through its hips, which pitching about
+ * that line never tilts, so a lifter hinged face down past vertical reads as square as one standing. Null when the
+ * pelvis has rolled onto its side, where the line stands too upright to have a heading.
+ */
+function pelvisHeading(pose: ArrayLike<number>) {
+  across.set(1, 0, 0).applyQuaternion(quatFromRotVec(pose[3], pose[4], pose[5], quat));
+  return Math.hypot(across.x, across.z) < 0.5 ? null : deg(Math.atan2(-across.z, across.x));
 }
 
 /** A vector in a joint's own frame. */
@@ -675,8 +679,11 @@ function posture(rep: Rep, out: Findings, limits: Limits, context: QualityContex
           detail: `${dg(worst)} of side bend`,
         }));
   if (rep.bilateral) {
-    const yawHint = context.hints.start["root.yaw"] ?? 0;
-    const yaw = sequence.poses.map(rootYaw);
+    const facing = pelvisHeading(makePose(body, context.hints.start)) ?? 0;
+    const yaw = sequence.poses.map((pose) => {
+      const heading = pelvisHeading(pose);
+      return heading === null ? null : heading - facing - 360 * Math.round((heading - facing) / 360);
+    });
     for (const f of frames) {
       if (!rep.worked.has("lumbar.twist"))
         out.note("trunk-twist", "twist", f, Math.abs(lumbar("twist")[f] + thoracic("twist")[f]), limits.trunkTwist, (worst) => ({
@@ -689,7 +696,7 @@ function posture(rep: Rep, out: Findings, limits: Limits, context: QualityContex
           detail: `the spine side-bends ${dg(worst)}`,
         }));
       if (!rep.worked.has("root.yaw") && yaw[f] !== null)
-        out.note("trunk-twist", "pelvis", f, Math.abs(yaw[f]! - yawHint), sequence.support.stance === "staggered" ? limits.pelvisYawStaggered : limits.pelvisYaw, (worst) => ({
+        out.note("trunk-twist", "pelvis", f, Math.abs(yaw[f]!), sequence.support.stance === "staggered" ? limits.pelvisYawStaggered : limits.pelvisYaw, (worst) => ({
           title: "Pelvis turned away from square in a two-sided lift",
           detail: `${dg(worst)} off the way the lifter faces`,
         }));

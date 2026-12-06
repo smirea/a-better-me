@@ -1,5 +1,5 @@
 import { statics, type Setup } from "./biomech";
-import { angles, clavicleRhythm, limbTurn, SIDES, worldPoint, type Angles, type Body, type PoseHints } from "./body";
+import { angles, clavicleRhythm, hipLine, limbTurn, SIDES, worldPoint, type Angles, type Body, type PoseHints } from "./body";
 import { Euler, Quaternion, Vector3 } from "three";
 import type { LoadAttachment } from "./exercise";
 import { leverForce, type Lever } from "./lever-force";
@@ -307,6 +307,10 @@ export function neutralPosture(
     }
   }
   const symmetry = EFFORT * NEUTRAL_SYMMETRY;
+  const facing = hipLine(options.ends[0], new Vector3()).setY(0);
+  if (facing.length() < 0.5) facing.set(1, 0, 0);
+  facing.normalize();
+  const hips = new Vector3();
   return ({ q, angles, push }) => {
     for (const { key, weight, arm } of terms) {
       if (!arm) {
@@ -318,10 +322,11 @@ export function neutralPosture(
       push(weight * Math.max(0, angles[key] - rad(clavicleRhythm(deg(angles[arm])))));
     }
     for (const [left, right, sign] of pairs) push(symmetry * (q[left] - sign * q[right]));
-    // Square to the front: no yaw or roll of the whole body.
+    // Square to the way the rep starts facing: the hip line level and turned neither way off the start key's.
     if (options.bilateral) {
-      push(symmetry * q[4]);
-      push(symmetry * q[5]);
+      hipLine(q, hips);
+      push(symmetry * (hips.x * facing.z - hips.z * facing.x));
+      push(symmetry * hips.y);
     }
   };
 }
