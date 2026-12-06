@@ -4,10 +4,10 @@ Eleven canonical models built in `scripts/machines/defs/row-assist-machines.py`,
 
 Every lever model exports `lever_L/R` (or `lever`) as both a node and a pivot anchor, and the factory reads its limits from the pivot, so `pullRange(spec, sign)` in `lever-row.ts` is the authority on the range. Each lever factory takes `pullDeg` (both arms) and optional `pullDegL` / `pullDegR`.
 
-Two shared exercise builders come with the models:
+The exercises on these models share two builders:
 
-- `src/exercises/_lever-rows.ts` `seatedLeverRow`: a seated, chest-supported row on two levers (low, D.Y., high, pin high), the lever angle an extra, plates through `hornLoad` + `hornPlates` or a stack through `leverLoad`. `endElbow` holds the finish's elbow bend where the lever path alone leaves it free (the low row).
-- `src/exercises/_standing-lever-rows.ts` `standingLeverRow`: an unsupported standing row in a held hinge on a floor lever (standing T-bar, bent-over lever row), plates on the horn(s). The pelvis and knee are held steady at five times the usual weight, since millimetres of drift there are degrees of hip and knee bend.
+- `src/exercises/_g21-standing-rows.ts` `standingRow`: an unsupported standing row in a held hinge on a floor lever (standing T-bar, bent-over lever row), plates on the horn(s). The trunk's rise is held at 41–44° above level and steady through the rep; lower, the lever (which finishes the pull 35–45° up) rises past the trunk's line and its bar or plates come into the face. On the yoke lever a goal keeps the face clear of the bar's line and the plate discs, read in the lever's own frame.
+- `src/exercises/_g21-seated-rows.ts` `seatedRow`: a seated, chest-supported row on two levers (low, D.Y., high, pin high, and the chest-supported pin row), the lever angle an extra, plates through `hornLoad` + `hornPlates` or a stack through `leverLoad`, one-arm rows (`laterality: "unilateral"`) with the free hand on `centre_L`, its lever on the stop and the chest held square on the pad. The family wrappers `_g21-low-row.ts`, `_g21-dy-row.ts`, `_g21-high-row.ts` and `_g21-pin-row.ts` add each family's checks. The D.Y. row reads the pad's height against the sternal notch (between the collarbones' inner ends), the dossier's "3–8 cm below the sternal notch"; the `sternum` anchor sits about 15 cm lower, at mid-chest.
 
 ## Fit proofs
 
@@ -15,14 +15,14 @@ Each proof was run through `batch-qa.ts` and `render-3d.ts --strip 8 --closeups`
 
 | Model | Proof exercise | QA | Warnings |
 |---|---|---|---|
-| `pin-row-machine` | `neutral-grip-pin-loaded-machine-row` | 0 errors, 10/10 checks | upper arms, chest and head 3.4–4.7 cm into the chest pad at the end of the pull |
-| `lever-row-dy` | `machine-d-y-row` | 0 errors, 7/7 | arms within 1 cm of the chest pad's sides; upper arm against the chest |
-| `lever-row-high` | `plate-loaded-machine-high-row` | 0 errors, 7/7 | chest slides 2.5 cm on the pad; rear delts read low |
-| `pin-row-high` | `pin-loaded-machine-high-row` | 0 errors, 7/7 | chest slides 3.3 cm on the pad; rear delts read low |
+| `pin-row-machine` | `neutral-grip-pin-loaded-machine-row` | after the engine's one-solve paths (E2a): 16 errors, 8/10; elbows finish 2.9 cm short of the torso and 8.6 cm out, hands 1.4 cm off the grips | the overhand and wide grips are down to wrist reversals and deviation |
+| `lever-row-dy` | `machine-d-y-row` | after E2a: 2 errors (collarbone elevation drift), 10/10 | none above the band |
+| `lever-row-high` | `plate-loaded-machine-high-row` | after E2a: 12 errors, 10/11; the elbows finish 1.9 cm short of "slightly behind", the upper arm swings out of its sweep 39° | |
+| `pin-row-high` | `pin-loaded-machine-high-row` | after E2a: 12 errors, 9/11; elbows 3.0 cm short, blades drop 5°. Past a 36° pull the levers meet the frame (equipment-overlap 1.2 cm) | |
 | `pin-row-diverging` | `diverging-pin-loaded-machine-row-without-chest-support` | 0 errors, 7/7 | upper arm against the chest; side delts read high |
-| `lever-row-low` | `low-to-high-machine-low-row` | 0 errors, 8/8 (handles rise 8–20 cm over the pull) | chest slides 4.8 cm on the pad; hands 1.2 cm into the grips; lats and rear delts read low |
-| `standing-t-bar-row` | `bent-over-neutral-grip-t-bar-row` | 0 errors, 10/10 (hips and knees hold within 4°, trunk 30–45° above level) | thighs and abdomen brush the lever (2.5 cm, frame 30); hands into the yoke 2 cm |
-| `lever-row-bent-over` | `bent-over-plate-loaded-machine-row` | 0 errors, 10/10 | hands and forearms 2 cm into the handle brackets; upper arm against the chest |
+| `lever-row-low` | `low-to-high-machine-low-row` | after E2a: 16 errors, 6/10; the elbows finish 4.3 cm short of the torso and the handles rise 4.6 cm. With the chest on the pad the hands reach beside the torso only near the arm's 40° stop, where the plates come up to the head | the underhand grip is down to collarbone drift and wrist flexion |
+| `standing-t-bar-row` | `bent-over-neutral-grip-t-bar-row` | after E2a: 6 errors (collarbone elevation reversal, wrist flexion and deviation), 11/11 (trunk 41–44° above level, face clear of the bar and plates) | |
+| `lever-row-bent-over` | `bent-over-plate-loaded-machine-row` | 0 errors, 11/11 | hands and forearms 2 cm into the handle brackets; upper arm against the chest |
 | `pin-row-incline` | `neutral-grip-pin-loaded-machine-incline-row` | 0 errors, 8/8 | arms within 0.6 cm of the pad's sides; triceps read high |
 | `assisted-dip-chin(-plate)` | none committed (see below) | a scratch dip and pull-up, posed at both ends with the pad following the knees: 0 errors | arms against the chest at the top of the dip; girdle 2.5 cm into a bumper at the pull-up's bottom |
 
