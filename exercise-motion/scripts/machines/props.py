@@ -171,9 +171,13 @@ def prop_kettlebell():
     m.collider("handle", "cylinder", (grip_r, 2 * half_w, 0), (0, 0, 0), mat="mat_grip")
     # The top handle: hanging from it (swings, rows, carries) the palm faces down onto it, the bell below.
     m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), grip_r, 2 * half_w * 0.75, "hook")
-    # Horns: the side posts held palms facing each other for goblet holds, hammer curls, halos and bridges.
-    horn_len = -0.012 - horn_foot - 0.01
-    horn_c = (horn_foot + 0.01 - 0.012) / 2
+    # Horns: the side posts held palms facing each other for hammer curls, halos and bridges. The straight post is
+    # 63 mm and a fist 85-90 mm, so the grip runs 60 mm from the handle's corner down the post (g10 dossier, "Addition
+    # 1"). The axes stay vertical and the palms level: `carryProp` reads two facing palms as no roll and takes the
+    # roll from the thumbs, and horns leaning in 15° tipped the palms' sum past its threshold and turned the bell 90°
+    # in the hands.
+    horn_len = 0.06
+    horn_c = -0.035
     for s, tag in ((1, "L"), (-1, "R")):
         m.handle(f"horn_{tag}", (s * half_w, horn_c, 0), (0, 1, 0), (-s, 0, 0), grip_r, horn_len, "neutral")
     # Rack and press: the hand pushed through the window, the handle diagonal across the palm from the index

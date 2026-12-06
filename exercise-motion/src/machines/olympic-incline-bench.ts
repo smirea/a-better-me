@@ -8,7 +8,7 @@ export interface OlympicInclineBenchState {
 
 export const olympicInclineBenchMachine = defineMachine<OlympicInclineBenchState>({
   id: "olympic-incline-bench",
-  defaults: { hookY: 1.45 },
+  defaults: { hookY: 1.43 },
   normalize: (s, spec) => ({ hookY: clamp(s.hookY, specParam(spec, "hookMin"), specParam(spec, "hookMax")) }),
   nodes(s, spec) {
     const dh = s.hookY - specParam(spec, "hookY");

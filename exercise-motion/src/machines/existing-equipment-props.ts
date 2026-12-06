@@ -77,6 +77,15 @@ export function carryRigid(body: Body, frame: Frame, prop: PropDef, grasps: Gras
   return carryProp(body, frame, { ...prop, glbId: `${prop.glbId}#held` }, grasps);
 }
 
+/**
+ * What a pinch on a plate's rim (`rim_L`, `rim_R`, `rim_top`, `rim_bottom`) lets the hand overlap: thumb on one face,
+ * fingers on the other, the hand's capsule straddles the plate's whole thickness. Pass as the spec's `contacts`.
+ */
+export function plateRimContacts(prop: PropDef): Record<string, Record<string, number>> {
+  const t = machineSpec(glbOf(prop)).params.thickness as number;
+  return { [`${prop.id}.`]: { hand_L: t, hand_R: t } };
+}
+
 /** The world turn that lays a plate flat: its disc axis (local X) straight up. */
 export const PLATE_FLAT: Quat = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
 

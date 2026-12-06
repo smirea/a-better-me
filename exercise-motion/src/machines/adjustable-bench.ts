@@ -9,7 +9,7 @@ export interface AdjustableBenchState {
   seatTiltDeg?: number;
   /**
    * The whole bench pitched head-down by something under its front foot (0–5°), turning about the rear foot's back
-   * edge: a 20 kg plate (38 mm) is 1.8°, a bumper (55 mm) 2.6°. `benchRiser` gives the angle and the plate for one.
+   * edge: a 20 kg plate (38 mm) is 1.8°, a bumper (55 mm) 2.6°. `riserDeclineDeg` and `benchRiserPlate` (`existing-equipment-props.ts`) give the angle and the plate for one.
    */
   declineDeg?: number;
 }

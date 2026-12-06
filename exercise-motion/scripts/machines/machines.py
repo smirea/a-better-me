@@ -216,7 +216,9 @@ def olympic_incline_bench():
         facing="Lifter sits facing +Z, back on the 45° pad rising toward -Z; bar racks over the face on cradles reaching forward from posts behind the head.",
         notes="Fixed 45° press station with head-height backrest, open floor for the feet, cradles adjustable 1.15–1.60 m and spotter catch arms under the chest.",
     )
-    seat_top = 0.50
+    # The seat's front edge carries the thighs, and with a vertical shank a 1.78 m lifter's thighs clear only about
+    # 0.46 m there: the first build's 0.50 m seat tilted 10° left the heels 4 cm off the floor.
+    seat_top = 0.42
     hinge = Vector((0, seat_top, -0.02))
     a = math.radians(45)
     up = Vector((0, math.sin(a), -math.cos(a)))
@@ -224,8 +226,8 @@ def olympic_incline_bench():
     back_len = 0.84
     pad_t = 0.07
     m.params.update({"seatTopY": seat_top, "backAngleDeg": 45})
-    # Seat tilted 10° up toward the knees.
-    st = math.radians(10)
+    # Seat tilted 6° up toward the knees.
+    st = math.radians(6)
     seat_up = Vector((0, math.sin(st), math.cos(st)))
     seat_n = Vector((0, math.cos(st), -math.sin(st)))
     seat_len = 0.34
@@ -251,7 +253,8 @@ def olympic_incline_bench():
     # z -0.33 and touches the bar to his chest near z -0.22, so posts at z -0.62 leave the bar's whole path in front
     # of them. The cradles reach forward over the face, where the locked-out bar is set down (g11b dossier).
     ux, uzp, post_top = 0.58, -0.62, 1.72
-    hook_y, cradle_z = 1.45, -0.44
+    hook_y, cradle_z = 1.43, -0.44
+    catch_y = seat_top + 0.45
     m.params.update({"hookY": hook_y, "hookMin": 1.15, "hookMax": 1.60, "hookLip": 0.02, "cradleZ": cradle_z})
     m.beam((-ux, 0.042, -0.80), (ux, 0.042, -0.80), 0.075, 0.06, part="base_rear")
     for sx, tag in ((1, "L"), (-1, "R")):
@@ -279,9 +282,9 @@ def olympic_incline_bench():
         m.hook(f"jhook_{tag}", cradle, node=n)
         m.rail(f"jhook_{tag}", cradle, (0, 1, 0), 1.15 - hook_y, 1.60 - hook_y, node=n)
         # Spotter catch arms, 2–3 cm under the bar on the chest, reaching forward from the posts past the touch point.
-        m.beam((sx * ux, 0.95, uzp + 0.0375), (sx * ux, 0.95, -0.10), 0.05, 0.05, part=f"catch_{tag}")
-        m.box((sx * ux, 0.977, (uzp + 0.0375 - 0.10) / 2 + 0.03), (0.046, 0.004, 0.40), "mat_rubber", bevel=0.001)
-        m.hook(f"catch_{tag}", (sx * ux, 0.975, -0.22))
+        m.beam((sx * ux, catch_y, uzp + 0.0375), (sx * ux, catch_y, -0.10), 0.05, 0.05, part=f"catch_{tag}")
+        m.box((sx * ux, catch_y + 0.027, (uzp + 0.0375 - 0.10) / 2 + 0.03), (0.046, 0.004, 0.40), "mat_rubber", bevel=0.001)
+        m.hook(f"catch_{tag}", (sx * ux, catch_y + 0.025, -0.22))
     return m
 
 
@@ -1275,7 +1278,8 @@ def decline_bench():
             m.revolve((s * 0.02, c.y, c.z), (s, 0, 0), [(0, 0), (0.05, 0.0), (0.056, 0.01), (0.056, 0.17), (0.05, 0.18), (0, 0.18)], "mat_pad", node, 24)
         m.tube((-0.02, c.y, c.z), (0.02, c.y, c.z), 0.03, "mat_chrome", node, 16)
         m.collider(f"roller_{k}", "capsule", (0.056, 0.30, 0), c, mat="mat_pad", node=node)
-        m.surface(f"roller_{k}", c, (0, 1, 0), (0, 0, 1), node=node)
+        # On the pad beside the hub, so the origin snaps to the foam's top, not the chrome between the two halves.
+        m.surface(f"roller_{k}", c + Vector((0.10, 0, 0)), (0, 1, 0), (0, 0, 1), node=node)
 
     roller(knee + Vector((0, 0.06, 0.05)), 0)
     post_a, post_b = Vector((0, 0.07, knee.z + 0.12)), Vector((0, knee.y + 0.06, knee.z + 0.05))
