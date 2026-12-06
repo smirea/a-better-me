@@ -399,6 +399,8 @@ export function holdGrasp(
   if (style && !grasp.prop) thumbAlong(new Vector3(...grasp.handle.axis), style, grasp.side);
   const at = options.at ?? (grasp.handle.length < SHORT_HANDLE ? 0 : undefined);
   if (at !== undefined) grasp.at = at;
+  // A hand on a bar finds its own spot near the mark the spec gives; a short handle has room for the hand and no more.
+  const placeGives = grasp.handle.length < SHORT_HANDLE ? ON_HANDLE : ON_BAR;
   if (grasp.prop && !live) throw new Error(`holdGrasp ${grasp.side}: grasp on prop "${grasp.prop}" needs live prop states`);
   const side = grasp.side;
   const s = sideSign(side);
@@ -427,17 +429,21 @@ export function holdGrasp(
       push(ON_HANDLE_STIFF * Math.max(0, centre.length() - ON_HANDLE));
       if (at === undefined) return push(0), push(0);
       push(weight * 0.5 * (along - at));
-      push((ON_HANDLE_STIFF / 2) * Math.sign(along - at) * Math.max(0, Math.abs(along - at) - ON_HANDLE));
+      push((ON_HANDLE_STIFF / 2) * Math.sign(along - at) * Math.max(0, Math.abs(along - at) - placeGives));
     },
     ({ frame, q, push }) => {
       const h = resolve(frame, q);
       shaft.copy(along0).applyQuaternion(frame.rot[j]);
-      // A fist holds its handle a little across the palm at no cost; further, the handle leaves the fingers' crease.
+      // A fist holds its handle a little across the palm at no cost; further, the handle leaves the fingers' crease. The
+      // first 10° past that cost twice the wrist's slope: where the arm can't line the forearm up with a handle, a real
+      // wrist deviates and the handle stays in the crease. As stiff as the wrist, hands turned 27° across chest-press
+      // handles instead. Beyond, the slope eases so a hand tried the wrong way round its bar still turns back.
       const across = style
         ? Math.acos(Math.max(-1, Math.min(1, shaft.dot(thumbAlong(h.axis, style, side, thumb, false)))))
         : Math.asin(Math.min(1, shaft.cross(h.axis).length()));
       push(align * 0.2 * across);
-      push(align * GRASP_STEEP * Math.max(0, across - rad(HANDLE_ACROSS)));
+      const past = Math.max(0, across - rad(HANDLE_ACROSS));
+      push(GRASP_STEEP * past + GRASP_STEEP * Math.min(past, rad(10)));
       facing.set(-s, 0, 0).applyQuaternion(frame.rot[j]);
       if (surface) {
         push(palm * (facing.x - h.palmNormal.x));
@@ -449,7 +455,7 @@ export function holdGrasp(
       // Fingers wrap a fixed handle at any roll inside a band about the way it is held, which leaves the arm its say.
       const roll = rollAbout(h.axis, h.palmNormal, facing);
       push(palm * 0.2 * roll);
-      push(ROLL_STIFF * Math.sign(roll) * Math.max(0, Math.abs(roll) - rad(HANDLE_ROLL)));
+      push(GRASP_STEEP * Math.sign(roll) * Math.max(0, Math.abs(roll) - rad(HANDLE_ROLL)));
     },
   ];
 }
@@ -461,10 +467,15 @@ export const HANDLE_ROLL = 35;
 /** How far, in metres, a closed hand gives on its handle before the grasp stiffens, and what a metre past it costs. */
 const ON_HANDLE = 0.003;
 const ON_HANDLE_STIFF = 1000;
-/** What a radian of roll past `HANDLE_ROLL` costs: a hand turned further round a fixed handle no longer holds it. */
-const ROLL_STIFF = 40;
-/** How much steeper a grasp's cost is past its free band than inside it. */
-const GRASP_STEEP = 6;
+/** How far, in metres, a hand on a bar may sit from the spec's `at` before that stiffens (QA's `gripPlace` allows 2 cm). */
+const ON_BAR = 0.015;
+/**
+ * What a radian past a grasp's free band costs (a handle across the fist, a hand rolled round a fixed handle). Kept
+ * under the solver's joint-limit weight: steeper, a trial pose with a hand turned the wrong way round its bar got out
+ * by bending the elbow 98° backward rather than through the grasp.
+ */
+const GRASP_STEEP = 20;
+
 
 const rollA = new Vector3();
 const rollB = new Vector3();
@@ -481,7 +492,7 @@ function rollAbout(axis: Vector3, from: Vector3, to: Vector3) {
  * the load, as a lifter puts the elbows under a pressed bar and the forearms along a cable. `QUALITY_LIMITS` allows
  * 25° and 15°; the free band sits well inside them so a rep that answers to other goals as well still passes.
  */
-export const WRIST_FREE = { flex: 10, dev: 6 };
+export const WRIST_FREE = { flex: 10, dev: 8 };
 /** What a radian of wrist bend past `WRIST_FREE` costs, against muscle effort (3 for a muscle flat out). */
 const WRIST_STEEP = 20;
 /** Grips that set the wrist themselves: over the bar (a false grip), or a palm laid on a surface the hold bends it to. */
@@ -499,14 +510,22 @@ export function straightWrists(body: Body, grasps: Grasp[], grips?: PerHandGrip)
   return [...held, ...relaxed].map(({ side, free }) => {
     const flex = `wrist_${side}.flex`;
     const dev = `wrist_${side}.dev`;
+    const pron = `forearm_${side}.pron`;
+    const relaxedHand = free === RELAXED_WRIST_FREE;
     return ({ angles: a, push }) => {
       push(a[flex]);
       push(a[dev]);
       push(WRIST_STEEP * outside(a[flex], free.flex));
       push(WRIST_STEEP * outside(a[dev], free.dev));
+      // Nothing turns an empty hand's forearm, so least effort let it wander 60° through a calf raise.
+      push(relaxedHand ? RELAXED_PRON * outside(a[pron], RELAXED_PRON_FREE) : 0);
     };
   });
 }
+
+/** How far an empty hand's forearm turns from palm-in before it costs, in degrees, and what a radian past it costs. */
+const RELAXED_PRON_FREE = 30;
+const RELAXED_PRON = 5;
 
 /** How far a relaxed, empty hand's wrist hangs off straight before it costs, in degrees (QA allows 45° and 30°). */
 const RELAXED_WRIST_FREE = { flex: 20, dev: 12 };
