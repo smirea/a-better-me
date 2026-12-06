@@ -37,8 +37,8 @@ knee front 0.49 m ahead; shoulder at seat + 0.57 m), the way `preacher-curl-mach
 - **Moving parts.** `column` (rotY about (0, 1.82, 0), pivot `column` ±60°) carries `chest_pad`, `handle_L/R`;
   `seat` (slide Y, rail `seat`); `stack`.
 - **Anchors.** Surfaces `seat`, `knee_pad_L/R` (face z 0.52, normal −Z), `footplate` (y 0.051, footplate 0.46 wide,
-  ±0.16 along), `chest_pad` ((0, 0.96, 0.145), normal −Z). Handles `handle_L/R` vertical neutral at x ±0.27,
-  y 0.89–1.04, z 0.25. Params `seatTopY`, `padY`, `stackTravel`, `stackLiftPerRad`.
+  ±0.16 along), `chest_pad` ((0, 0.96, 0.145), normal −Z). Handles `handle_L/R` vertical neutral at x ±0.26,
+  y 0.885–1.04, z 0.38, on a crossbar 0.235 m ahead of the pad face so the forearms reach forward past the pad. Params `seatTopY`, `padY`, `stackTravel`, `stackLiftPerRad`.
 - **Exercises.** `machine-upper-torso-rotation-with-chest-pad`.
 - **Notes.** Drive `turnDeg` from the hands with `handOnLever` on pivot `column` (axis +Y) plus `startDeg`; the chest
   load is a `lever` load at `chestFront` about +Y.
@@ -52,7 +52,7 @@ knee front 0.49 m ahead; shoulder at seat + 0.57 m), the way `preacher-curl-mach
 - **Moving parts.** `frame` (rotY about (0, 1.82, 0), ±60°) carries `arm_pad_L/R` and `handle_L/R`; `stack`.
 - **Anchors.** `seat` (0.50), `knee_pad_L/R`, `footplate` (y 0.102), `arm_pad_L/R` (roller axes at x ±0.20, z 0.27,
   y 0.86–1.14, r 0.055; surfaces on the outer faces at x ±0.255, normal ±X). Handles vertical at
-  (±0.28, 1.11–1.26, 0.58).
+  (±0.26, 1.14–1.29, 0.50): the upper arms rest on the rollers and the forearms reach forward and in to them.
 - **Exercises.** `machine-upper-torso-rotation-with-arm-or-shoulder-pads` (arm-pad sub-variant only).
 - **Notes.** The engine has no inner-upper-arm anchor: the exercise measures the closest point of the
   shoulder→elbow segment to the roller's axis. The shoulder-pad sub-variant is not modelled.
@@ -79,7 +79,7 @@ knee front 0.49 m ahead; shoulder at seat + 0.57 m), the way `preacher-curl-mach
 - **Moving parts.** `turntable` (rotY about (0, 0.10, 0), ±60°) with `shin_pad`, `thigh_pad`; `chest_pad` (slide Y,
   rail `chest_pad`) with the handles; `stack`.
 - **Anchors.** `shin_pad` ((0, 0.25, −0.15), up; pad z −0.38..0.08), `thigh_pad` ((0, 0.54, 0.11), normal −Z),
-  `chest_pad` ((0, 1.13, 0.145), normal −Z), `handle_L/R` at x ±0.27 riding `chest_pad`.
+  `chest_pad` ((0, 1.13, 0.145), normal −Z), `handle_L/R` at x ±0.26, z 0.38 riding `chest_pad`.
 - **Exercises.** `kneeling-machine-lower-torso-rotation`.
 - **Notes.** Same engine gap as model 3, plus a kneeling support on a moving pad.
 
@@ -173,6 +173,26 @@ knee front 0.49 m ahead; shoulder at seat + 0.57 m), the way `preacher-curl-mach
   bar handles `handle_L/R` at (±0.10, 0.83, 0.548), grip "bar".
 - **Exercises.** `incline-sliding-core-trainer-crunch` (bodyweight).
 - **Notes.** Same engine gap as the Ab Coaster.
+
+## Exercise status
+
+Shipped, each passing `batch-qa` with no errors and every form check:
+`pin-loaded-machine-crunch-with-chest-pad` and `plate-loaded-machine-crunch-with-chest-pad` (one builder,
+`src/exercises/_chest-pad-crunch.ts`) and `machine-crunch-with-straight-elbows`.
+
+Authored but not shipped, because the solver lands in a wrong basin:
+
+- `machine-upper-torso-rotation-with-chest-pad`. The rep starts asymmetric at 40°, and the left upper arm folds into
+  the pad and the yoke while the chest overshoots to 65°. The pose wants a goal that keeps each upper arm outside
+  the pad's ends. A lighter load (25 kg) and `lockTorsoPitch` were needed even to get near.
+- `machine-upper-torso-rotation-with-arm-or-shoulder-pads`. With no inner-upper-arm anchor, the segment-to-roller
+  goal leaves the arms sinking into the rollers and the hands twisting off the grips (64 errors).
+- `combo-twist`. The chest turns 28° where the check asks for 40, and the rep pops and tips: two independent levers
+  driven from two hands give the solver no single turning coordinate to follow.
+
+The seven body-driven models (3, 4, both of 6 in extension mode, 8, 9, 10) were posed at both ends as scratch specs that drive
+the node from a body anchor. Each waits on the support it needs being carried by that node: a seat on a turntable,
+a seat on a lever, a kneeling pad on a carriage, a back pad pushed by the back.
 
 ## Not built
 

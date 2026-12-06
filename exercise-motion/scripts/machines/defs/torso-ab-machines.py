@@ -98,19 +98,20 @@ def _rear_tower(m, z=-0.85, height=2.0, plates=15):
 
 def _chest_pad(m, pad_y, node, handles=True, mount_z=0.40):
     """Chest pad 0.32 x 0.22 m whose face sits 0.145 m ahead of the spine axis, where a seated or kneeling lifter's
-    chest is, with a vertical neutral handle hanging beside each edge of it."""
+    chest is, with a vertical neutral handle hanging each side, ahead of the pad: forearms reaching forward from
+    elbows bent 80-100° beside the pad, so the upper arms clear its edges as the chest turns."""
     m.beam((0, pad_y, mount_z), (0, pad_y, 0.236), 0.06, 0.06, node=node, part=None)
     m.pad((0, pad_y, 0.185), (0.32, 0.22, 0.08), node=node, part="chest_pad", radius=0.024)
     m.box((0, pad_y, 0.232), (0.24, 0.16, 0.012), "mat_frame", node=node, bevel=0.002)
     m.surface("chest_pad", (0, pad_y, 0.145), (0, 0, -1), (0, 1, 0), node=node)
     if not handles:
         return
-    bar_y = pad_y + 0.10
-    m.beam((-0.27, bar_y, 0.25), (0.27, bar_y, 0.25), 0.035, 0.035, node=node)
-    m.beam((0, bar_y, 0.25), (0, bar_y, 0.236), 0.03, 0.03, node=node)
+    bar_y, bar_z, gx = pad_y + 0.10, 0.38, 0.26
+    m.beam((-gx, bar_y, bar_z), (gx, bar_y, bar_z), 0.035, 0.035, node=node)
+    m.beam((0, bar_y, bar_z), (0, bar_y, 0.236), 0.03, 0.03, node=node)
     m.box((0, (bar_y + pad_y) / 2, 0.242), (0.05, bar_y - pad_y, 0.02), "mat_frame", node=node, bevel=0.003)
     for sx, tag in SIDES:
-        _grip(m, f"handle_{tag}", (sx * 0.27, bar_y - 0.02, 0.25), (sx * 0.27, pad_y - 0.075, 0.25), (-sx, 0, 0), "neutral", node=node)
+        _grip(m, f"handle_{tag}", (sx * gx, bar_y - 0.02, bar_z), (sx * gx, pad_y - 0.075, bar_z), (-sx, 0, 0), "neutral", node=node)
 
 
 def _base_rails(m, z0, z1, x=0.42, front=None):
@@ -210,10 +211,12 @@ def torso_rotation_arm_pads():
         m.tube((x, base_y, pad_z), (x, pad_lo, pad_z), 0.02, "mat_chrome", "frame", 14)
         # The inner arm presses the pad's outer face, a little ahead of the elbow.
         m.surface(f"arm_pad_{tag}", (x + sx * pad_r, seat_top + 0.52, pad_z), (sx, 0, 0), (0, 1, 0), node="frame")
-        gx, gz = sx * 0.28, 0.58
+        # With the upper arm level against the pad's outside (shoulder.elev ~80, plane ~70), the elbow bent 40-60°
+        # brings the hand forward and up to here.
+        gx, gz = sx * 0.26, 0.50
         m.beam((x, base_y, pad_z), (gx, base_y, gz), 0.04, 0.04, node="frame")
-        m.beam((gx, base_y - 0.02, gz), (gx, seat_top + 0.61, gz), 0.035, 0.035, node="frame", up=(0, 0, 1))
-        _grip(m, f"handle_{tag}", (gx, seat_top + 0.61, gz), (gx, seat_top + 0.76, gz), (-sx, 0, 0), "neutral", node="frame")
+        m.beam((gx, base_y - 0.02, gz), (gx, seat_top + 0.64, gz), 0.035, 0.035, node="frame", up=(0, 0, 1))
+        _grip(m, f"handle_{tag}", (gx, seat_top + 0.64, gz), (gx, seat_top + 0.79, gz), (-sx, 0, 0), "neutral", node="frame")
     m.pivot("frame", (0, HUB_Y, 0), (0, 1, 0), -60, 60, node="frame")
     m.sweep([(0, 1.84, -0.06), (0, 1.86, -0.75), (0, 1.94, -0.85)], 0.004, "mat_cable", None, 8)
     m.params.update({"seatTopY": seat_top})
