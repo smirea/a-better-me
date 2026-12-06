@@ -82,6 +82,19 @@ keyGoals: { start: [({ q, push }) => push(q[body.dofCount] - 0.5)], end: [lockAn
 
 Cable stacks rest on their pins at the rep's slackest frame automatically; `restCable` only needs to be roughly right.
 
+## Anchors a machine must export
+
+What a machine modeller writes (`scripts/machines/defs/<family>.py` plus `src/machines/<id>.ts`) so a spec can say what touches what and what drives what, with no coordinates of its own. Every anchor is in the machine's bind pose, metres, lifter facing +Z; `node=` puts it on the moving part that carries it, and it then rides that part in every frame.
+
+- **One state per moving part.** Each lever, carriage, platform or stack is a node (`m.node("lever_arm", pivot)`), and the TS definition moves it from one numeric state key (`extensionDeg`, `carriageTravel`, `padDeg`), which `normalize` clamps to the part's mechanical stops. A pad kept level by a parallelogram is a child node that the same state counter-rotates: one state still moves both.
+- **`rest`: where the weight sits on its stop.** In the TS definition, `rest: { extensionDeg: -5 }` is the state in which the stack is on its pins, the arm on its stop or the carriage on its safety. Loads read it: at that state the load is zero (see "Machine interactions").
+- **Axles and rails.** `m.pivot(name, origin, axis, lo_deg, hi_deg, node="lever_arm")` for a part that turns, `m.rail(name, origin, dir, lo, hi, node="carriage")` for one that slides; `lo`/`hi` are the stops. Lever loads push about the pivot, carriage loads along the rail.
+- **Every face the body touches is a `surface`** on the node that carries it: `m.surface("shin_pad", origin, normal, up, node="lever_arm")`, with `normal` out of the pad toward the body and `origin` where the limb sits at bind. A roller also passes `radius=` (the roller's radius; its axis runs along `up`), so a limb is held tangent to the roller and not to a plane through it. This covers thigh, shin, calf, shoulder, forearm, elbow, chest, back, head and knee pads, foot bars, seats and back pads on carriages, and assisted knee platforms.
+- **Every such face also has a collider part with a stable id** on the same node (`part="shin_pad"`), and the TS definition lists its contact allowance by that id (`[`${p}.shin_pad`]: SHINS`): a spec's `required` contact names it (`part: "leg-extension.shin_pad"`) and the validators measure the limb against it every frame.
+- **Belts, straps, chains and harnesses** attach at a `point` on what pulls them: `m.point("belt_hook", pos, node="lever")` where a belt squat's chain hooks to the lever, `m.point("strap_ring", …)` on a multi-hip arm, `m.point("harness_ring", …)` on a head harness prop. A cable that comes up through a platform is a `pulley` whose outlet is where it leaves the deck.
+- **Cables.** `m.pulley(name, pos, exit_dir, node=…, stack="stack", ratio=…, stack_travel=…)`. A pulley carried by a lever names that lever's node; two cables into one stack are two pulleys naming the same `stack`; `ratio` is metres of stack per metre of cable (0.5 for a 2:1 stack).
+- **Band pegs and band anchors** are `point`s: `m.point("band_peg_FL", pos)`.
+
 ## Sitting on a machine
 
 `POSTURE_HINTS` are built for equipment at the origin. On a machine, take the root position from its seat anchor so the solve starts in the right place: `"root.y": seat.origin[1] + 0.09, "root.z": seat.origin[2]`, and pitch the trunk to the backrest. Hints pick the solver's basin for every goal, not just the posture: when a spec that passed starts failing after a hint change, the hint moved the basin.

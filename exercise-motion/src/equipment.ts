@@ -546,6 +546,8 @@ export interface PadSurface {
   up: Vec3;
   /** The lifter's left across the pad (the machine's +X turned with it); world +X when omitted. */
   left?: Vec3;
+  /** A roller's radius: the face is the roller's surface about an axis along `up`, `radius` behind `origin`. */
+  radius?: number;
 }
 
 /** Evaluates a point offset `along` meters up the pad and `sink` meters into the surface. */

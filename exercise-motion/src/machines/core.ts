@@ -49,7 +49,7 @@ export interface MachineSpec {
   parts: SpecPart[];
   anchors: {
     handles?: Record<string, Located & { pos: number[]; axis: number[]; palmNormal: number[]; radius: number; length: number; grip: string }>;
-    surfaces?: Record<string, Located & { origin: number[]; normal: number[]; up: number[] }>;
+    surfaces?: Record<string, Located & { origin: number[]; normal: number[]; up: number[]; radius?: number }>;
     footplates?: Record<string, { surface: string; width: number; minAlong: number; maxAlong: number }>;
     pulleys?: Record<string, { pos: number[]; exitDir: number[]; nodeName?: string; stackNode?: string; travelRatio: number; stackTravel: number }>;
     rails?: Record<string, { origin: number[]; dir: number[]; minTravel: number; maxTravel: number; nodeName?: string }>;
@@ -145,6 +145,8 @@ export interface MachineDefinition<S> {
   /** Rigid transform applied before placement (e.g. which face a plyo box rests on). */
   base?(state: S, spec: MachineSpec): Matrix4;
   contacts(prefix: string): Record<string, Record<string, number>>;
+  /** The state in which the weight sits on its stop: the stack on its pins, the arm on its stop, the carriage on its safety. */
+  rest?: Partial<S>;
   cameraHint?: CanonicalMachineInstance["cameraHint"];
   /** Last adjustments that depend on the state, e.g. which of several landing faces is on top. */
   finish?(instance: MachineInstance<S>, state: S): void;
@@ -288,6 +290,7 @@ export function defineMachine<S extends object>(def: MachineDefinition<S>) {
           normal: dir(s.normal, s.node),
           up: dir(s.up, s.node),
           left: dir([1, 0, 0], s.node),
+          ...(s.radius ? { radius: s.radius } : {}),
         };
       }
       const footplates: Record<string, FootplateSpec> = {};
