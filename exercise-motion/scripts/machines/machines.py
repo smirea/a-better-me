@@ -1430,12 +1430,17 @@ def ghd():
     m.beam(car, car + Vector((0, 0.52, -0.08)), 0.06, 0.06, node="foot_carriage", up=(0, 0, 1))
     plate_c = car + Vector((0, 0.48, -0.14))
     m.box(car + Vector((0, 0.50, -0.115)), (0.08, 0.08, 0.075), "mat_frame", node="foot_carriage", bevel=0.006)
-    m.box(plate_c + Vector((0, -0.05, 0.05)), (0.03, 0.24, 0.09), "mat_frame", node="foot_carriage", bevel=0.004)
-    m.box(plate_c, (0.44, 0.30, 0.025), "mat_frame", node="foot_carriage", bevel=0.006, part="footplate")
-    m.box(plate_c + Vector((0, 0, 0.014)), (0.40, 0.26, 0.004), "mat_tread", node="foot_carriage", bevel=0.001)
-    m.footplate("feet", plate_c + Vector((0, -0.13, 0.0145)), (0, 0, 1), (0, 1, 0), 0.40, 0.0, 0.26, node="foot_carriage")
+    # The rollers sit on the lower shin, 17 cm out from the plate ("the top rollers should be just above the lowest part
+    # of your shins by your ankles, while the bottom rollers should be just under your Achilles tendons", catalog GHD
+    # sit-up): 7 cm left the foot no room between roller and plate, and 15 cm still pressed the lower roller into a
+    # toes-down instep. The plate reaches 16 cm under the lower roller so a prone lifter's toes-down soles lie on it
+    # ("your soles should be firmly contacting the footplate", GHD hip hinge).
+    m.box(plate_c + Vector((0, -0.05, 0.09)), (0.03, 0.24, 0.17), "mat_frame", node="foot_carriage", bevel=0.004)
+    m.box(plate_c + Vector((0, -0.08, 0)), (0.44, 0.46, 0.025), "mat_frame", node="foot_carriage", bevel=0.006, part="footplate")
+    m.box(plate_c + Vector((0, -0.08, 0.014)), (0.40, 0.42, 0.004), "mat_tread", node="foot_carriage", bevel=0.001)
+    m.footplate("feet", plate_c + Vector((0, -0.29, 0.0145)), (0, 0, 1), (0, 1, 0), 0.40, 0.0, 0.42, node="foot_carriage")
     for k, off in enumerate((Vector((0, 0.22, -0.02)), Vector((0, 0.40, -0.02)))):
-        c = plate_c + Vector((0, -0.36, 0.11)) + off
+        c = plate_c + Vector((0, -0.36, 0.19)) + off
         for s in (1, -1):
             m.revolve((s * 0.02, c.y, c.z), (s, 0, 0), [(0, 0), (0.045, 0.0), (0.05, 0.01), (0.05, 0.15), (0.045, 0.16), (0, 0.16)], "mat_pad", "foot_carriage", 24)
         m.tube((-0.03, c.y, c.z), (0.03, c.y, c.z), 0.014, "mat_chrome", "foot_carriage", 12)
