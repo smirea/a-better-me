@@ -205,29 +205,30 @@ import { spec as ex201 } from "./standing-machine-lateral-raise";
 import { spec as ex202 } from "./standing-machine-shrug";
 import { spec as ex203 } from "./standing-neutral-grip-plate-loaded-machine-chest-press";
 import { spec as ex204 } from "./standing-on-step-bodyweight-calf-raise";
-import { spec as ex205 } from "./standing-plate-loaded-machine-chest-press";
-import { spec as ex206 } from "./standing-plate-loaded-machine-lateral-raise";
-import { spec as ex207 } from "./strict-log-press";
-import { spec as ex208 } from "./suspension-trainer-inverted-row";
-import { spec as ex209 } from "./swiss-bar-bench-press";
-import { spec as ex210 } from "./trap-bar-block-pull";
-import { spec as ex211 } from "./trap-bar-split-squat";
-import { spec as ex212 } from "./ukranian-deadlift";
-import { spec as ex213 } from "./underhand-close-grip-cable-lat-pulldown";
-import { spec as ex214 } from "./underhand-grip-cable-lat-pulldown";
-import { spec as ex215 } from "./underhand-grip-cable-row";
-import { spec as ex216 } from "./underhand-grip-low-to-high-machine-low-row";
-import { spec as ex217 } from "./underhand-grip-plate-loaded-machine-lat-pulldown";
-import { spec as ex218 } from "./underhand-wide-grip-cable-lat-pulldown";
-import { spec as ex219 } from "./vertical-leg-press";
-import { spec as ex220 } from "./weight-vest-squat";
-import { spec as ex221 } from "./wide-grip-behind-the-neck-cable-lat-pulldown";
-import { spec as ex222 } from "./wide-grip-cable-lat-pulldown";
-import { spec as ex223 } from "./wide-grip-cable-row";
-import { spec as ex224 } from "./wide-grip-ez-bar-biceps-curl";
-import { spec as ex225 } from "./wide-grip-pin-loaded-machine-lat-pulldown";
-import { spec as ex226 } from "./wide-grip-pin-loaded-machine-row";
-import { spec as ex227 } from "./wide-grip-plate-loaded-machine-lat-pulldown";
+import { spec as ex205 } from "./standing-pin-loaded-machine-glute-kickback";
+import { spec as ex206 } from "./standing-plate-loaded-machine-chest-press";
+import { spec as ex207 } from "./standing-plate-loaded-machine-lateral-raise";
+import { spec as ex208 } from "./strict-log-press";
+import { spec as ex209 } from "./suspension-trainer-inverted-row";
+import { spec as ex210 } from "./swiss-bar-bench-press";
+import { spec as ex211 } from "./trap-bar-block-pull";
+import { spec as ex212 } from "./trap-bar-split-squat";
+import { spec as ex213 } from "./ukranian-deadlift";
+import { spec as ex214 } from "./underhand-close-grip-cable-lat-pulldown";
+import { spec as ex215 } from "./underhand-grip-cable-lat-pulldown";
+import { spec as ex216 } from "./underhand-grip-cable-row";
+import { spec as ex217 } from "./underhand-grip-low-to-high-machine-low-row";
+import { spec as ex218 } from "./underhand-grip-plate-loaded-machine-lat-pulldown";
+import { spec as ex219 } from "./underhand-wide-grip-cable-lat-pulldown";
+import { spec as ex220 } from "./vertical-leg-press";
+import { spec as ex221 } from "./weight-vest-squat";
+import { spec as ex222 } from "./wide-grip-behind-the-neck-cable-lat-pulldown";
+import { spec as ex223 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex224 } from "./wide-grip-cable-row";
+import { spec as ex225 } from "./wide-grip-ez-bar-biceps-curl";
+import { spec as ex226 } from "./wide-grip-pin-loaded-machine-lat-pulldown";
+import { spec as ex227 } from "./wide-grip-pin-loaded-machine-row";
+import { spec as ex228 } from "./wide-grip-plate-loaded-machine-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -458,4 +459,5 @@ export const EXERCISES: ExerciseSpec[] = [
   ex225,
   ex226,
   ex227,
+  ex228,
 ];
