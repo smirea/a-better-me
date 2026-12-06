@@ -506,6 +506,8 @@ export interface Generated {
 }
 
 const SAMPLES = 32;
+/** How far a sample solved from the blend may land from the course the samples before it set (radians, or metres for the root) before it is solved again from there. */
+const OFF_COURSE = 0.05;
 /** How many poses an effort-posed rep is solved at between its two keys. */
 const KNOTS = 12;
 /**
@@ -1030,7 +1032,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
       }
       const probe = Float64Array.from(samples[0]);
-      const pathSolved = solvePath(body, samples, {
+      const pathSolved = solvePath(posed, samples, {
         knots: samples.map((relaxed, k) => {
           const prior = Float64Array.from(relaxed);
           path(k / KNOTS, startExtras, endExtras).forEach((value, e) => (prior[n + e] = value));
@@ -1054,6 +1056,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       start = samples[0];
       end = samples[KNOTS];
     }
+    const priors: Float64Array[] = [];
     for (let i = 0; !built.effort && i <= SAMPLES; i++) {
       const uTarget = i / SAMPLES;
       let u = uTarget;
@@ -1070,16 +1073,23 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       }
       const prior = blendAt(u, new Float64Array(n + built.extras));
       path(uTarget, startExtras, endExtras).forEach((value, e) => (prior[n + e] = value));
-      const solved = solve(posed, prior, {
-        goals: built.goals,
-        prior,
-        priorWeights: driven,
-        selfPairs,
-        obstacles: built.obstacles,
-        movingObstacles,
-      }).q;
-      assertFiniteArray(`${spec.id} sample[${i}]`, solved);
-      samples.push(solved);
+      const options = { goals: built.goals, prior, priorWeights: driven, selfPairs, obstacles: built.obstacles, movingObstacles };
+      let solved = solve(posed, prior, options);
+      // A sample solved from the blend alone can land on the far side of a pad from the one before it: a hack squat's
+      // blend put the trunk 4 to 10 cm through its shoulder pads, and the collision term pushed some samples out
+      // backwards. When it lands off the course the blend set, it is solved again from where the last sample settled,
+      // moved on as the blend moves, and the cheaper of the two kept. Always starting from there instead let a sissy
+      // squat's samples drift off the depth its bottom key reached.
+      if (i > 0) {
+        const carried = Float64Array.from(prior, (value, d) => samples[i - 1][d] + value - priors[i - 1][d]);
+        if (solved.q.some((value, d) => Math.abs(value - carried[d]) > OFF_COURSE)) {
+          const other = solve(posed, carried, options);
+          if (other.cost < solved.cost) solved = other;
+        }
+      }
+      priors.push(prior);
+      assertFiniteArray(`${spec.id} sample[${i}]`, solved.q);
+      samples.push(solved.q);
     }
 
     const last = samples.length - 1;

@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, fleshGive, selfCollisionPairs, SIDES, withGrips, type Body } from "./body";
+import { anchorPoint, clipAllowance, fleshGive, selfCollisionPairs, SIDES, withGrips, type Body } from "./body";
 import type { Analysis } from "./biomech";
 import { compileParts, propParts, signedDistance, surfaceSamples, type Shape } from "./equipment";
 import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
@@ -53,10 +53,16 @@ export interface Issue {
 
 /**
  * Warnings the audits (`docs/audit/`) found to be a visible defect every time one fired: a jerk in a working joint, a
- * lifter balanced on the edge of the feet, a limb through the trunk, skin through the floor. They fail a rep like an
- * error. The other warnings stay advice: the audits saw them fire on reps they called fine.
+ * lifter balanced on the edge of the feet, skin through the floor. They fail a rep like an error. The other warnings
+ * stay advice: the audits saw them fire on reps they called fine.
+ *
+ * Where the drawn mesh is measured, the rules on the solver's own stand-ins (its capsules, its floor probes, the
+ * equipment's collider parts) are advice too: they name what the solver saw, and the mesh rule decides. Fitted to bound
+ * the skin, the capsules overlap by more than the skin does in poses the contact calibration didn't sweep, and the
+ * probes are the skin's extremes over every pose: on all 171 reps they flagged a limb through the trunk 55 times, 45
+ * of them where the drawn mesh passed, and a head 4.4 cm under the floor that the mesh showed resting on it.
  */
-const FAILING_WARNINGS = new Set<Issue["code"]>(["jerky", "off-balance", "self-collision", "mesh-floor"]);
+const FAILING_WARNINGS = new Set<Issue["code"]>(["jerky", "off-balance", "mesh-floor"]);
 
 /** The issues as the gate counts them: every error, and the warnings that fail a rep promoted to errors. */
 export function gate(issues: Issue[]): Issue[] {
@@ -176,20 +182,26 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
   const capsules = newCapsules(body);
   const fixed = compileParts(sequence.equipment.filter((part) => part.collide));
   const allEquipmentById = new Map(compileParts(sequence.equipment).map((s) => [s.part.id, s]));
-  const allowance = (partId: string, collider: Body["colliders"][number]) => {
-    let best = 0;
+  const allowance = (shape: Shape, collider: Body["colliders"][number]) => {
+    let declared: number | undefined;
     for (const [prefix, allowed] of Object.entries(sequence.contacts)) {
-      if (!partId.startsWith(prefix)) continue;
-      const direct = allowed[collider.id];
-      const alias = collider.contactAs ? allowed[collider.contactAs] : undefined;
-      if (direct !== undefined) best = Math.max(best, direct);
-      else if (alias !== undefined) best = Math.max(best, alias);
+      if (!shape.part.id.startsWith(prefix)) continue;
+      const value = allowed[collider.id] ?? (collider.contactAs ? allowed[collider.contactAs] : undefined);
+      if (value !== undefined) declared = Math.max(declared ?? 0, value);
     }
-    return best;
+    return clipAllowance(collider, declared, shape.part.material === "pad");
   };
   const visible = body.colliders
     .map((collider, i) => (collider.visible ? i : -1))
     .filter((i) => i >= 0);
+  // What a GLB draws in place of the collider parts, which `mesh-clip` measures on the drawn surfaces; a bar, a
+  // dumbbell or a parts prop is drawn from its parts, and only this rule sees it.
+  const glbs = sequence.glb ?? [];
+  const hiddenPrefixes = glbs.flatMap((ref) => ref.hideEquipmentIds ?? []);
+  const fixedDrawn = fixed.map(
+    ({ part }) => glbs.some((ref) => ref.hideEquipment) || hiddenPrefixes.some((p) => part.id === p || part.id.startsWith(p)),
+  );
+  const propDrawn = sequence.props.map((prop) => prop.kind === "glb" || (prop.kind === "parts" && prop.hidden === true));
   const slides = new Map<string, { min: Vector3; max: Vector3 }>();
   const shift = new Vector3();
   const pinned = new Map<string, number>();
@@ -218,25 +230,29 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
       const b = body.colliders[j].id;
       collector.add(`self:${a}:${b}`, f, depth, (worst) => ({
         code: "self-collision",
-        severity: worst > 0.02 ? "error" : "warning",
+        severity: "warning",
         title: `${pretty(a)} clips through ${pretty(b)}`,
         detail: `${cm(worst)} deeper than soft tissue gives`,
       }));
     }
 
     const shapes: Shape[] = [...fixed];
-    sequence.props.forEach((prop, p) =>
-      shapes.push(...compileParts(propParts(prop, sequence.loadKg), sequence.propStates[f][p])),
-    );
-    for (const shape of shapes) {
+    const drawnByGlb = [...fixedDrawn];
+    sequence.props.forEach((prop, p) => {
+      const parts = compileParts(propParts(prop, sequence.loadKg), sequence.propStates[f][p]);
+      shapes.push(...parts);
+      drawnByGlb.push(...parts.map(() => propDrawn[p]));
+    });
+    for (const [s, shape] of shapes.entries()) {
+      const drawn = drawnByGlb[s];
       for (const i of visible) {
         const collider = body.colliders[i];
         if (collider.collides) continue;
-        const depth = obstaclePenetration(body, capsules, i, shape) - allowance(shape.part.id, collider) - collider.slack;
+        const depth = obstaclePenetration(body, capsules, i, shape) - allowance(shape, collider);
         if (depth <= LIMITS.clip) continue;
         collector.add(`clip:${collider.id}:${shape.part.id}`, f, depth, (worst) => ({
           code: "equipment-clip",
-          severity: worst > 0.02 ? "error" : "warning",
+          severity: worst > 0.02 && !drawn ? "error" : "warning",
           title: `${pretty(collider.id)} clips through ${shape.part.id.split(".").map(pretty).join(" ")}`,
           detail: `${cm(worst)} inside it`,
         }));
@@ -294,7 +310,7 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
       if (low < -fleshGive(probe.region) - LIMITS.floor) {
         collector.add(`floor:${probe.region}`, f, -low, (worst) => ({
           code: "floor",
-          severity: "error",
+          severity: "warning",
           title: `${pretty(probe.region)} sinks into the floor`,
           detail: `${cm(worst)} below it`,
         }));

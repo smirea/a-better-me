@@ -8,7 +8,6 @@ import { anchorPoint, withGrips, type Body } from "./body";
 import type { GlbNodePose, GlbRef } from "./equipment";
 import type { Kinematics, Sequence } from "./exercise";
 import { normalizeSemanticMaterial } from "./skin";
-import { capsulesInWorld, newCapsules } from "./solver";
 import { pointTriangleDistSq } from "./tri-bvh";
 import type { Issue } from "./validate";
 import { requiredAt } from "./schedule";
@@ -469,43 +468,6 @@ function worldPointDistToPlaced(placed: PlacedPrimitive, p: Vector3, cutoff: num
   return Math.sqrt(localDistSq) * placed.minScale;
 }
 
-/**
- * How far a body capsule may press into a GLB mesh before it reads as a clip: an allowance the exercise declared for
- * that machine, or else skin and upholstery compression for the surfaces a body rests on. Never more than a capsule's
- * own radius, so every pair is still tested.
- */
-function defaultGlbAllowance(
-  semantic: string | null,
-  colliderId: string,
-  contactAs: string | undefined,
-  sequence: Sequence,
-  ownerId: string,
-): number {
-  const ownerBase = ownerId.replace(/^machines\//, "");
-  let declared = 0;
-  for (const [prefix, allowed] of Object.entries(sequence.contacts)) {
-    const val = allowed[colliderId] ?? (contactAs ? allowed[contactAs] : undefined);
-    if (val === undefined) continue;
-    if (ownerId === prefix || ownerId.startsWith(prefix) || prefix === ownerBase || prefix.startsWith(`${ownerBase}.`) || ownerBase.startsWith(prefix)) {
-      declared = Math.max(declared, val);
-    }
-  }
-  const limb = (p: string) => (contactAs ?? colliderId).startsWith(p);
-  const feet = limb("foot_") || limb("toes_");
-  // A padded surface gives about 3.5 cm; a handle or tread only skin-deep.
-  const soft =
-    semantic === "mat_pad"
-      ? 0.035
-      : (semantic === "mat_grip" || semantic === "mat_chrome") && limb("hand_")
-        ? 0.008
-        : (semantic === "mat_grip" || semantic === "mat_chrome") && limb("forearm_")
-          ? 0.006
-          : (semantic === "mat_tread" || semantic === "mat_rubber" || semantic === "mat_wood" || semantic === "mat_grip") && feet
-            ? 0.008
-            : 0;
-  return Math.max(declared, soft);
-}
-
 export interface SceneGlbs {
   /** True when the sequence draws no GLB at all. */
   empty: boolean;
@@ -613,7 +575,6 @@ export interface GlbValidationOptions {
  * Validates a baked `Sequence` directly against its ACTUAL loaded 3D GLB meshes (static machines,
  * animated GLB nodes, and moving GLB props). Catches bugs invisible to parametric-box QA:
  * - missing GLB files
- * - body capsules clipping into actual GLB frame/shroud/footrest steel meshes
  * - cables/tethers slicing through solid GLB frame columns or weight shrouds
  * - required contact anchors floating far away from any GLB surface (e.g. backwards/offset machine)
  */
@@ -639,71 +600,16 @@ export async function validateGlbMotion(
   for (let f = 0; f < count; f += stride) frameSet.add(f);
   const sampleFrames = [...frameSet].sort((a, b) => a - b);
 
-  const visible = body.colliders
-    .map((c, i) => (c.visible ? i : -1))
-    .filter((i) => i >= 0);
-  const capsules = newCapsules(body);
-  const samplePt = new Vector3();
-
-  const clipWorst = new Map<string, { depth: number; frames: number[]; detail: string; title: string }>();
   const contactMismatchWorst = new Map<string, { gap: number; frames: number[]; label: string }>();
   const cableClipWorst = new Map<string, { frames: number[]; label: string }>();
 
-  const recordClip = (key: string, f: number, depth: number, title: string, detail: string) => {
-    const cur = clipWorst.get(key);
-    if (!cur) clipWorst.set(key, { depth, frames: [f], title, detail });
-    else {
-      cur.frames.push(f);
-      if (depth > cur.depth) {
-        cur.depth = depth;
-        cur.detail = detail;
-      }
-    }
-  };
-
   const hideStaticEquipment = glbRefs.some((r) => r.hideEquipment);
-  const CAPSULE_SAMPLES = 5;
 
   for (const f of sampleFrames) {
     const frame = kin.frames[f];
-    capsulesInWorld(body, frame, capsules);
-
     const { statics: frameStaticPlaced, props: framePropPlaced } = scene.placedAt(f);
-    const allPlaced = [...frameStaticPlaced, ...framePropPlaced];
 
-    // 1. Body capsule vs actual GLB mesh penetration.
-    for (const i of visible) {
-      const col = body.colliders[i];
-      if (col.collides) continue;
-      const a = capsules.a[i];
-      const b = capsules.b[i];
-      for (let s = 0; s < CAPSULE_SAMPLES; s++) {
-        const t = s / (CAPSULE_SAMPLES - 1);
-        samplePt.lerpVectors(a, b, t);
-        const radius = col.ra + (col.rb - col.ra) * t;
-        for (const placed of allPlaced) {
-          const allow = defaultGlbAllowance(placed.prim.semantic, col.id, col.contactAs, sequence, placed.ownerId) + col.slack;
-          // Skip pads where resting is expected unless deep penetration occurs.
-          const cutoff = radius - allow;
-          if (cutoff <= 0.003) continue;
-          const dist = worldPointDistToPlaced(placed, samplePt, cutoff);
-          if (!Number.isFinite(dist)) continue;
-          const depth = cutoff - dist;
-          if (depth > 0.015) {
-            const target = placed.prim.semantic ?? placed.nodeName ?? placed.ownerId;
-            recordClip(
-              `glb:${col.id}:${placed.ownerId}:${target}`,
-              f,
-              depth,
-              `${col.id} clips GLB ${placed.ownerId} (${target})`,
-              `${(depth * 100).toFixed(1)} cm into actual 3D GLB geometry`,
-            );
-          }
-        }
-      }
-    }
-
-    // 2. Cable/tether vs hard GLB frame/shroud clipping.
+    // Cable/tether vs hard GLB frame/shroud clipping. A body pressed into a GLB is `mesh-clip`'s, measured on the drawn skin.
     const tethers = sequence.tetherStates?.[f];
     if (tethers?.length) {
       const segPt = new Vector3();
@@ -739,7 +645,7 @@ export async function validateGlbMotion(
       }
     }
 
-    // 3. Required contact grounding against actual GLB surfaces (catches backwards/offset GLBs).
+    // Required contact grounding against actual GLB surfaces (catches backwards/offset GLBs).
     if (hideStaticEquipment || framePropPlaced.length > 0) {
       for (const { contact: req } of requiredAt(sequence, f)) {
         if (req.surfaceY !== undefined) continue;
@@ -784,15 +690,6 @@ export async function validateGlbMotion(
     return sorted.map((n) => [n, n]);
   };
 
-  for (const entry of clipWorst.values()) {
-    issues.push({
-      code: "glb-clip",
-      severity: entry.depth > 0.03 ? "error" : "warning",
-      title: entry.title,
-      detail: entry.detail,
-      frames: toSpans(entry.frames),
-    });
-  }
   for (const entry of cableClipWorst.values()) {
     issues.push({
       code: "cable-clip",

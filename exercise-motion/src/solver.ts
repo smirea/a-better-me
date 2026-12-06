@@ -3,6 +3,7 @@ import {
   anchorPoint,
   angles,
   BALL_LIMITS,
+  equipmentAllowance,
   fk,
   fleshGive,
   newFrame,
@@ -125,12 +126,55 @@ export function capsulesInWorld(body: Body, frame: Frame, out: CapsuleWorld) {
   return out;
 }
 
-/** How far two of the body's capsules overlap, positive when they intersect. */
+const onI = new Vector3();
+const onJ = new Vector3();
+const along = new Vector3();
+
+/** Where along the segment from `a` to `b` lies closest to `point`, from 0 to 1. */
+function closestAlong(point: Vector3, a: Vector3, b: Vector3) {
+  along.subVectors(b, a);
+  const length = along.lengthSq();
+  return length < 1e-12 ? 0 : Math.min(1, Math.max(0, onI.subVectors(point, a).dot(along) / length));
+}
+
+/** Two capsules whose thickest ends couldn't overlap by more than this aren't measured past their closest points. */
+const FAR_APART = -0.05;
+
+/**
+ * How far two of the body's capsules overlap, positive when they intersect: the most their radii, tapered along them,
+ * reach past the distance between two points of their axes. Where the axes come closest is only one candidate: two
+ * thighs side by side, nearly parallel and thickest at the hip, read 4.2 cm deep at 2° of adduction and 0.8 cm at 2.5°
+ * measured there, because the closest points jumped to the knees. Each end of either axis, against the nearest point
+ * of the other, covers the thick ends.
+ */
 export function capsulePenetration(body: Body, capsules: CapsuleWorld, i: number, j: number) {
-  const hit = closestSegments(capsules.a[i], capsules.b[i], capsules.a[j], capsules.b[j]);
+  const ai = capsules.a[i];
+  const bi = capsules.b[i];
+  const aj = capsules.a[j];
+  const bj = capsules.b[j];
   const ci = body.colliders[i];
   const cj = body.colliders[j];
-  return ci.ra + (ci.rb - ci.ra) * hit.s + cj.ra + (cj.rb - cj.ra) * hit.t - hit.distance;
+  const hit = closestSegments(ai, bi, aj, bj);
+  const closest = ci.ra + (ci.rb - ci.ra) * hit.s + cj.ra + (cj.rb - cj.ra) * hit.t - hit.distance;
+  const reach = Math.max(ci.ra, ci.rb) + Math.max(cj.ra, cj.rb) - hit.distance;
+  if (reach < FAR_APART || reach - closest < 1e-6) return closest;
+  let worst = closest;
+  for (let end = 0; end < 4; end++) {
+    const onFirst = end < 2;
+    const at = end % 2;
+    const point = onFirst ? (at ? bi : ai) : at ? bj : aj;
+    const u = onFirst ? closestAlong(point, aj, bj) : closestAlong(point, ai, bi);
+    const s = onFirst ? at : u;
+    const t = onFirst ? u : at;
+    const depth =
+      ci.ra +
+      (ci.rb - ci.ra) * s +
+      cj.ra +
+      (cj.rb - cj.ra) * t -
+      onI.lerpVectors(ai, bi, s).distanceTo(onJ.lerpVectors(aj, bj, t));
+    if (depth > worst) worst = depth;
+  }
+  return worst;
 }
 
 const sample = new Vector3();
@@ -243,8 +287,11 @@ export function residuals(body: Body, n: number, options: SolveOptions): (at: Fl
           out.push(0);
           continue;
         }
-        const allowed =
-          (obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined) ?? 0) + collider.slack;
+        const allowed = equipmentAllowance(
+          collider,
+          obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined),
+          obstacle.shape.part.material === "pad",
+        );
         const depth =
           obstaclePenetration(body, capsules, i, obstacle.shape) - allowed + COLLISION_MARGIN;
         out.push(COLLISION_WEIGHT * Math.max(0, depth));

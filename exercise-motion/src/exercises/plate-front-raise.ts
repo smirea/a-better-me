@@ -34,12 +34,14 @@ function armForward(body: Body, frame: Frame, side: Side): number {
 
 /**
  * How upright the thumbs point together, 1 straight up. `carryProp` takes the plate's roll from the thumbs when the
- * palms face each other; left free, they swung forward partway up and laid the plate flat.
+ * palms face each other; left free, they swung forward partway up and laid the plate flat. Their sum seen from the
+ * side, where mirrored thumbs' outward tilts cancel; once they turn in toward each other that sum shrinks to nothing
+ * and its direction flips with the smallest move, which froze the path solve, so it is never scaled up from under 1.
  */
 function thumbsUp(body: Body, frame: Frame): number {
   const sum = new Vector3();
   for (const side of SIDES) sum.add(new Vector3(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]));
-  return sum.normalize().y;
+  return sum.y / Math.max(Math.hypot(sum.y, sum.z), 1);
 }
 
 const plate = canonicalProp("plate", plateGlbId(LOAD_KG));

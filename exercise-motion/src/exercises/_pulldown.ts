@@ -19,7 +19,9 @@ import { lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
 import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
 
 /** Thigh rollers lowered onto the seated thighs. */
-const THIGH_PAD = -0.05;
+const THIGH_PAD = -0.005;
+/** How far the rollers press into the thighs' skin: about the flesh's give, well inside what the foam adds to it. */
+const THIGH_PRESS = 0.02;
 /**
  * Cable length, pulley to the bar's eye, with the stack on its pin. The resting bar hangs above a seated lifter's
  * reach: you stand to take it and sit down with the stack already lifted, so at the top of a rep the arms can be
@@ -367,8 +369,8 @@ export function cablePulldown(options: PulldownOptions) {
         goals: [
           ...plantBothFeet(body, 0.16, 0.04, 0.1, 0, 80),
           ...sitOnSeat(body, seat.origin[1], seat.origin[2] + SEAT_Z, 0.006, 400),
-          restOnPlane(body, "thighFront_L", new Vector3(...padL.origin), new Vector3(...padL.normal), 50, 0.004),
-          restOnPlane(body, "thighFront_R", new Vector3(...padR.origin), new Vector3(...padR.normal), 50, 0.004),
+          restOnPlane(body, "thighFrontMid_L", new Vector3(...padL.origin), new Vector3(...padL.normal), 50, THIGH_PRESS),
+          restOnPlane(body, "thighFrontMid_R", new Vector3(...padR.origin), new Vector3(...padR.normal), 50, THIGH_PRESS),
           leanWithin(body, LEAN_RANGE[0], LEAN_RANGE[1], 300),
           lockAngle(body, "hip_L.flex", 92, 12),
           lockAngle(body, "hip_R.flex", 92, 12),
@@ -429,8 +431,8 @@ export function cablePulldown(options: PulldownOptions) {
         support: { kind: "seated", passive: ["hip", "knee", "ankle"] },
         required: [
           { label: "Seat", anchor: "pelvisBottom", part: "lat-pulldown.seat_pad" },
-          { label: "Left thigh", anchor: "thighFront_L", prop: "lat-pulldown.thigh_pad" },
-          { label: "Right thigh", anchor: "thighFront_R", prop: "lat-pulldown.thigh_pad" },
+          { label: "Left thigh", anchor: "thighFrontMid_L", prop: "lat-pulldown.thigh_pad" },
+          { label: "Right thigh", anchor: "thighFrontMid_R", prop: "lat-pulldown.thigh_pad" },
           ...SIDES.flatMap((side) =>
             (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
               label: `${side === "L" ? "Left" : "Right"} ${part}`,

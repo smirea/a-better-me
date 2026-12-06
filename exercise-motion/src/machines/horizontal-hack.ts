@@ -1,5 +1,5 @@
 import { clamp } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, SEAT_PAD, slideAlong, slideY, specParam } from "./core";
+import { BACK_PAD, defineMachine, FEET, HANDS, PRESS_BACK_PAD, SEAT_PAD, slideAlong, slideY, specParam } from "./core";
 import { SHOULDER_PADS } from "./leg-squat-contacts";
 
 export interface HorizontalHackState {
@@ -43,7 +43,8 @@ export const seatedHackMachine = defineMachine<HorizontalHackState>({
   },
   nodes: (s, spec) => ({ carriage: slideAlong(spec.anchors.rails!.carriage.dir, s.carriageTravel) }),
   contacts: (p) => ({
-    [`${p}.back_pad`]: BACK_PAD,
+    // Seated, the hands hold the grips at the hips and the backs of the upper arms rest on the backrest.
+    [`${p}.back_pad`]: PRESS_BACK_PAD,
     [`${p}.seat_pad`]: SEAT_PAD,
     [`${p}.footplate`]: FEET,
     [`${p}.grip_`]: HANDS,
