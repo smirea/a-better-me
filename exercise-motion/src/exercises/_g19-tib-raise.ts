@@ -307,12 +307,12 @@ export function tibRaise(config: TibRaiseConfig) {
                 within(({ frame }) => kneeOffPlane(body, frame, free), -0.03, 0.03, 300),
                 // Level, so the thigh doesn't slope down across the bench's side edge into the frame under its pad.
                 within(({ frame }) => frame.pos[body.index[`knee_${free}`]].y, 0.46, 0.56, 200),
-                keepApart(body, [[`thigh_${free}`, `thigh_${config.working!}`], [`shank_${free}`, `shank_${config.working!}`]]),
+                keepApart(body, [[`thighShaft_${free}`, `thighShaft_${config.working!}`], [`shank_${free}`, `shank_${config.working!}`]]),
                 ...["lumbar.bend", "thoracic.bend", "lumbar.twist", "thoracic.twist"].map((key) => angleWithin(body, key, -3, 3, 60)),
                 // Without the other side to mirror, the shoulder girdles drift as the braced hands take the rep's sway.
                 ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, -6, 6, 60)),
               ]
-            : [mirrored(body, 40), keepApart(body, [["thigh_L", "thigh_R"]])]),
+            : [mirrored(body, 40), keepApart(body, [["thighShaft_L", "thighShaft_R"]])]),
           // One-legged, the working thigh rises to the belly unless the trunk sits a little back.
           within(({ frame }) => trunkLean(body, frame), -3, config.working ? 0 : 8, 200),
           lockAngle(body, "lumbar.flex", 0, 30),

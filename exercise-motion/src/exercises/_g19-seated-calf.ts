@@ -220,7 +220,7 @@ export function seatedCalfRaise(config: SeatedCalfConfig) {
             ? [
                 ...plantFootOnToeBreak(body, free, 0, FREE_BALL, 0.15, { weight: 200 }),
                 angleWithin(body, `ankle_${free}.dorsi`, -35, -20, 60),
-                keepApart(body, [[`thigh_${free}`, `thigh_${config.working!}`], [`shank_${free}`, `shank_${config.working!}`]]),
+                keepApart(body, [[`thighShaft_${free}`, `thighShaft_${config.working!}`], [`shank_${free}`, `shank_${config.working!}`]]),
                 ...["lumbar.bend", "thoracic.bend", "lumbar.twist", "thoracic.twist"].map((key) => angleWithin(body, key, -3, 3, 60)),
               ]
             : [mirrored(body, 40)]),

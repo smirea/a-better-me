@@ -155,7 +155,7 @@ export function calfPress(config: CalfPressConfig) {
           ...(free
             ? [
                 ...plantFootFlat(body, free, 0, FREE_HEEL, 0.1, 200),
-                keepApart(body, [[`thigh_${free}`, `thigh_${config.working!}`], [`shank_${free}`, `shank_${config.working!}`]]),
+                keepApart(body, [[`thighShaft_${free}`, `thighShaft_${config.working!}`], [`shank_${free}`, `shank_${config.working!}`]]),
               ]
             : [mirrored(body, 30)]),
         ],
