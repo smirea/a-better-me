@@ -207,13 +207,14 @@ def _high_curl(mid, name, plate):
         ),
     )
     _seat(m, HC_SEAT, -0.12, 0.18, width=0.36, post_z=0.02, travel=(-0.05, 0.10))
-    A.floor_beam_z(m, 0, -0.30, 0.42, w=0.09)
+    # The front cross beam sits past the toes of feet planted under the knees.
+    A.floor_beam_z(m, 0, -0.30, 0.62, w=0.09)
     # Chest pad on a post that rises between the knees.
     m.pad((0, 0.95, 0.165), (0.26, 0.28, 0.07), part="chest_pad")
     m.surface("chest_pad", (0, 0.95, 0.13), (0, 0, -1), (0, 1, 0))
     m.beam((0, 0.07, 0.32), (0, 0.84, 0.32), 0.05, 0.05, up=(0, 0, 1), part="chest_post")
     m.beam((0, 0.84, 0.32), (0, 0.92, 0.20), 0.05, 0.05, up=(1, 0, 0))
-    m.beam((-0.62, 0.042, 0.42), (0.62, 0.042, 0.42), 0.07, 0.06)
+    m.beam((-0.62, 0.042, 0.62), (0.62, 0.042, 0.62), 0.07, 0.06)
     m.beam((-0.62, 0.042, -0.30), (0.62, 0.042, -0.30), 0.07, 0.06)
     for sx, tag in SIDES:
         e = mx(HC_ELBOW, sx)
@@ -292,8 +293,9 @@ def _side_lever(mid, name, kind, plate):
     )
     back_deg = 82 if curl else 86
     _seat(m, SIDE_SEAT, -0.12, 0.20, width=0.30, post_z=0.04, travel=(-0.06, 0.10))
-    A.floor_beam_z(m, 0, -0.62, 0.42, w=0.09)
-    m.beam((-0.55, 0.042, 0.42), (0.55, 0.042, 0.42), 0.07, 0.06)
+    # The front cross beam sits past the toes of feet planted under the knees.
+    A.floor_beam_z(m, 0, -0.62, 0.66, w=0.09)
+    m.beam((-0.55, 0.042, 0.66), (0.55, 0.042, 0.66), 0.07, 0.06)
     m.beam((-0.55, 0.042, -0.40), (0.55, 0.042, -0.40), 0.07, 0.06)
     bu, bn = _back_pad(m, (0, 0.50, -0.125), back_deg, 0.62, width=0.32)
     m.beam((0, 0.07, -0.34), (0, 1.08, -0.34), 0.07, 0.07, up=(0, 0, 1), part="back_post")
@@ -340,7 +342,7 @@ def _side_lever(mid, name, kind, plate):
         side_post(m, px, SIDE_AXLE.z, pc.y + 0.02, part=f"upright_{tag}")
         m.tube(pivot, V(px, SIDE_AXLE.y, SIDE_AXLE.z), 0.018, "mat_chrome", None, 14)
         m.beam(V(px, pc.y, SIDE_AXLE.z), V(px, pc.y, pc.z + back.z * 0.03), 0.04, 0.04)
-        m.beam(V(px, 0.042, 0.42), V(px, 0.042, -0.40), 0.06, 0.05)
+        m.beam(V(px, 0.042, 0.66), V(px, 0.042, -0.40), 0.06, 0.05)
         if plate:
             # Plates resist the lift through the whole range and never swing through the upright under the axle.
             psi = 25 if curl else 179
