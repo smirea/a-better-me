@@ -4,11 +4,11 @@ import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
 import { deg } from "../math";
-import { armSideCurlMachine, armTricepsPushdownMachine } from "../machines";
+import { armSideCurlMachine, armSideCurlPlateMachine, armTricepsPushdownMachine, armTricepsPushdownPlateMachine } from "../machines";
 import { checkFeetPlanted, plantBothFeet, restBackOnPad, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
-import { checkOnAxle, handleReach, holdOnAxle, leverAngles, stackLoads, type LeverRig } from "./_arm-lever";
+import { checkOnAxle, handleReach, holdOnAxle, hornLoads, leverAngles, stackLoads, type AnyMachine, type LeverRig } from "./_arm-lever";
 import { checkShouldersSet, checkWristsNeutral, holdShouldersSet } from "./_arms";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
@@ -21,20 +21,22 @@ export interface SideArmOptions {
   loadKg: number;
   /** A curl bends the elbows against the stack; a pushdown straightens them from bent. */
   kind: "curl" | "pushdown";
+  /** Plate-loaded: each arm on its own horn, moving on its own. Pin-loaded: both arms ride one cam. */
+  plate: boolean;
   /** Elbow bend at the bent end of the rep (deg). */
   bentDeg: number;
   cues: { pads: string; grip: string; start: string; full: string; still: string; lower: string; seat: string };
 }
 
 /**
- * The pin-loaded side-lever arm machines (`arm-side-levers.ts`): seated against the backrest, the upper arms by the
- * sides against their pads, the elbows on axles beside the hips; both arms ride one cam.
+ * The side-lever arm machines (`arm-side-levers.ts`): seated against the backrest, the upper arms by the sides against
+ * their pads, the elbows on axles beside the hips.
  */
 export function sideArmExercise(o: SideArmOptions) {
   const curl = o.kind === "curl";
-  const machineId = curl ? "arm-side-curl" : "arm-triceps-pushdown";
-  const factory = curl ? armSideCurlMachine : armTricepsPushdownMachine;
-  const rig: LeverRig = { still: factory(), pivot: { L: "arm_L", R: "arm_R" }, handle: { L: "handle_L", R: "handle_R" }, shared: true };
+  const machineId = `${curl ? "arm-side-curl" : "arm-triceps-pushdown"}${o.plate ? "-plate" : ""}`;
+  const factory = curl ? (o.plate ? armSideCurlPlateMachine : armSideCurlMachine) : o.plate ? armTricepsPushdownPlateMachine : armTricepsPushdownMachine;
+  const rig: LeverRig = { still: factory(), pivot: { L: "arm_L", R: "arm_R" }, handle: { L: "handle_L", R: "handle_R" }, shared: !o.plate };
   const [startFlex, endFlex] = curl ? [STRAIGHT, o.bentDeg] : [o.bentDeg, STRAIGHT];
   const label = (side: Side, what: string) => `${side === "L" ? "Left" : "Right"} elbow ${what}`;
 
@@ -43,10 +45,16 @@ export function sideArmExercise(o: SideArmOptions) {
     catalogId: o.catalogId,
     name: o.name,
     defaultLoadKg: o.loadKg,
-    loadUnit: "total",
+    // One stack for both arms, or one horn per arm.
+    loadUnit: o.plate ? "perSide" : "total",
     machines: (body) => {
       const angles = leverAngles(body, rig);
-      return factory({ drive: (frame) => ({ bendDeg: angles(frame).L }) });
+      return factory({
+        drive: (frame) => {
+          const a = angles(frame);
+          return o.plate ? { bendDeg: a.L, bendDegL: a.L, bendDegR: a.R } : { bendDeg: a.L };
+        },
+      });
     },
     setup(body, ctx) {
       const machine = ctx.machine!;
@@ -54,6 +62,11 @@ export function sideArmExercise(o: SideArmOptions) {
       const back = machine.surfaces!.back;
       const pads = Object.fromEntries(SIDES.map((s) => [s, machine.surfaces![`arm_pad_${s}`]]));
       const grasps = SIDES.map((side) => machine.grasp(side, `handle_${side}`));
+      const grip = curl ? "hang" : "press";
+      // A curl lifts the stack as the arms turn positively; a pushdown, as they turn back from the bent rest.
+      const load = o.plate
+        ? hornLoads(rig, machine as AnyMachine, grasps, o.loadKg, grip)
+        : { loads: stackLoads(rig, machineId, grasps, handleReach(rig, "L"), curl ? -1 : 1, grip), props: undefined, propState: undefined };
       const checks: FormCheck[] = [
         {
           id: "arms-on-pads",
@@ -161,8 +174,9 @@ export function sideArmExercise(o: SideArmOptions) {
         progress: (frame) => (curl ? -1 : 1) * anchorPoint(body, frame, "grip_L").distanceTo(frame.pos[body.index.shoulder_L]),
         ground: "pelvisBottom",
         grasps,
-        // A curl lifts the stack as the arms turn positively; a pushdown, as they turn back from the bent rest.
-        loads: stackLoads(rig, machineId, grasps, handleReach(rig, "L"), curl ? -1 : 1, curl ? "hang" : "press"),
+        loads: load.loads,
+        props: load.props,
+        propState: load.propState,
         support: {
           kind: "seated",
           passive: ["hip", "knee", "ankle"],

@@ -5,6 +5,7 @@ export const spec = sideArmExercise({
   catalogId: "3b55c6f170d8800982aec9cb5ae2d235",
   name: "Pin-Loaded Machine Triceps Pushdown",
   loadKg: 25,
+  plate: false,
   kind: "pushdown",
   bentDeg: 112,
   cues: {

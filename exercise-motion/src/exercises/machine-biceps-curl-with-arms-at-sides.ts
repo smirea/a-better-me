@@ -5,6 +5,7 @@ export const spec = sideArmExercise({
   catalogId: "1a15c6f170d8800ba699c5125f79af15",
   name: "Machine Biceps Curl With Arms At Sides",
   loadKg: 20,
+  plate: false,
   kind: "curl",
   bentDeg: 128,
   cues: {

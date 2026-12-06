@@ -479,8 +479,8 @@ def _seated_lateral(mid, name, plate):
     )
     seat = 0.45
     _seat(m, seat, -0.12, 0.22, width=0.36, post_z=0.05, travel=(-0.03, 0.10))
-    A.floor_beam_z(m, 0, -0.80, 0.45, w=0.09)
-    m.beam((-0.40, 0.042, 0.45), (0.40, 0.042, 0.45), 0.07, 0.06)
+    A.floor_beam_z(m, 0, -0.80, 0.66, w=0.09)
+    m.beam((-0.40, 0.042, 0.66), (0.40, 0.042, 0.66), 0.07, 0.06)
     m.beam((-0.40, 0.042, -0.62), (0.40, 0.042, -0.62), 0.07, 0.06)
     # Shoulder joint and the trunk's frame at this recline (createBody, seated at `seat`, elbows bent).
     shoulder = V(0.19, 0.975, -0.215) if plate else V(0.19, 1.03, -0.045)
@@ -514,13 +514,14 @@ def _seated_lateral(mid, name, plate):
         p4 = at(fwd * 0.33 + out * 0.17 + down * 0.38)
         for a_, b_ in ((hub, p1), (p1, p2), (p2, p3), (p3, p4)):
             m.beam(a_, b_, 0.04, 0.04, node=n)
-        # Roller pad on the outside of the arm just above the elbow; its surface meets the arm's side.
-        roll_c = at(out * 0.09 + down * 0.28)
+        # Roller pad on the outside of the arm just above the elbow, high enough that the bent forearm passes under it.
+        # 0.105 out: a 4 cm roller just meets the side of this lifter's arm against the rest stop.
+        roll_c = at(out * 0.105 + down * 0.25)
         roll_axis = at(fwd) - s
         m.tube(roll_c - roll_axis * 0.10, roll_c + roll_axis * 0.10, 0.012, "mat_chrome", n, 12)
         m.collider(f"arm_pad_{tag}", "cylinder", (0.04, 0.15, 0), roll_c, quat_from_to((1, 0, 0), roll_axis), mat="mat_pad", node=n)
         m.revolve(roll_c - roll_axis * 0.075, roll_axis, [(0, 0), (0.032, 0), (0.04, 0.01), (0.04, 0.14), (0.032, 0.15), (0, 0.15)], "mat_pad", n, 24)
-        m.beam(at(out * 0.17 + down * 0.28), roll_c, 0.025, 0.025, node=n)
+        m.beam(at(out * 0.17 + down * 0.25), roll_c, 0.025, 0.025, node=n)
         inward = at(-out) - s
         m.surface(f"arm_pad_{tag}", roll_c + inward * 0.04, inward, at(-down) - s, node=n)
         # Short upright handle ahead of the pad: palms in, riding the same lever.
@@ -720,14 +721,15 @@ def _pullover(mid, name, plate):
     m.beam((0, 0.07, -0.40), (0, 1.02, -0.40), 0.07, 0.07, up=(0, 0, 1), part="back_post")
     m.beam((0, 0.95, -0.40), (0, 0.95, -0.27), 0.05, 0.05)
     m.beam((0, 0.62, -0.40), (0, 0.62, -0.21), 0.05, 0.05)
-    A.floor_beam_z(m, 0, -0.95 if not plate else -0.55, 0.50, w=0.09)
+    # The front cross beam runs ahead of the toes: the seated lifter's feet sit flat 0.3-0.5 m ahead of the seat.
+    A.floor_beam_z(m, 0, -0.95 if not plate else -0.55, 0.72, w=0.09)
     post_x = 0.66
     for sx, tag in SIDES:
         side_post(m, sx * post_x, PO_AXLE.z, PO_AXLE.y + 0.06, part=f"upright_{tag}")
-        m.beam(V(sx * post_x, 0.042, 0.45), V(sx * post_x, 0.042, -0.55), 0.06, 0.05)
-        A.floor_foot(m, sx * post_x, 0.45, 0.07, 0.08)
+        m.beam(V(sx * post_x, 0.042, 0.72), V(sx * post_x, 0.042, -0.55), 0.06, 0.05)
+        A.floor_foot(m, sx * post_x, 0.72, 0.07, 0.08)
         A.floor_foot(m, sx * post_x, -0.55, 0.07, 0.08)
-    m.beam((-post_x, 0.042, 0.45), (post_x, 0.042, 0.45), 0.07, 0.06)
+    m.beam((-post_x, 0.042, 0.72), (post_x, 0.042, 0.72), 0.07, 0.06)
     m.beam((-post_x, 0.042, -0.55), (post_x, 0.042, -0.55), 0.07, 0.06)
     m.node("lever", PO_AXLE)
     axis = V(-1, 0, 0)
@@ -748,7 +750,7 @@ def _pullover(mid, name, plate):
         m.pad(pc, (0.10, 0.05, 0.18), rot=frame_quat(PO_UPPER, -back), radius=0.02, part=f"elbow_pad_{tag}", node="lever")
         m.surface(f"elbow_pad_{tag}", V(sx * 0.21, 0, 0) + PO_AXLE + PO_UPPER * 0.29 + back * 0.047, -back, -PO_UPPER, node="lever")
         m.beam(pc + back * 0.03, V(sx * side_x, pc.y + back.y * 0.03, pc.z + back.z * 0.03), 0.03, 0.03, node="lever")
-        grip(m, f"handle_{tag}", "lever", V(sx * 0.12, 0, 0) + PO_AXLE + bar_dir * bar_r, (1, 0, 0), bar_dir, 0.16, "open", r=0.019, cap=False)
+        grip(m, f"handle_{tag}", "lever", V(sx * 0.12, 0, 0) + PO_AXLE + bar_dir * bar_r, (1, 0, 0), bar_dir, 0.16, "bar", r=0.019, cap=False)
         if plate:
             horn_dir = turn(PO_UPPER, axis, 168)
             base = hub + horn_dir * 0.60
@@ -762,7 +764,7 @@ def _pullover(mid, name, plate):
         stack_cable(m, [V(post_x, PO_AXLE.y + 0.08, PO_AXLE.z), V(0.4, 1.75, -0.5), V(0, 1.75, -0.85)])
         m.params.update({"stackTravel": travel, "stackLiftPerRad": LIFT})
         # Setup foot pedal ahead of the seat, beside the left foot.
-        m.beam((0.32, 0.042, 0.45), (0.32, 0.10, 0.62), 0.04, 0.03, up=(1, 0, 0))
+        m.beam((0.32, 0.042, 0.72), (0.32, 0.10, 0.68), 0.04, 0.03, up=(1, 0, 0))
         m.box((0.32, 0.115, 0.66), (0.10, 0.025, 0.12), "mat_tread", bevel=0.005)
     # Lap belt, unbuckled, hanging down both sides of the seat.
     for sx in (1, -1):

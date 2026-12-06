@@ -3,10 +3,11 @@ import { SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { PivotSpec } from "../contracts";
 import type { FormCheck, LoadAttachment } from "../exercise";
+import type { PropDef, PropState } from "../equipment";
 import type { Grasp } from "../grasp";
-import { handOnLever, leverLoad } from "../levers";
-import { deg } from "../math";
-import { machineSpec, stackShare, type MachineInstance } from "../machines";
+import { handOnLever, hornLoad, leverLoad } from "../levers";
+import { deg, type Vec3 } from "../math";
+import { hornPlates, machineSpec, stackShare, type MachineInstance } from "../machines";
 import { within, type Goal } from "../solver";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- each machine's own state stays behind its factory.
@@ -37,6 +38,17 @@ export function leverAngles(body: Body, rig: LeverRig): (frame: Frame) => Record
     const b = deg(r(frame));
     return shared ? { L: (a + b) / 2, R: (a + b) / 2 } : { L: a, R: b };
   };
+}
+
+/**
+ * Elbow bend from the joint positions, in degrees. A rep's progress measured as a hand's height or reach goes flat
+ * near lockout, which crowds the last few degrees into a frame or two; the angle itself stays even.
+ */
+export function elbowBend(body: Body, frame: Frame, side: Side): number {
+  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
+  const elbow = frame.pos[body.index[`elbow_${side}`]];
+  const wrist = frame.pos[body.index[`wrist_${side}`]];
+  return deg(elbow.clone().sub(shoulder).angleTo(wrist.clone().sub(elbow)));
 }
 
 /** How far a joint centre sits from a lever's axle line (m). */
@@ -79,4 +91,25 @@ export function handleReach(rig: LeverRig, side: Side) {
   const v = new Vector3(h[0] - p.origin[0], h[1] - p.origin[1], h[2] - p.origin[2]);
   const axis = new Vector3(...p.axis).normalize();
   return v.addScaledVector(axis, -v.dot(axis)).length();
+}
+
+/**
+ * A plate-loaded arm machine's loads: each arm carries its own horn (`horn_L/R`), so each hand takes all of its
+ * horn's plates (`perSide`), pushing back along the arc as the plates' moment about that arm's axle sets.
+ */
+export function hornLoads(
+  rig: LeverRig,
+  machine: AnyMachine,
+  grasps: Grasp[],
+  kgPerHorn: number,
+  grip: "hang" | "press",
+): { loads: LoadAttachment[]; props: PropDef[]; propState: (frame: Frame, extras: number[]) => PropState[] } {
+  const points = machineSpec(machine.id).anchors.points!;
+  const plates = hornPlates(machine, kgPerHorn);
+  const loads = grasps.map((g) => {
+    const horn = points[`horn_${g.side}`];
+    const at = rig.still.pointAt(horn.pos as Vec3, horn.node);
+    return hornLoad(g, 1, pivotOf(rig, g.side), at, rig.still.handles![rig.handle[g.side]].pos as Vec3, grip);
+  });
+  return { loads, props: plates.props, propState: plates.states };
 }
