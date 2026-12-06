@@ -55,13 +55,9 @@ export function graspWorld(side: Side, handle: HandleSpec, grip: HandGrip = hand
   return { side, handle, grip, orient: true };
 }
 
-/**
- * Which way the thumb points along a shaft for a grip style: overhand turns the thumbs toward each other, underhand
- * away from each other, neutral toward the shaft's forward or upward end.
- */
-export function thumbAlong(axis: Vector3, style: "overhand" | "underhand" | "neutral", side: Side, out = new Vector3(), check = true) {
+/** Which way the thumb points along a bar for a grip style: overhand turns the thumbs toward each other, underhand away. */
+export function thumbAlong(axis: Vector3, style: "overhand" | "underhand", side: Side, out = new Vector3(), check = true) {
   out.copy(axis).normalize();
-  if (style === "neutral") return out.dot(new Vector3(0, 0.6, 1)) < 0 ? out.negate() : out;
   if (check && Math.abs(out.x) < 0.5) {
     throw new Error(`${style} grip needs a bar running side to side; this handle runs (${out.toArray().map((v) => v.toFixed(2)).join(", ")}), so use "neutral"`);
   }
@@ -386,11 +382,16 @@ export function holdGrasp(
     palm?: number;
     /** Where along the handle the hand sits, from its centre toward `axis`; free when omitted on a long bar. */
     at?: number;
-    /** Overhand, underhand or neutral: sets which way the thumb points along the shaft. */
+    /**
+     * Overhand or underhand sets which way the thumb points along a bar. A neutral grip's thumb follows from the palm
+     * and the arm: a world rule ("toward the forward or upper end") pointed it at the feet of a lifter lying on a
+     * sled and away from the face of one racking a log, and a straight wrist then moved the whole body to obey.
+     */
     style?: "overhand" | "underhand" | "neutral";
   } = {},
 ): Goal[] {
-  const { weight = 40, align = 6, style } = options;
+  const { weight = 40, align = 6 } = options;
+  const style = options.style === "neutral" ? undefined : options.style;
   // A surface grip's palm faces the surface whatever holds it; a free bar rolls in the hand.
   const palm = grasp.orient || SURFACE_GRIPS.has(grasp.grip) ? (options.palm ?? 3) : 0;
   const surface = SURFACE_GRIPS.has(grasp.grip);
