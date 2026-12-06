@@ -1,5 +1,7 @@
 import { anchorPoint, SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
+import type { HandleSpec } from "../contracts";
+import type { PropDef } from "../equipment";
 import type { ExerciseSpec, FormCheck } from "../exercise";
 import { carryProp, graspProp } from "../grasp";
 import { deg } from "../math";
@@ -49,6 +51,8 @@ export interface StandingCurl {
   armOut: number;
   /** How far the elbows bend at the top: "fully flexed". */
   fullFlexDeg: number;
+  /** A dumbbell other than `prop-dumbbell`, such as one with a fat grip on its handle. */
+  dumbbell?: { prop: (id: string) => PropDef; handle: HandleSpec };
 }
 
 /** How far forward of hanging the upper arm may drift before it counts as swinging, in degrees. */
@@ -151,8 +155,9 @@ export function standingCurl(c: StandingCurl): ExerciseSpec {
     defaultLoadKg: c.loadKg,
     loadUnit: "perSide",
     setup(body: Body) {
-      const handle = propHandles("prop-dumbbell").grip;
-      const props = [dumbbellProp("dbL"), dumbbellProp("dbR")];
+      const handle = c.dumbbell?.handle ?? propHandles("prop-dumbbell").grip;
+      const makeDumbbell = c.dumbbell?.prop ?? dumbbellProp;
+      const props = [makeDumbbell("dbL"), makeDumbbell("dbR")];
       const grasps = [graspProp("L", "dbL", handle), graspProp("R", "dbR", handle)];
       const pron = (c.pronation[0] + c.pronation[1]) / 2;
       const hang = {
