@@ -485,21 +485,25 @@ def split_squat_stand():
         notes="`post` slides the roller from 0.30 to 0.64 m (centre height); `roller` spins about X.",
     )
     ry, rr, rl = 0.47, 0.05, 0.40
-    up_z = -0.10
-    m.box((0, 0.025, -0.12), (0.12, 0.03, 0.50), "mat_frame", bevel=0.004)
-    m.box((0, 0.025, -0.30), (0.50, 0.03, 0.08), "mat_frame", bevel=0.004)
-    for x, z in ((0.22, -0.30), (-0.22, -0.30), (0, 0.11)):
-        floor_foot(m, x, z, 0.06, 0.06, 0.01)
-    post(m, 0, up_z, 0.04, 0.36, 0.065, 0.065)
-    pop_pin(m, (0, 0.30, up_z + 0.0325), (0, 0, 1))
-    m.node("post", (0, ry, up_z))
-    m.box((0, ry - 0.18, up_z), (0.05, 0.40, 0.05), "mat_chrome", node="post", bevel=0.004)
-    m.beam((0, ry, up_z - 0.02), (0, ry, -0.02), 0.04, 0.04, node="post")
+    # An upright at each end of the roller: the rear foot's toes hang down behind the roller and the shin runs down
+    # in front of it, so nothing may stand behind or under its middle.
+    up_x = rl / 2 + 0.05
+    m.box((0, 0.025, -0.24), (2 * up_x + 0.08, 0.03, 0.08), "mat_frame", bevel=0.004)
+    for sx in (1, -1):
+        m.box((sx * up_x, 0.025, -0.02), (0.08, 0.03, 0.52), "mat_frame", bevel=0.004)
+        for z in (0.22, -0.26):
+            floor_foot(m, sx * up_x, z, 0.06, 0.06, 0.01)
+        post(m, sx * up_x, 0, 0.04, 0.36, 0.065, 0.065)
+    for sx in (1, -1):
+        pop_pin(m, (sx * (up_x + 0.0325), 0.30, 0), (sx, 0, 0))
+    m.node("post", (0, ry, 0))
+    for sx in (1, -1):
+        m.box((sx * up_x, ry - 0.18, 0), (0.05, 0.40, 0.05), "mat_chrome", node="post", bevel=0.004)
     m.node("roller", (0, ry, 0), "post")
-    m.tube((-rl / 2 - 0.01, ry, 0), (rl / 2 + 0.01, ry, 0), 0.012, "mat_chrome", "roller", 14)
+    m.tube((-up_x, ry, 0), (up_x, ry, 0), 0.012, "mat_chrome", "roller", 14)
     m.tube((-rl / 2, ry, 0), (rl / 2, ry, 0), rr, "mat_pad", "roller", 28, chamfer=0.012, part="roller")
     m.surface("roller", (0, ry + rr, 0), (0, 1, 0), (0, 0, 1), "roller")
-    m.rail("roller_height", (0, ry, up_z), (0, 1, 0), 0.30 - ry, 0.64 - ry, "post")
+    m.rail("roller_height", (0, ry, 0), (0, 1, 0), 0.30 - ry, 0.64 - ry, "post")
     m.pivot("roller", (0, ry, 0), (1, 0, 0), -180, 180, "roller")
     m.params.update({"rollerY": ry, "rollerRange": [0.30, 0.64], "rollerRadius": rr, "rollerLength": rl})
     return m

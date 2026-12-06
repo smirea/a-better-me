@@ -11258,18 +11258,18 @@
   "notes": "`post` slides the roller from 0.30 to 0.64 m (centre height); `roller` spins about X.",
   "bounds": {
    "min": [
-    -0.25,
+    -0.3385,
     0.0,
-    -0.37
+    -0.29
    ],
    "max": [
-    0.25,
+    0.3385,
     0.52,
-    0.14
+    0.25
    ]
   },
-  "tris": 1396,
-  "bytes": 45604,
+  "tris": 1972,
+  "bytes": 61024,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -11291,7 +11291,7 @@
     "pivot": [
      0.0,
      0.47,
-     -0.1
+     0.0
     ],
     "parent": null
    },
@@ -11355,7 +11355,7 @@
      "origin": [
       0.0,
       0.47,
-      -0.1
+      0.0
      ],
      "dir": [
       0.0,
