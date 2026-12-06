@@ -208,6 +208,8 @@ describe("exercise-motion framework invariants", () => {
     const brace = elbowOnThigh(body, "R");
     const start = makePose(body, {
       ...POSTURE_HINTS.seated,
+      // Pitched about the pelvis with no seat under it, the seated hint's feet end up 19 cm under the floor, which the solver pushes out of.
+      "root.y": 0.76,
       "root.pitch": 30,
       "hip.abd": 25,
       "shoulder_R.elev": 30,
