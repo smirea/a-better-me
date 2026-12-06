@@ -3,6 +3,7 @@ import {
   angles,
   BALL_LIMITS,
   fk,
+  fleshGive,
   newFrame,
   selfCollisionPairs,
   shoulderElevationLimit,
@@ -11,6 +12,7 @@ import {
   type Angles,
   type Body,
   type Frame,
+  type Probe,
   type Side,
 } from "./body";
 import { signedDistance, type Shape } from "./equipment";
@@ -55,6 +57,7 @@ export interface Solution {
 const LIMIT_WEIGHT = 25;
 const COLLISION_WEIGHT = 40;
 const COLLISION_MARGIN = 0.004;
+const FLOOR_MARGIN = 0.002;
 const SAMPLES = 5;
 
 const over = (value: number, lo: number, hi: number) =>
@@ -138,14 +141,18 @@ const mid = new Vector3();
  * forearm folded into the belly at the end of a close-grip row. Where the pose has to give, this makes it give.
  */
 export function keepApart(body: Body, pairs: [string, string][], weight = 300): Goal {
-  const tolerance = new Map(selfCollisionPairs(body).map(([i, j, t]) => [`${i}:${j}`, t]));
-  const indexed = pairs.map(([a, b]) => {
-    const i = body.colliderIndex[a];
-    const j = body.colliderIndex[b];
-    if (i === undefined || j === undefined) throw new Error(`keepApart: unknown collider ${i === undefined ? a : b}`);
-    const allowed = tolerance.get(`${i}:${j}`) ?? tolerance.get(`${j}:${i}`);
-    if (allowed === undefined) throw new Error(`keepApart: ${a} and ${b} are not a self-collision pair`);
-    return [i, j, allowed] as const;
+  const all = selfCollisionPairs(body);
+  // A part is its capsule and those that stand in for it: the chest is the pecs and the back as well, and an upper
+  // arm is held off the ribs by its shaft.
+  const part = (id: string) => {
+    if (body.colliderIndex[id] === undefined) throw new Error(`keepApart: unknown collider ${id}`);
+    return new Set(body.colliders.flatMap((c, i) => (c.id === id || c.contactAs === id ? [i] : [])));
+  };
+  const indexed = pairs.flatMap(([a, b]) => {
+    const [as, bs] = [part(a), part(b)];
+    const found = all.filter(([i, j]) => (as.has(i) && bs.has(j)) || (as.has(j) && bs.has(i)));
+    if (!found.length) throw new Error(`keepApart: ${a} and ${b} are not a self-collision pair`);
+    return found;
   });
   const capsules = newCapsules(body);
   return ({ frame, push }) => {
@@ -175,6 +182,22 @@ export function obstaclePenetration(body: Body, capsules: CapsuleWorld, i: numbe
 }
 
 /**
+ * How far below the floor the lowest of a skin probe's points sits, past what its flesh gives, positive when it is
+ * under: the drawn body is held above y = 0 by the same allowance the mesh floor check measures against.
+ */
+export function floorPenetration(frame: Frame, probe: Probe, reach: number, give: number) {
+  const p = frame.pos[probe.joint];
+  if (p.y - reach > -give) return -1;
+  const { x, y, z, w } = frame.rot[probe.joint];
+  const rx = 2 * (x * y + w * z);
+  const ry = 1 - 2 * (x * x + z * z);
+  const rz = 2 * (y * z - w * x);
+  let lowest = Infinity;
+  for (const point of probe.points) lowest = Math.min(lowest, rx * point.x + ry * point.y + rz * point.z);
+  return -(p.y + lowest) - give;
+}
+
+/**
  * Finds the pose nearest the prior that meets the goals, stays inside every joint's range of motion, and keeps
  * the body out of itself and the equipment, by Levenberg-Marquardt over a finite-difference Jacobian.
  */
@@ -184,6 +207,11 @@ export function solve(body: Body, start: ArrayLike<number>, options: SolveOption
   const frame = newFrame(body);
   const capsules = newCapsules(body);
   const anglesOut: Angles = {};
+  const floor = body.probes.map((probe) => ({
+    probe,
+    reach: Math.max(...probe.points.map((point) => point.length())),
+    give: fleshGive(probe.region) - FLOOR_MARGIN,
+  }));
   let residuals: number[] = [];
   const context: GoalContext = {
     body,
@@ -217,6 +245,8 @@ export function solve(body: Body, start: ArrayLike<number>, options: SolveOption
         residuals.push(COLLISION_WEIGHT * Math.max(0, depth));
       }
     }
+    for (const { probe, reach, give } of floor)
+      residuals.push(COLLISION_WEIGHT * Math.max(0, floorPenetration(frame, probe, reach, give)));
     return residuals;
   };
 

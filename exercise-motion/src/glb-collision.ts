@@ -4,7 +4,7 @@ import { NodeIO, type Document, type Node as GltfNode } from "@gltf-transform/co
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { MeshoptDecoder } from "meshoptimizer";
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
-import { anchorPoint, type Body } from "./body";
+import { anchorPoint, withGrips, type Body } from "./body";
 import type { GlbNodePose, GlbRef } from "./equipment";
 import type { Kinematics, Sequence } from "./exercise";
 import { normalizeSemanticMaterial } from "./skin";
@@ -489,7 +489,7 @@ function defaultGlbAllowance(
       declared = Math.max(declared, val);
     }
   }
-  const limb = (p: string) => colliderId.startsWith(p);
+  const limb = (p: string) => (contactAs ?? colliderId).startsWith(p);
   const feet = limb("foot_") || limb("toes_");
   // A padded surface gives about 3.5 cm; a handle or tread only skin-deep.
   const soft =
@@ -617,11 +617,12 @@ export interface GlbValidationOptions {
  * - required contact anchors floating far away from any GLB surface (e.g. backwards/offset machine)
  */
 export async function validateGlbMotion(
-  body: Body,
+  relaxed: Body,
   sequence: Sequence,
   kin: Kinematics,
   options: GlbValidationOptions = {},
 ): Promise<Issue[]> {
+  const body = withGrips(relaxed, sequence.grips);
   const scene = await loadSceneGlbs(sequence, options.modelDirs);
   if (scene.empty) return [];
   const issues: Issue[] = [...scene.missing];

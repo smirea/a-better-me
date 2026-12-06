@@ -9,6 +9,7 @@ import {
   makePose,
   newFrame,
   selfCollisionPairs,
+  withGrips,
   type Angles,
   type Body,
   type Frame,
@@ -501,6 +502,8 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   const built = spec.build(body);
   assertSpecInputs(spec, built, body);
   const grips = resolveGrips(spec.id, built.grasps ?? [], built.grips);
+  // The fingers wrap what they hold, so the solve keeps the drawn hand, not a relaxed one, out of the body and the kit.
+  const posed = withGrips(body, grips);
   if (built.tethers?.length && !built.tetherState) {
     throw new Error(`${spec.id}: tethers need a tetherState that places them every frame`);
   }
@@ -514,7 +517,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   }
 
   const n = body.dofCount;
-  const selfPairs = selfCollisionPairs(body);
+  const selfPairs = selfCollisionPairs(posed);
   const allowFor = (partId: string) => {
     const merged: Record<string, number> = {};
     for (const [prefix, map] of Object.entries(built.contacts)) if (partId.startsWith(prefix)) Object.assign(merged, map);
@@ -555,9 +558,9 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   // Muscle effort has creases where a muscle switches on or a contact lets go, and a solve can stall on one. Starting
   // again from where it stalled gets it across, so an effort-posed solve repeats until it stops finding anything.
   const settleFrom = (seed: Float64Array, options: Parameters<typeof solve>[2]) => {
-    let best = solve(body, seed, options);
+    let best = solve(posed, seed, options);
     for (let again = 0; built.effort && again < RESTARTS; again++) {
-      const next = solve(body, best.q, options);
+      const next = solve(posed, best.q, options);
       const gained = best.cost - next.cost;
       if (next.cost < best.cost) best = next;
       if (gained < 1e-4 * (1 + best.cost)) break;
@@ -686,7 +689,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         prior[1] += drift.y;
         prior[2] += drift.z;
         knots.push(
-          solve(body, prior, {
+          solve(posed, prior, {
             goals: built.goals,
             prior,
             priorWeights: driven,
@@ -854,7 +857,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       }
       const prior = blendAt(u, new Float64Array(n + built.extras));
       path(uTarget, startExtras, endExtras).forEach((value, e) => (prior[n + e] = value));
-      const solved = solve(body, prior, {
+      const solved = solve(posed, prior, {
         goals: built.goals,
         prior,
         priorWeights: driven,

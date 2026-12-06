@@ -203,8 +203,10 @@ const closest = new Vector3();
  * The solver's collision term is too soft to hold a dumbbell off the body against goals that place the hands.
  */
 export function dumbbellsOffTrunk(body: Body, weight: number, parts = ["pelvis", "abdomen", "chest", "thigh_L", "thigh_R"]): Goal {
-  const capsules = body.colliders.filter((c) => parts.includes(c.id));
-  if (capsules.length !== parts.length) throw new Error(`dumbbellsOffTrunk: unknown collider among ${parts.join(", ")}`);
+  const unknown = parts.filter((id) => body.colliderIndex[id] === undefined);
+  if (unknown.length) throw new Error(`dumbbellsOffTrunk: unknown collider ${unknown.join(", ")}`);
+  // A part is drawn by its capsule and those that stand in for it (the glutes for the pelvis, the belly for the abdomen).
+  const capsules = body.colliders.filter((c) => parts.includes(c.id) || (c.contactAs !== undefined && parts.includes(c.contactAs)));
   const grip = new Vector3();
   return ({ frame, push }) => {
     for (const side of SIDES) {

@@ -93,8 +93,9 @@ export function stayOnBenchCheck(cue: string, b: Pick<BenchSeat, "seat" | "back"
 export function upperArmsOffPad(body: Body, equipment: Part[], partId: string, weight: number): Goal {
   const shapes = compileParts(equipment.filter((p) => p.id === partId));
   if (!shapes.length) throw new Error(`upperArmsOffPad: no equipment part ${partId}`);
-  const arms = (["L", "R"] as const).map((side) => body.colliders.findIndex((c) => c.id === `upperarm_${side}`));
-  if (arms.some((i) => i < 0)) throw new Error("upperArmsOffPad: no upper arm colliders");
+  const ids = ["upperarm_L", "upperarm_R"];
+  if (ids.some((id) => body.colliderIndex[id] === undefined)) throw new Error("upperArmsOffPad: no upper arm colliders");
+  const arms = body.colliders.flatMap((c, i) => (ids.includes(c.id) || (c.contactAs && ids.includes(c.contactAs)) ? [i] : []));
   const capsules = newCapsules(body);
   return ({ frame, push }) => {
     capsulesInWorld(body, frame, capsules);

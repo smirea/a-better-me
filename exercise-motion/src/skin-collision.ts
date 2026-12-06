@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkinPose } from "../viewer/figure";
 import { decodeLifter, type LifterAsset } from "../viewer/lifter-asset";
-import type { Body } from "./body";
+import { fleshGive, selfGive, type Body } from "./body";
 import type { Kinematics, Sequence } from "./exercise";
 import { loadSceneGlbs, type PlacedPrimitive, type PrimitiveMesh } from "./glb-collision";
 import { newCrossings, TriBvh, type Crossings } from "./tri-bvh";
@@ -36,23 +36,7 @@ const REGION_OF_JOINT: Record<string, string> = {
   toes: "foot",
 };
 
-/**
- * How far each part's flesh gives against something rigid, in metres: glutes and thighs most, a skull hardly at all.
- * A pad gives `PAD_GIVE` more. These are what a lifter's own weight or grip does, not room to hide a clip in.
- */
-const FLESH_GIVE: Record<string, number> = {
-  pelvis: 0.02,
-  abdomen: 0.015,
-  chest: 0.015,
-  girdle: 0.015,
-  head: 0.004,
-  upperarm: 0.012,
-  forearm: 0.008,
-  hand: 0.006,
-  thigh: 0.015,
-  shank: 0.008,
-  foot: 0.008,
-};
+/** A pad gives this much more than the flesh against it. Flesh and folds give what `body.ts` says (`FLESH_GIVE`, `CREASE_GIVE`). */
 const PAD_GIVE = 0.025;
 
 /** Past its allowance, overlap this deep is a warning and this deep an error: about where it shows at a glance. */
@@ -302,49 +286,8 @@ export interface SkinValidationOptions {
   frameStride?: number;
 }
 
-function fleshGive(base: string) {
-  return FLESH_GIVE[base] ?? 0.008;
-}
-
 function equipmentGive(base: string, mesh: SceneMesh) {
   return fleshGive(base) + (mesh.placed.prim.semantic === "mat_pad" ? PAD_GIVE : 0);
-}
-
-/**
- * How far two parts that fold against each other at a joint overlap on a mesh whose flesh can't squash: a calf
- * against its hamstring, an arm against the ribs. The rig reads about a centimetre under these in the deepest
- * positions a lifter reaches, so past them a limb has gone through the part, not folded against it.
- */
-const CREASE_GIVE: Record<string, number> = {
-  "chest upperarm": 0.045,
-  "forearm upperarm": 0.035,
-  "shank thigh": 0.045,
-  "pelvis thigh": 0.045,
-  "abdomen thigh": 0.05,
-  "abdomen pelvis": 0.05,
-  "abdomen chest": 0.05,
-  "chest head": 0.03,
-  "chest girdle": 0.03,
-  "girdle upperarm": 0.03,
-  "girdle head": 0.03,
-  "forearm hand": 0.02,
-  "foot shank": 0.02,
-};
-
-/**
- * Two parts of the body pressed together give what both fleshes give, but never enough to bury the smaller. A fold
- * at a joint is only one between a limb's own segments, or between a limb and the trunk.
- */
-function selfGive(regionA: string, regionB: string) {
-  const a = regionA.replace(/_[LR]$/, "");
-  const b = regionB.replace(/_[LR]$/, "");
-  const sideA = /_([LR])$/.exec(regionA)?.[1];
-  const sideB = /_([LR])$/.exec(regionB)?.[1];
-  const crease = !sideA || !sideB || sideA === sideB ? CREASE_GIVE[a < b ? `${a} ${b}` : `${b} ${a}`] : undefined;
-  if (crease !== undefined) return crease;
-  const ga = fleshGive(a);
-  const gb = fleshGive(b);
-  return Math.min(ga + gb, 2 * Math.min(ga, gb) + 0.005);
 }
 
 /**

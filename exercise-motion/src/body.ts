@@ -1,4 +1,8 @@
 import { Euler, Quaternion, Vector3 } from "three";
+import * as skinFit from "./body-fit";
+import { CONTACTS } from "./body-contact";
+import type { FittedCapsule } from "./body-fit";
+import type { HandGrip, PerHandGrip } from "./contracts";
 import { clamp, deg, quatFromRotVec, rad, rotVecFromQuat, type Vec3 } from "./math";
 
 export type Side = "L" | "R";
@@ -46,6 +50,17 @@ export interface Collider {
   visible: boolean;
   /** Another collider whose equipment contact allowances this one shares: the toes press into a footplate as the foot does. */
   contactAs?: string;
+  /** The part of the drawn body it stands for, with its side: `thigh_L`, `chest`. The mesh checks name the same parts. */
+  region: string;
+}
+
+/** Points on the skin round one joint, in its frame: the lowest of them is the lowest skin that joint carries. */
+export interface Probe {
+  joint: number;
+  region: string;
+  /** True for the fingers', which follow the hand's grip. */
+  fingers?: boolean;
+  points: Vector3[];
 }
 
 export interface Anchor {
@@ -62,6 +77,8 @@ export interface Body {
   segments: MassSegment[];
   colliders: Collider[];
   colliderIndex: Record<string, number>;
+  /** The skin's outermost points round each joint, which keep the drawn body off the floor. */
+  probes: Probe[];
   anchors: Record<string, Anchor>;
   lengths: {
     thigh: number;
@@ -137,7 +154,163 @@ export const PALM_PLANE = 0.029;
 /** The bar radius the grip anchors are placed for: a 29 mm bar. */
 export const GRIP_RADIUS = 0.0145;
 
+/** Which part of the drawn body each rig joint's skin belongs to, as the mesh checks name them. Limbs add their side. */
+const REGION_OF_JOINT: Record<string, string> = {
+  pelvis: "pelvis",
+  lumbar: "abdomen",
+  thoracic: "chest",
+  neck: "head",
+  clavicle: "girdle",
+  shoulder: "upperarm",
+  elbow: "forearm",
+  forearm: "forearm",
+  wrist: "hand",
+  hip: "thigh",
+  knee: "shank",
+  ankle: "foot",
+  toes: "foot",
+};
+
+export function skinRegion(jointName: string) {
+  const side = /_([LR])$/.exec(jointName)?.[1];
+  const base = REGION_OF_JOINT[side ? jointName.slice(0, -2) : jointName];
+  if (!base) throw new Error(`No skin region for joint ${jointName}`);
+  return side ? `${base}_${side}` : base;
+}
+
+/**
+ * How far each part's flesh gives against something rigid, in metres: glutes and thighs most, a skull hardly at all.
+ * The solver keeps the body to these and the mesh checks (`skin-collision.ts`) measure against them, so a pose the
+ * solver accepts is one the checks pass.
+ */
+export const FLESH_GIVE: Record<string, number> = {
+  pelvis: 0.02,
+  abdomen: 0.015,
+  chest: 0.015,
+  girdle: 0.015,
+  head: 0.004,
+  upperarm: 0.012,
+  forearm: 0.008,
+  hand: 0.006,
+  thigh: 0.015,
+  shank: 0.008,
+  foot: 0.008,
+};
+
+export const fleshGive = (region: string) => FLESH_GIVE[region.replace(/_[LR]$/, "")] ?? 0.008;
+
+/**
+ * How far two parts that fold against each other at a joint overlap on a mesh whose flesh can't squash: a calf
+ * against its hamstring, an arm against the ribs. The rig reads about a centimetre under these in the deepest
+ * positions a lifter reaches, so past them a limb has gone through the part, not folded against it.
+ */
+export const CREASE_GIVE: Record<string, number> = {
+  "chest upperarm": 0.045,
+  "forearm upperarm": 0.035,
+  "shank thigh": 0.045,
+  "pelvis thigh": 0.045,
+  "abdomen thigh": 0.05,
+  "abdomen pelvis": 0.05,
+  "abdomen chest": 0.05,
+  "chest head": 0.03,
+  "chest girdle": 0.03,
+  "girdle upperarm": 0.03,
+  "girdle head": 0.03,
+  "forearm hand": 0.02,
+  "foot shank": 0.02,
+};
+
+/**
+ * Two parts of the body pressed together give what both fleshes give, but never enough to bury the smaller. A fold
+ * at a joint is only one between a limb's own segments, or between a limb and the trunk.
+ */
+export function selfGive(regionA: string, regionB: string) {
+  const a = regionA.replace(/_[LR]$/, "");
+  const b = regionB.replace(/_[LR]$/, "");
+  const sideA = /_([LR])$/.exec(regionA)?.[1];
+  const sideB = /_([LR])$/.exec(regionB)?.[1];
+  const crease = !sideA || !sideB || sideA === sideB ? CREASE_GIVE[a < b ? `${a} ${b}` : `${b} ${a}`] : undefined;
+  if (crease !== undefined) return crease;
+  const ga = fleshGive(a);
+  const gb = fleshGive(b);
+  return Math.min(ga + gb, 2 * Math.min(ga, gb) + 0.005);
+}
+
+/** The finger capsules every hand carries, shaped by its grip. */
+const FINGER_COLLIDERS = ["fingers", "fingersOuter", "thumb"] as const;
+
+/** Reads a table fitted at some handle radii at another radius, straight between the two nearest. */
+function atRadius<T extends { at: number }>(fits: T[] | undefined, grip: HandGrip, radius: number | undefined, blend: (a: T, b: T, t: number) => T): T {
+  if (!fits?.length) throw new Error(`No fitted fingers for grip ${grip}: run scripts/fit-colliders.ts`);
+  if (fits.length === 1) return fits[0];
+  const [a, b] = fits;
+  return blend(a, b, ((radius ?? GRIP_RADIUS) - a.at) / (b.at - a.at));
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+
+function fingerCapsule(grip: HandGrip, radius: number | undefined, n: number, side: Side): FittedCapsule {
+  const table = atRadius(skinFit.FINGERS[grip], grip, radius, (a, b, t) => ({
+    at: lerp(a.at, b.at, t),
+    capsules: a.capsules.map((c, i) => {
+      const d = b.capsules[i];
+      return { a: lerp3(c.a, d.a, t), b: lerp3(c.b, d.b, t), ra: lerp(c.ra, d.ra, t), rb: lerp(c.rb, d.rb, t) };
+    }),
+  }));
+  const c = table.capsules[n];
+  const s = sideSign(side);
+  return { a: [s * c.a[0], c.a[1], c.a[2]], b: [s * c.b[0], c.b[1], c.b[2]], ra: c.ra, rb: c.rb };
+}
+
+function fingerProbe(index: Record<string, number>, side: Side, grip: HandGrip, radius: number | undefined, k: number): Probe {
+  const table = atRadius(skinFit.FINGER_PROBES[grip], grip, radius, (a, b, t) => (t < 0.5 ? a : b));
+  const s = sideSign(side);
+  return {
+    joint: index[`wrist_${side}`],
+    region: `hand_${side}`,
+    fingers: true,
+    points: table.points.map(([x, y, z]) => new Vector3(s * x * k, y * k, z * k)),
+  };
+}
+
+/**
+ * The body with each hand's finger capsules and floor points shaped for its grip: a hand closed round a bar, flat on
+ * the floor, or hanging relaxed. The rest of the body is shared with the one given.
+ */
+export function withGrips(body: Body, grips: PerHandGrip): Body {
+  const k = body.height / 1.78;
+  const colliders = body.colliders.slice();
+  const probes = body.probes.filter((probe) => !probe.fingers);
+  for (const side of SIDES) {
+    const grip = grips[side];
+    const radius = side === "L" ? grips.radiusL : grips.radiusR;
+    FINGER_COLLIDERS.forEach((finger, n) => {
+      const i = body.colliderIndex[`${finger}_${side}`];
+      const c = fingerCapsule(grip, radius, n, side);
+      colliders[i] = {
+        ...colliders[i],
+        a: new Vector3(c.a[0] * k, c.a[1] * k, c.a[2] * k),
+        b: new Vector3(c.b[0] * k, c.b[1] * k, c.b[2] * k),
+        ra: c.ra * k,
+        rb: c.rb * k,
+      };
+    });
+    probes.push(fingerProbe(body.index, side, grip, radius, k));
+  }
+  return { ...body, colliders, probes };
+}
+
+/** The 1.78 m, 80 kg lifter: the rig, its masses, its anchors, and the capsules and skin points fitted to its mesh. */
 export function createBody(height = 1.78, mass = 80): Body {
+  return fitToSkin(createSkeleton(height, mass));
+}
+
+/**
+ * The rig, its masses and its anchors as the rig defines them, with nothing fitted to the mesh: what
+ * `scripts/fit-colliders.ts` fits the capsules and skin anchors from.
+ */
+export function createSkeleton(height = 1.78, mass = 80): Body {
   const k = height / 1.78;
   const joints: Joint[] = [];
   const index: Record<string, number> = {};
@@ -232,50 +405,6 @@ export function createBody(height = 1.78, mass = 80): Body {
     seg(`toes_${side}`, `toes_${side}`, [-sideSign(side) * 0.01, -0.012, 0.035], 0.002);
   }
 
-  const colliders: Collider[] = [];
-  const colliderIndex: Record<string, number> = {};
-  const cap = (
-    id: string,
-    joint: string,
-    a: Vec3,
-    b: Vec3,
-    ra: number,
-    rb = ra,
-    visible = true,
-  ) => {
-    colliderIndex[id] = colliders.length;
-    colliders.push({
-      id,
-      joint: index[joint],
-      a: new Vector3(a[0] * k, a[1] * k, a[2] * k),
-      b: new Vector3(b[0] * k, b[1] * k, b[2] * k),
-      ra: ra * k,
-      rb: rb * k,
-      visible,
-    });
-  };
-  cap("pelvis", "pelvis", [-0.065, 0.02, -0.01], [0.065, 0.02, -0.01], 0.102);
-  cap("abdomen", "lumbar", [-0.055, 0.07, 0.02], [0.055, 0.07, 0.02], 0.1);
-  cap("chest", "thoracic", [-0.065, 0.14, 0.03], [0.065, 0.14, 0.03], 0.115);
-  cap("girdle", "thoracic", [-0.115, 0.27, 0.02], [0.115, 0.27, 0.02], 0.08);
-  cap("neck", "neck", [0, 0, 0], [0, 0.09, 0.015], 0.05);
-  cap("head", "neck", [0, 0.15, 0.02], [0, 0.185, 0.02], 0.095);
-  for (const side of SIDES) {
-    const s = sideSign(side);
-    cap(`upperarm_${side}`, `shoulder_${side}`, [0, 0, 0], [0, -0.331, 0], 0.052, 0.04);
-    cap(`forearm_${side}`, `elbow_${side}`, [0, 0, 0], [0, -0.26, 0], 0.042, 0.028);
-    // The palm, flush with its contact plane, so a hand flat on the floor or a bench sits on it rather than in it.
-    cap(`hand_${side}`, `wrist_${side}`, [-s * (PALM_PLANE - 0.023), -0.03, 0], [-s * (PALM_PLANE - 0.023), -0.095, 0], 0.023);
-    cap(`thigh_${side}`, `hip_${side}`, [0, 0, 0], [0, -0.436, 0], 0.085, 0.058);
-    cap(`thighShaft_${side}`, `hip_${side}`, [0, -0.16, 0], [0, -0.436, 0], 0.075, 0.058, false);
-    cap(`shank_${side}`, `knee_${side}`, [0, 0, 0], [0, -0.438, 0], 0.056, 0.038);
-    // The sole sits 73 mm under the ankle on MakeHuman's foot. The hindfoot capsule ends under the metatarsal heads
-    // and the forefoot rides the toes, a millimetre above the sole so flat toes never read as sunk into the floor.
-    cap(`foot_${side}`, `ankle_${side}`, [0, -0.037, -0.025], [-s * 0.004, -0.046, 0.125], 0.036, 0.027);
-    cap(`toes_${side}`, `toes_${side}`, [-s * 0.006, -0.01, 0.008], [-s * 0.014, -0.008, 0.064], 0.017, 0.013);
-    colliders[colliderIndex[`toes_${side}`]].contactAs = `foot_${side}`;
-  }
-
   const anchors: Record<string, Anchor> = {};
   const anchor = (name: string, joint: string, local: Vec3) => {
     anchors[name] = {
@@ -346,7 +475,6 @@ export function createBody(height = 1.78, mass = 80): Body {
     // The top of the toes, on their capsule, for a foot resting on its laces.
     anchor(`toesTop_${side}`, `toes_${side}`, [-s * 0.01, 0.006, 0.036]);
   }
-
   return {
     height,
     mass,
@@ -354,8 +482,9 @@ export function createBody(height = 1.78, mass = 80): Body {
     index,
     dofCount,
     segments,
-    colliders,
-    colliderIndex,
+    colliders: [],
+    colliderIndex: {},
+    probes: [],
     anchors,
     lengths: {
       thigh: 0.436 * k,
@@ -366,6 +495,120 @@ export function createBody(height = 1.78, mass = 80): Body {
       hipHeight: (0.436 + 0.438 + SOLE) * k,
     },
   };
+}
+
+/** Adds what is fitted to the drawn mesh: the capsules the solver keeps apart, the skin's floor points, skin anchors. */
+function fitToSkin(skeleton: Body): Body {
+  const body = skeleton;
+  const k = body.height / 1.78;
+  const { index, joints } = body;
+  const colliders: Collider[] = [];
+  const colliderIndex: Record<string, number> = {};
+  const cap = (
+    id: string,
+    joint: string,
+    a: Vec3,
+    b: Vec3,
+    ra: number,
+    rb = ra,
+    options: { visible?: boolean; contactAs?: string; region?: string } = {},
+  ) => {
+    if (colliderIndex[id] !== undefined) throw new Error(`Collider ${id} is defined twice`);
+    colliderIndex[id] = colliders.length;
+    colliders.push({
+      id,
+      joint: index[joint],
+      a: new Vector3(a[0] * k, a[1] * k, a[2] * k),
+      b: new Vector3(b[0] * k, b[1] * k, b[2] * k),
+      ra: ra * k,
+      rb: rb * k,
+      visible: options.visible ?? true,
+      region: options.region ?? id,
+      ...(options.contactAs ? { contactAs: options.contactAs } : {}),
+    });
+  };
+  /** A capsule fitted to the skin by `scripts/fit-colliders.ts`; `from`..`to` takes part of its length. */
+  const fitted = (id: string, joint: string, options: { visible?: boolean; contactAs?: string; region?: string; of?: string; from?: number; to?: number } = {}) => {
+    const c = skinFit.FITTED[options.of ?? id];
+    if (!c) throw new Error(`No fitted capsule for ${options.of ?? id}: run scripts/fit-colliders.ts`);
+    const { from = 0, to = 1 } = options;
+    const at = (t: number): Vec3 => [0, 1, 2].map((i) => c.a[i] + (c.b[i] - c.a[i]) * t) as Vec3;
+    const r = (t: number) => c.ra + (c.rb - c.ra) * t;
+    cap(id, joint, at(from), at(to), r(from), r(to), options);
+  };
+  fitted("pelvis", "pelvis");
+  fitted("glutes", "pelvis", { contactAs: "pelvis", region: "pelvis" });
+  fitted("abdomen", "lumbar");
+  fitted("belly", "lumbar", { contactAs: "abdomen", region: "abdomen" });
+  fitted("chest", "thoracic");
+  fitted("pecs", "thoracic", { contactAs: "chest", region: "chest" });
+  fitted("back", "thoracic", { contactAs: "chest", region: "chest" });
+  fitted("girdle", "thoracic");
+  fitted("neck", "neck", { region: "head" });
+  fitted("head", "neck");
+  fitted("face", "neck", { contactAs: "head", region: "head" });
+  for (const side of SIDES) {
+    fitted(`upperarm_${side}`, `shoulder_${side}`);
+    fitted(`deltoid_${side}`, `shoulder_${side}`, { contactAs: `upperarm_${side}`, region: `upperarm_${side}` });
+    // The upper arm past its root, for the arm against the ribs: the root always overlaps the chest it hangs from.
+    fitted(`armShaft_${side}`, `shoulder_${side}`, {
+      of: `upperarm_${side}`,
+      from: 0.35,
+      visible: false,
+      contactAs: `upperarm_${side}`,
+      region: `upperarm_${side}`,
+    });
+    fitted(`forearm_${side}`, `elbow_${side}`);
+    // The palm, fitted no further out than its contact plane, so a hand flat on the floor or a bench sits on it.
+    fitted(`hand_${side}`, `wrist_${side}`);
+    fitted(`metacarpals_${side}`, `wrist_${side}`, { contactAs: `hand_${side}`, region: `hand_${side}` });
+    // The fingers and thumb take their shape from what the hand holds (`withGrips`); a relaxed hand until then.
+    for (const [n, finger] of FINGER_COLLIDERS.entries()) {
+      const c = fingerCapsule("relaxed", undefined, n, side);
+      cap(`${finger}_${side}`, `wrist_${side}`, c.a, c.b, c.ra, c.rb, { contactAs: `hand_${side}`, region: `hand_${side}` });
+    }
+    fitted(`thigh_${side}`, `hip_${side}`);
+    // The thigh past its root, for the folds at the hip: the root always overlaps the belly and pelvis it hangs from.
+    fitted(`thighShaft_${side}`, `hip_${side}`, { of: `thigh_${side}`, from: 0.37, visible: false, region: `thigh_${side}` });
+    fitted(`shank_${side}`, `knee_${side}`);
+    // The hindfoot and the toes, fitted no lower than the sole, so a planted foot stands on what is drawn.
+    fitted(`foot_${side}`, `ankle_${side}`);
+    fitted(`toes_${side}`, `toes_${side}`, { contactAs: `foot_${side}`, region: `foot_${side}` });
+    // Collision-only stand-ins for the two folds a limb makes on itself: the forearm past its root against the upper
+    // arm, and the calf against the hamstrings. Their tolerances are calibrated against the mesh's folds.
+    fitted(`foreFold_${side}`, `elbow_${side}`, { of: `forearm_${side}`, from: 0.3, visible: false, region: `forearm_${side}` });
+    fitted(`calfFold_${side}`, `knee_${side}`, { of: `shank_${side}`, from: 0.15, to: 0.75, visible: false, region: `shank_${side}` });
+  }
+
+  const probes: Probe[] = [];
+  for (const joint of joints) {
+    const points = skinFit.PROBES[joint.side === "R" ? `${joint.name.slice(0, -2)}_L` : joint.name];
+    if (!points) continue;
+    const s = joint.side === "R" ? -1 : 1;
+    probes.push({
+      joint: joint.index,
+      region: skinRegion(joint.name),
+      points: points.map(([x, y, z]) => new Vector3(s * x * k, y * k, z * k)),
+    });
+  }
+  for (const side of SIDES) probes.push(fingerProbe(body.index, side, "relaxed", undefined, k));
+
+  const anchors: Record<string, Anchor> = { ...body.anchors };
+  const anchor = (name: string, joint: string, local: Vec3) => {
+    if (index[joint] === undefined) throw new Error(`Skin anchor ${name} names unknown joint ${joint}`);
+    anchors[name] = { joint: index[joint], local: new Vector3(local[0] * k, local[1] * k, local[2] * k) };
+  };
+  // The anchors that name a place on the skin sit where `scripts/fit-colliders.ts` found that skin, so a bar held to
+  // the front of the thigh or a pad pressed to the sacrum meets what is drawn. The chin and the nose are only there.
+  for (const [name, { joint, at: [x, y, z] }] of Object.entries(skinFit.SKIN_ANCHORS)) {
+    if (!name.endsWith("_L")) {
+      anchor(name, joint, [x, y, z]);
+      continue;
+    }
+    for (const side of SIDES) anchor(name.replace(/_L$/, `_${side}`), joint.replace(/_L$/, `_${side}`), [sideSign(side) * x, y, z]);
+  }
+
+  return { ...body, colliders, colliderIndex, probes, anchors };
 }
 
 export const newFrame = (body: Body): Frame => ({
@@ -607,43 +850,93 @@ export function interpolatePose(
   return out;
 }
 
-/** Capsule pairs that can physically meet, with how far soft tissue lets each pair press together in metres. */
+/**
+ * Capsule pairs that can physically meet, with how far each pair may overlap in metres: what `scripts/fit-colliders.ts`
+ * measured the two parts' capsules overlap by when their meshes press in as far as their flesh gives (`selfGive`), or
+ * that give itself for parts it has no measure of. A limb folding on itself is held by stand-in capsules measured the
+ * same way at the fold. Parts that join at a joint always overlap
+ * there and are left out; their folds are the stand-ins'. A part is every capsule drawn for it: a hand is the palm,
+ * the fingers and the thumb.
+ */
 export function selfCollisionPairs(body: Body): [number, number, number][] {
   const pairs: [number, number, number][] = [];
-  const pair = (a: string, b: string, tolerance = 0.012) =>
+  const seen = new Set<string>();
+  const members = (part: string) => {
+    const ids = PART_CAPSULES[part.replace(/_[LR]$/, "")];
+    if (!ids) throw new Error(`No capsules for body part ${part}`);
+    const side = /_([LR])$/.exec(part)?.[0] ?? "";
+    return ids.map((id) => {
+      const i = body.colliderIndex[id.endsWith("_") ? `${id.slice(0, -1)}${side}` : id];
+      if (i === undefined) throw new Error(`No collider ${id} for body part ${part}`);
+      return i;
+    });
+  };
+  const pair = (a: string, b: string, tolerance?: number) => {
+    for (const i of members(a))
+      for (const j of members(b)) {
+        const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const [ra, rb] = [body.colliders[i].region, body.colliders[j].region];
+        pairs.push([i, j, tolerance ?? CONTACTS[contactKey(ra, rb)] ?? selfGive(ra, rb)]);
+      }
+  };
+  const fold = (a: string, b: string, key: string) => {
+    const tolerance = skinFit.FOLDS[key];
+    if (tolerance === undefined) throw new Error(`No fold tolerance for ${key}: run scripts/fit-colliders.ts`);
     pairs.push([body.colliderIndex[a], body.colliderIndex[b], tolerance]);
+  };
   for (const side of SIDES) {
     const other = otherSide(side);
-    for (const part of ["abdomen", "pelvis"]) pair(`upperarm_${side}`, part, 0.03);
-    pair(`upperarm_${side}`, "chest", 0.035);
+    const arm = [`upperarm_${side}`, `forearm_${side}`, `hand_${side}`];
+    for (const trunk of ["pelvis", "abdomen", "chest"]) pair(`armShaft_${side}`, trunk);
     pair(`upperarm_${side}`, "head");
-    for (const leg of [`thigh_${side}`, `thigh_${other}`]) pair(`upperarm_${side}`, leg);
-    for (const part of ["pelvis", "abdomen", "chest", "girdle", "head", "neck"]) {
-      pair(`forearm_${side}`, part, 0.015);
-      pair(`hand_${side}`, part, 0.015);
+    pair(`deltoid_${side}`, "head");
+    for (const part of arm.slice(1)) for (const trunk of ["pelvis", "abdomen", "chest", "girdle", "head", "neck"]) pair(part, trunk);
+    pair(`hand_${side}`, `upperarm_${side}`);
+    pair(`hand_${side}`, `deltoid_${side}`);
+    fold(`foreFold_${side}`, `upperarm_${side}`, "foreFold upperarm");
+    for (const part of arm) {
+      for (const limb of [`upperarm_${other}`, `deltoid_${other}`, `forearm_${other}`, `hand_${other}`]) pair(part, limb);
+      for (const legSide of SIDES) for (const leg of ["thigh", "shank", "foot"]) pair(part, `${leg}_${legSide}`);
     }
-    for (const leg of ["thigh", "shank"]) {
-      for (const legSide of SIDES) {
-        pair(`forearm_${side}`, `${leg}_${legSide}`);
-        pair(`hand_${side}`, `${leg}_${legSide}`);
-      }
+    for (const trunk of ["abdomen", "chest", "girdle", "head"]) pair(`thighShaft_${side}`, trunk);
+    for (const trunk of ["pelvis", "abdomen", "chest", "girdle", "head"]) {
+      pair(`shank_${side}`, trunk);
+      pair(`foot_${side}`, trunk);
     }
-    for (const foot of ["foot", "toes"]) for (const footSide of SIDES) pair(`hand_${side}`, `${foot}_${footSide}`);
-    pair(`hand_${side}`, `forearm_${other}`);
-    pair(`hand_${side}`, `upperarm_${other}`);
-    pair(`forearm_${side}`, `upperarm_${other}`);
-    pair(`thigh_${side}`, `shank_${other}`);
-    pair(`thighShaft_${side}`, "abdomen", 0.04);
-    pair(`thighShaft_${side}`, "chest", 0.02);
-    pair(`shank_${side}`, `foot_${other}`);
-    pair(`shank_${side}`, `toes_${other}`);
-    pair(`foot_${side}`, `toes_${other}`, 0.005);
+    fold(`calfFold_${side}`, `thigh_${side}`, "calfFold thigh");
+    pair(`foot_${side}`, `thigh_${side}`);
+    // The thighs' roots always meet at the crotch, so it is their shafts that are kept off the other leg.
+    for (const leg of ["thighShaft", "shank", "foot"]) for (const otherLeg of ["thighShaft", "shank", "foot"]) pair(`${leg}_${side}`, `${otherLeg}_${other}`);
   }
-  pair("hand_L", "hand_R");
-  pair("forearm_L", "forearm_R");
-  pair("thigh_L", "thigh_R", 0.03);
-  pair("shank_L", "shank_R");
-  pair("foot_L", "foot_R", 0.005);
-  pair("toes_L", "toes_R", 0.005);
   return pairs;
 }
+
+/** Names a pair of body regions without their sides, and says whether they are on opposite sides: `hand thigh crossed`. */
+export function contactKey(regionA: string, regionB: string) {
+  const a = regionA.replace(/_[LR]$/, "");
+  const b = regionB.replace(/_[LR]$/, "");
+  const sideA = /_([LR])$/.exec(regionA)?.[1];
+  const sideB = /_([LR])$/.exec(regionB)?.[1];
+  return `${a < b ? `${a} ${b}` : `${b} ${a}`}${sideA && sideB && sideA !== sideB ? " crossed" : ""}`;
+}
+
+/** The capsules each part of the body is drawn with, as `selfCollisionPairs` names parts; `_` takes the part's side. */
+const PART_CAPSULES: Record<string, string[]> = {
+  pelvis: ["pelvis", "glutes"],
+  abdomen: ["abdomen", "belly"],
+  chest: ["chest", "pecs", "back"],
+  girdle: ["girdle"],
+  head: ["head", "face"],
+  neck: ["neck"],
+  upperarm: ["upperarm_"],
+  armShaft: ["armShaft_"],
+  deltoid: ["deltoid_"],
+  forearm: ["forearm_"],
+  hand: ["hand_", "metacarpals_", "fingers_", "fingersOuter_", "thumb_"],
+  thigh: ["thigh_"],
+  thighShaft: ["thighShaft_"],
+  shank: ["shank_"],
+  foot: ["foot_", "toes_"],
+};
