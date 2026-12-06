@@ -44,6 +44,7 @@ function leverPress(id: string, lift?: number) {
         ...(lift ? { stack: slideY(clamp(lift * rad(Math.max(0, (l + r) / 2)), 0, specParam(spec, "stackTravel"))) } : {}),
       };
     },
+    rest: { pressDeg: 0, pressDegL: 0, pressDegR: 0 },
     contacts: (p) => ({ [`${p}.back_pad`]: PRESS_BACK_PAD, [`${p}.seat_pad`]: SEAT_PAD, [`${p}.grip_`]: HANDS }),
     cameraHint: { view: "Angle" },
   });

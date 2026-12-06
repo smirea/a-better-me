@@ -104,12 +104,9 @@ support: { kind: "seated", contacts, braces: [elbow.brace, knee.brace] },
 - **Sliders, wheels and rollers:** `slip: "free"` on a contact pushes only along its normal (sliders, a towel on a smooth floor); `slip: [x, y, z]` rolls along that direction and grips across it (an ab wheel, a ball rolled forward).
 - **Curved surfaces:** `curve: { center, radius, axis? }` pushes along the line from the centre (a stability ball) or square to the axis (a foam roller), and an anchor carries while it is `radius` out. `restOnBall(body, anchor, center, radius)` is its goal.
 - **Part of a foot or a palm:** `footContact(side, { points: HEEL_ONLY })` (heel walks, heels on a bench) and `TOES_ONLY` (on the toes), and `palmContact(side, { points })` the same way.
-- **Bands, cuffs and belts:** a cable or band anchored off the body is a load with a `pulley`, on whichever anchor it pulls: `ankleCuff_L`, `wristCuff_L`, `beltFront`, `beltBack`, `beltSide_L`. A band looped round both thighs or both ankles pulls each end toward the other: list one load per end with `toward` the other end.
+- **Bands, cuffs and belts:** a cable or band anchored off the body is a load with a `pulley`, on whichever anchor it pulls: `ankleCuff_L`, `wristCuff_L`, `beltFront`, `beltBack`, `beltSide_L`. A band looped round both thighs or both ankles is one load on one end with `toward` the other end, which it pulls back just as hard (see "Bands" under "Machine interactions" for its stretch):
   ```ts
-  loads: [
-    { anchor: "thighOuterLow_L", share: 1, grip: "rest", toward: "thighOuterLow_R" },
-    { anchor: "thighOuterLow_R", share: 1, grip: "rest", toward: "thighOuterLow_L" },
-  ],
+  loads: [{ anchor: "thighOuterLow_L", share: 1, grip: "rest", toward: "thighOuterLow_R" }],
   ```
 - **Twisting exercises:** the load analysis leaves most of a twist to the joint itself (pronation, wrist deviation, hip and trunk rotation, neck twist). An exercise that trains one names it in `support.working: ["forearm.pron"]` (or one side's `forearm_R.pron`), so that torque counts in full and a shortfall on it is reported.
 
@@ -145,6 +142,94 @@ keyGoals: { start: [({ q, push }) => push(q[body.dofCount] - 0.5)], end: [lockAn
 ```
 
 Cable stacks rest on their pins at the rep's slackest frame automatically; `restCable` only needs to be roughly right.
+
+## Anchors a machine must export
+
+What a machine modeller writes (`scripts/machines/defs/<family>.py` plus `src/machines/<id>.ts`) so a spec can say what touches what and what drives what, with no coordinates of its own. Every anchor is in the machine's bind pose, metres, lifter facing +Z; `node=` puts it on the moving part that carries it, and it then rides that part in every frame.
+
+- **One state per moving part.** Each lever, carriage, platform or stack is a node (`m.node("lever_arm", pivot)`), and the TS definition moves it from one numeric state key (`extensionDeg`, `carriageTravel`, `padDeg`), which `normalize` clamps to the part's mechanical stops. A pad kept level by a parallelogram is a child node that the same state counter-rotates: one state still moves both.
+- **`rest`: where the weight sits on its stop.** In the TS definition, `rest: { extensionDeg: 0 }` is the state in which the stack is on its pins, the arm on its stop or the carriage on its safety. Loads read it: at that state the load is zero (see "Machine interactions").
+- **Axles and rails.** `m.pivot(name, origin, axis, lo_deg, hi_deg, node="lever_arm")` for a part that turns, `m.rail(name, origin, dir, lo, hi, node="carriage")` for one that slides; `lo`/`hi` are the stops. Lever loads push about the pivot, carriage loads along the rail.
+- **Every face the body touches is a `surface`** on the node that carries it: `m.surface("shin_pad", origin, normal, up, node="lever_arm")`, with `normal` out of the pad toward the body and `origin` where the limb sits at bind. A roller also passes `radius=` (the roller's radius; its axis runs across the face, square to `up` and `normal`, so give `up` along the limb), so a limb is held tangent to the roller and not to a plane through it. This covers thigh, shin, calf, shoulder, forearm, elbow, chest, back, head and knee pads, foot bars, seats and back pads on carriages, and assisted knee platforms.
+- **Every such face also has a collider part with a stable id** on the same node (`part="shin_pad"`), and the TS definition lists its contact allowance by that id (`[`${p}.shin_pad`]: SHINS`): a spec's `required` contact names it (`part: "leg-extension.shin_pad"`) and the validators measure the limb against it every frame.
+- **Belts, straps, chains and harnesses** attach at a `point` on what pulls them: `m.point("belt_hook", pos, node="lever")` where a belt squat's chain hooks to the lever, `m.point("strap_ring", …)` on a multi-hip arm, `m.point("harness_ring", …)` on a head harness prop. A cable that comes up through a platform is a `pulley` whose outlet is where it leaves the deck.
+- **Cables.** `m.pulley(name, pos, exit_dir, node=…, stack="stack", ratio=…, stack_travel=…)`. A pulley carried by a lever names that lever's node; two cables into one stack are two pulleys naming the same `stack`; `ratio` is metres of stack per metre of cable (0.5 for a 2:1 stack).
+- **Band pegs and band anchors** are `point`s: `m.point("band_peg_FL", pos)`.
+
+## Machine interactions
+
+`src/machine-contacts.ts` turns the anchors above into what a spec needs: which state a limb drives, which goal keeps the limb on its pad, which load the pad puts on it, and which contact the pad pushes with. Every helper reads the machine's anchors and `rest`, so a spec writes no coordinates.
+
+**A pad driven by a limb** (leg extension, leg curl, pec deck pads, a hip arm's roller). `padOnLimb` finds, every frame, the state at which the pad's face (or roller) touches a skin point; drive the machine with it from a still instance, keep the limb on the live pad with `restOnPad`, and load it with `padLoad`:
+
+```ts
+const still = legExtensionMachine();
+machines: (body) => {
+  const lever = padOnLimb(body, still, "ankle_pad", "extensionDeg", "shinFront_L");
+  return legExtensionMachine({ drive: (frame) => ({ extensionDeg: lever(frame) }) });
+},
+// in setup:
+goals: SIDES.flatMap((s) => restOnPad(body, machine, "ankle_pad", ctx.live, `shinFront_${s}`, { lateral: s === "L" ? [0.06, 0.16] : [-0.16, -0.06], weight: 300 })),
+loads: SIDES.map((s) => padLoad(machine, "ankle_pad", "extensionDeg", `shinFront_${s}`, 0.5)),
+required: SIDES.map((s) => ({ label: `${s} shin on the pad`, anchor: `shinFront_${s}`, part: "leg-extension.ankle_pad" })),
+```
+
+`on` is an anchor, a `SkinPoint` (`{ joint, local }`, anywhere on the skin), or two of them along a limb for a pad that rolls along it. `restOnPad` is needed even on a driven pad: to `padOnLimb` the face is an unbounded plane, and `along`/`lateral` keep the limb on the pad's real extent. A lever load pushes about the part's pivot, so the axle takes every other push. A body anchor that sits too far from where the pad meets the limb on the real machine (a `shinFront` 34 cm down the shin against a 40 cm roller arm) makes the lever's angle wrong; match the anchor to the arm, or pass a `SkinPoint`.
+
+**Riding a moving part** (hack squat or pendulum carriage, an assisted platform). The seat and back pads are `rideContact`s: they push square to the way the part moves and never along it, so the rails hold the lifter on but don't lift him; only the load does that. Plates loaded on the carriage itself resist with their share along the rail (`plates: true`), and `kg` is the carriage's own weight:
+
+```ts
+machines: (body) => { const travel = padOnLimb(body, still, "back", "travel", "upperBack"); return carriageMachine({ drive: (f) => ({ travel: travel(f) }) }); },
+goals: [...restOnPad(body, machine, "seat", ctx.live, "pelvisBottom", { along: [-0.05, 0.05] }), ...restOnPad(body, machine, "back", ctx.live, "upperBack")],
+loads: [padLoad(machine, "seat", "travel", "pelvisBottom", 1, { kg: 25, plates: true })],
+support: { kind: "planted", contacts: [footContact("L"), footContact("R"), rideContact(machine, "seat", "travel", ["pelvisBottom"]), rideContact(machine, "back", "travel", ["upperBack", "sacrum"])] },
+```
+
+**Assistance** (assisted dip or pull-up knee pad, a band under the knees). `padLoad(..., { assist: true })` marks the logged weight as help: the pad pushes the lifter up with it, and the hands carry bodyweight minus it (measured on a scratch dip platform: 394 N per grip at 0 kg, 250 N at 30 kg, 106 N at 60 kg).
+
+**Pulled toward a point** (belt squat, hip belt, head harness, ankle strap on a cable). A strap is taut, so its length sets the machine state: `strapOnLimb` drives the part from the body anchor the strap clips to, `strapLoad` pulls that anchor toward the strap's point on the part (about the part's pivot when it turns), and `strapTether` draws the strap or chain for QA:
+
+```ts
+machines: (body) => { const lever = strapOnLimb(body, still, "belt_hook", "leverDeg", "pelvisFront", 0.45); return beltMachine({ drive: (f) => ({ leverDeg: lever(f) }) }); },
+// in setup:
+const chain = strapTether("belt-chain", body, machine, "belt_hook", "pelvisFront");
+loads: [strapLoad(machine, "belt_hook", "leverDeg", "pelvisFront", 1, 0.45)],
+tethers: [chain.def],
+tetherState: (frame, extras, propStates) => [chain.state(frame, extras, propStates)],
+```
+
+An ankle strap on a cable is the cable case below: a `pulley` load at `ankle_L` with the strap as the attachment prop.
+
+**Iso-lateral levers and alternating reps.** Give each arm its own state (`pressDegL`, `pressDegR`) and drive each from its own hand with `handOnLever`. Write the alternation as `waypoints`, each with its own goals, and hold the waiting arm on its stop with a two-sided goal on its lever angle (`push(200 * (turn(frame) - 0.01))`). Each arm's load names its own stop, so the waiting arm carries nothing:
+
+```ts
+loads: grasps.map((g) => ({ ...leverLoad(g, share, pivots[g.side], 1, "press"), stop: restStop(machine, `handle_${g.side}`, `pressDeg${g.side}`) })),
+```
+
+A waypoint's key poses are solved with effort and its goals, and the frames between are not: a grip can roll or slip mid-segment. Check the strip, not only the key frames.
+
+**Two machines in one scene** (a bench between the posts of a cable crossover, a step in front of a column). `machines` returns an array (`[adjustableBenchMachine(), cableCrossoverMachine({ pos: [0, 0, 0.92] })]`), `setup` reads them from `ctx.machines` in that order, their parts are named `<id>.<part>`, and the scene throws when two use one id or when their colliders run more than 2 cm into each other ("bench and crossover run 3.0 cm into each other; move one machine"), so place them with offsets from the anchors, not by eye.
+
+**A weight resting on a stop** (a stack on its pins, an arm on its stop, a carriage on its safety, a bar on the safeties). A definition's `rest` is the state in which the weight sits on its stop. `padLoad` and `strapLoad` read it, and any other load takes `stop: restStop(machine, key, state)`: at the stop the load is zero, and it reaches full over the first 1.5 cm (`STOP_FADE`, `src/load-force.ts`), so the muscles don't switch on in one frame. A load that should not stop (a lever that never reaches its stop in the rep) passes `stop: false`.
+
+**Cables.**
+- *A pulley on a lever* (a pec deck's cable arms, a lat pulldown's swivel) is a `pulley` with `node=` its lever; the drawn cable and its outlet follow the lever every frame. A load's `pulley` point is fixed for the rep, so give it the outlet's position mid-rep; a pull whose direction swings a lot through the rep isn't modelled yet.
+- *Two cables into one stack* (a dual-handle row on one stack): two pulleys naming the same `stack`, each load carrying its half (`share: 0.5`). `stackLift` gives the lift from one cable, so the definition's `drive` sets the stack from both itself; no machine in the library does this yet.
+- *A cable clearing the frame* is checked: `cable-clip` in `glb-collision.ts` flags a drawn cable through a frame mesh. Route it with more pulleys (each a `pulley` anchor) rather than moving the frame.
+- *A stack ratio* is `ratio` on the pulley (metres of stack per metre of cable): the load's `share` is that ratio, so a 2:1 stack is `share: 0.5`.
+
+**Bands.** A band load (`band: { rest, rated? }`) pulls toward its `pulley` point, or toward another body anchor with `toward`, with a force that grows with stretch along a measured band curve (Uchida et al., 2016): zero shorter than `rest` (the slack length), `share` of the logged weight at `rated` (twice `rest` unless given, where bands are rated), and more past it. Log a band by the kilograms it pulls at its rated stretch. A band between two body anchors pulls both and moves no weight:
+
+```ts
+const band = bandTether("band", body, "grip_L", "grip_R");
+loads: [{ anchor: "grip_L", share: 1, grip: "hang", band: { rest: 0.6 }, toward: "grip_R" }],
+tethers: [band.def],
+tetherState: (frame) => [band.state(frame)],
+```
+
+A pull-apart posed this way pulls 12 N with the hands 0.55 m apart, 46 N at 0.72 m, 97 N at 1.18 m and 112 N at 1.35 m for an 8 kg band 0.6 m long (78.5 N at its rated 1.2 m).
+
+A band from a rack peg to the bar is a band load per hand with the peg as its `pulley`; the force path is built and no spec uses it yet.
 
 ## Sitting on a machine
 

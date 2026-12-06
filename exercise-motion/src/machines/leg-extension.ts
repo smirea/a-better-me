@@ -13,6 +13,7 @@ export const legExtensionMachine = defineMachine<LegExtensionState>({
   id: "leg-extension",
   defaults: { extensionDeg: 0 },
   normalize: (s) => ({ extensionDeg: clamp(s.extensionDeg, -5, 95) }),
+  rest: { extensionDeg: 0 },
   nodes: (s, spec) => ({
     lever_arm: rotX(-rad(s.extensionDeg)),
     stack: slideY(clamp(CAM * rad(Math.max(0, s.extensionDeg)), 0, specParam(spec, "stackTravel"))),

@@ -69,11 +69,6 @@ export interface LoadAttachment {
   /** Fixed world-space force direction (normalized internally). Overrides gravity when set. */
   direction?: Vec3;
   /**
-   * A body anchor this point is pulled toward: a band looped round both thighs or both ankles pulls each one toward
-   * the other, so list one attachment per end, each `toward` the other. Overrides gravity when set.
-   */
-  toward?: string;
-  /**
    * A handle on a machine arm that turns about `axis` through `pivot`, in world space. The weight resists the arm's
    * turn, so it pushes the hand along the handle's arc, `axis × (anchor − pivot)`: the pivot takes every other push.
    * A stack resists with the logged weight's share whatever the arm's angle; choose `axis`'s sign so that is the way
@@ -81,6 +76,29 @@ export interface LoadAttachment {
    * the arm (`src/lever-force.ts`). Overrides gravity when set.
    */
   lever?: Lever;
+  /**
+   * The weight rests on a stop here (a stack on its pins, an arm on its stop, a bar on the safeties): the load acts
+   * in full once the anchor is `STOP_FADE` past this plane along `normal`, and not at all on it.
+   */
+  stop?: { origin: Vec3; normal: Vec3 };
+  /** Kilograms this point carries whatever weight is logged: a hack squat's carriage, a lever's own weight. */
+  kg?: number;
+  /**
+   * An elastic band toward `pulley` or `toward`, `rest` metres long slack: it pulls with `share` of the logged weight
+   * stretched to `rated` (twice `rest` unless given, where bands are rated), more stretched further and nothing slack.
+   */
+  band?: { rest: number; rated?: number };
+  /**
+   * Another body anchor this load pulls toward: a band whose both ends are on the body (a mini band round the
+   * knees or the ankles, a band between the hands). It pulls that anchor back just as hard, so it loads joints and
+   * moves no weight: one attachment covers both ends. Overrides gravity when set.
+   */
+  toward?: string;
+  /**
+   * The logged weight helps the lifter (an assisted dip's knee pad, a band under a pull-up): heavier is easier.
+   * The force is what lifts him; the catalog logs it as assistance.
+   */
+  assist?: boolean;
 }
 
 /**
@@ -101,8 +119,9 @@ export interface Contact {
   share?: number;
   /**
    * How the surface lets the body slide: `free` for a slider or a towel on a smooth floor, which pushes only along
-   * its normal; a world direction for something that rolls that way (a wheel, a ball rolled forward), which holds by
-   * friction only across it. Unset, it grips every way.
+   * its normal; a world direction for something that rolls or rides that way (a wheel, a ball rolled forward, a hack
+   * squat's seat and back pad on their carriage, which `rideContact` sets), which holds by friction only across it,
+   * so only the part's own load pushes along it. Unset, it grips every way.
    */
   slip?: "free" | Vec3;
   /**
@@ -735,6 +754,12 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       const seg = segPairs[segIdx];
       const knots: Float64Array[] = [];
       for (let i = 0; i <= subSamples; i++) {
+        // The ends are the waypoints themselves, solved with their own goals (an arm left resting on its stop, say),
+        // which solving them again with the shared goals alone would drop: the pose would jump at every waypoint.
+        if (i === 0 || i === subSamples) {
+          knots.push(i === 0 ? seg.from : seg.to);
+          continue;
+        }
         const u = i / subSamples;
         const prior = interpolatePose(body, seg.from, seg.to, u, new Float64Array(n + built.extras));
         drift.subVectors(grounded, anchorPoint(body, fk(body, prior, scratch), built.ground));

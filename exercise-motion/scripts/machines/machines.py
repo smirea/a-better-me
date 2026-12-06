@@ -920,7 +920,7 @@ def leg_extension():
     pad_c = Vector((0, 0.17, 0.43))
     _lever_hub(m, "lever_arm", hub, arm_to, Vector((-0.22, 0.17, 0.43)), pad_c, 0.40, 0.058)
     m.collider("ankle_pad", "capsule", (0.058, 0.30, 0), pad_c, mat="mat_pad", node="lever_arm")
-    m.surface("ankle_pad", pad_c - Vector((0, 0, 0.058)), (0, 0, -1), (0, 1, 0), node="lever_arm")
+    m.surface("ankle_pad", pad_c - Vector((0, 0, 0.058)), (0, 0, -1), (0, 1, 0), node="lever_arm", radius=0.058)
     m.pivot("lever_arm", pivot, (1, 0, 0), -95, 5, node="lever_arm")
     m.params["stackTravel"] = travel
     return m
@@ -960,7 +960,7 @@ def seated_leg_curl():
     arm_to = Vector((-0.30, pad_c.y, pad_c.z))
     _lever_hub(m, "lever_arm", hub, arm_to, Vector((-0.22, pad_c.y, pad_c.z)), Vector((0, pad_c.y, pad_c.z)), 0.40, 0.058)
     m.collider("calf_pad", "capsule", (0.058, 0.30, 0), (0, pad_c.y, pad_c.z), mat="mat_pad", node="lever_arm")
-    m.surface("calf_pad", (0, pad_c.y + 0.058, pad_c.z), (0, 1, 0), (0, 0, 1), node="lever_arm")
+    m.surface("calf_pad", (0, pad_c.y + 0.058, pad_c.z), (0, 1, 0), (0, 0, 1), node="lever_arm", radius=0.058)
     # The bind pose leaves the knee about 24° bent with the thigh level on the seat; the stop at -30° lets the legs straighten.
     m.pivot("lever_arm", pivot, (1, 0, 0), -30, 110, node="lever_arm")
     m.params["stackTravel"] = travel

@@ -30216,7 +30216,8 @@
       1.0,
       0.0
      ],
-     "node": "lever_arm"
+     "node": "lever_arm",
+     "radius": 0.058
     }
    },
    "pivots": {
@@ -59683,7 +59684,8 @@
       0.0,
       1.0
      ],
-     "node": "lever_arm"
+     "node": "lever_arm",
+     "radius": 0.058
     }
    },
    "pivots": {
