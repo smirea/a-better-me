@@ -8,6 +8,7 @@ import { machineSpec } from "./machines/core";
 import { closestSegments, deg, quatFromRotVec, rad, rotVecFromQuat } from "./math";
 import type { QualityRule } from "./motion-quality";
 import { MUSCLE_NAMES, MUSCLES, TENDONS, type Muscle } from "./muscles";
+import { floorShift, requiredAt } from "./schedule";
 import {
   capsulePenetration,
   capsulesInWorld,
@@ -190,6 +191,7 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
     .map((collider, i) => (collider.visible ? i : -1))
     .filter((i) => i >= 0);
   const slides = new Map<string, { min: Vector3; max: Vector3 }>();
+  const shift = new Vector3();
   const pinned = new Map<string, number>();
 
   for (let f = 0; f < count; f++) {
@@ -436,16 +438,18 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
       }
     }
 
-    for (const contact of sequence.required) {
+    for (const { contact, key } of requiredAt(sequence, f)) {
       const point = anchorPoint(body, frame, contact.anchor);
       let gap = 0;
       if (contact.surfaceY !== undefined) {
         gap = Math.abs(point.y - contact.surfaceY);
         if (!contact.allowSlide) {
-          const seen = slides.get(contact.label) ?? { min: point.clone(), max: point.clone() };
+          // On the floor, which passes under a lifter who travels.
+          point.add(floorShift(sequence, f, shift));
+          const seen = slides.get(key) ?? { min: point.clone(), max: point.clone() };
           seen.min.min(point);
           seen.max.max(point);
-          slides.set(contact.label, seen);
+          slides.set(key, seen);
         }
       } else if (contact.part !== undefined) {
         let partShape = allEquipmentById.get(contact.part);
@@ -457,10 +461,10 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
         if (!contact.allowSlide) {
           // Measured in the part's own frame, so riding a moving sled isn't sliding and sliding across it is.
           const local = point.clone().sub(partShape.pos).applyQuaternion(partShape.inverse);
-          const seen = slides.get(contact.label) ?? { min: local.clone(), max: local.clone() };
+          const seen = slides.get(key) ?? { min: local.clone(), max: local.clone() };
           seen.min.min(local);
           seen.max.max(local);
-          slides.set(contact.label, seen);
+          slides.set(key, seen);
         }
       } else {
         const p = sequence.props.findIndex((prop) => prop.id === contact.prop);

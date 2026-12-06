@@ -4,6 +4,7 @@ import { footContact, type Contact, type Kinematics, type Sequence } from "./exe
 import { solveBounded, type SparseColumn } from "./least-squares";
 import { leverForce } from "./lever-force";
 import { pullForce, stopFactor } from "./load-force";
+import { airborne, contactsDown, scheduledContacts } from "./schedule";
 import { clamp, rotVecFromQuat, type Vec3 } from "./math";
 import {
   createActuators,
@@ -101,7 +102,7 @@ export interface Analysis {
 const ACTUATORS = createActuators();
 
 /** What the forces on a lifter depend on besides the pose: the loads carried and what holds the lifter up. */
-export type Setup = Pick<Sequence, "loads" | "support">;
+export type Setup = Pick<Sequence, "loads" | "support"> & Partial<Pick<Sequence, "touches" | "flight">>;
 
 /** One pose's forces, solved: how hard each muscle works and what every contact pushes with. */
 export interface Statics {
@@ -215,10 +216,19 @@ function curveNormal(curve: NonNullable<Contact["curve"]>, point: Vector3, out: 
   return off;
 }
 
-/** The contacts that hold the body up when a spec lists none: the feet when standing, the hands when hanging. */
+/**
+ * What can push on the body: the spec's own contacts, or when it lists none the feet when standing and the hands
+ * when hanging, then each touch's that comes and goes (`Sequence.touches`), which push only while it is down. A rep
+ * with touches lists only what stays down all through in `support.contacts`.
+ */
 export function contactsOf(sequence: Setup): Contact[] {
+  return scheduledContacts(ownContacts(sequence), sequence);
+}
+
+function ownContacts(sequence: Setup): Contact[] {
   const { support } = sequence;
   if (support.contacts) return support.contacts;
+  if (sequence.touches?.length) return [];
   if (support.kind === "standing")
     return (support.feet?.length ? support.feet : SIDES).map((side) => footContact(side));
   if (support.kind === "hanging")
@@ -244,7 +254,7 @@ function smoothed(raw: Vector3[][], passes = 1): Vector3[][] {
   return passes > 1 ? smoothed(out, passes - 1) : out;
 }
 
-function accelerations(points: Vector3[][], fps: number) {
+function accelerations(points: Vector3[][], fps: number, passes = 3) {
   const frames = points.length;
   // The pose spline is only smooth to its first derivative, so its second difference jumps at every knot, a few
   // frames apart. Left in, that noise moves a standing lifter's centre of pressure centimetres from frame to frame
@@ -261,7 +271,7 @@ function accelerations(points: Vector3[][], fps: number) {
           .multiplyScalar(fps * fps);
       }),
     ),
-    3,
+    passes,
   );
 }
 
@@ -358,8 +368,16 @@ export function analyze(
     ...anchors.map((anchor) => worldPoint(frame, anchor.joint, anchor.local)),
   ]);
   const accel = accelerations(points, sequence.fps);
+  // A weight that swings or is thrown loads the hands with its acceleration at the pace it moves, which a 1 Hz
+  // low-pass would take out of a kettlebell swing: one pass of the running mean only drops the knots.
+  const swinging = sequence.loads.flatMap((load, i) => (load.momentum ? [body.segments.length + i] : []));
+  if (swinging.length) {
+    const quick = accelerations(points, sequence.fps, 1);
+    accel.forEach((row, f) => swinging.forEach((i) => row[i].copy(quick[f][i])));
+  }
   const spin = spins(kin, sequence.fps);
   const solve = statics(body, sequence, loadKg);
+  const own = ownContacts(sequence).length;
 
   const activation: Float32Array[] = [];
   const stretch: Float32Array[] = [];
@@ -370,7 +388,10 @@ export function analyze(
   const power: number[] = [];
   const reactions: { anchor: string; force: Vec3 }[][] = [];
   for (let f = 0; f < frames; f++) {
-    const solved = solve(kin.frames[f], kin.angles[f], { accel: accel[f], spin: spin[f] });
+    const solved = solve(kin.frames[f], kin.angles[f], { accel: accel[f], spin: spin[f] }, {
+      down: contactsDown(own, sequence, f),
+      airborne: airborne(sequence, f),
+    });
     activation.push(Float32Array.from(solved.activation));
     unmet.push(solved.unmet);
     demands.push(solved.demands);
@@ -687,7 +708,13 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     frame: Frame,
     angles: Angles,
     motion?: { accel: Vector3[]; spin: Vector3[] },
-    options: { cocontract?: boolean } = {},
+    options: {
+      cocontract?: boolean;
+      /** Which contacts are down (`contactsDown`); all of them unless given. */
+      down?: boolean[];
+      /** In the air, the lifter and what he carries fall together, so nothing outside pushes on any of it. */
+      airborne?: boolean;
+    } = {},
   ): Statics => {
     const root = frame.pos[0];
     for (const list of motions)
@@ -706,6 +733,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     net.set(0, 0, 0);
     netMoment.set(0, 0, 0);
     masses.forEach((mass, i) => {
+      if (options.airborne) return;
       const load = sequence.loads[i - body.segments.length];
       const moving = motion?.accel[i] ?? still;
       worldPoint(frame, joints[i], locals[i], at);
@@ -943,9 +971,11 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       }
       const contact = contacts[push.contact];
       hi[push.column] =
-        contact.kind === "hold"
-          ? REACH
-          : REACH * clamp((LIFTED - heights[push.contact][push.slot]) / (LIFTED - TOUCHING), 0, 1);
+        options.down?.[push.contact] === false
+          ? 0
+          : contact.kind === "hold"
+            ? REACH
+            : REACH * clamp((LIFTED - heights[push.contact][push.slot]) / (LIFTED - TOUCHING), 0, 1);
     }
 
     stops.forEach((stop, s) => {
@@ -1075,8 +1105,8 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       power: demand.reduce((sum, torque, row) => sum + torque * rate[row], 0),
       reactions: [...pushed].map(([anchor, total]) => ({ anchor, force: [total.x, total.y, total.z] as Vec3 })),
       support:
-        sequence.support.kind === "standing"
-          ? balance(total, totalMoment, root, contacts, anchorPoints, heights, rail)
+        sequence.support.kind === "standing" && !options.airborne
+          ? balance(total, totalMoment, root, contacts, anchorPoints, heights, rail, options.down)
           : null,
     };
   };
@@ -1110,6 +1140,7 @@ function balance(
   anchorPoints: Vector3[][],
   heights: Float64Array[],
   rail: number,
+  down?: boolean[],
 ): FrameSupport {
   const up = Math.max(1, -net.y);
   const about = new Vector3().crossVectors(root, net).add(netMoment);
@@ -1119,7 +1150,7 @@ function balance(
   let left = -Infinity;
   let right = Infinity;
   contacts.forEach((contact, c) => {
-    if (contact.kind !== "rest") return;
+    if (contact.kind !== "rest" || down?.[c] === false) return;
     anchorPoints[c].forEach((at, slot) => {
       if (heights[c][slot] > (TOUCHING + LIFTED) / 2) return;
       back = Math.min(back, at.z);

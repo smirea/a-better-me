@@ -44,6 +44,18 @@ def _rubber_stop(m, pos, size, node=None):
     m.box(pos, size, "mat_rubber", node=node, bevel=0.004)
 
 
+def _counter_arm_stop(m, sx, ux, hub_x, py, pz, below_deg, along, arm_r=0.03):
+    """The bumper a counter-arm parks on, under its rest line `below_deg` down from the axle, on a beam from the
+    upright. The arm rises off it as the handles come down, so it sits on the arm's lower side."""
+    a = math.radians(below_deg)
+    d = Vector((0, -math.sin(a), math.cos(a)))
+    n = Vector((0, -math.cos(a), -math.sin(a)))
+    size = (0.07, 0.04, 0.06)
+    c = Vector((sx * (hub_x - 0.005), py, pz)) + d * along + n * (arm_r + abs(n.y) * size[1] / 2 + abs(n.z) * size[2] / 2 + 0.001)
+    _rubber_stop(m, c, size)
+    m.beam((sx * ux, c.y - 0.04, pz), (sx * (hub_x - 0.005), c.y - 0.04, c.z), 0.04, 0.04)
+
+
 # ---------------------------------------------------------------------------
 # Lever pulldown (pin-loaded and plate-loaded iso-lateral)
 # ---------------------------------------------------------------------------
@@ -55,6 +67,7 @@ LP_PIVOT = (0.80, 1.344)  # (z, y) of both axles
 LP_RADIUS = 0.85  # axle to the grip bar's axis
 LP_REST = 35  # the arm parks on its stop with the bar 35° above the axle
 LP_TRAVEL = 75  # from the rest stop to the lower stop
+LP_COUNTER = 25  # the counter-arm's drop below the axle at the design angle
 LP_CONVERGE = 5  # axle tilt, degrees: the handles close in about 5 cm over a full pull
 LP_HUB_X = 0.50
 LP_BAR_IN = 0.13  # inner end of each grip bar
@@ -140,7 +153,7 @@ def _lever_pulldown(mid, name, plate):
         m.point(f"barEnd_{tag}", on_bar(LP_BAR_IN), node=n)
 
         # Counter-arm forward and down from the hub: it lifts the load as the handles come down.
-        fwd = Vector((0, -math.sin(math.radians(25)), math.cos(math.radians(25))))
+        fwd = Vector((0, -math.sin(math.radians(LP_COUNTER)), math.cos(math.radians(LP_COUNTER))))
         tip = pivot + fwd * 0.52
         _lever_tube(m, lev, n, [pivot, tip], 0.03, fillet=0.0)
         if plate:
@@ -151,8 +164,7 @@ def _lever_pulldown(mid, name, plate):
         # The rest stop: the counter-arm parks on a bumper on the upright's top bar.
         m.pivot(n, pivot, axis, 0, LP_TRAVEL, node=n)
     for sx in (1, -1):
-        _rubber_stop(m, (sx * (LP_HUB_X - 0.005), py - 0.34, pz + 0.24), (0.07, 0.04, 0.06))
-        m.beam((sx * ux, py - 0.34, pz + 0.05), (sx * (LP_HUB_X - 0.005), py - 0.34, pz + 0.22), 0.04, 0.04)
+        _counter_arm_stop(m, sx, ux, LP_HUB_X, py, pz, LP_COUNTER + LP_REST, 0.40)
     if not plate:
         travel, _ = A.stack_tower(m, 0, 1.40, -1, "stack", height=1.70, plates=15, part="stack_tower")
         A.floor_beam_z(m, 0, 1.26, 1.62, w=0.09, feet=False)
@@ -181,6 +193,7 @@ FP_PIVOT = (0.88, 1.30)
 FP_RADIUS = 0.82
 FP_REST = 40
 FP_TRAVEL = 90
+FP_COUNTER = 20
 FP_HUB_X = 0.46
 FP_HANDLE_X = 0.21
 
@@ -273,7 +286,7 @@ def _front_pulldown(mid, name, plate):
         r = math.radians(-65 * sx)
         palm = up * math.cos(r) + hax.cross(up) * math.sin(r)
         m.handle(f"handle_{tag}", lev.p(c), lev.d(hax), lev.d(palm), 0.016, 0.13, "bar", node=n)
-        fwd = Vector((0, -math.sin(math.radians(20)), math.cos(math.radians(20))))
+        fwd = Vector((0, -math.sin(math.radians(FP_COUNTER)), math.cos(math.radians(FP_COUNTER))))
         _lever_tube(m, lev, n, [pivot, pivot + fwd * 0.50], 0.03, fillet=0.0)
         if plate:
             _horn(m, n, lev.p(pivot + fwd * 0.48 + Vector((sx * 0.035, 0, 0))), lev.d((sx, 0, 0)), tag)
@@ -281,8 +294,7 @@ def _front_pulldown(mid, name, plate):
             m.beam(lev.p(pivot), lev.p(pivot + Vector((0, 0.10, 0.14))), 0.05, 0.04, node=n, up=lev.d((1, 0, 0)))
         m.pivot(n, pivot, axis, 0, FP_TRAVEL, node=n)
     for sx in (1, -1):
-        m.beam((sx * ux, py - 0.40, pz + 0.05), (sx * (FP_HUB_X - 0.005), py - 0.40, pz + 0.30), 0.04, 0.04)
-        _rubber_stop(m, (sx * (FP_HUB_X - 0.005), py - 0.40, pz + 0.32), (0.07, 0.04, 0.06))
+        _counter_arm_stop(m, sx, ux, FP_HUB_X, py, pz, FP_COUNTER + FP_REST, 0.40)
     if not plate:
         # A stack per arm, side by side in front of the frame.
         travel = None

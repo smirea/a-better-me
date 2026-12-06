@@ -620,7 +620,8 @@ def horizontal_hack():
         m.tube(a, b, 0.024, "mat_chrome", None, 20, part=f"rail_{tag}")
         for e in (a, b):
             m.beam((e.x, 0.07, e.z), e - Vector((0, 0.02, 0)), 0.06, 0.06, up=(0, 0, 1))
-        m.revolve(t.p(sx * 0.16, -0.30, rail_f), d, [(0.0, 0.0), (0.04, 0.0), (0.04, 0.04), (0.0, 0.04)], "mat_rubber", None, 20)
+        # The carriage's foot blocks reach 0.30 m below the hips; the stops end there, meeting them at bind.
+        m.revolve(t.p(sx * 0.16, -0.34, rail_f), d, [(0.0, 0.0), (0.04, 0.0), (0.04, 0.04), (0.0, 0.04)], "mat_rubber", None, 20)
     for sx in (1, -1):
         A.floor_beam_z(m, sx * 0.30, r1.z - 0.10, edge.z + 0.15, w=0.08)
     for z in (r1.z - 0.10, r0.z, edge.z + 0.15):
@@ -691,11 +692,14 @@ def seated_hack():
         b = body + rail_off + Vector((sx * 0.17, 0, 0))
         m.box(b, (0.08, 0.08, 0.16), "mat_frame", node="carriage", rot=frame_quat(d, (0, 1, 0)), bevel=0.012)
         m.beam(body + Vector((sx * 0.13, -0.06, 0)), b + Vector((-sx * 0.03, 0.02, 0)), 0.05, 0.05, node="carriage")
-        # Side handles beside the hips, where the hands reach them with the arms nearly straight.
-        g = seat_c + Vector((sx * 0.32, -0.03, 0.01))
-        m.beam(body + Vector((sx * 0.15, 0.05, 0.0)), g - Vector((0, 0, 0.09)), 0.035, 0.035, node="carriage", up=(0, 1, 0))
-        m.tube(g - Vector((0, 0, 0.09)), g + Vector((0, 0, 0.09)), 0.016, "mat_grip", "carriage", 18, chamfer=0.003)
-        m.handle(f"handle_{tag}", g, (0, 0, 1), (-sx, 0, 0), 0.016, 0.18, "neutral", node="carriage")
+        # Side handles beside the hips, set back toward the reclined shoulders so the hands reach them with the elbows
+        # softly bent: level with the hips they sit 0.66 m from the shoulder, past a straight arm. The forearm reaches
+        # down and forward to them about 36° off vertical, so the grip rises 45° toward the plate to lie across the palm.
+        g = seat_c + Vector((sx * 0.32, -0.03, -0.09))
+        ga = Vector((0, 0.7071, 0.7071))
+        m.beam(body + Vector((sx * 0.15, 0.05, 0.0)), g - ga * 0.09, 0.035, 0.035, node="carriage", up=(0, 1, 0))
+        m.tube(g - ga * 0.09, g + ga * 0.09, 0.016, "mat_grip", "carriage", 18, chamfer=0.003)
+        m.handle(f"handle_{tag}", g, tuple(ga), (-sx, 0, 0), 0.016, 0.18, "neutral", node="carriage")
     horn_pair(m, "carriage", body + yz(0.0, -0.10), out_from=0.16, length=0.26)
     m.rail("carriage", pivot, d, 0.0, 0.50, node="carriage")
     # Rails: from the bottom stop ahead of the seat up and back past the carriage's top travel.

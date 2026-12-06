@@ -262,7 +262,7 @@ export function neutralPosture(
   options: {
     bilateral: boolean;
     staggered: boolean;
-    /** The rep's two ends: a joint they hold far apart, both as an angle and off neutral, is one the exercise works. */
+    /** The rep's keys: a joint they hold far apart, both as an angle and off neutral, is one the exercise works. */
     ends: Float64Array[];
   },
 ): Goal {
@@ -279,7 +279,7 @@ export function neutralPosture(
       // Both, or the collarbone of a pulldown, which follows the arm by rhythm, would count as worked.
       const [raw, off] = [0, 1].map((neutral) => {
         const at = endAngles.map((a) => a[key] - (neutral && arm ? rad(clavicleRhythm(deg(a[arm]))) : 0));
-        return Math.abs(at[1] - at[0]);
+        return Math.max(...at) - Math.min(...at);
       });
       if (raw > rad(NEUTRAL_WORKED) && off > rad(NEUTRAL_WORKED)) continue;
       terms.push({ key, weight: EFFORT * weight, arm });
@@ -357,14 +357,17 @@ const HINT_MOVES = 5;
 const HINT_TRAVELS = 0.03;
 
 /**
- * The motions a spec's two key hints move: `joint_L.motion` keys for limbs (a hint without a side moves both), plain
- * keys for the spine and neck, `root.pitch`, `root.yaw`, `root.roll`, and `root.pos` for the pelvis's place. They say
- * what the author meant the rep to move, which the motion rules and the path solve both read.
+ * The motions a spec's key hints (its two ends and any waypoints) move: `joint_L.motion` keys for limbs (a hint
+ * without a side moves both), plain keys for the spine and neck, `root.pitch`, `root.yaw`, `root.roll`, and `root.pos`
+ * for the pelvis's place. They say what the author meant the rep to move, which the motion rules and the path solve
+ * both read.
  */
-export function hintedMotions(hints: { start: PoseHints; end: PoseHints }) {
+export function hintedMotions(hints: { start: PoseHints; end: PoseHints; waypoints?: PoseHints[] }) {
   const moved = new Set<string>();
-  for (const key of new Set([...Object.keys(hints.start), ...Object.keys(hints.end)])) {
-    const change = Math.abs((hints.start[key] ?? 0) - (hints.end[key] ?? 0));
+  const keyHints = [hints.start, hints.end, ...(hints.waypoints ?? [])];
+  for (const key of new Set(keyHints.flatMap((each) => Object.keys(each)))) {
+    const values = keyHints.map((each) => each[key] ?? 0);
+    const change = Math.max(...values) - Math.min(...values);
     if (/^root\.[xyz]$/.test(key)) {
       if (change > HINT_TRAVELS) moved.add("root.pos");
       continue;

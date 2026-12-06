@@ -5,10 +5,11 @@
  * solve is solved here: skin transforms per joint and frame (fingers and thumb included), muscle tint per plate and
  * frame, where each prop, machine part and cable sits, and the camera's fit. The phone only interpolates and draws.
  *
- *   bun run motion:export            every exercise in `src/exercises/`
+ *   bun run motion:export                                  every exercise in `src/exercises/`
+ *   bun run motion:export --out <dir> [slug…]              into another folder, only the slugs given, the app untouched
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { NodeIO, type Node as GltfNode } from "@gltf-transform/core";
@@ -43,7 +44,13 @@ import { generated } from "./motion-cache";
 
 /** Bumped when the app's decoder could no longer read a file written here. */
 const FORMAT = 1;
-const OUT = join(REPO_ROOT, "app-ios/Assets/ExerciseMotion");
+const APP_OUT = join(REPO_ROOT, "app-ios/Assets/ExerciseMotion");
+const args = process.argv.slice(2);
+const outFlag = args.indexOf("--out");
+if (outFlag >= 0 && !args[outFlag + 1]) throw new Error("--out needs a folder");
+const OUT = outFlag >= 0 ? resolve(args[outFlag + 1]) : APP_OUT;
+const slugs = args.filter((_, i) => i !== outFlag && i !== outFlag + 1);
+if (slugs.length && OUT === APP_OUT) throw new Error("export a subset of the exercises only into another folder (--out): the app plays the whole catalog");
 const ASSETS = join(MOTION_ROOT, "viewer/assets");
 /** Every material a vertex can name: the skinned GLB slots, then the fixed ones parametric parts use. */
 const SLOTS = [...SEMANTIC_MATERIALS, ...Object.keys(PART_MATERIALS)];
@@ -580,13 +587,17 @@ async function writeRep(body: Parameters<typeof kinematics>[0], sequence: Sequen
     instances,
     inline,
     tethers,
+    // A rep that travels plays on the spot: the app moves the floor this far under the lifter over each loop.
+    ...(sequence.travel ? { travel: sequence.travel } : {}),
   });
   return { joints: skin.jointCount, plates };
 }
 
 // ------------------------------------------------------------------------------------------------------------ main
 
-const built = await generated(EXERCISES);
+const unknown = slugs.filter((slug) => !EXERCISES.some((spec) => spec.id === slug));
+if (unknown.length) throw new Error(`unknown exercises: ${unknown.join(", ")}`);
+const built = await generated(slugs.length ? EXERCISES.filter((spec) => slugs.includes(spec.id)) : EXERCISES);
 for (const folder of ["reps", "equipment"]) rmSync(join(OUT, folder), { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
@@ -613,6 +624,8 @@ writeFileSync(
   }),
 );
 
-const version = Bun.spawnSync(["bun", join(REPO_ROOT, "scripts/assets.ts"), "version"], { stdout: "inherit", stderr: "inherit" });
-if (version.exitCode !== 0) throw new Error("bun run assets version failed");
+if (OUT === APP_OUT) {
+  const version = Bun.spawnSync(["bun", join(REPO_ROOT, "scripts/assets.ts"), "version"], { stdout: "inherit", stderr: "inherit" });
+  if (version.exitCode !== 0) throw new Error("bun run assets version failed");
+}
 console.log(`Exported ${built.length} reps and ${models.size} equipment meshes to ${OUT}`);

@@ -340,9 +340,10 @@ export interface PathOptions {
   smoothness: ArrayLike<number>;
   /**
    * Quantities read off every knot and held at one value, which the solve chooses with the poses: what a lifter
-   * keeps steady through a rep, or where a hand sits along its handle. `weight` is per unit of the read.
+   * keeps steady through a rep, or where a hand sits along its handle. `weight` is per unit of the read. `knots`
+   * holds it only through those knots, such as one part of a rep of several.
    */
-  held?: { read: (frame: Frame, q: Float64Array) => number; weight: number }[];
+  held?: { read: (frame: Frame, q: Float64Array) => number; weight: number; knots?: number[] }[];
   /** How each knot's readings may move to the next knot's: on one way, or as little as they can. */
   course?: PathCourse;
   iterations?: number;
@@ -501,6 +502,8 @@ export function solvePath(body: Body, start: Float64Array[], options: PathOption
   const count = start.length;
   const width = start[0].length;
   const held = options.held ?? [];
+  const holds = held.map((h) => (h.knots ? new Set(h.knots) : null));
+  const holdsAt = (i: number, k: number) => holds[i]?.has(k) ?? true;
   const size = count * width + held.length;
   const evaluators = options.knots.map((knot) => residuals(body, width, knot));
   const frame = newFrame(body);
@@ -508,8 +511,13 @@ export function solvePath(body: Body, start: Float64Array[], options: PathOption
   start.forEach((knot, k) => x.set(knot, k * width));
   held.forEach((h, i) => {
     let sum = 0;
-    for (const knot of start) sum += h.read(fk(body, knot, frame), knot);
-    x[count * width + i] = sum / count;
+    let knots = 0;
+    start.forEach((knot, k) => {
+      if (!holdsAt(i, k)) return;
+      sum += h.read(fk(body, knot, frame), knot);
+      knots++;
+    });
+    x[count * width + i] = sum / knots;
   });
   const smooth = Float64Array.from(options.smoothness);
   const course = options.course;
@@ -529,7 +537,7 @@ export function solvePath(body: Body, start: Float64Array[], options: PathOption
     for (const r of own) for (const v of r) cost += v * v;
     for (let k = 0; k < count; k++) {
       const knot = knotOf(at, k);
-      for (let i = 0; i < held.length; i++) cost += heldRow(at, knot, i) ** 2;
+      for (let i = 0; i < held.length; i++) if (holdsAt(i, k)) cost += heldRow(at, knot, i) ** 2;
     }
     for (let k = 1; k < count - 1; k++) {
       for (let d = 0; d < width; d++) {
@@ -577,6 +585,7 @@ export function solvePath(body: Body, start: Float64Array[], options: PathOption
         }
       }
       for (let i = 0; i < held.length; i++) {
+        if (!holdsAt(i, k)) continue;
         const value = heldRow(x, knot, i);
         for (let j = 0; j < width; j++) {
           probe.set(knot);

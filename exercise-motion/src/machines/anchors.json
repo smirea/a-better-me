@@ -20320,7 +20320,7 @@
    ]
   },
   "tris": 17716,
-  "bytes": 494968,
+  "bytes": 496120,
   "materials": [
    "mat_accent",
    "mat_cable",
@@ -25815,7 +25815,7 @@
    ]
   },
   "tris": 6088,
-  "bytes": 172176,
+  "bytes": 172180,
   "materials": [
    "mat_chrome",
    "mat_frame",
@@ -25921,12 +25921,12 @@
     "pos": [
      0.32,
      0.59,
-     -0.04
+     -0.14
     ],
     "quat": [
      0.0,
-     -0.707107,
-     0.0,
+     -0.5,
+     0.5,
      0.707107
     ],
     "material": "rubber",
@@ -25944,12 +25944,12 @@
     "pos": [
      -0.32,
      0.59,
-     -0.04
+     -0.14
     ],
     "quat": [
      0.0,
-     -0.707107,
-     0.0,
+     -0.5,
+     0.5,
      0.707107
     ],
     "material": "rubber",
@@ -26029,12 +26029,12 @@
      "pos": [
       0.32,
       0.59,
-      -0.04
+      -0.14
      ],
      "axis": [
       0.0,
-      0.0,
-      1.0
+      0.707107,
+      0.707107
      ],
      "palmNormal": [
       -1.0,
@@ -26050,12 +26050,12 @@
      "pos": [
       -0.32,
       0.59,
-      -0.04
+      -0.14
      ],
      "axis": [
       0.0,
-      0.0,
-      1.0
+      0.707107,
+      0.707107
      ],
      "palmNormal": [
       1.0,
@@ -31135,7 +31135,7 @@
    ]
   },
   "tris": 12764,
-  "bytes": 361664,
+  "bytes": 362816,
   "materials": [
    "mat_accent",
    "mat_cable",
@@ -36675,18 +36675,18 @@
   "notes": "`arm_L/R` turn about world X at the head-end axles; negative X rotation lifts the handles. The `back` surface's origin is where the sacrum rests; the lower chest lies 0.32 m up the pad from it.",
   "bounds": {
    "min": [
-    -0.695,
+    -0.81,
     0.0,
     -1.229338
    ],
    "max": [
-    0.695,
+    0.81,
     1.226115,
     1.134667
    ]
   },
-  "tris": 7088,
-  "bytes": 196512,
+  "tris": 7304,
+  "bytes": 204540,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -37115,7 +37115,7 @@
    "points": {
     "horn_L": {
      "pos": [
-      0.499,
+      0.614,
       1.053115,
       -0.650338
      ],
@@ -37123,7 +37123,7 @@
     },
     "hornTip_L": {
      "pos": [
-      0.695,
+      0.81,
       1.053115,
       -0.650338
      ],
@@ -37131,7 +37131,7 @@
     },
     "horn_R": {
      "pos": [
-      -0.499,
+      -0.614,
       1.053115,
       -0.650338
      ],
@@ -37139,7 +37139,7 @@
     },
     "hornTip_R": {
      "pos": [
-      -0.695,
+      -0.81,
       1.053115,
       -0.650338
      ],
@@ -48663,7 +48663,7 @@
    ]
   },
   "tris": 9112,
-  "bytes": 254700,
+  "bytes": 255852,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -49672,7 +49672,7 @@
    ]
   },
   "tris": 8608,
-  "bytes": 239396,
+  "bytes": 240548,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -50481,18 +50481,18 @@
   "notes": "`arm_L/R` turn about world X at the head-end axles; negative X rotation lifts the handles. The `back` surface's origin is where the sacrum rests; the lower chest lies 0.32 m up the pad from it.",
   "bounds": {
    "min": [
-    -0.695,
+    -0.81,
     0.0,
     -1.295
    ],
    "max": [
-    0.695,
+    0.81,
     1.105,
     0.52
    ]
   },
-  "tris": 5168,
-  "bytes": 148788,
+  "tris": 5384,
+  "bytes": 154044,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -50804,7 +50804,7 @@
    "points": {
     "horn_L": {
      "pos": [
-      0.499,
+      0.614,
       0.932,
       -0.716
      ],
@@ -50812,7 +50812,7 @@
     },
     "hornTip_L": {
      "pos": [
-      0.695,
+      0.81,
       0.932,
       -0.716
      ],
@@ -50820,7 +50820,7 @@
     },
     "horn_R": {
      "pos": [
-      -0.499,
+      -0.614,
       0.932,
       -0.716
      ],
@@ -50828,7 +50828,7 @@
     },
     "hornTip_R": {
      "pos": [
-      -0.695,
+      -0.81,
       0.932,
       -0.716
      ],
@@ -50846,18 +50846,18 @@
   "notes": "`arm_L/R` turn about world X at the head-end axles; negative X rotation lifts the handles. The `back` surface's origin is where the sacrum rests; the lower chest lies 0.32 m up the pad from it.",
   "bounds": {
    "min": [
-    -0.695,
+    -0.81,
     0.0,
     -1.295
    ],
    "max": [
-    0.695,
+    0.81,
     1.105,
     0.52
    ]
   },
-  "tris": 5504,
-  "bytes": 160040,
+  "tris": 5720,
+  "bytes": 165940,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -51169,7 +51169,7 @@
    "points": {
     "horn_L": {
      "pos": [
-      0.499,
+      0.614,
       0.932,
       -0.749
      ],
@@ -51177,7 +51177,7 @@
     },
     "hornTip_L": {
      "pos": [
-      0.695,
+      0.81,
       0.932,
       -0.749
      ],
@@ -51185,7 +51185,7 @@
     },
     "horn_R": {
      "pos": [
-      -0.499,
+      -0.614,
       0.932,
       -0.749
      ],
@@ -51193,7 +51193,7 @@
     },
     "hornTip_R": {
      "pos": [
-      -0.695,
+      -0.81,
       0.932,
       -0.749
      ],
