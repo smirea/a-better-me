@@ -14,6 +14,7 @@ export * from "./decline-bench";
 export * from "./deficit-plate";
 export * from "./dip-pullup-station";
 export * from "./dual-adjustable-pulley";
+export * from "./existing-equipment-props";
 export * from "./forearm-machines";
 export * from "./forearm-shrug-neck-props";
 export * from "./free-weights";
@@ -59,6 +60,7 @@ export * from "./standing-t-bar-row";
 export * from "./t-bar-row";
 export * from "./tib-machine";
 export * from "./torso-rotation";
+export * from "./wall-panel";
 
 for (const spec of Object.values(SPECS)) {
   if (spec.kind === "machine" && !MACHINES[spec.id]) throw new Error(`anchors.json has ${spec.id} but no factory`);
