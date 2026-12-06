@@ -1,29 +1,12 @@
-import { armPreacherCurlStackMachine } from "../machines";
-import { padArmExercise, stackRig } from "./_pad-arm";
+import { preacherCurl } from "./_g20-pad-curls";
 
-export const spec = padArmExercise({
+export const spec = preacherCurl({
   id: "pin-loaded-machine-preacher-curl",
   catalogId: "1a15c6f170d880b08845d6f0fe186dd1",
   name: "Pin-Loaded Machine Preacher Curl",
-  loadKg: 25,
-  rig: stackRig("arm-preacher-curl-stack", armPreacherCurlStackMachine),
-  mode: "curl",
-  bentDeg: 132,
-  style: "underhand",
-  sitting: {
-    "root.pitch": 12,
-    "hip.flex": 80,
-    "hip.abd": 8,
-    "knee.flex": 70,
-    "lumbar.flex": 4,
-    "thoracic.flex": 6,
-    "shoulder.elev": 60,
-    "shoulder.plane": 88,
-    "shoulder.twist": 0,
-    "forearm.pron": -75,
-  },
-  // Shoulders behind the pad's top edge, armpits over it: leaning further puts the weight of the trunk on the arms.
-  shouldersBehindPad: [-0.16, -0.08],
+  loadKg: 30,
+  plate: false,
+  working: ["L", "R"],
   cues: {
     pad: "While keeping your elbows and the back of your upper arms in contact with the arm pad, curl the handles upward and back toward you in an arcing motion by bending at your elbows until they are fully bent.",
     pivot:

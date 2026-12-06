@@ -1,6 +1,6 @@
-import { highCurlExercise } from "./_high-curl";
+import { highCurl } from "./_g20-pad-curls";
 
-export const spec = highCurlExercise({
+export const spec = highCurl({
   id: "pin-loaded-machine-high-biceps-curl",
   catalogId: "2fe5c6f170d880e4ad1fdc223b4c3387",
   name: "Pin-Loaded Machine High Biceps Curl",
