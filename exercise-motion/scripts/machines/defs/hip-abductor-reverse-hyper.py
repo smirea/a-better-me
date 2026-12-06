@@ -70,6 +70,12 @@ def _seat_pad(m, top, z0, z1, width=0.40, part="seat_pad"):
     m.surface("seat", (0, top, zc), (0, 1, 0), (0, 0, 1))
 
 
+# Side grips just below the seat top, run fore-aft and centred under the reclined shoulder: a fore-aft grip is held
+# with the forearm across it, so the arm hangs nearly straight beside the seat as on the leg press. Raised or forward
+# fore-aft grips leave no forearm direction that holds them, and the solver shrugs and wings the arm instead.
+HANDLE_ABOVE_SEAT = -0.08
+
+
 def _side_handles(m, x, y, z0, z1, rear_z):
     """Neutral grips along Z beside the seat, on U frames running back to the seat's rear post."""
     for sx, tag in SIDES:
@@ -161,7 +167,7 @@ def _hip_abductor_adductor(mid, name, plate):
     m.box((0, SEAT_TOP - 0.09, 0.06), (0.30, 0.03, 0.34), "mat_frame", bevel=0.004)
     _backrest(m, (0, SEAT_TOP + 0.02, -0.125), 0.62, 0.38)
     m.beam((0, 0.43, -0.30), (0, SEAT_TOP - 0.03, -0.22), 0.06, 0.05, up=(1, 0, 0))
-    _side_handles(m, 0.30, 0.60, -0.08, 0.12, -0.28)
+    _side_handles(m, 0.26, SEAT_TOP + HANDLE_ABOVE_SEAT, -0.22, -0.02, -0.30)
 
     hub_y = 0.105
     post_top = 0.44
@@ -371,7 +377,7 @@ def hip_abductor_3d():
     m.box((0, AB3D_SEAT_TOP - 0.09, -0.02), (0.30, 0.03, 0.24), "mat_frame", bevel=0.004)
     _backrest(m, (0, AB3D_SEAT_TOP + 0.02, -0.125), 0.66, 0.38)
     m.beam((0, AB3D_SEAT_TOP - 0.05, -0.30), (0, AB3D_SEAT_TOP - 0.02, -0.22), 0.06, 0.05, up=(1, 0, 0))
-    _side_handles(m, 0.30, AB3D_SEAT_TOP + 0.10, -0.06, 0.12, -0.28)
+    _side_handles(m, 0.26, AB3D_SEAT_TOP + HANDLE_ABOVE_SEAT, -0.22, -0.02, -0.30)
     # Lap belt: its two ends hang from the seat's sides; the buckle closes over `pelvisFront` (`points.belt_*`).
     for sx, tag in SIDES:
         a = Vector((sx * 0.20, AB3D_SEAT_TOP - 0.03, 0.02))
@@ -428,9 +434,10 @@ def hip_abductor_3d():
 # ---------------------------------------------------------------------------
 
 # One table for all three. Pad top 1.15 m: Rogue Z Hyper 45 in (1.14) and Gym Gear's lever model 1.153 overall; the
-# Westside Scout's 1.18 is the tall end. The pad runs from its rear edge at z = 0 to z = 0.60 (Rogue 24 in deep).
+# Westside Scout's 1.18 is the tall end. The pad runs from its rear edge at z = 0 to z = 0.55 (the Scout's depth): the
+# Rogue's 0.61 puts the prone lifter's face 3.5 cm into its front edge.
 RH_PAD_TOP = 1.15
-RH_PAD_DEPTH = 0.60
+RH_PAD_DEPTH = 0.55
 RH_PAD_W = 0.70
 # The prone lifter's hip joints, with the tops of the hip bones (`pelvisFront`, 0.11 m in front of and 0.02 m above the
 # hip line in the pelvis's frame) on the pad 0.03 m behind its rear edge: any closer and the hanging thighs press 3-4 cm
@@ -443,11 +450,12 @@ def _rh_table(m, leg_x, base_x, steps=True):
     """Pad, its frame and legs, front handles. `leg_x` is where the legs meet the pad frame, `base_x` the floor."""
     pt, pd = RH_PAD_TOP, RH_PAD_DEPTH
     m.pad((0, pt - 0.04, pd / 2), (RH_PAD_W, 0.08, pd), part="pad", radius=0.03)
-    m.box((0, pt - 0.087, pd / 2), (RH_PAD_W - 0.06, 0.014, pd - 0.06), "mat_frame", bevel=0.003)
+    m.box((0, pt - 0.087, pd / 2 + 0.03), (RH_PAD_W - 0.06, 0.014, pd - 0.12), "mat_frame", bevel=0.003)
     m.surface("pad", (0, pt, pd / 2), (0, 1, 0), (0, 0, 1))
     m.surface("pad_edge", (0, pt, 0.0), (0, 1, 0), (0, 0, 1))
     fy = pt - 0.11
-    for z in (0.04, pd - 0.04):
+    # The rear cross member sits 0.14 under the pad: at its edge it would push the hanging thighs 20° back.
+    for z in (0.14, pd - 0.04):
         m.beam((-leg_x, fy, z), (leg_x, fy, z), 0.06, 0.05)
     for sx in (1, -1):
         m.beam((sx * leg_x, fy, 0.0), (sx * leg_x, fy, pd), 0.06, 0.05)
@@ -459,7 +467,8 @@ def _rh_table(m, leg_x, base_x, steps=True):
     m.beam((-base_x, 0.042, pd + 0.62), (base_x, 0.042, pd + 0.62), 0.07, 0.06)
     # Front handles: grips tilted 30° forward of vertical, reached with nearly straight elbows from the prone
     # shoulders (0.47 m in front of the pad's rear edge); the near prongs at the pad's corners for a bent-arm hold.
-    hz, hy = 1.04, 0.95
+    # 0.51 m ahead of and 0.29 m below the prone shoulders: elbows bent about 20°.
+    hz, hy = 0.98, 0.98
     tilt = math.radians(30)
     along = Vector((0, math.cos(tilt), math.sin(tilt)))
     for sx, tag in SIDES:
@@ -485,12 +494,15 @@ def _rh_table(m, leg_x, base_x, steps=True):
     m.params.update({"padTopY": RH_PAD_TOP, "padDepth": RH_PAD_DEPTH, "hipY": RH_HIP_Y, "hipZ": RH_HIP_Z})
 
 
-# Center pendulum: the swing arm hangs from under the pad, in front of the hanging legs; the strap is a rigid loop
-# hinged at the arm's foot that reaches back round both lower legs. Two links let the loop stay on the shins through
-# the whole arc although the arm's pivot sits 0.25 m below the hips (`pendulumReach` in the factory).
+# Center pendulum: the swing arm hangs from under the pad, in front of the hanging legs; the strap is a loop hinged at
+# the arm's foot that reaches back round both lower legs to a padded round bar behind them. Two links let the loop stay
+# on the legs through the whole arc although the arm's pivot sits 0.28 m below the hips; the bar is round because the
+# loop meets the legs at up to 50° from square near the top, where a flat band's edge digs in.
 RH_PIVOT = Vector((0, 0.98, 0.10))
 RH_ARM = 0.62
-RH_STRAP = 0.40
+RH_STRAP = 0.45
+RH_STRAP_R = 0.035
+RH_STRAP_LEN = 0.36
 
 
 def reverse_hyper():
@@ -523,19 +535,24 @@ def reverse_hyper():
     m.box(pin, (0.40, 0.06, 0.06), "mat_frame", node="pendulum", bevel=0.006)
     for sx, tag in SIDES:
         _horn(m, "pendulum", pin + Vector((sx * 0.20, 0, 0)), (sx, 0, 0), tag, length=0.22)
-    m.pivot("pendulum", p, (1, 0, 0), -40, 100, node="pendulum")
+    m.pivot("pendulum", p, (1, 0, 0), -40, 110, node="pendulum")
     m.node("strap", pin, parent="pendulum")
-    m.tube(pin - Vector((0.21, 0, 0)), pin + Vector((0.21, 0, 0)), 0.012, "mat_chrome", "strap", 12)
-    # The loop: two side straps back from the pin, a padded band behind the shins.
+    m.tube(pin - Vector((0.20, 0, 0)), pin + Vector((0.20, 0, 0)), 0.012, "mat_chrome", "strap", 12)
+    # The loop: two side straps back from the pin, inside the plate sleeves and clear of the feet, to the padded bar.
     bar = pin + Vector((0, 0, -RH_STRAP))
+    half = RH_STRAP_LEN / 2
     for sx in (1, -1):
-        m.box(pin + Vector((sx * 0.17, 0, -RH_STRAP / 2)), (0.006, 0.05, RH_STRAP), "mat_rubber", node="strap", bevel=0.0015)
-    m.box(bar + Vector((0, 0, -0.012)), (0.346, 0.05, 0.006), "mat_rubber", node="strap", bevel=0.0015)
-    m.pad(bar + Vector((0, 0, 0.004)), (0.30, 0.07, 0.022), node="strap", part="strap", radius=0.009)
-    # The band's inner face, which meets the backs of the lower legs (+Z, toward the pendulum, at bind).
-    m.surface("strap", bar + Vector((0, 0, 0.015)), (0, 0, 1), (0, 1, 0), node="strap")
+        m.box(Vector((sx * (half + 0.006), pin.y, pin.z - RH_STRAP / 2)), (0.008, 0.045, RH_STRAP + 0.03), "mat_rubber", node="strap", bevel=0.002)
+    m.tube(bar - Vector((half + 0.012, 0, 0)), bar + Vector((half + 0.012, 0, 0)), 0.01, "mat_chrome", "strap", 12)
+    r = RH_STRAP_R
+    m.revolve(bar - Vector((half, 0, 0)), (1, 0, 0), [(0, 0), (r - 0.008, 0), (r, 0.01), (r, 2 * half - 0.01), (r - 0.008, 2 * half), (0, 2 * half)], "mat_pad", "strap", 24)
+    m.collider("strap", "capsule", (r, 2 * half - 2 * r, 0), bar, mat="mat_pad", node="strap")
+    # The bar's face toward the pendulum (+Z at bind), which meets the backs of the lower legs; `strap_axis` is the
+    # point the factory's strap solve places.
+    m.surface("strap", bar + Vector((0, 0, r)), (0, 0, 1), (0, 1, 0), node="strap")
+    m.point("strap_axis", bar, node="strap")
     m.pivot("strap", pin, (1, 0, 0), -120, 120, node="strap")
-    m.params.update({"pendulumArm": RH_ARM, "strapLength": RH_STRAP})
+    m.params.update({"pendulumArm": RH_ARM, "strapLength": RH_STRAP, "strapRadius": RH_STRAP_R})
     return m
 
 

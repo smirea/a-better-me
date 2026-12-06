@@ -2,27 +2,26 @@ import { clamp, deg, rad, type Vec3 } from "../math";
 import { BACK_PAD, defineMachine, FEET, HANDS, SHINS, slideAlong, slideY, specParam, type MachineSpec } from "./core";
 import { pivotRange, pivotTurn } from "./hip-abductor";
 
-const PRONE_ON_PAD = { ...BACK_PAD, thigh_L: 0.02, thigh_R: 0.02, upperarm_L: 0.02, upperarm_R: 0.02 };
-
-/** The strap band's inner face sits this far in front of the band's centre line (`surfaces.strap`). */
-const STRAP_FACE = 0.015;
+/** The hanging thighs fold over the pad's rear edge, which gives about as much as a seat does. */
+const PRONE_ON_PAD = { ...BACK_PAD, thigh_L: 0.035, thigh_R: 0.035, thighShaft_L: 0.035, thighShaft_R: 0.035, upperarm_L: 0.02, upperarm_R: 0.02 };
 
 export interface ReverseHyperState {
-  /** Pendulum swing from hanging plumb (deg, -40..100): positive swings its foot back and up behind the lifter. */
+  /** Pendulum swing from hanging plumb (deg, -40..110): positive swings its foot back and up behind the lifter. */
   swingDeg: number;
   /** Strap loop turn relative to the pendulum (deg, -120..120); 0 points it straight back from the pendulum's foot. */
   strapDeg: number;
 }
 
 /**
- * The pendulum swing and strap turn that put the strap's inner face on `target` (a point on the backs of the lower
- * legs, bind-pose machine coordinates; only its height and depth matter). The strap is a second link hinged at the
+ * The pendulum swing and strap turn that put the strap's padded bar's axis (`points.strap_axis`) on `target`, in
+ * bind-pose machine coordinates; only its height and depth matter. For the bar to rest on the backs of the lower legs,
+ * pass `shinBack` pushed `strapRadius` further out along the leg's back. The strap is a second link hinged at the
  * pendulum's foot, so the loop stays on the legs through the arc although the pendulum's axle sits below the hips.
  */
 export function reverseHyperStrapPose(spec: MachineSpec, target: Vec3): ReverseHyperState {
   const pivot = spec.nodes.pendulum.pivot;
   const l1 = specParam(spec, "pendulumArm");
-  const l2 = specParam(spec, "strapLength") - STRAP_FACE;
+  const l2 = specParam(spec, "strapLength");
   const dy = target[1] - pivot[1];
   const dz = target[2] - pivot[2];
   const d = clamp(Math.hypot(dy, dz), Math.abs(l1 - l2) + 1e-6, l1 + l2 - 1e-6);
