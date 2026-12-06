@@ -11,6 +11,8 @@ export interface LeverageSquatState {
 export const leverageSquatMachine = defineMachine<LeverageSquatState>({
   id: "leverage-squat",
   defaults: { liftDeg: 0 },
+  // The lever rests on its stopper at bind.
+  rest: { liftDeg: 0 },
   normalize: (s, spec) => {
     const p = spec.anchors.pivots!.lever;
     return { liftDeg: clamp(s.liftDeg, deg(p.minAngleRad), deg(p.maxAngleRad)) };

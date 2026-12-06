@@ -849,10 +849,13 @@ def seated_leg_press():
 # ---------------------------------------------------------------------------
 
 
-def _seated_frame(m, seat_top, seat_z0, seat_z1, back_bottom_z, back_angle_deg):
+def _seated_frame(m, seat_top, seat_z0, seat_z1, back_bottom_z, back_angle_deg, front_z=None):
+    front_z = seat_z1 + 0.30 if front_z is None else front_z
     m.pad((0, seat_top - 0.035, (seat_z0 + seat_z1) / 2), (0.38, 0.07, seat_z1 - seat_z0), part="seat_pad")
     m.box((0, seat_top - 0.076, (seat_z0 + seat_z1) / 2), (0.30, 0.012, seat_z1 - seat_z0 - 0.06), "mat_frame", bevel=0.002)
-    m.surface("seat", (0, seat_top, seat_z0), (0, 1, 0), (0, 0, 1))
+    # The seat's rear runs under the back pad's lower edge; its face starts in front of it, where the build's snap finds
+    # the cushion rather than the back pad.
+    m.surface("seat", (0, seat_top, max(seat_z0, back_bottom_z + 0.02)), (0, 1, 0), (0, 0, 1))
     ba = math.radians(back_angle_deg)
     bu = Vector((0, math.sin(ba), -math.cos(ba)))
     bn = Vector((0, math.cos(ba), math.sin(ba)))
@@ -863,10 +866,10 @@ def _seated_frame(m, seat_top, seat_z0, seat_z1, back_bottom_z, back_angle_deg):
     m.beam((0, 0.07, (seat_z0 + seat_z1) / 2), (0, seat_top - 0.085, (seat_z0 + seat_z1) / 2), 0.08, 0.08, up=(0, 0, 1), part="seat_post")
     m.beam((0, seat_top - 0.10, back_bottom_z - 0.06), b0 + bu * 0.55 - bn * 0.10, 0.06, 0.06, up=(1, 0, 0))
     m.beam((0, 0.07, back_bottom_z - 0.06), (0, seat_top - 0.09, back_bottom_z - 0.06), 0.07, 0.07, up=(0, 0, 1))
-    A.floor_beam_z(m, 0, back_bottom_z - 0.36, seat_z1 + 0.30, w=0.09)
-    m.beam((-0.28, 0.042, seat_z1 + 0.30), (0.28, 0.042, seat_z1 + 0.30), 0.07, 0.06)
+    A.floor_beam_z(m, 0, back_bottom_z - 0.36, front_z, w=0.09)
+    m.beam((-0.28, 0.042, front_z), (0.28, 0.042, front_z), 0.07, 0.06)
     for x in (0.28, -0.28):
-        A.floor_foot(m, x, seat_z1 + 0.30, 0.07, 0.08)
+        A.floor_foot(m, x, front_z, 0.07, 0.08)
     for sx, tag in ((1, "L"), (-1, "R")):
         y = seat_top - 0.05
         z0, z1 = seat_z0 + 0.06, seat_z0 + 0.24
@@ -896,7 +899,10 @@ def leg_extension():
     )
     seat_top = 0.50
     m.params.update({"seatTopY": seat_top, "asymmetric": "Lever and cam sit on the lifter's right; x = 0 is the lifter's midline."})
-    _seated_frame(m, seat_top, -0.12, 0.30, -0.14, 100)
+    # The back pad sits where the catalog's setup puts it, the knees on the pivot with the back on the pad, and the seat
+    # ends 12 cm short of the knee axle so the calves hang clear of its front edge. The base's front runs past where
+    # the toes hang with the knees bent.
+    _seated_frame(m, seat_top, -0.24, 0.22, -0.20, 100, front_z=0.70)
     travel, _ = A.stack_tower(m, 0, -0.66, -1, "stack", height=1.50, plates=14, part="stack_tower")
     pivot = Vector((0, 0.57, 0.34))
     hub = Vector((-0.30, pivot.y, pivot.z))
@@ -908,17 +914,19 @@ def leg_extension():
     m.sweep([(-0.30, pivot.y + 0.10, pivot.z), (-0.30, 1.42, -0.40), (-0.30, 1.47, -0.66), (0, 1.47, -0.66)], 0.004, "mat_cable", None, 8)
     m.beam((-0.30, 0.07, -0.40), (-0.30, 1.47, -0.40), 0.05, 0.05, up=(0, 0, 1))
     m.beam((-0.30, 1.47, -0.40), (-0.18, 1.47, -0.66), 0.05, 0.05)
-    # Thigh hold-down roller.
-    m.beam((0.24, seat_top - 0.05, 0.18), (0.24, 0.76, 0.18), 0.04, 0.04, up=(0, 0, 1))
-    m.beam((0.24, 0.76, 0.18), (0.18, 0.76, 0.18), 0.04, 0.04)
-    m.revolve((0.18, 0.74, 0.18), (-1, 0, 0), [(0, 0), (0.045, 0), (0.05, 0.01), (0.05, 0.36), (0.045, 0.37), (0, 0.37)], "mat_pad", None, 24)
-    m.collider("thigh_pad", "capsule", (0.05, 0.27, 0), (0, 0.74, 0.18))
-    m.surface("thigh_pad", (0, 0.69, 0.18), (0, -1, 0), (0, 0, 1))
+    # Thigh hold-down roller, lowered onto the thighs of a lifter sitting on the seat as the catalog's setup has it.
+    m.beam((0.24, seat_top - 0.05, 0.18), (0.24, 0.74, 0.18), 0.04, 0.04, up=(0, 0, 1))
+    m.beam((0.24, 0.74, 0.18), (0.18, 0.74, 0.18), 0.04, 0.04)
+    m.revolve((0.18, 0.72, 0.18), (-1, 0, 0), [(0, 0), (0.045, 0), (0.05, 0.01), (0.05, 0.36), (0.045, 0.37), (0, 0.37)], "mat_pad", None, 24)
+    m.collider("thigh_pad", "capsule", (0.05, 0.27, 0), (0, 0.72, 0.18))
+    m.surface("thigh_pad", (0, 0.67, 0.18), (0, -1, 0), (0, 0, 1))
 
     m.node("lever_arm", pivot)
-    arm_to = Vector((-0.30, 0.17, 0.43))
-    pad_c = Vector((0, 0.17, 0.43))
-    _lever_hub(m, "lever_arm", hub, arm_to, Vector((-0.22, 0.17, 0.43)), pad_c, 0.40, 0.058)
+    # The shin pad slides along the lever; it is set 36 cm out, just above the front of the ankles as the catalog's
+    # setup has it, rather than past them onto the feet.
+    arm_to = Vector((-0.30, 0.22, 0.42))
+    pad_c = Vector((0, 0.22, 0.42))
+    _lever_hub(m, "lever_arm", hub, arm_to, Vector((-0.22, 0.22, 0.42)), pad_c, 0.40, 0.058)
     m.collider("ankle_pad", "capsule", (0.058, 0.30, 0), pad_c, mat="mat_pad", node="lever_arm")
     m.surface("ankle_pad", pad_c - Vector((0, 0, 0.058)), (0, 0, -1), (0, 1, 0), node="lever_arm", radius=0.058)
     m.pivot("lever_arm", pivot, (1, 0, 0), -95, 5, node="lever_arm")
@@ -935,7 +943,7 @@ def seated_leg_curl():
     )
     seat_top = 0.50
     m.params.update({"seatTopY": seat_top, "asymmetric": "Lever and cam sit on the lifter's right; x = 0 is the lifter's midline."})
-    _seated_frame(m, seat_top, -0.12, 0.30, -0.14, 102)
+    _seated_frame(m, seat_top, -0.24, 0.20, -0.20, 102, front_z=0.60)
     travel, _ = A.stack_tower(m, 0, -0.66, -1, "stack", height=1.50, plates=14, part="stack_tower")
     pivot = Vector((0, 0.57, 0.34))
     hub = Vector((-0.30, pivot.y, pivot.z))
@@ -946,8 +954,8 @@ def seated_leg_curl():
     m.sweep([(-0.30, pivot.y + 0.10, pivot.z), (-0.30, 1.42, -0.40), (-0.30, 1.47, -0.66), (0, 1.47, -0.66)], 0.004, "mat_cable", None, 8)
     m.beam((-0.30, 0.07, -0.40), (-0.30, 1.47, -0.40), 0.05, 0.05, up=(0, 0, 1))
     m.beam((-0.30, 1.47, -0.40), (-0.18, 1.47, -0.66), 0.05, 0.05)
-    # Thigh pad: a padded bar across the lower thighs, on a swing arm from the lever side.
-    tp = Vector((0, 0.735, 0.20))
+    # Thigh pad: a padded bar across the lower thighs, on a swing arm from the lever side, lowered onto them.
+    tp = Vector((0, 0.715, 0.20))
     m.beam((-0.30, pivot.y + 0.05, pivot.z - 0.06), (-0.30, tp.y + 0.04, tp.z), 0.05, 0.05, up=(1, 0, 0))
     m.beam((-0.30, tp.y + 0.04, tp.z), (-0.20, tp.y + 0.04, tp.z), 0.04, 0.04)
     m.pad(tp, (0.40, 0.08, 0.16), part="thigh_pad")
