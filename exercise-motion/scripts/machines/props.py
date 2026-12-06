@@ -135,7 +135,10 @@ def prop_ez_bar():
         m.handle(f"outer_{tag}", (s * 0.235, 0, 0.038), (1, 0, 0), (0, -1, 0), 0.0152, 0.07, "bar")
         m.handle(f"inner_{tag}", (s * 0.155, 0, 0.019), (s * -0.07, 0, -0.038), (0, -1, 0), 0.0152, 0.06, "bar")
         # The outer camber: the wide semi-supinated grip, 0.62 m between the hands; its axis points toward the centre.
-        m.handle(f"outerAngled_{tag}", (s * 0.31, 0, 0.019), (s * -0.08, 0, 0.038), (0, -1, 0), 0.0152, 0.075, "bar")
+        # Its palms face +Y, so the bar is held the other way up from the inner grips: the outer camber slopes the
+        # other way, and an underhand grip on it is only semi-supinated with the bar turned over ("you may have to
+        # rotate it", the catalog's wide-grip curl).
+        m.handle(f"outerAngled_{tag}", (s * 0.31, 0, 0.019), (s * -0.08, 0, 0.038), (0, 1, 0), 0.0152, 0.075, "bar")
     m.collider("shaft", "cylinder", (0.0145, 2 * collar_x, 0), (0, 0, 0.02), mat="mat_chrome")
     return m
 

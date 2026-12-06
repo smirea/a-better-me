@@ -23,43 +23,68 @@ import { spec as ex19 } from "./ez-bar-skull-crusher";
 import { spec as ex20 } from "./hanging-knee-raise";
 import { spec as ex21 } from "./horizontal-cable-fly";
 import { spec as ex22 } from "./incline-dumbbell-biceps-curl";
-import { spec as ex23 } from "./kneeling-cable-crunch";
-import { spec as ex24 } from "./low-incline-dumbbell-press";
-import { spec as ex25 } from "./low-pulley-cable-face-pull";
-import { spec as ex26 } from "./low-pulley-dual-cable-biceps-curl";
-import { spec as ex27 } from "./machine-crunch-with-overhead-handles";
-import { spec as ex28 } from "./neutral-grip-cable-row";
-import { spec as ex29 } from "./neutral-grip-dumbbell-bench-press";
-import { spec as ex30 } from "./neutral-grip-machine-rear-delt-fly";
-import { spec as ex31 } from "./neutral-grip-pin-loaded-machine-shoulder-press";
-import { spec as ex32 } from "./neutral-grip-plate-loaded-machine-row";
-import { spec as ex33 } from "./overhand-grip-cable-lat-pulldown";
-import { spec as ex34 } from "./overhand-grip-cable-rear-delt-fly";
-import { spec as ex35 } from "./pec-deck-fly";
-import { spec as ex36 } from "./pin-loaded-leg-press";
-import { spec as ex37 } from "./pin-loaded-machine-chest-press";
-import { spec as ex38 } from "./plate-loaded-machine-preacher-curl";
-import { spec as ex39 } from "./plate-loaded-machine-shoulder-press";
-import { spec as ex40 } from "./push-up";
-import { spec as ex41 } from "./seated-dumbbell-overhead-press";
-import { spec as ex42 } from "./seated-plate-loaded-machine-incline-press";
-import { spec as ex43 } from "./seated-plate-loaded-machine-triceps-dip";
-import { spec as ex44 } from "./single-arm-dumbbell-row-elbow-in";
-import { spec as ex45 } from "./single-arm-underhand-grip-cable-triceps-pushdown";
-import { spec as ex46 } from "./smith-machine-back-squat";
-import { spec as ex47 } from "./smith-machine-bench-press";
-import { spec as ex48 } from "./smith-machine-good-morning";
-import { spec as ex49 } from "./smith-machine-overhead-press";
-import { spec as ex50 } from "./smith-machine-romanian-deadlift";
-import { spec as ex51 } from "./smith-machine-shrug";
-import { spec as ex52 } from "./smith-machine-split-squat";
-import { spec as ex53 } from "./standing-cable-leg-curl";
-import { spec as ex54 } from "./standing-dumbbell-biceps-curl";
-import { spec as ex55 } from "./standing-dumbbell-calf-raise";
-import { spec as ex56 } from "./standing-dumbbell-hammer-curl";
-import { spec as ex57 } from "./standing-dumbbell-lateral-raise";
-import { spec as ex58 } from "./underhand-grip-cable-lat-pulldown";
-import { spec as ex59 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex23 } from "./incline-machine-fly";
+import { spec as ex24 } from "./kneeling-cable-crunch";
+import { spec as ex25 } from "./low-incline-dumbbell-press";
+import { spec as ex26 } from "./low-pulley-cable-face-pull";
+import { spec as ex27 } from "./low-pulley-dual-cable-biceps-curl";
+import { spec as ex28 } from "./lying-machine-decline-press";
+import { spec as ex29 } from "./lying-neutral-grip-pin-loaded-machine-chest-press";
+import { spec as ex30 } from "./lying-neutral-grip-plate-loaded-machine-chest-press";
+import { spec as ex31 } from "./lying-pin-loaded-machine-chest-press";
+import { spec as ex32 } from "./lying-plate-loaded-machine-chest-press";
+import { spec as ex33 } from "./machine-crunch-with-overhead-handles";
+import { spec as ex34 } from "./machine-fly-with-arm-pads";
+import { spec as ex35 } from "./machine-viking-press";
+import { spec as ex36 } from "./neutral-grip-cable-row";
+import { spec as ex37 } from "./neutral-grip-dumbbell-bench-press";
+import { spec as ex38 } from "./neutral-grip-machine-rear-delt-fly";
+import { spec as ex39 } from "./neutral-grip-pin-loaded-machine-shoulder-press";
+import { spec as ex40 } from "./neutral-grip-plate-loaded-machine-row";
+import { spec as ex41 } from "./neutral-grip-plate-loaded-machine-shoulder-press";
+import { spec as ex42 } from "./overhand-grip-cable-lat-pulldown";
+import { spec as ex43 } from "./overhand-grip-cable-rear-delt-fly";
+import { spec as ex44 } from "./overhand-grip-pec-deck-fly";
+import { spec as ex45 } from "./pec-deck-fly";
+import { spec as ex46 } from "./pin-loaded-leg-press";
+import { spec as ex47 } from "./pin-loaded-machine-chest-press";
+import { spec as ex48 } from "./pin-loaded-machine-decline-press";
+import { spec as ex49 } from "./pin-loaded-machine-shoulder-press";
+import { spec as ex50 } from "./plate-loaded-machine-decline-press";
+import { spec as ex51 } from "./plate-loaded-machine-incline-bench-press";
+import { spec as ex52 } from "./plate-loaded-machine-preacher-curl";
+import { spec as ex53 } from "./plate-loaded-machine-shoulder-press";
+import { spec as ex54 } from "./push-up";
+import { spec as ex55 } from "./reclined-neutral-grip-pin-loaded-machine-incline-press";
+import { spec as ex56 } from "./reclined-pin-loaded-machine-incline-press";
+import { spec as ex57 } from "./seated-dumbbell-overhead-press";
+import { spec as ex58 } from "./seated-pin-loaded-machine-incline-press";
+import { spec as ex59 } from "./seated-pin-loaded-machine-triceps-dip";
+import { spec as ex60 } from "./seated-plate-loaded-machine-chest-dip";
+import { spec as ex61 } from "./seated-plate-loaded-machine-chest-fly";
+import { spec as ex62 } from "./seated-plate-loaded-machine-incline-press";
+import { spec as ex63 } from "./seated-plate-loaded-machine-triceps-dip";
+import { spec as ex64 } from "./single-arm-dumbbell-row-elbow-in";
+import { spec as ex65 } from "./single-arm-underhand-grip-cable-triceps-pushdown";
+import { spec as ex66 } from "./smith-machine-back-squat";
+import { spec as ex67 } from "./smith-machine-bench-press";
+import { spec as ex68 } from "./smith-machine-good-morning";
+import { spec as ex69 } from "./smith-machine-overhead-press";
+import { spec as ex70 } from "./smith-machine-romanian-deadlift";
+import { spec as ex71 } from "./smith-machine-shrug";
+import { spec as ex72 } from "./smith-machine-split-squat";
+import { spec as ex73 } from "./standing-cable-leg-curl";
+import { spec as ex74 } from "./standing-dumbbell-biceps-curl";
+import { spec as ex75 } from "./standing-dumbbell-calf-raise";
+import { spec as ex76 } from "./standing-dumbbell-hammer-curl";
+import { spec as ex77 } from "./standing-dumbbell-lateral-raise";
+import { spec as ex78 } from "./standing-fat-grip-dumbbell-hammer-curl";
+import { spec as ex79 } from "./standing-machine-chest-fly";
+import { spec as ex80 } from "./standing-neutral-grip-plate-loaded-machine-chest-press";
+import { spec as ex81 } from "./standing-plate-loaded-machine-chest-press";
+import { spec as ex82 } from "./underhand-grip-cable-lat-pulldown";
+import { spec as ex83 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex84 } from "./wide-grip-ez-bar-biceps-curl";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -122,4 +147,29 @@ export const EXERCISES: ExerciseSpec[] = [
   ex57,
   ex58,
   ex59,
+  ex60,
+  ex61,
+  ex62,
+  ex63,
+  ex64,
+  ex65,
+  ex66,
+  ex67,
+  ex68,
+  ex69,
+  ex70,
+  ex71,
+  ex72,
+  ex73,
+  ex74,
+  ex75,
+  ex76,
+  ex77,
+  ex78,
+  ex79,
+  ex80,
+  ex81,
+  ex82,
+  ex83,
+  ex84,
 ];

@@ -149,19 +149,20 @@ def _pec_deck(mid, name, grip="neutral", plate=False):
 
 
 def _pec_overhand_bar(m, n, tag, top, close):
-    """A horizontal T-bar under a short drop: its closing half for the flye (`overhand_*`), the other half for the
-    rear-delt flye (`overhandRear_*`), each palm down. The halves meet where the opposite arm's bar does."""
+    """A horizontal T-bar under a short drop: one half for the flye (`overhand_*`), the other for the
+    rear-delt flye (`overhandRear_*`), each palm down. Each hand holds the half behind the drop in its sweep, so the
+    web of the hand pushes the drop: the flye's half is the outer one at the squeeze, the rear flye's the inner one."""
     y = OVERHAND_Y
     c = Vector((top.x, y, top.z))
     m.tube(top + Vector((0, 0.01, 0)), c + Vector((0, 0.012, 0)), 0.014, "mat_chrome", n, 14)
     m.tube(c - close * 0.022, c + close * 0.022, 0.0175, "mat_chrome", n, 18, part=f"tee_{tag}")
-    for half, side in (("overhand", 1), ("overhandRear", -1)):
+    for half, side in (("overhand", -1), ("overhandRear", 1)):
         d = close * side
         g0 = c + d * 0.024
         g1 = c + d * 0.13
         m.tube(g0, g1, 0.016, "mat_grip", n, 18, chamfer=0.003)
         m.disc(g1 + d * 0.006, d, 0.022, 0.012, "mat_rubber", n, 18)
-        m.handle(f"{half}_{tag}", (g0 + g1) / 2, tuple(d), (0, -1, 0), 0.016, (g1 - g0).length, "press", node=n)
+        m.handle(f"{half}_{tag}", (g0 + g1) / 2, tuple(d), (0, -1, 0), 0.016, (g1 - g0).length, "bar", node=n)
     m.params["overhandY"] = y
 
 
@@ -188,9 +189,9 @@ def _pec_arm_pad(m, n, sx, tag, pivot, close):
     m.beam(Vector((drop_x.x, y1 - 0.06, drop_x.z)), Vector((drop_x.x, y0 + 0.08, drop_x.z)), 0.04, 0.04, node=n, up=(0, 0, 1))
     m.surface(f"arm_pad_{tag}", Vector((pivot.x, (y0 + y1) / 2, pivot.z + r_line)) + close * face, -close, (0, 1, 0), node=n)
     m.point(f"elbowRest_{tag}", Vector((pivot.x, y0 + 0.04, pivot.z + r_line)) + close * face, node=n)
-    # Short handle across the top of the pad, along the arm, for the hand at the end of the upright forearm.
+    # Short handle across the top of the pad, along the arm, over the forearm's own line so the wrist stays straight.
     gy = y1 + 0.035
-    gc = Vector((pivot.x, gy, pivot.z + r_line)) + close * (face - 0.02)
+    gc = Vector((pivot.x, gy, pivot.z + r_line)) + close * (face - 0.042)
     g0 = gc - out * 0.06
     g1 = gc + out * 0.06
     m.tube(g0, g1, 0.016, "mat_grip", n, 18, chamfer=0.003)
@@ -495,7 +496,8 @@ def _seated_dip(mid, name, plate):
     _back_pad(m, (0, 0.48, -0.12), 86, 0.52, width=0.30)
     m.beam((0, 0.07, -0.30), (0, 0.98, -0.30), 0.07, 0.07, up=(0, 0, 1), part="back_post")
     m.beam((0, 0.9, -0.30), (0, 0.9, -0.20), 0.05, 0.05)
-    px, py, pz = 0.37, 0.68, -0.90
+    # The arms run outside the elbows of a chest dip's stretch, where the elbows ride back and up beside the arm beams.
+    px, py, pz = 0.45, 0.68, -0.90
     rail_x = px + 0.11
     _floor_frame(m, rail_x, -1.15, 0.32, cross=(0.32, -1.15))
     m.beam((0, 0.042, 0.32), (0, 0.042, -1.15), 0.07, 0.06)
@@ -525,16 +527,17 @@ def _seated_dip(mid, name, plate):
         m.tube(g0, g1, 0.017, "mat_grip", n, 18, chamfer=0.003)
         m.disc(g1, along, 0.024, 0.012, "mat_rubber", n, 18)
         m.handle(f"handle_{tag}", (g0 + g1) / 2, tuple(along), (-sx, 0, 0), 0.017, (g0 - g1).length, "press", node=n)
-        # The chest dip's grip, 8 cm further out on a bracket below the arm: far enough that the hand on either grip
-        # clears the other.
-        wx = gx + 0.08
-        wc = Vector((sx * wx, hy - 0.02, hz - 0.0025))
+        # The chest dip's grip, 6 cm further out and 14 cm down on a bracket below the arm: the forearm on it must
+        # clear the arm's beam outside it, and the fingers the narrow grip above.
+        wx = gx + 0.06
+        wc = Vector((sx * wx, hy - 0.14, hz - 0.0025))
         w0 = wc + along * 0.0875
         w1 = wc - along * 0.0875
-        m.beam(Vector((sx * px, hy + 0.02, hz + 0.10)), Vector((sx * (px + 0.02), w0.y + 0.012, w0.z + 0.012)), 0.035, 0.03, node=n)
-        m.beam(Vector((sx * (px + 0.02), w0.y + 0.012, w0.z + 0.012)), Vector((sx * (wx + 0.015), w0.y + 0.012, w0.z + 0.012)), 0.03, 0.03, node=n)
+        # Carried from its lower end: the forearm comes down onto the upper end of the grip.
+        m.beam(Vector((sx * px, hy + 0.02, hz + 0.10)), Vector((sx * (px + 0.02), w1.y - 0.012, w1.z - 0.012)), 0.035, 0.03, node=n)
+        m.beam(Vector((sx * (px + 0.02), w1.y - 0.012, w1.z - 0.012)), Vector((sx * (wx + 0.015), w1.y - 0.012, w1.z - 0.012)), 0.03, 0.03, node=n)
         m.tube(w0, w1, 0.017, "mat_grip", n, 18, chamfer=0.003)
-        m.disc(w1, along, 0.024, 0.012, "mat_rubber", n, 18)
+        m.disc(w0, along, 0.024, 0.012, "mat_rubber", n, 18)
         m.handle(f"wide_{tag}", wc, tuple(along), (-sx, 0, 0), 0.017, (w0 - w1).length, "press", node=n)
         if plate:
             _horn(m, n, back + Vector((sx * 0.035, 0, 0)), (sx, 0, 0), tag)

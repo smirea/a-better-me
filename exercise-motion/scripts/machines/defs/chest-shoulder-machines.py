@@ -147,8 +147,11 @@ def _decline_foot_end(m, sacrum, up, nrm, thick):
     seat = sacrum + Vector((0, 0, 0.02))
     m.pad(seat + tu * 0.19 - tn * thick / 2, (0.30, thick, 0.38), rot=frame_quat(tu, tn), part="seat_pad")
     m.surface("seat", seat, tn, tu)
-    knee = seat + tu * 0.42
-    rollers = (Vector((0, 0.06, 0.05)), Vector((0, -0.14, 0.14)))
+    # Placed from a solved lifter with the sacrum on the bench, knees bent about 100°: the knee roller sits deep in
+    # the crease, 15 cm from the knee joint and touching both the thigh and the calf (any nearer the joint it sinks
+    # into one of them), and the shin roller in front of the shins just above the ankles.
+    knee = seat + tu * 0.43
+    rollers = (Vector((0, -0.047, -0.025)), Vector((0, -0.16, 0.32)))
     for k, off in enumerate(rollers):
         c = knee + off
         for s in (1, -1):
@@ -302,7 +305,7 @@ def _seated_decline_press(mid, name, plate):
     m.pad(b0 + bu * 0.37 - bn * 0.04, (0.28, 0.08, 0.72), rot=frame_quat(bu, bn), part="back_pad")
     m.box(b0 + bu * 0.37 - bn * 0.086, (0.22, 0.012, 0.68), "mat_frame", rot=frame_quat(bu, bn), bevel=0.002)
     m.surface("back", b0, bn, bu)
-    m.beam((0, 0.07, -0.20), (0, 1.30, -0.20), 0.08, 0.08, up=(0, 0, 1), part="back_post")
+    m.beam((0, 0.07, -0.20), (0, 1.08, -0.20), 0.08, 0.08, up=(0, 0, 1), part="back_post")
     m.beam((0, 1.00, -0.20), (0, 1.00, -0.10), 0.06, 0.06)
     px, py, pz = 0.40, 1.93, 0.72
     ux = px + 0.10
@@ -383,7 +386,7 @@ def viking_press():
     m = Machine(
         "viking-press",
         "Viking Press",
-        facing="Lifter stands on the platform facing +Z, between two long levers hinged near the floor behind him; the "
+        facing="Lifter stands on the platform facing +Z, between two long levers hinged at hip height behind him; the "
         "handles at the levers' front ends start at his shoulders.",
         notes="`lever` turns about world X at the rear hinge; negative X rotation raises the handles, which travel up "
         "and back toward the hinge. `handle_*` are neutral grips along the levers, `pronated_*` the outer cross bar.",
@@ -395,7 +398,9 @@ def viking_press():
     for x, z in ((0.46, -0.32), (-0.46, -0.32), (0.46, 0.42), (-0.46, 0.42)):
         A.floor_foot(m, x, z, 0.06, 0.06, 0.006)
     lx = 0.40
-    hinge = Vector((0, 0.25, -2.00))
+    # A long lever hinged at hip height keeps the handles' arc near vertical: 0.55 m of rise moves them 18 cm back,
+    # so the lockout lands over the crown of the head rather than behind it.
+    hinge = Vector((0, 0.85, -2.60))
     for sx in (1, -1):
         A.floor_beam_z(m, sx * (lx + 0.10), hinge.z - 0.12, -0.35, w=0.075)
         m.beam((sx * (lx + 0.10), 0.07, hinge.z), (sx * (lx + 0.10), hinge.y + 0.05, hinge.z), 0.08, 0.08, up=(0, 0, 1))
@@ -468,10 +473,11 @@ def incline_fly_machine():
     under = Vector((0, seat_top + 0.01, -0.02)) + bu * 0.55 - bn * 0.12
     m.beam((0, 0.07, under.z), under, 0.07, 0.07, up=(0, 0, 1), part="back_post")
     m.beam(Vector((0, seat_top + 0.01, -0.02)) - bn * 0.12, under + bu * 0.25, 0.06, 0.05, up=(1, 0, 0))
-    A.floor_beam_z(m, 0, -1.35, 0.55, w=0.09)
-    m.beam((-0.30, 0.042, 0.55), (0.30, 0.042, 0.55), 0.07, 0.06)
-    for x in (0.30, -0.30):
-        A.floor_foot(m, x, 0.55, 0.07, 0.08)
+    # The front cross sits under the seat so the lifter's planted feet stay clear of the frame.
+    A.floor_beam_z(m, 0, -1.35, 0.22, w=0.09)
+    m.beam((-0.18, 0.042, 0.17), (0.18, 0.042, 0.17), 0.07, 0.06)
+    for x in (0.18, -0.18):
+        A.floor_foot(m, x, 0.17, 0.07, 0.08)
     # Axles along the backrest over the shoulders, their hubs past the head on a frame from the rear post.
     hub_along = 0.95
     radius = 0.62
@@ -513,8 +519,9 @@ def incline_fly_machine():
         cend = hub + back * 0.30 - bu * 0.02
         m.beam(hub - bu * 0.02, cend, 0.05, 0.045, node=n, up=tuple(bu))
         _horn(m, n, cend + bu * 0.03, tuple(bu), tag, length=0.17)
-        # Axle direction for a closing turn: arm_L closes turning negatively about +bu, arm_R positively.
-        m.pivot(n, hub, tuple(bu), *((-100, 25) if sx > 0 else (-25, 100)), node=n)
+        # Axle direction for a closing turn: arm_L closes turning negatively about +bu, arm_R positively. The handles
+        # meet over the chest at about 108°, past plumb over their own hubs.
+        m.pivot(n, hub, tuple(bu), *((-115, 25) if sx > 0 else (-25, 115)), node=n)
     m.params.update({"seatTopY": seat_top, "inclineDeg": INCLINE_DEG, "armRadius": radius, "shoulder": [round(v, 4) for v in INCLINE_SHOULDER]})
     return m
 
@@ -605,13 +612,13 @@ def _incline_bench_press(mid, name, plate, grip):
     ux = px + 0.08
     rear = pz - (0.25 if plate else 0.40)
     for sx, tag in SIDES:
-        A.floor_beam_z(m, sx * ux, rear, 0.50, w=0.075)
+        A.floor_beam_z(m, sx * ux, rear, 0.90, w=0.075)
         m.beam((sx * ux, 0.07, pz), (sx * ux, py + 0.05, pz), 0.08, 0.08, up=(0, 0, 1), part=f"upright_{tag}")
         m.beam((sx * ux, 0.07, pz + 0.40), (sx * ux, py * 0.6, pz + 0.04), 0.05, 0.05, up=(1, 0, 0))
         m.beam((sx * ux, py + 0.05, pz), (sx * (px + 0.02), py + 0.05, pz), 0.06, 0.06)
-    m.beam((-ux, 0.042, 0.50), (ux, 0.042, 0.50), 0.07, 0.06)
+    m.beam((-ux, 0.042, 0.90), (ux, 0.042, 0.90), 0.07, 0.06)
     m.beam((-ux, 0.042, rear), (ux, 0.042, rear), 0.07, 0.06)
-    A.floor_beam_z(m, 0, rear, 0.50, w=0.09, feet=False)
+    A.floor_beam_z(m, 0, rear, 0.30, w=0.09, feet=False)
     m.beam((-ux, py + 0.12, pz), (ux, py + 0.12, pz), 0.07, 0.07, part="top_bar")
     for sx, tag in SIDES:
         n = f"arm_{tag}"
@@ -682,7 +689,8 @@ def tall_back_pad():
     up = Vector((0, math.cos(lean), -math.sin(lean)))
     nrm = Vector((0, math.sin(lean), math.cos(lean)))
     top = Vector((0, 1.45, -0.05))
-    h, w, t = 0.48, 0.50, 0.08
+    # The pad covers the triceps' span, 1.05-1.45 m: lower, it meets the hips and the hanging dumbbells.
+    h, w, t = 0.40, 0.50, 0.08
     c = top - up * (h / 2) - nrm * (t / 2)
     m.pad(c, (w, t, h), rot=frame_quat(up, nrm), radius=0.03, part="back_pad")
     m.box(c - nrm * (t / 2 + 0.006), (w - 0.08, 0.012, h - 0.04), "mat_frame", rot=frame_quat(up, nrm), bevel=0.002)
@@ -691,13 +699,11 @@ def tall_back_pad():
     m.beam((0, 0.07, post.z - 0.02), post + up * 0.12, 0.08, 0.08, up=(0, 0, 1), part="post")
     m.beam(post - up * 0.12, post - up * 0.12 + nrm * 0.05, 0.05, 0.05)
     m.beam(post + up * 0.12, post + up * 0.12 + nrm * 0.05, 0.05, 0.05)
-    A.floor_beam_z(m, 0, post.z - 0.40, post.z + 0.30, w=0.09)
-    m.beam((-0.32, 0.042, post.z - 0.40), (0.32, 0.042, post.z - 0.40), 0.07, 0.06)
-    m.beam((-0.28, 0.042, post.z + 0.30), (0.28, 0.042, post.z + 0.30), 0.07, 0.06)
-    for x in (0.32, -0.32):
-        A.floor_foot(m, x, post.z - 0.40, 0.07, 0.08)
-    for x in (0.28, -0.28):
-        A.floor_foot(m, x, post.z + 0.30, 0.07, 0.08)
+    # An open U: side rails wide of the feet carry the base forward, so the lifter stands between them.
+    A.floor_beam_z(m, 0, post.z - 0.40, post.z + 0.02, w=0.09, feet=False)
+    m.beam((-0.34, 0.042, post.z - 0.40), (0.34, 0.042, post.z - 0.40), 0.07, 0.06)
+    for x in (0.34, -0.34):
+        A.floor_beam_z(m, x, post.z - 0.40, post.z + 0.34, w=0.07)
     A.pop_pin(m, (0, 0.80, post.z - 0.04), (0, 0, -1))
     m.params.update({"padTopY": top.y, "padLeanDeg": 10, "padWidth": w})
     return m
