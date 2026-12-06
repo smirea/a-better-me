@@ -3,6 +3,7 @@ import { anchorPoint, clipAllowance, fleshGive, selfCollisionPairs, SIDES, withG
 import type { Analysis } from "./biomech";
 import { compileParts, propParts, signedDistance, surfaceSamples, type Shape } from "./equipment";
 import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
+import { isReleased } from "./release";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter, gripShaft, propEye, propPointWorld } from "./grasp";
 import { machineSpec } from "./machines/core";
 import { closestSegments, deg, quatFromRotVec, rad, rotVecFromQuat } from "./math";
@@ -396,6 +397,7 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
     }
 
     for (const grasp of sequence.grasps ?? []) {
+      if (grasp.prop && isReleased(sequence, grasp.prop, f)) continue;
       const handle = graspHandleAt(grasp, sequence.props, sequence.propStates[f]);
       const hand = grasp.side === "L" ? "Left hand" : "Right hand";
       const centre = gripCenter(body, frame, grasp.side, grasp.grip, grasp.handle.radius).sub(handle.pos);

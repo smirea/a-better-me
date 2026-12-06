@@ -1,14 +1,7 @@
-/**
- * Not in the library yet: the proof for `travel`, which it exports correctly (the rep's header carries the floor's
- * travel). At a natural 110 steps a minute the centre of pressure leaves the feet by 31 cm and every joint is
- * overloaded, because each pose is balanced standing still and walking can't stand over one foot at a time: the weight
- * crosses while it moves. What it needs: dynamic balance in the timeline (`docs/decisions/exercise-motion.md`,
- * "Weight that moves while the feet change").
- */
 import { Vector3 } from "three";
 import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../../body";
 import { everyFrame } from "../../checks";
-import { footContact, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
+import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
 import { carryProp, graspProp } from "../../grasp";
 import { deg } from "../../math";
 import { dumbbellProp, propHandles } from "../../machines";
@@ -21,9 +14,16 @@ const LOAD_KG = 24;
 const FOOT_X = 0.09;
 /** One step, heel to heel: "it is natural to take shorter strides" under a heavy carry. */
 const STEP = 0.55;
-/** Heel strike to midstance, and midstance to the other heel strike, in seconds: about 110 steps a minute. */
-const TO_MIDSTANCE = 0.25;
-const TO_STRIKE = 0.3;
+/** Heel strike to midstance, midstance to the heel rising, and on to the other heel strike, in seconds: about 110 steps a minute. */
+const TO_MIDSTANCE = 0.2;
+const TO_HEEL_OFF = 0.15;
+/** The stance heel is up only this long before the other heel lands: on its toes alone the foot is a base 8 cm long. */
+const TO_STRIKE = 0.1;
+/**
+ * Heel strike to the rear toes leaving the floor, in seconds: the double support of a walk. Where the floor pushes
+ * can't jump from one foot to the other, so it travels across under both feet in this time.
+ */
+const DOUBLE_SUPPORT = 0.1;
 
 const other = (side: Side): Side => (side === "L" ? "R" : "L");
 const name = (side: Side) => (side === "L" ? "left" : "right");
@@ -136,8 +136,8 @@ export const spec = composeExercise({
       },
       {
         name: `${name(side)} toes`,
-        goals: ["forefoot", "toe"].map((part) => within(({ frame }) => anchorPoint(body, frame, `${part}_${side}`).y, 0, 0.004, 300)),
-        contacts: [footContact(side, { points: ["forefoot", "toe"] })],
+        goals: TOES_ONLY.map((part) => within(({ frame }) => anchorPoint(body, frame, `${part}_${side}`).y, 0, 0.006, 300)),
+        contacts: [footContact(side, { points: TOES_ONLY })],
         required: [
           { label: `${sideSide(side)} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
           { label: `${sideSide(side)} toes`, anchor: `toe_${side}`, surfaceY: 0 },
@@ -168,6 +168,28 @@ export const spec = composeExercise({
         label: `${sideSide(side)} step`,
       };
     };
+    /** Both feet down: weight rolling onto the heel of `side` ahead as the other pushes off its toes behind. */
+    const loading = (side: Side): WaypointSpec => {
+      const back = other(side);
+      const struck = strike(side);
+      return {
+        hints: {
+          ...struck.hints,
+          "root.z": heelAt(side).z - STEP / 2 + 0.12,
+          [`hip_${side}.flex`]: 16,
+          [`knee_${side}.flex`]: 10,
+          [`hip_${back}.flex`]: -8,
+          [`knee_${back}.flex`]: 28,
+          [`ankle_${back}.dorsi`]: -22,
+          [`toes_${back}.ext`]: 45,
+        },
+        touching: struck.touching,
+        duration: DOUBLE_SUPPORT,
+        hold: 0,
+        ease: "linear",
+        label: `${sideSide(side)} loading`,
+      };
+    };
     /** Standing on `side` over its foot, the other swinging through. */
     const midstance = (side: Side): WaypointSpec => {
       const swing = other(side);
@@ -190,9 +212,31 @@ export const spec = composeExercise({
         label: `${sideSide(swing)} swing`,
       };
     };
+    /** Still flat on `side`, the weight passing ahead of it and the other leg reaching for its step. */
+    const heelOff = (side: Side): WaypointSpec => {
+      const swing = other(side);
+      const mid = midstance(side);
+      return {
+        hints: {
+          ...mid.hints,
+          "root.z": heelAt(side).z + 0.17,
+          "root.y": 0.96,
+          [`hip_${side}.flex`]: -5,
+          [`hip_${swing}.flex`]: 24,
+          [`knee_${swing}.flex`]: 25,
+          [`ankle_${swing}.dorsi`]: 4,
+        },
+        touching: mid.touching,
+        duration: TO_HEEL_OFF,
+        hold: 0,
+        ease: "linear",
+        side: swing,
+        label: `${sideSide(swing)} reach`,
+      };
+    };
     return {
       hints: { start: strike("R").hints, end: midstance("R").hints },
-      waypoints: [strike("R"), midstance("R"), strike("L"), midstance("L")],
+      waypoints: [strike("R"), loading("R"), midstance("R"), heelOff("R"), strike("L"), loading("L"), midstance("L"), heelOff("L")],
       touches,
       travel: [0, 0, 2 * STEP],
       goals: [

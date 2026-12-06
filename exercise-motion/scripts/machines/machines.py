@@ -1274,8 +1274,10 @@ def aerobic_step(top=0.15):
     plat = 0.10
     risers = round((top - plat) / 0.05)
     base = risers * 0.05
-    m.box((0, top - 0.035, 0), (0.92, 0.05, 0.36), "mat_frame", bevel=0.02, segments=3, part="deck")
+    m.box((0, top - 0.035, 0), (0.92, 0.05, 0.36), "mat_frame", bevel=0.02, segments=3)
     m.box((0, top - 0.004, 0), (0.86, 0.008, 0.31), "mat_tread", bevel=0.004)
+    # The deck collides up to the tread a foot stands on, not the frame under it, which tops out 1 cm lower.
+    m.collider("deck", "box", (0.92, 0.06, 0.36), (0, top - 0.03, 0))
     for sx in (1, -1):
         m.box((sx * 0.36, base + (plat - 0.06) / 2, 0), (0.16, plat - 0.06, 0.38), "mat_frame", bevel=0.012, segments=3)
         for k in range(risers):

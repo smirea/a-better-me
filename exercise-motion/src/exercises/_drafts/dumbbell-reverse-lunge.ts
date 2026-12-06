@@ -1,13 +1,7 @@
-/**
- * Not in the library yet: the first stepping proof, replaced by the step-up. With the rear foot 68 cm back the weight
- * can't be over the front foot as the rear one leaves and lands without folding the front knee past what the catalog
- * allows, so it plateaued at 12 errors (front heel 1.3 cm off the floor, off balance by 4.9 cm, the trunk turning
- * back and forth). What it needs: dynamic balance in the timeline, as the carry.
- */
 import { Vector3 } from "three";
-import { anchorPoint, centerOfMass, sideSign, SIDES, type Body, type Frame } from "../../body";
+import { anchorPoint, sideSign, SIDES, type Body, type Frame } from "../../body";
 import { everyFrame } from "../../checks";
-import { footContact, type FormCheck, type RequiredContact, type Touch } from "../../exercise";
+import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch } from "../../exercise";
 import { carryProp, graspProp } from "../../grasp";
 import { deg } from "../../math";
 import { dumbbellProp, propHandles } from "../../machines";
@@ -195,42 +189,31 @@ export const spec = composeExercise({
       {
         name: "right toes",
         goals: plantFootOnToeBreak(body, "R", 0, new Vector3(-FOOT_X, 0, REAR_BALL_Z), 0.05, { weight: 300 }),
-        contacts: [footContact("R", { points: ["forefoot", "toe"] })],
+        contacts: [footContact("R", { points: TOES_ONLY })],
         required: [
           { label: "Right forefoot", anchor: "forefoot_R", surfaceY: 0 },
           { label: "Right toes", anchor: "toe_R", surfaceY: 0 },
         ],
       },
     ];
-    // The rear foot lifts and lands with the weight over the front foot, which alone carries the lifter between. Through
-    // a step it is held over the middle of that foot: least effort left it at the outer edge and near the heel, where
-    // the swinging leg's own momentum tipped the centre of pressure off the foot.
-    // Over the front foot with the rear foot this far back the knee folds deep; the ankle is kept short of its stop, or
-    // the front heel lifted a centimetre and the base shrank to the ball of the foot.
-    const overFront = [
-      within(({ frame }) => centerOfMass(body, frame).z - anchorPoint(body, frame, "heel_L").z, 0.04, 0.14, 300),
-      angleWithin(body, "ankle_L.dorsi", -5, 28, 60),
-    ];
-    const midFoot = (frame: Frame) =>
-      ["heel_L", "ballIn_L", "ballOut_L"].reduce((sum, a) => sum.add(anchorPoint(body, frame, a)), new Vector3()).multiplyScalar(1 / 3);
-    const stepping = [
-      within(({ frame }) => centerOfMass(body, frame).x - midFoot(frame).x, -0.015, 0.015, 300),
-      within(({ frame }) => centerOfMass(body, frame).z - midFoot(frame).z, -0.03, 0.03, 300),
-    ];
+    // The front heel stays down: a shin folded past this lifted it a centimetre and left the ball of the foot as the base.
+    const frontHeelDown = angleWithin(body, "ankle_L.dorsi", -5, 28, 60);
     const tap = [
       within(({ frame }) => anchorPoint(body, frame, "kneeFront_R").y, 0.003, 0.02, 300),
       within(({ frame }) => frontThighAboveParallel(body, frame), -0.03, 0.06, 300),
     ];
     return {
       hints: { start: split, end: bottom },
-      // Key 1 is the rep's deepest point, which the checks and renders read as its bottom; the loop starts with the
-      // rear foot just down. A foot leaves and lands only where the front foot alone carries the lifter, and the steps
-      // take 1.2 s: a whole leg swung a metre in 0.8 s threw the centre of pressure 12 cm off the front foot.
+      // Key 1 is the rep's deepest point, which the checks and renders read as its bottom; the loop starts as the rear
+      // foot lands. "You should perform steps 1 and 2 as a smooth and continuous movement": the step back speeds up into
+      // the landing and the lowering slows out of it, so the body is still moving back as the foot lands, and the rise
+      // carries into the step forward the same way. Only a lifter moving can land that far back with his weight
+      // behind the front foot.
       waypoints: [
-        { hints: split, touching: ["right toes"], goals: overFront, along: stepping, duration: 1.4, hold: 0, label: "Step back" },
-        { hints: bottom, touching: ["right toes"], goals: tap, duration: 1.2, hold: 0.15, label: "Lower" },
-        { hints: split, touching: ["right toes"], goals: overFront, duration: 1.1, hold: 0, label: "Rise" },
-        { hints: upright, touching: ["right foot"], goals: [angleWithin(body, "knee_L.flex", 2, 8, 60)], along: stepping, duration: 1.2, hold: 0.35, label: "Step forward" },
+        { hints: split, touching: ["right toes"], goals: [frontHeelDown], duration: 1.1, hold: 0, ease: "in", label: "Step back" },
+        { hints: bottom, touching: ["right toes"], goals: tap, duration: 1.1, hold: 0.15, ease: "out", label: "Lower" },
+        { hints: split, touching: ["right toes"], goals: [frontHeelDown], duration: 1.0, hold: 0, ease: "in", label: "Rise" },
+        { hints: upright, touching: ["right foot"], goals: [angleWithin(body, "knee_L.flex", 2, 8, 60)], duration: 1.0, hold: 0.35, ease: "out", label: "Step forward" },
       ],
       touches,
       goals: [

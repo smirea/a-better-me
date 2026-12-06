@@ -289,7 +289,9 @@ function framing(
       readings.push({ name, side, frame: f, off, blocker });
     }
   });
-  const views = (sequence.laterality ?? "bilateral") === "bilateral" ? SIDES.map((hidden) => readings.filter((r) => r.side !== hidden)) : [readings];
+  // The catalog names no action for some reps (walking), and with no load either there is nothing to keep in frame.
+  if (!readings.length) return [];
+  const views = (sequence.laterality ?? "bilateral") === "bilateral" ? SIDES.map((hidden) => readings.filter((r) => r.side !== hidden)).filter((list) => list.length) : [readings];
   const judge = (list: typeof readings) => {
     const worst = list.reduce((a, b) => (b.off > a.off ? b : a), list[0]);
     const blocked = list.filter((r) => r.blocker);

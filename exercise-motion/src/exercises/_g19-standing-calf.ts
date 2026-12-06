@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "three";
-import { anchorPoint, fk, makePose, SIDES, sideSign, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, fk, makePose, otherSide, SIDES, sideSign, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
-import type { FormCheck, LoadAttachment } from "../exercise";
+import type { Contact, FormCheck, LoadAttachment, RequiredContact, Touch, WaypointSpec } from "../exercise";
 import { holdGrasp } from "../grasp";
 import { padOnLimb, restOnPad, type SkinPoint } from "../machine-contacts";
 import { deg, type Vec3 } from "../math";
@@ -18,6 +18,11 @@ export interface StandingCalfConfig {
   plates: boolean;
   /** The one foot on the block in a single-leg rep; the other hangs behind it, knee bent. */
   working?: Side;
+  /**
+   * An accentuated-eccentric rep: both feet raise the heels, and this foot alone lowers them while the other lifts off
+   * the block at the top and lands back on it at the stretch.
+   */
+  eccentric?: Side;
 }
 
 /** Balls of the feet this far either side of the midline: hip width. One foot alone stands under the body. */
@@ -63,16 +68,37 @@ const cues = {
   shoulders: "position the balls of your feet onto the foot plate with your heels hanging off the edge while your shoulders are snugly resting under the shoulder pads.",
   lower: "Reverse the movement in a controlled manner by allowing your heels to descend toward the ground through the full range of motion your calf flexibility permits.",
   freeFoot: "Keep this foot in this position off the step throughout the set while you keep the front half of your working leg’s foot on the step.",
+  liftOff: "Mildly bend one knee, and lift that side’s foot off the foot plate while keeping your other foot firmly planted on the foot plate.",
+  oneFoot: "Continue keeping your free leg’s foot not in contact with the foot plate while maintaining a straight knee position with your working leg.",
+  lowerOne: "In a controlled manner, allow your working side’s heel to descend toward the ground through the full range of motion your calf flexibility permits.",
+  return: "Once you have fully lowered your working leg’s heel, return your free leg’s foot to the foot plate to have both feet symmetrically on the foot plate.",
 };
 
-function checks(feet: Side[], blockTop: number, yokeY: (body: Body, frame: Frame) => number): FormCheck[] {
-  const keys = (joint: string) => feet.map((s) => `${joint}_${s}.${joint === "knee" ? "flex" : joint === "hip" ? "flex" : "dorsi"}`);
+const BALL = ["ballIn", "ballOut", "forefoot", "toe"] as const;
+const ballContact = (side: Side): Contact => ({ kind: "rest", anchors: BALL.map((p) => `${p}_${side}`) });
+
+/** Labels of the accentuated-eccentric rep's parts, which its checks find the parts by. */
+const PART = { raise: "Raise", lower: "Lower on one foot", back: "Free foot back" } as const;
+
+/** How long the part with `label` plays, in seconds. */
+function partSeconds(sequence: { phases: { label?: string; from: number; to: number }[]; fps: number }, label: string) {
+  const phase = sequence.phases.find((p) => p.label === label);
+  if (!phase) throw new Error(`no part labelled "${label}"`);
+  return (phase.to - phase.from + 1) / sequence.fps;
+}
+
+/**
+ * `feet` raise the heels and are read at the stretch and the top; `planted` stay on the block every frame (the working
+ * foot of an accentuated-eccentric rep, whose other foot lifts off for the lowering).
+ */
+function checks(feet: Side[], planted: Side[], blockTop: number, yokeY: (body: Body, frame: Frame) => number): FormCheck[] {
+  const keys = (joint: string, sides = feet) => sides.map((s) => `${joint}_${s}.${joint === "knee" ? "flex" : joint === "hip" ? "flex" : "dorsi"}`);
   const out: FormCheck[] = [
     {
       id: "upright",
       label: "Knees straight under the yoke",
       cue: cues.upright,
-      evaluate: (context) => everyFrame(context, (_, a) => Math.max(...keys("knee").map((k) => deg(a[k]))), 6, "° of knee bend"),
+      evaluate: (context) => everyFrame(context, (_, a) => Math.max(...keys("knee", planted).map((k) => deg(a[k]))), 6, "° of knee bend"),
     },
     {
       id: "trunk-upright",
@@ -124,7 +150,7 @@ function checks(feet: Side[], blockTop: number, yokeY: (body: Body, frame: Frame
       evaluate: (context) =>
         everyFrame(
           context,
-          (frame) => Math.max(...feet.flatMap((s) => ["forefoot", "toe"].map((a) => Math.abs(anchorPoint(context.body, frame, `${a}_${s}`).y - blockTop)))) * 1000,
+          (frame) => Math.max(...planted.flatMap((s) => ["forefoot", "toe"].map((a) => Math.abs(anchorPoint(context.body, frame, `${a}_${s}`).y - blockTop)))) * 1000,
           15,
           " mm off the block",
         ),
@@ -135,13 +161,61 @@ function checks(feet: Side[], blockTop: number, yokeY: (body: Body, frame: Frame
       cue: cues.shoulders,
       evaluate: (context) => everyFrame(context, (frame) => yokeY(context.body, frame) * 1000, 20, " mm between the shoulders and the pads"),
     },
-    checkControlledLowering(cues.lower, "toEnd"),
   ];
   return out;
 }
 
-/** A standing calf raise under the shoulder yoke: both feet, or one with the other lifted behind it. */
+/** The accentuated-eccentric rep's own checks: the free foot leaves for the lowering only, and the parts' timing. */
+function eccentricChecks(working: Side, blockTop: number): FormCheck[] {
+  const free = otherSide(working);
+  return [
+    {
+      id: "free-foot-off",
+      label: "The free foot stays off the plate through the lowering",
+      cue: cues.oneFoot,
+      evaluate: ({ body, frames, sequence }) => {
+        const phase = sequence.phases.find((p) => p.label === PART.lower)!;
+        const clearance = frames
+          .slice(phase.from, phase.to + 1)
+          .map((frame) => Math.min(...["heel", "toe", "forefoot", "toeTip"].map((a) => anchorPoint(body, frame, `${a}_${free}`).y)) - blockTop);
+        // It leaves the plate as the lowering starts: up within a second, and not back down until the lowering ends.
+        const up = clearance.findIndex((clear) => clear >= 0.01);
+        if (up < 0 || up > sequence.fps) return { pass: false, measured: `the free foot is not 1 cm clear of the plate within a second of the lowering's start` };
+        const clear = Math.min(...clearance.slice(up));
+        return {
+          pass: clear >= 0.01,
+          measured: `the free foot is up ${(up / sequence.fps).toFixed(1)} s into the lowering and then clears the plate by ${(clear * 100).toFixed(1)} cm or more`,
+        };
+      },
+    },
+    {
+      id: "symmetric-return",
+      label: "Both feet back on the plate at the stretch",
+      cue: cues.return,
+      evaluate: ({ body, frames, top }) => {
+        const gap = Math.max(...["forefoot", "toe"].map((a) => Math.abs(anchorPoint(body, frames[top], `${a}_${free}`).y - blockTop))) * 1000;
+        return { pass: gap <= 15, measured: `the free foot's ball ${gap.toFixed(0)} mm off the plate at the stretch` };
+      },
+    },
+    {
+      id: "controlled-lowering",
+      label: "Raised on two feet, lowered on one under control",
+      cue: cues.lowerOne,
+      evaluate: ({ sequence }) => {
+        const up = partSeconds(sequence, PART.raise);
+        const down = partSeconds(sequence, PART.lower);
+        return { pass: up >= 1 && up <= 2 && down >= up && down >= 1.5, measured: `raises in ${up.toFixed(1)} s, lowers in ${down.toFixed(1)} s` };
+      },
+    },
+  ];
+}
+
+/**
+ * A standing calf raise under the shoulder yoke: both feet, one with the other lifted behind it, or both up and one
+ * down (`eccentric`).
+ */
 export function standingCalfRaise(config: StandingCalfConfig) {
+  if (config.working && config.eccentric) throw new Error(`${config.id}: a single-leg rep has no second foot to raise with`);
   const factory = config.plates ? standingCalfPlateMachine : standingCalfMachine;
   const still = factory();
   const id = still.id;
@@ -150,6 +224,9 @@ export function standingCalfRaise(config: StandingCalfConfig) {
   const pivot = still.pivots!.lever;
   const feet: Side[] = config.working ? [config.working] : SIDES;
   const free = config.working ? (config.working === "L" ? "R" : "L") : null;
+  // The feet on the block all rep, and the one an accentuated-eccentric rep lifts off for its lowering.
+  const planted: Side[] = config.eccentric ? [config.eccentric] : feet;
+  const lifted = config.eccentric ? otherSide(config.eccentric) : null;
   // The yoke rests on whichever shoulder pushes it higher; on a level lifter both do.
   const follow = (body: Body) => SIDES.map((side) => padOnLimb(body, still, `yoke_${side}`, "raiseDeg", shoulderSkin(side)));
   // How far the shoulder skin sits below its pad, worse side: 0 in contact.
@@ -176,7 +253,7 @@ export function standingCalfRaise(config: StandingCalfConfig) {
     name: config.name,
     defaultLoadKg: config.loadKg,
     loadUnit: config.working ? "perSide" : "total",
-    laterality: config.working ? "unilateral" : "bilateral",
+    laterality: config.working || config.eccentric ? "unilateral" : "bilateral",
     machines: (body) => {
       const raise = raiseAt(body);
       return factory({ drive: (frame) => ({ raiseDeg: raise(frame) }) });
@@ -221,10 +298,53 @@ export function standingCalfRaise(config: StandingCalfConfig) {
       ];
       const ball = (side: Side) =>
         new Vector3(config.working ? sideSign(side) * SINGLE_X : sideSign(side) * STANCE_X, blockTop, block.origin[2] - 0.11);
+      const onBlock = (side: Side): RequiredContact[] =>
+        (["forefoot", "toe"] as const).map((part) => ({ label: `${side === "L" ? "Left" : "Right"} ${part}`, anchor: `${part}_${side}`, part: `${id}.block` }));
+      const stretched = (sides: Side[]) =>
+        sides.flatMap((side) => [
+          angleWithin(body, `ankle_${side}.dorsi`, 20, 24, 80),
+          within(({ frame }) => blockTop - anchorPoint(body, frame, `heel_${side}`).y, 0.06, 0.08, 400),
+        ]);
+      const raised = (sides: Side[]) => sides.map((side) => angleWithin(body, `ankle_${side}.dorsi`, -40, -36, 80));
+      const eccentric = lifted ? accentuated(config.eccentric!, lifted) : null;
+      function accentuated(working: Side, up: Side) {
+        const touch: Touch = {
+          name: `${up === "L" ? "left" : "right"} foot on the plate`,
+          goals: rollOverEdge(body, up, ball(up), TOE_OUT, 200),
+          contacts: [ballContact(up)],
+          required: onBlock(up),
+          lift: 0.05,
+        };
+        // With the working heel all the way down, a knee bent 25° left the free foot 3 cm inside the plate: it lifts
+        // clear behind the working ankle as the single-leg rep holds it, and the timeline keeps it there all the
+        // lowering (`Touch`, a limb a key poses in the air).
+        const oneFoot = { ...bottom, [`knee_${up}.flex`]: 50, [`hip_${up}.flex`]: 5, [`ankle_${up}.dorsi`]: -10 };
+        const clear = [
+          angleWithin(body, `knee_${up}.flex`, 40, 60, 60),
+          within(({ frame }) => Math.min(...["heel", "toe", "forefoot", "toeTip"].map((a) => anchorPoint(body, frame, `${a}_${up}`).y)) - blockTop, 0.03, Infinity, 300),
+        ];
+        // A cycle from the stretch: up on two feet, down on one, then the free foot back. Key 1 is the top, the peak.
+        const waypoints: WaypointSpec[] = [
+          { hints: bottom, touching: [touch.name], goals: stretched(SIDES), duration: 0.6, hold: 0.4, label: PART.back },
+          {
+            hints: top,
+            touching: [touch.name],
+            goals: raised(SIDES),
+            // Both feet push the heels up alike, the free leg's knee as straight as the working one's.
+            along: [mirrored(body, 40), ...SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, 0, 3, 80))],
+            duration: 1.5,
+            hold: 0.2,
+            label: PART.raise,
+          },
+          { hints: oneFoot, touching: [], goals: [...stretched([working]), ...clear], duration: 3, hold: 0.3, side: working, label: PART.lower },
+        ];
+        return { touch, waypoints };
+      }
       return {
         hints: { start: bottom, end: top },
+        ...(eccentric ? { waypoints: eccentric.waypoints, touches: [eccentric.touch] } : {}),
         goals: [
-          ...feet.flatMap((side) => [
+          ...planted.flatMap((side) => [
             ...rollOverEdge(body, side, ball(side), TOE_OUT, 200),
             angleWithin(body, `knee_${side}.flex`, 0, 3, 80),
             angleWithin(body, `ankle_${side}.inv`, -3, 3, 40),
@@ -232,7 +352,21 @@ export function standingCalfRaise(config: StandingCalfConfig) {
           ]),
           ...SIDES.flatMap((side) => restOnPad(body, machine, `yoke_${side}`, ctx.live, shoulderSkin(side), { along: [-0.06, 0.06], lateral: [-0.03, 0.03], weight: 120 })),
           ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 300 })),
-          ...(free
+          ...(lifted
+            ? [
+                // "Mildly bend one knee, and lift that side's foot off the foot plate": the free leg hangs under its hip.
+                angleWithin(body, `ankle_${lifted}.inv`, -3, 3, 40),
+                angleWithin(body, `hip_${lifted}.flex`, -2, 10, 60),
+                angleWithin(body, `hip_${lifted}.abd`, 0, 8, 60),
+                angleWithin(body, `hip_${lifted}.rot`, -5, 8, 40),
+                keepApart(body, [
+                  [`foot_${lifted}`, `foot_${config.eccentric}`],
+                  [`shank_${lifted}`, `shank_${config.eccentric}`],
+                ]),
+                ...["lumbar.bend", "thoracic.bend", "lumbar.twist", "thoracic.twist"].map((key) => angleWithin(body, key, -3, 3, 60)),
+                ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, -6, 6, 60)),
+              ]
+            : free
             ? [
                 // "lift your other foot off the step by bending that knee": the foot hangs behind the working ankle.
                 angleWithin(body, `knee_${free}.flex`, 50, 70, 60),
@@ -268,17 +402,11 @@ export function standingCalfRaise(config: StandingCalfConfig) {
           (frame: Frame) => (anchorPoint(body, frame, "shoulderTop_L").z + anchorPoint(body, frame, "shoulderTop_R").z) / 2,
           (frame: Frame) => trunkTilt(body, frame),
         ],
-        keyGoals: {
-          start: feet.flatMap((side) => [
-            angleWithin(body, `ankle_${side}.dorsi`, 20, 24, 80),
-            within(({ frame }) => blockTop - anchorPoint(body, frame, `heel_${side}`).y, 0.06, 0.08, 400),
-          ]),
-          end: feet.map((side) => angleWithin(body, `ankle_${side}.dorsi`, -40, -36, 80)),
-        },
+        keyGoals: { start: stretched(feet), end: raised(feet) },
         stiffness: { default: 0.3, root: 0.3 },
         tempo: hypertrophyTempo("toEnd"),
-        progress: (frame) => anchorPoint(body, frame, `heel_${feet[0]}`).y,
-        ground: `forefoot_${feet[0]}`,
+        progress: (frame) => anchorPoint(body, frame, `heel_${planted[0]}`).y,
+        ground: `forefoot_${planted[0]}`,
         props: plates?.props ?? [],
         propState: plates?.states ?? (() => []),
         grasps,
@@ -291,8 +419,8 @@ export function standingCalfRaise(config: StandingCalfConfig) {
         },
         support: {
           kind: "standing",
-          feet,
-          contacts: feet.map((side) => ({ kind: "rest" as const, anchors: ["ballIn", "ballOut", "forefoot", "toe"].map((p) => `${p}_${side}`) })),
+          feet: planted,
+          contacts: planted.map(ballContact),
           // The yoke presses the shoulder girdle down; the pads carry it there rather than the traps holding it up.
           passive: ["clavicle"],
           // The lever's axle takes the push along the arm, which the pads pass to the shoulders by friction: the lifter
@@ -301,11 +429,10 @@ export function standingCalfRaise(config: StandingCalfConfig) {
           rail: true,
           leanOnRails: true,
         },
-        required: feet.flatMap((side) =>
-          (["forefoot", "toe"] as const).map((part) => ({ label: `${side === "L" ? "Left" : "Right"} ${part}`, anchor: `${part}_${side}`, part: `${id}.block` })),
-        ),
+        required: planted.flatMap(onBlock),
         checks: [
-          ...checks(feet, blockTop, yokeGap),
+          ...checks(feet, planted, blockTop, yokeGap),
+          ...(config.eccentric ? eccentricChecks(config.eccentric, blockTop) : [checkControlledLowering(cues.lower, "toEnd")]),
           ...(free
             ? [
                 {

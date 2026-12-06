@@ -65,8 +65,7 @@ function atSides(body: Body, weight: number): Goal {
 const sole = (side: "L" | "R", name: string, at: Pick<RequiredContact, "surfaceY" | "part">): RequiredContact[] =>
   (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${name} ${part}`, anchor: `${part}_${side}`, ...at }));
 
-// Held to the deck's height rather than its part: the step's collider tops out 1 cm under the deck it draws.
-const DECK = { surfaceY: STEP_Y };
+const DECK = { part: "aerobic-step-10.deck" };
 
 /** How far the centre of mass sits ahead of the lead heel, in metres. */
 const overLead = (body: Body, frame: Frame) => centerOfMass(body, frame).z - anchorPoint(body, frame, "heel_L").z;

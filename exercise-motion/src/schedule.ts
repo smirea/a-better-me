@@ -58,3 +58,77 @@ export function floorShift(sequence: Partial<Pick<Sequence, "travel" | "poses">>
   const share = f / sequence.poses.length;
   return out.set(sequence.travel[0] * share, sequence.travel[1] * share, sequence.travel[2] * share);
 }
+
+/**
+ * Whether a rep's weight moves while what carries it changes, or a load swings: a foot or hand that comes and goes
+ * carrying the lifter (a touch with contacts), a flight, travel, a load with momentum or one let go of. Its balance is
+ * dynamic (`planBalance`), and its accelerations are read at the pace it moves. Every other rep is balanced pose by
+ * pose, as if held still.
+ */
+export const movesItsWeight = (rep: Partial<Pick<Sequence, "touches" | "flight" | "travel" | "released">> & { loads: { momentum?: boolean }[] }) =>
+  Boolean(
+    rep.touches?.some((touch) => touch.contacts.length) ||
+      rep.flight?.length ||
+      rep.travel ||
+      rep.released?.length ||
+      rep.loads.some((load) => load.momentum),
+  );
+
+/** Seconds over which a load that acts through a touch (`LoadAttachment.touch`) comes on after it lands and goes off before it lifts. */
+export const TRANSFER = 0.2;
+
+type Scaled = Pick<Sequence, "loads"> & Partial<Pick<Sequence, "touches" | "released">>;
+
+/**
+ * How much of its own share each load acts with at every frame of a loop of `frames`, by index into `loads`, or
+ * undefined when every load acts in full throughout. A load out of the hands (`released`) acts with none, and one that
+ * acts through a touch with all while the touch is down, ramping over `TRANSFER` seconds at either end of each stay
+ * and none in between. A pool's members then share what they had between them in proportion to what each acts with.
+ */
+export function loadScales(rep: Scaled, frames: number, fps: number): number[][] | undefined {
+  const { loads } = rep;
+  if (!loads.some((load) => load.touch) && !rep.released?.length) return undefined;
+  const ramp = Math.max(1, TRANSFER * fps);
+  const weightOf = new Map<string, number[]>();
+  for (const touch of rep.touches ?? []) {
+    const down = Array.from({ length: frames }, (_, f) => isDown(touch, f));
+    const run = (step: 1 | -1) => {
+      const out: number[] = Array.from({ length: frames }, () => Infinity);
+      if (down.every(Boolean)) return out;
+      const first = down.findIndex((flag) => !flag);
+      let count = 0;
+      for (let k = 1; k <= frames; k++) {
+        const f = (((first + step * k) % frames) + frames) % frames;
+        count = down[f] ? count + 1 : 0;
+        out[f] = count;
+      }
+      return out;
+    };
+    const after = run(1);
+    const before = run(-1);
+    weightOf.set(
+      touch.name,
+      down.map((flag, f) => (flag ? smoothstep(Math.min(1, (Math.min(after[f], before[f]) - 0.5) / ramp)) : 0)),
+    );
+  }
+  const own = Array.from({ length: frames }, (_, f) =>
+    loads.map((load, l) => {
+      if (rep.released?.some((release) => release.load === l && within(release.frames, f))) return 0;
+      if (!load.touch) return 1;
+      const weight = weightOf.get(load.touch);
+      if (!weight) throw new Error(`a load on ${load.anchor} acts through touch "${load.touch}", which the rep doesn't schedule`);
+      return weight[f];
+    }),
+  );
+  const pools = new Map<string, number[]>();
+  loads.forEach((load, l) => load.pool && pools.set(load.pool, [...(pools.get(load.pool) ?? []), l]));
+  for (const row of own)
+    for (const members of pools.values()) {
+      const total = members.reduce((sum, l) => sum + loads[l].share, 0);
+      const acting = members.reduce((sum, l) => sum + loads[l].share * row[l], 0);
+      for (const l of members) row[l] = acting > 0 ? (row[l] * total) / acting : 0;
+    }
+  return own;
+}
+
+const smoothstep = (u: number) => u * u * (3 - 2 * u);

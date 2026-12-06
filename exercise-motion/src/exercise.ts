@@ -35,7 +35,8 @@ import { lerp, minJerk, type Vec3 } from "./math";
 import type { QualityRule } from "./motion-quality";
 import { NEUTRAL_POSTURE } from "./postures";
 import { solve, solvePath, type Goal, type Obstacle } from "./solver";
-import { waypointRep } from "./timeline";
+import { freePath } from "./release";
+import { waypointRep, type KnotMotion } from "./timeline";
 import type { Setup } from "./biomech";
 
 export type Laterality = "bilateral" | "unilateral" | "alternating" | "asymmetrical";
@@ -110,6 +111,17 @@ export interface LoadAttachment {
    * The force is what lifts him; the catalog logs it as assistance.
    */
   assist?: boolean;
+  /**
+   * The load acts only while this touch (`Built.touches`) is down: a leg extension's pad on the shin that lifts off it
+   * for a one-legged lowering. It comes on over `TRANSFER` seconds after the touch lands and goes off over as long
+   * before it lifts, so no muscle or pose jumps at the boundary (`loadScales`).
+   */
+  touch?: string;
+  /**
+   * Loads with the same pool share the sum of their shares among those acting: one stack on two shins is half on
+   * each, and all on the one left on the pad.
+   */
+  pool?: string;
 }
 
 /**
@@ -289,6 +301,32 @@ export interface Touch {
   required: RequiredContact[];
   /** How far it clears the higher of where it leaves and where it lands, halfway through the air, in metres. */
   lift?: number;
+  /**
+   * In the air it goes wherever the poses take it rather than along one arc from rest to rest: hands that leave the
+   * floor and reach overhead for a jump before they come back down.
+   */
+  free?: boolean;
+  /**
+   * It rests on something that moves, such as a machine's pad on its lever: its goals keep it there, and it isn't held
+   * where it landed as a foot on the floor is.
+   */
+  riding?: boolean;
+}
+
+/**
+ * A prop that leaves the hands for part of a rep and is picked up again: a slammed or thrown ball. The hands let go of
+ * it as the rep leaves waypoint `from` and hold it again from waypoint `to` on. Between, neither the hands nor the
+ * load analysis carry its load, and it flies from where it was let go at the speed the hands moved it, falls, and
+ * lies at `rest` until the hands come back for it (`freePath`, `src/release.ts`). Key `to`'s goals put the hands on
+ * it where it lies.
+ */
+export interface Release {
+  prop: string;
+  /** Which of `loads` it is. */
+  load: number;
+  from: number;
+  to: number;
+  rest: PropState;
 }
 
 /**
@@ -374,6 +412,8 @@ export interface Built {
    * a frame that moves with him at a steady pace, so it loops on the spot with the floor passing under his feet.
    */
   travel?: Vec3;
+  /** Props the hands let go of and pick up again between waypoints (see `Release`); needs `waypoints`. */
+  releases?: Release[];
   /** True for isometric holds (plank, dead hang, wall sit) where start and end pose coincide. */
   isometric?: boolean;
   /** Custom timeline phase names (defaults to Lower / Bottom / Lift / Top). */
@@ -490,6 +530,8 @@ export interface Sequence {
   flight?: [number, number][];
   /** How far the lifter moves over one loop on the floor (`Built.travel`); the poses are in a frame moving with him. */
   travel?: Vec3;
+  /** Props out of the hands (`Built.releases`): which, which load it is, and the frames it is gone, as inclusive ranges. */
+  released?: { prop: string; load: number; frames: [number, number][] }[];
 }
 
 export interface ScheduledTouch {
@@ -586,6 +628,10 @@ function priorWeights(
   return weights;
 }
 
+/** `loads` each acting with `scale` of its share (`loadScales`), as one pose of the rep feels them. */
+const scaledLoads = (loads: LoadAttachment[], scale: number[]) =>
+  loads.map((load, l) => (scale[l] === 1 ? load : { ...load, share: load.share * scale[l], ...(load.kg === undefined ? {} : { kg: load.kg * scale[l] }) }));
+
 const catmullRom = (p0: number, p1: number, p2: number, p3: number, t: number) =>
   0.5 *
   (2 * p1 +
@@ -621,9 +667,12 @@ function assertSpecInputs(spec: ExerciseSpec, built: Built, body: Body) {
     if (!Number.isFinite(load.share) || load.share < 0) {
       throw new Error(`${spec.id}: invalid load share ${load.share} on ${load.anchor}.`);
     }
+    if (load.touch !== undefined && !built.touches?.some((touch) => touch.name === load.touch)) {
+      throw new Error(`${spec.id}: the load on ${load.anchor} acts through unknown touch "${load.touch}".`);
+    }
   }
-  if (built.support.kind === "planted" && !built.support.contacts?.length) {
-    throw new Error(`${spec.id}: a planted lifter needs the contacts that hold it up.`);
+  if (built.support.kind === "planted" && !built.support.contacts?.length && !built.touches?.length) {
+    throw new Error(`${spec.id}: a planted lifter needs the contacts that hold it up, in support or as touches.`);
   }
   for (const contact of built.support.contacts ?? []) {
     for (const anchor of contact.anchors) {
@@ -736,16 +785,19 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   const free = priorWeights(body, built.stiffness, built.extras, 0);
   const seedOnly = new Float64Array(n + built.extras).fill(0.02);
   const laterality = built.laterality ?? spec.laterality ?? "bilateral";
-  const poseGoalsFor = (setup: Setup) =>
-    built.effort
+  // A pose on a moving path (`motion`) is balanced by the timeline's plan, which sees the whole path, not here.
+  const poseGoalsFor = (setup: Setup, motion?: KnotMotion, scale?: number[]) => {
+    if (scale) setup = { ...setup, loads: scaledLoads(setup.loads, scale) };
+    return built.effort
       ? [
           ...built.goals,
           ...cablesTaut(body, built.loads),
           ...handsAlongLoads(body, built.loads),
-          ...overMidfoot(body, setup, spec.defaultLoadKg),
-          leastEffort(body, setup, spec.defaultLoadKg),
+          ...(motion ? [] : overMidfoot(body, setup, spec.defaultLoadKg)),
+          leastEffort(body, setup, spec.defaultLoadKg, motion),
         ]
       : built.goals;
+  };
   const everyPose = poseGoalsFor({ loads: built.loads, support: built.support });
   // Muscle effort has creases where a muscle switches on or a contact lets go, and a solve can stall on one. Starting
   // again from where it stalled gets it across, so an effort-posed solve repeats until it stops finding anything.
@@ -854,7 +906,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   let poses: Float64Array[];
   let s: number[];
   let phases: Phase[];
-  let schedule: Pick<Sequence, "touches" | "flight"> = {};
+  let schedule: Pick<Sequence, "touches" | "flight" | "released"> = {};
 
   if (built.waypoints && built.waypoints.length >= 2) {
     const width = n + built.extras;
@@ -883,12 +935,13 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       movingObstacles,
       solveKey,
       settle,
-      poseGoals: (contacts) => {
-        if (contacts === undefined) return everyPose;
+      poseGoals: (contacts, motion, scale) => {
         if (contacts === null) return airborne;
-        const key = JSON.stringify(contacts);
+        if (motion) return poseGoalsFor({ loads: built.loads, support: contacts ? { ...built.support, contacts } : built.support }, motion, scale);
+        if (contacts === undefined && !scale) return everyPose;
+        const key = JSON.stringify([contacts, scale]);
         let goals = contactSets.get(key);
-        if (!goals) contactSets.set(key, (goals = poseGoalsFor({ loads: built.loads, support: { ...built.support, contacts } })));
+        if (!goals) contactSets.set(key, (goals = poseGoalsFor({ loads: built.loads, support: contacts ? { ...built.support, contacts } : built.support }, undefined, scale)));
         return goals;
       },
       neutral: (keys, bilateral) => neutralPosture(body, { bilateral, staggered: built.support.stance === "staggered", ends: keys }),
@@ -906,7 +959,11 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       effort: built.effort ?? false,
     });
     ({ poses, s, phases, start, end } = rep);
-    schedule = { ...(rep.touches ? { touches: rep.touches } : {}), ...(rep.flight ? { flight: rep.flight } : {}) };
+    schedule = {
+      ...(rep.touches ? { touches: rep.touches } : {}),
+      ...(rep.flight ? { flight: rep.flight } : {}),
+      ...(rep.released ? { released: rep.released } : {}),
+    };
   } else {
     start = solveKey(built.hints.start, built.keyGoals.start, built.extraStart, "start");
     end = built.isometric
@@ -1154,6 +1211,13 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     }
     return states;
   });
+  for (const release of schedule.released ?? []) {
+    const index = built.props.findIndex((prop) => prop.id === release.prop);
+    const rest = built.releases!.find((each) => each.prop === release.prop)!.rest;
+    const path = propStates.map((states) => ({ ...states[index] }));
+    freePath(path, release.frames, rest, FPS);
+    path.forEach((state, f) => (propStates[f][index] = state));
+  }
 
   const tethers = built.tethers;
   const tetherStates =

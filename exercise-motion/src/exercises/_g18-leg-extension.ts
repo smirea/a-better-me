@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, otherSide, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
-import type { FormCheck, LoadAttachment, RequiredContact } from "../exercise";
+import type { FormCheck, LoadAttachment, RequiredContact, Touch, WaypointSpec } from "../exercise";
 import { holdGrasp } from "../grasp";
 import { livePad, padLoad, padOnLimb, restOnPad, restStop, type SkinPoint } from "../machine-contacts";
 import { deg } from "../math";
@@ -10,6 +10,7 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, mirrored, within } from "../solver";
 import { camShare, checkKneesOnAxle, kneeOffAxle, padHornLoad, sideName, stopAtAnchor } from "./_g18-leg-lever";
+import { RISE } from "../timeline";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const still = legExtensionMachine();
@@ -38,12 +39,31 @@ export interface LegExtensionOptions {
   loading: "stack" | "plates";
   /** The legs that push the pad; a single-leg rep works the right leg and keeps the left bent behind the pad. */
   working: Side[];
-  cues: { pivot: string; seat: string; kick: string; lower: string; handles: string; rest?: string };
+  /**
+   * An accentuated-eccentric rep: both legs kick the pad up, the other leg bends fully away from it at the top, and
+   * this one lowers it alone. Each shin carries its share of the stack while it is on the pad (`LoadAttachment.touch`).
+   */
+  eccentric?: Side;
+  cues: { pivot: string; seat: string; kick: string; lower: string; handles: string; rest?: string; free?: string };
+}
+
+/** Labels of the accentuated-eccentric rep's parts, which its checks find them by. */
+const PART_LABEL = { stretch: "Free leg back", kick: "Kick", off: "Free leg off", lower: "Lower on one leg" } as const;
+
+/** How long the part labelled `label` plays, in seconds. */
+function partSeconds(sequence: { phases: { label?: string; from: number; to: number }[]; fps: number }, label: string) {
+  const phase = sequence.phases.find((p) => p.label === label);
+  if (!phase) throw new Error(`no part labelled "${label}"`);
+  return (phase.to - phase.from + 1) / sequence.fps;
 }
 
 export function legExtension(o: LegExtensionOptions) {
+  if (o.eccentric && o.working.length !== 2) throw new Error(`${o.id}: an accentuated-eccentric rep kicks with both legs`);
   const resting = SIDES.filter((s) => !o.working.includes(s));
-  const lead = o.working[0];
+  const free = o.eccentric ? otherSide(o.eccentric) : null;
+  // The pad follows the shin that stays on it.
+  const lead = o.eccentric ?? o.working[0];
+  const onPad = o.working.filter((side) => side !== free);
   const ext = (body: Body, frame: Frame) => anchorPoint(body, frame, `ankleCuff_${lead}`);
   const share = 1 / o.working.length;
   const stackShare = camShare((s) => still.at(s), "extensionDeg", 0, 1, pivot, [cuffAtBind.x, cuffAtBind.y, cuffAtBind.z], o.working.length);
@@ -112,7 +132,36 @@ export function legExtension(o: LegExtensionOptions) {
           ),
       }),
     ),
-    checkControlledLowering(o.cues.lower, "toEnd"),
+    ...(free ? eccentricChecks(body, padFace, free) : [checkControlledLowering(o.cues.lower, "toEnd")]),
+  ];
+
+  /** The free leg stays off the pad from just after it leaves to the end of the lowering, and the parts' timing. */
+  const eccentricChecks = (body: Body, padFace: (frame: Frame) => { o: Vector3; n: Vector3 }, side: Side): FormCheck[] => [
+    {
+      id: "free-leg-off",
+      label: `${sideName(side)} leg stays off the pad while the other lowers it`,
+      cue: o.cues.free!,
+      evaluate: ({ frames, sequence }) => {
+        const off = sequence.phases.find((p) => p.label === PART_LABEL.off)!;
+        const lower = sequence.phases.find((p) => p.label === PART_LABEL.lower)!;
+        const gaps = frames.slice(off.from + Math.round(RISE * sequence.fps), lower.to + 1).map((frame) => {
+          const { o: at, n } = padFace(frame);
+          return anchorPoint(body, frame, `shinFront_${side}`).sub(at).dot(n) * 100;
+        });
+        const least = Math.min(...gaps);
+        return { pass: least >= 2, measured: `the shin ${least.toFixed(1)} cm behind the pad's face or more` };
+      },
+    },
+    {
+      id: "controlled-lowering",
+      label: "Kicked up on two legs, lowered on one under control",
+      cue: o.cues.lower,
+      evaluate: ({ sequence }) => {
+        const up = partSeconds(sequence, PART_LABEL.kick);
+        const down = partSeconds(sequence, PART_LABEL.lower);
+        return { pass: up >= 0.8 && up <= 2 && down >= 1.5 * up, measured: `kicks up in ${up.toFixed(1)} s, lowers in ${down.toFixed(1)} s` };
+      },
+    },
   ];
 
   return composeExercise({
@@ -121,7 +170,7 @@ export function legExtension(o: LegExtensionOptions) {
     name: o.name,
     defaultLoadKg: o.kg,
     loadUnit: "total",
-    ...(resting.length ? { laterality: "unilateral" as const } : {}),
+    ...(resting.length || free ? { laterality: "unilateral" as const } : {}),
     machines: (body) => {
       lever = padOnLimb(body, still, "ankle_pad", "extensionDeg", shinUnderPad(lead));
       return machine;
@@ -133,11 +182,23 @@ export function legExtension(o: LegExtensionOptions) {
         const at = machine.atFrame(frame, [], []).surfaces!.ankle_pad;
         return { o: new Vector3(...at.origin), n: new Vector3(...at.normal) };
       };
-      const loads: LoadAttachment[] = o.working.map((side) =>
-        o.loading === "stack"
+      const freeTouch: Touch | null = free
+        ? {
+            name: `${sideName(free).toLowerCase()} shin on the pad`,
+            goals: restOnPad(body, machine, "ankle_pad", ctx.live, shinUnderPad(free), { lateral: free === "L" ? [0.05, 0.15] : [-0.15, -0.05], weight: 300 }),
+            contacts: [],
+            required: [{ label: `${sideName(free)} shin on the pad`, anchor: `shinFront_${free}`, part: `${PART}.ankle_pad` }],
+            riding: true,
+          }
+        : null;
+      // Both shins share the stack while both are on the pad; the one left on it takes it all.
+      const loads: LoadAttachment[] = o.working.map((side) => ({
+        ...(o.loading === "stack"
           ? { ...padLoad(still, "ankle_pad", "extensionDeg", `ankleCuff_${side}`, stackShare), stop }
-          : padHornLoad(pivot, pad.origin, `ankleCuff_${side}`, share, { reach: 0.4, levelAt: 70, lifts: -1, stop }),
-      );
+          : padHornLoad(pivot, pad.origin, `ankleCuff_${side}`, share, { reach: 0.4, levelAt: 70, lifts: -1, stop })),
+        ...(free ? { pool: "pad" } : {}),
+        ...(side === free ? { touch: freeTouch!.name } : {}),
+      }));
       const sitting = {
         ...POSTURE_HINTS.seated,
         "root.y": seat.origin[1] + 0.09,
@@ -154,6 +215,53 @@ export function legExtension(o: LegExtensionOptions) {
       };
       const padAt = livePad(machine, "ankle_pad", ctx.live);
       const restingKnee = { [`knee_${resting[0] ?? "L"}.flex`]: 100 };
+      const knees = (sides: Side[], [lo, hi]: [number, number]) => sides.map((side) => angleWithin(body, `knee_${side}.flex`, lo, hi, 80));
+      /** The free leg bent fully back, its shin clear behind the pad: "Fully bend one knee to pull that side's leg away". */
+      const tucked = (side: Side) => [
+        within(
+          ({ frame, q }) => {
+            const at = padAt(frame, q);
+            return anchorPoint(body, frame, `shin_${side}`).sub(new Vector3(...at.origin)).dot(new Vector3(...at.normal));
+          },
+          REST_CLEAR,
+          Infinity,
+          300,
+        ),
+        angleWithin(body, `knee_${side}.flex`, 105, 115, 80),
+      ];
+      const waypoints: WaypointSpec[] | null =
+        free && freeTouch
+          ? [
+              { hints: { ...sitting, "knee.flex": 90 }, touching: [freeTouch.name], goals: knees(SIDES, START_KNEE), duration: 0.8, hold: 0.3, label: PART_LABEL.stretch },
+              {
+                hints: { ...sitting, "knee.flex": 2 },
+                touching: [freeTouch.name],
+                goals: knees(SIDES, TOP_KNEE),
+                along: [mirrored(body, 40, { legs: true })],
+                duration: 1.2,
+                hold: 0.2,
+                label: PART_LABEL.kick,
+              },
+              {
+                hints: { ...sitting, "knee.flex": 2, [`knee_${free}.flex`]: 110 },
+                touching: [],
+                goals: [...knees([lead], TOP_KNEE), ...tucked(free)],
+                duration: 1,
+                hold: 0.1,
+                side: lead,
+                label: PART_LABEL.off,
+              },
+              {
+                hints: { ...sitting, "knee.flex": 90, [`knee_${free}.flex`]: 110 },
+                touching: [],
+                goals: [...knees([lead], START_KNEE), ...tucked(free)],
+                duration: 3,
+                hold: 0.2,
+                side: lead,
+                label: PART_LABEL.lower,
+              },
+            ]
+          : null;
       return {
         hints: {
           start: { ...sitting, "knee.flex": 90, ...(resting.length ? restingKnee : {}) },
@@ -162,7 +270,7 @@ export function legExtension(o: LegExtensionOptions) {
         goals: [
           ...restOnPad(body, machine, "seat", ctx.live, "seat", { along: [0.02, 0.14], lateral: [-0.01, 0.01], weight: 200 }),
           ...SIDES.flatMap((side) => restOnPad(body, machine, "back", ctx.live, `blade_${side}`, { weight: 80 })),
-          ...o.working.flatMap((side) =>
+          ...onPad.flatMap((side) =>
             restOnPad(body, machine, "ankle_pad", ctx.live, shinUnderPad(side), { lateral: side === "L" ? [0.05, 0.15] : [-0.15, -0.05], weight: 300 }),
           ),
           ...SIDES.flatMap((side) => [
@@ -192,11 +300,12 @@ export function legExtension(o: LegExtensionOptions) {
             angleWithin(body, `knee_${side}.flex`, 95, 110, 60),
           ]),
           ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "neutral", weight: 300 })),
-          mirrored(body, 40, { legs: resting.length === 0 }),
+          mirrored(body, 40, { legs: resting.length === 0 && !free }),
           angleWithin(body, "lumbar.flex", -5, 8, 80),
           angleWithin(body, "thoracic.flex", -5, 8, 80),
         ],
         effort: true,
+        ...(waypoints && freeTouch ? { waypoints, touches: [freeTouch] } : {}),
         // "Keep the rest of your body stationary": the trunk and the arms that hold the handles stay put.
         steady: [
           (frame) => frame.pos[body.index.thoracic].z,
@@ -223,7 +332,7 @@ export function legExtension(o: LegExtensionOptions) {
         required: [
           { label: "Seat", anchor: "seat", part: `${PART}.seat_pad` },
           { label: "Back pad", anchor: "blade_L", part: `${PART}.back_pad` },
-          ...o.working.map((side): RequiredContact => ({ label: `${sideName(side)} shin on the pad`, anchor: `shinFront_${side}`, part: `${PART}.ankle_pad` })),
+          ...onPad.map((side): RequiredContact => ({ label: `${sideName(side)} shin on the pad`, anchor: `shinFront_${side}`, part: `${PART}.ankle_pad` })),
         ],
         checks: checks(body, live),
         tempo: hypertrophyTempo("toEnd"),
