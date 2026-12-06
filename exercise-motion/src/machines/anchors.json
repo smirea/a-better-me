@@ -13684,6 +13684,103 @@
   }
  },
  {
+  "id": "battle-rope-anchor",
+  "name": "Battle Rope Anchor",
+  "kind": "machine",
+  "file": "machines/battle-rope-anchor",
+  "facing": "Place it 4.5-7.5 m in front of the lifter; the rope wraps the post's back and both halves leave toward -Z.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.15,
+    0.0,
+    -0.09
+   ],
+   "max": [
+    0.15,
+    0.406,
+    0.134
+   ]
+  },
+  "tris": 1132,
+  "bytes": 31912,
+  "materials": [
+   "mat_cable",
+   "mat_chrome",
+   "mat_frame",
+   "mat_rubber"
+  ],
+  "params": {
+   "ropeY": 0.3,
+   "ropeRadius": 0.019
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "base",
+    "shape": "box",
+    "size": [
+     0.3,
+     0.012,
+     0.22
+    ],
+    "pos": [
+     0.0,
+     0.006,
+     0.02
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "post",
+    "shape": "box",
+    "size": [
+     0.06,
+     0.388,
+     0.06
+    ],
+    "pos": [
+     0.0,
+     0.206,
+     0.05
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "points": {
+    "rope_L": {
+     "pos": [
+      0.065,
+      0.3,
+      -0.06
+     ]
+    },
+    "rope_R": {
+     "pos": [
+      -0.065,
+      0.3,
+      -0.06
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "belt-squat-lever",
   "name": "Lever-Arm Belt Squat",
   "kind": "machine",
@@ -14257,6 +14354,180 @@
       -0.56
      ],
      "node": "trolley"
+    }
+   }
+  }
+ },
+ {
+  "id": "bosu-balance-trainer",
+  "name": "BOSU Balance Trainer",
+  "kind": "machine",
+  "file": "machines/bosu-balance-trainer",
+  "facing": "Built dome up on its flat platform; the factory turns it platform up (dome down) for push-ups.",
+  "notes": "Static: its rocking isn't modelled.",
+  "bounds": {
+   "min": [
+    -0.325,
+    0.0,
+    -0.325
+   ],
+   "max": [
+    0.325,
+    0.25,
+    0.325
+   ]
+  },
+  "tris": 2456,
+  "bytes": 54612,
+  "materials": [
+   "mat_frame",
+   "mat_pad",
+   "mat_rubber"
+  ],
+  "params": {
+   "diameter": 0.65,
+   "height": 0.25,
+   "platformThickness": 0.04,
+   "domeRadius": 0.35648809523809527
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "platform",
+    "shape": "cylinder",
+    "size": [
+     0.325,
+     0.04,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.02,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "dome_low",
+    "shape": "cylinder",
+    "size": [
+     0.27,
+     0.11,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.095,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "dome_high",
+    "shape": "cylinder",
+    "size": [
+     0.17,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.19,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "pad",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "dome": {
+     "origin": [
+      0.0,
+      0.25,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "platform": {
+     "origin": [
+      0.0,
+      0.04,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "rim_L": {
+     "origin": [
+      0.27,
+      0.04,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "rim_R": {
+     "origin": [
+      -0.27,
+      0.04,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
     }
    }
   }
@@ -18188,6 +18459,124 @@
      "minAngleRad": -1.047198,
      "maxAngleRad": 1.047198,
      "nodeName": "pulley_R"
+    }
+   }
+  }
+ },
+ {
+  "id": "foot-anchor",
+  "name": "Sit-Up Foot Anchor",
+  "kind": "machine",
+  "file": "machines/foot-anchor",
+  "facing": "The insteps hook under the rollers from -Z; the base runs back under nothing the lifter touches (+Z).",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.21,
+    0.0,
+    -0.075
+   ],
+   "max": [
+    0.21,
+    0.225,
+    0.385
+   ]
+  },
+  "tris": 1044,
+  "bytes": 33800,
+  "materials": [
+   "mat_chrome",
+   "mat_frame",
+   "mat_pad",
+   "mat_rubber"
+  ],
+  "params": {
+   "axleY": 0.15,
+   "rollerRadius": 0.075,
+   "rollerBottom": 0.075
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "roller_L",
+    "shape": "cylinder",
+    "size": [
+     0.075,
+     0.16,
+     0.0
+    ],
+    "pos": [
+     0.105,
+     0.15,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "roller_R",
+    "shape": "cylinder",
+    "size": [
+     0.075,
+     0.16,
+     0.0
+    ],
+    "pos": [
+     -0.105,
+     0.15,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "roller_L": {
+     "origin": [
+      0.105,
+      0.075,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "roller_R": {
+     "origin": [
+      -0.105,
+      0.075,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
     }
    }
   }
@@ -54523,6 +54912,472 @@
   }
  },
  {
+  "id": "push-pull-sled",
+  "name": "Push/Pull Sled",
+  "kind": "machine",
+  "file": "machines/push-pull-sled",
+  "facing": "Lifter behind it (-Z) pushing toward +Z on the posts, or facing it and walking back on a strap from the rear eye.",
+  "notes": "`sled` translates the whole sled along Z (rail `travel`).",
+  "bounds": {
+   "min": [
+    -0.31,
+    0.0,
+    -0.524748
+   ],
+   "max": [
+    0.31,
+    1.014,
+    0.524748
+   ]
+  },
+  "tris": 3952,
+  "bytes": 111372,
+  "materials": [
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip",
+   "mat_rubber"
+  ],
+  "params": {
+   "emptyKg": 34,
+   "footprint": [
+    0.6200000000000001,
+    1.0
+   ],
+   "postX": 0.25,
+   "postZ": -0.4,
+   "postTop": 1.0,
+   "hornBase": 0.076
+  },
+  "nodes": {
+   "sled": {
+    "pivot": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "skid_L",
+    "shape": "box",
+    "size": [
+     0.06,
+     0.012,
+     0.92
+    ],
+    "pos": [
+     0.28,
+     0.006,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "skid_R",
+    "shape": "box",
+    "size": [
+     0.06,
+     0.012,
+     0.92
+    ],
+    "pos": [
+     -0.28,
+     0.006,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "deck",
+    "shape": "box",
+    "size": [
+     0.3,
+     0.012,
+     0.3
+    ],
+    "pos": [
+     0.0,
+     0.07,
+     0.05
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "horn",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.344,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.248,
+     0.05
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "post_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.96,
+     0.0
+    ],
+    "pos": [
+     0.25,
+     0.52,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "grip_post_L",
+    "shape": "cylinder",
+    "size": [
+     0.0262,
+     0.4,
+     0.0
+    ],
+    "pos": [
+     0.25,
+     0.8,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "post_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.96,
+     0.0
+    ],
+    "pos": [
+     -0.25,
+     0.52,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "grip_post_R",
+    "shape": "cylinder",
+    "size": [
+     0.0262,
+     0.4,
+     0.0
+    ],
+    "pos": [
+     -0.25,
+     0.8,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "bar_low",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.5,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.21,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "grip_bar_low",
+    "shape": "cylinder",
+    "size": [
+     0.0202,
+     0.42,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.21,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "bar_high",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.5,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.44,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "sled"
+   },
+   {
+    "id": "grip_bar_high",
+    "shape": "cylinder",
+    "size": [
+     0.0202,
+     0.42,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.44,
+     -0.4
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true,
+    "node": "sled"
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "post_L": {
+     "pos": [
+      0.25,
+      0.8,
+      -0.4
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "radius": 0.0262,
+     "length": 0.4,
+     "grip": "neutral",
+     "node": "sled"
+    },
+    "post_R": {
+     "pos": [
+      -0.25,
+      0.8,
+      -0.4
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "radius": 0.0262,
+     "length": 0.4,
+     "grip": "neutral",
+     "node": "sled"
+    },
+    "bar_low": {
+     "pos": [
+      0.0,
+      0.21,
+      -0.4
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "radius": 0.0202,
+     "length": 0.42,
+     "grip": "bar",
+     "node": "sled"
+    },
+    "bar_high": {
+     "pos": [
+      0.0,
+      0.44,
+      -0.4
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "radius": 0.0202,
+     "length": 0.42,
+     "grip": "bar",
+     "node": "sled"
+    }
+   },
+   "rails": {
+    "travel": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "minTravel": -3.0,
+     "maxTravel": 3.0,
+     "nodeName": "sled"
+    }
+   },
+   "points": {
+    "horn_C": {
+     "pos": [
+      0.0,
+      0.076,
+      0.05
+     ],
+     "node": "sled"
+    },
+    "hornTip_C": {
+     "pos": [
+      0.0,
+      0.42,
+      0.05
+     ],
+     "node": "sled"
+    },
+    "eye_front": {
+     "pos": [
+      0.0,
+      0.11,
+      0.49
+     ],
+     "node": "sled"
+    },
+    "eye_rear": {
+     "pos": [
+      0.0,
+      0.11,
+      -0.49
+     ],
+     "node": "sled"
+    }
+   }
+  }
+ },
+ {
   "id": "reverse-hyper",
   "name": "Reverse Hyper (Center Pendulum)",
   "kind": "machine",
@@ -56679,6 +57534,267 @@
       0.68
      ],
      "node": "lever_R"
+    }
+   }
+  }
+ },
+ {
+  "id": "seal-row-bench",
+  "name": "Seal Row Bench",
+  "kind": "machine",
+  "file": "machines/seal-row-bench",
+  "facing": "Lifter lies prone along the pad facing down, head toward +Z past the pad's end; the bar cradles sit under the neck.",
+  "notes": "`top` slides the pad down from 1.13 m (Rogue) to 0.70 m; `cradle_L/R` set the bar's rest height.",
+  "bounds": {
+   "min": [
+    -0.495,
+    0.0,
+    -0.89
+   ],
+   "max": [
+    0.495,
+    1.13,
+    0.4635
+   ]
+  },
+  "tris": 5376,
+  "bytes": 152524,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_pad",
+   "mat_rubber"
+  ],
+  "params": {
+   "padTop": 1.13,
+   "padTopRange": [
+    0.7,
+    1.13
+   ],
+   "padLength": 1.19,
+   "padWidth": 0.3,
+   "padThickness": 0.064,
+   "headZ": 0.3,
+   "tailZ": -0.8899999999999999,
+   "barStopBelowPad": 0.07650000000000001,
+   "cradleY": 0.403,
+   "cradleRange": [
+    0.30300000000000005,
+    0.503
+   ],
+   "cradleZ": 0.24,
+   "uprightX": 0.45
+  },
+  "nodes": {
+   "top": {
+    "pivot": [
+     0.0,
+     1.13,
+     -0.295
+    ],
+    "parent": null
+   },
+   "cradle_L": {
+    "pivot": [
+     0.45,
+     0.4,
+     0.37
+    ],
+    "parent": null
+   },
+   "cradle_R": {
+    "pivot": [
+     -0.45,
+     0.4,
+     0.37
+    ],
+    "parent": null
+   }
+  },
+  "parts": [
+   {
+    "id": "pad",
+    "shape": "box",
+    "size": [
+     0.3,
+     0.064,
+     1.19
+    ],
+    "pos": [
+     0.0,
+     1.098,
+     -0.295
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true,
+    "node": "top"
+   },
+   {
+    "id": "stop_plate",
+    "shape": "box",
+    "size": [
+     0.28,
+     0.012,
+     0.48
+    ],
+    "pos": [
+     0.0,
+     1.0595,
+     0.04
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "top"
+   },
+   {
+    "id": "spine",
+    "shape": "box",
+    "size": [
+     0.08,
+     0.07,
+     0.67
+    ],
+    "pos": [
+     0.0,
+     1.0305,
+     -0.515
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true,
+    "node": "top"
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "pad": {
+     "origin": [
+      0.0,
+      1.13,
+      -0.295
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "top"
+    },
+    "bar_stop": {
+     "origin": [
+      0.0,
+      1.066,
+      0.1
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "node": "top"
+    }
+   },
+   "rails": {
+    "cradle_L": {
+     "origin": [
+      0.45,
+      0.4,
+      0.37
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.1,
+     "nodeName": "cradle_L"
+    },
+    "cradle_R": {
+     "origin": [
+      -0.45,
+      0.4,
+      0.37
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.1,
+     "maxTravel": 0.1,
+     "nodeName": "cradle_R"
+    },
+    "pad_height": {
+     "origin": [
+      0.0,
+      1.13,
+      -0.295
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "minTravel": -0.43,
+     "maxTravel": 0.0,
+     "nodeName": "top"
+    }
+   },
+   "hooks": {
+    "cradle_L": {
+     "pos": [
+      0.45,
+      0.403,
+      0.24
+     ],
+     "node": "cradle_L"
+    },
+    "cradle_R": {
+     "pos": [
+      -0.45,
+      0.403,
+      0.24
+     ],
+     "node": "cradle_R"
+    }
+   },
+   "points": {
+    "head_end": {
+     "pos": [
+      0.0,
+      1.13,
+      0.3
+     ],
+     "node": "top"
     }
    }
   }
@@ -63564,25 +64680,25 @@
  },
  {
   "id": "split-squat-stand",
-  "name": "Split Squat Roller Stand",
+  "name": "Split Squat Stand",
   "kind": "machine",
   "file": "machines/split-squat-stand",
-  "facing": "Stands behind the lifter: he faces +Z away from it with the laces of his rear foot across the roller.",
-  "notes": "`carriage` slides on the two uprights (+Y) to set the roller's height; `roller` turns about X as the foot rolls on it.",
+  "facing": "Lifter stands in front of it (+Z) facing away; the rear foot's laces rest across the roller.",
+  "notes": "`post` slides the roller from 0.30 to 0.64 m (centre height); `roller` spins about X.",
   "bounds": {
    "min": [
-    -0.3,
+    -0.3385,
     0.0,
-    -0.325
+    -0.29
    ],
    "max": [
-    0.3,
-    0.746,
-    0.325
+    0.3385,
+    0.52,
+    0.25
    ]
   },
-  "tris": 2612,
-  "bytes": 83084,
+  "tris": 1972,
+  "bytes": 61024,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -63591,18 +64707,19 @@
    "mat_rubber"
   ],
   "params": {
-   "rollerY": 0.45,
-   "rollerRadius": 0.05,
+   "rollerY": 0.47,
    "rollerRange": [
     0.3,
     0.64
-   ]
+   ],
+   "rollerRadius": 0.05,
+   "rollerLength": 0.4
   },
   "nodes": {
-   "carriage": {
+   "post": {
     "pivot": [
      0.0,
-     0.45,
+     0.47,
      0.0
     ],
     "parent": null
@@ -63610,68 +64727,24 @@
    "roller": {
     "pivot": [
      0.0,
-     0.45,
+     0.47,
      0.0
     ],
-    "parent": "carriage"
+    "parent": "post"
    }
   },
   "parts": [
    {
-    "id": "upright_L",
-    "shape": "box",
-    "size": [
-     0.05,
-     0.05,
-     0.67
-    ],
-    "pos": [
-     0.255,
-     0.405,
-     0.0
-    ],
-    "quat": [
-     0.0,
-     0.707107,
-     0.707107,
-     0.0
-    ],
-    "material": "steel",
-    "collide": true
-   },
-   {
-    "id": "upright_R",
-    "shape": "box",
-    "size": [
-     0.05,
-     0.05,
-     0.67
-    ],
-    "pos": [
-     -0.255,
-     0.405,
-     0.0
-    ],
-    "quat": [
-     0.0,
-     0.707107,
-     0.707107,
-     0.0
-    ],
-    "material": "steel",
-    "collide": true
-   },
-   {
     "id": "roller",
-    "shape": "capsule",
+    "shape": "cylinder",
     "size": [
      0.05,
-     0.3,
+     0.4,
      0.0
     ],
     "pos": [
      0.0,
-     0.45,
+     0.47,
      0.0
     ],
     "quat": [
@@ -63690,7 +64763,7 @@
     "roller": {
      "origin": [
       0.0,
-      0.5,
+      0.52,
       0.0
      ],
      "normal": [
@@ -63701,16 +64774,16 @@
      "up": [
       0.0,
       0.0,
-      -1.0
+      1.0
      ],
-     "node": "carriage"
+     "node": "roller"
     }
    },
    "rails": {
-    "carriage": {
+    "roller_height": {
      "origin": [
       0.0,
-      0.45,
+      0.47,
       0.0
      ],
      "dir": [
@@ -63718,16 +64791,16 @@
       1.0,
       0.0
      ],
-     "minTravel": -0.15,
-     "maxTravel": 0.19,
-     "nodeName": "carriage"
+     "minTravel": -0.17,
+     "maxTravel": 0.17,
+     "nodeName": "post"
     }
    },
    "pivots": {
     "roller": {
      "origin": [
       0.0,
-      0.45,
+      0.47,
       0.0
      ],
      "axis": [
@@ -63735,8 +64808,8 @@
       0.0,
       0.0
      ],
-     "minAngleRad": -6.283185,
-     "maxAngleRad": 6.283185,
+     "minAngleRad": -3.141593,
+     "maxAngleRad": 3.141593,
      "nodeName": "roller"
     }
    }
@@ -72990,6 +74063,52 @@
   }
  },
  {
+  "id": "prop-ankle-weight",
+  "name": "Ankle Weight",
+  "kind": "prop",
+  "file": "machines/prop-ankle-weight",
+  "facing": "Worn round the shin, axis along Y; origin on the shin's axis at the cuff's middle; the velcro tab faces forward (+Z).",
+  "notes": "Sized for the lifter's lower shin, 2.5 cm clear of the skin inside and above the ankle's crease.",
+  "bounds": {
+   "min": [
+    -0.078,
+    -0.0375,
+    -0.078
+   ],
+   "max": [
+    0.078,
+    0.0375,
+    0.09
+   ]
+  },
+  "tris": 856,
+  "bytes": 27248,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_pad"
+  ],
+  "params": {
+   "innerRadius": 0.052,
+   "outerRadius": 0.078,
+   "height": 0.075,
+   "kneeOffset": -0.375
+  },
+  "nodes": {},
+  "parts": [],
+  "anchors": {
+   "points": {
+    "load": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-axle-bar",
   "name": "Axle Bar",
   "kind": "prop",
@@ -73132,6 +74251,90 @@
      "radius": 0.025,
      "length": 1.31,
      "grip": "bar"
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-band-grip",
+  "name": "Band Grip",
+  "kind": "prop",
+  "file": "machines/prop-band-grip",
+  "facing": "The doubled band bunched in the fist along X through the origin; the band leaves it below (-Y) at the eye.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.037,
+    -0.031993,
+    -0.012
+   ],
+   "max": [
+    0.037,
+    0.012,
+    0.012
+   ]
+  },
+  "tris": 232,
+  "bytes": 7796,
+  "materials": [
+   "mat_grip"
+  ],
+  "params": {},
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.012,
+     0.06,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "radius": 0.012,
+     "length": 0.06,
+     "grip": "hang"
+    }
+   },
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      -0.035,
+      0.0
+     ]
     }
    }
   }
@@ -73489,6 +74692,94 @@
   }
  },
  {
+  "id": "prop-battle-rope-end",
+  "name": "Battle Rope End",
+  "kind": "prop",
+  "file": "machines/prop-battle-rope-end",
+  "facing": "The rope end in the fist: the handle sleeve runs along Y through the origin; the rope leaves along +Y at point `rope`.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.021666,
+    -0.122,
+    -0.022
+   ],
+   "max": [
+    0.021666,
+    0.13,
+    0.022
+   ]
+  },
+  "tris": 224,
+  "bytes": 9800,
+  "materials": [
+   "mat_cable",
+   "mat_grip",
+   "mat_rubber"
+  ],
+  "params": {
+   "radius": 0.019
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.0205,
+     0.16,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0205,
+     "length": 0.16,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "rope": {
+     "pos": [
+      0.0,
+      0.13,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-belt",
   "name": "Dip Belt",
   "kind": "prop",
@@ -73530,6 +74821,441 @@
       -0.06297,
       -0.046,
       0.13504
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-bench-board-1",
+  "name": "Bench Press Board (1 board)",
+  "kind": "prop",
+  "file": "machines/prop-bench-board-1",
+  "facing": "Strapped under a bar running along X through the origin; the board hangs below it (-Y), its chest face down.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.07,
+    -0.0565,
+    -0.054
+   ],
+   "max": [
+    0.07,
+    0.0185,
+    0.054
+   ]
+  },
+  "tris": 972,
+  "bytes": 28628,
+  "materials": [
+   "mat_cable",
+   "mat_wood"
+  ],
+  "params": {
+   "thickness": 0.038,
+   "faceBelowBar": 0.057499999999999996,
+   "width": 0.14,
+   "depth": 0.1
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "board",
+    "shape": "box",
+    "size": [
+     0.14,
+     0.038,
+     0.1
+    ],
+    "pos": [
+     0.0,
+     -0.0345,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "wood",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "face": {
+     "origin": [
+      0.0,
+      -0.0529,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "points": {
+    "touch": {
+     "pos": [
+      0.0,
+      -0.0575,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-bench-board-2",
+  "name": "Bench Press Board (2 board)",
+  "kind": "prop",
+  "file": "machines/prop-bench-board-2",
+  "facing": "Strapped under a bar running along X through the origin; the board hangs below it (-Y), its chest face down.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.07,
+    -0.0945,
+    -0.054
+   ],
+   "max": [
+    0.07,
+    0.0185,
+    0.054
+   ]
+  },
+  "tris": 1080,
+  "bytes": 31584,
+  "materials": [
+   "mat_cable",
+   "mat_wood"
+  ],
+  "params": {
+   "thickness": 0.076,
+   "faceBelowBar": 0.0955,
+   "width": 0.14,
+   "depth": 0.1
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "board",
+    "shape": "box",
+    "size": [
+     0.14,
+     0.076,
+     0.1
+    ],
+    "pos": [
+     0.0,
+     -0.0535,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "wood",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "face": {
+     "origin": [
+      0.0,
+      -0.0909,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "points": {
+    "touch": {
+     "pos": [
+      0.0,
+      -0.0955,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-bench-board-3",
+  "name": "Bench Press Board (3 board)",
+  "kind": "prop",
+  "file": "machines/prop-bench-board-3",
+  "facing": "Strapped under a bar running along X through the origin; the board hangs below it (-Y), its chest face down.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.07,
+    -0.1325,
+    -0.054
+   ],
+   "max": [
+    0.07,
+    0.0185,
+    0.054
+   ]
+  },
+  "tris": 1188,
+  "bytes": 34536,
+  "materials": [
+   "mat_cable",
+   "mat_wood"
+  ],
+  "params": {
+   "thickness": 0.114,
+   "faceBelowBar": 0.1335,
+   "width": 0.14,
+   "depth": 0.1
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "board",
+    "shape": "box",
+    "size": [
+     0.14,
+     0.114,
+     0.1
+    ],
+    "pos": [
+     0.0,
+     -0.0725,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "wood",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "face": {
+     "origin": [
+      0.0,
+      -0.1289,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "points": {
+    "touch": {
+     "pos": [
+      0.0,
+      -0.1335,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-bench-board-4",
+  "name": "Bench Press Board (4 board)",
+  "kind": "prop",
+  "file": "machines/prop-bench-board-4",
+  "facing": "Strapped under a bar running along X through the origin; the board hangs below it (-Y), its chest face down.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.07,
+    -0.1705,
+    -0.054
+   ],
+   "max": [
+    0.07,
+    0.0185,
+    0.054
+   ]
+  },
+  "tris": 1296,
+  "bytes": 37488,
+  "materials": [
+   "mat_cable",
+   "mat_wood"
+  ],
+  "params": {
+   "thickness": 0.152,
+   "faceBelowBar": 0.17149999999999999,
+   "width": 0.14,
+   "depth": 0.1
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "board",
+    "shape": "box",
+    "size": [
+     0.14,
+     0.152,
+     0.1
+    ],
+    "pos": [
+     0.0,
+     -0.0915,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "wood",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "face": {
+     "origin": [
+      0.0,
+      -0.1669,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "points": {
+    "touch": {
+     "pos": [
+      0.0,
+      -0.1715,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-bench-board-half",
+  "name": "Bench Press Board (half board)",
+  "kind": "prop",
+  "file": "machines/prop-bench-board-half",
+  "facing": "Strapped under a bar running along X through the origin; the board hangs below it (-Y), its chest face down.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.07,
+    -0.0375,
+    -0.054
+   ],
+   "max": [
+    0.07,
+    0.0185,
+    0.054
+   ]
+  },
+  "tris": 972,
+  "bytes": 28632,
+  "materials": [
+   "mat_cable",
+   "mat_wood"
+  ],
+  "params": {
+   "thickness": 0.019,
+   "faceBelowBar": 0.038500000000000006,
+   "width": 0.14,
+   "depth": 0.1
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "board",
+    "shape": "box",
+    "size": [
+     0.14,
+     0.019,
+     0.1
+    ],
+    "pos": [
+     0.0,
+     -0.025,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "wood",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "face": {
+     "origin": [
+      0.0,
+      -0.0339,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "points": {
+    "touch": {
+     "pos": [
+      0.0,
+      -0.0385,
+      0.0
      ]
     }
    }
@@ -76976,6 +78702,211 @@
      "pos": [
       -0.762,
       -0.1,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-gym-ring",
+  "name": "Gymnastic Ring",
+  "kind": "prop",
+  "file": "machines/prop-gym-ring",
+  "facing": "Ring in the X-Y plane; the middle of its lower arc is the origin and runs along X; the strap's buckle and eye are above (+Y).",
+  "notes": "One ring; a pair hangs 0.50 m apart. The strap above the eye is a tether to the bar.",
+  "bounds": {
+   "min": [
+    -0.118,
+    -0.014,
+    -0.019
+   ],
+   "max": [
+    0.118,
+    0.407,
+    0.019
+   ]
+  },
+  "tris": 1692,
+  "bytes": 38440,
+  "materials": [
+   "mat_cable",
+   "mat_chrome",
+   "mat_wood"
+  ],
+  "params": {
+   "innerDiameter": 0.18,
+   "profile": 0.028,
+   "ringRadius": 0.104
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_hang",
+    "shape": "cylinder",
+    "size": [
+     0.014,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_support",
+    "shape": "cylinder",
+    "size": [
+     0.014,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "upper_arc",
+    "shape": "capsule",
+    "size": [
+     0.014,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.208,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "wood",
+    "collide": true
+   },
+   {
+    "id": "side_L",
+    "shape": "capsule",
+    "size": [
+     0.014,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.104,
+     0.104,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "wood",
+    "collide": true
+   },
+   {
+    "id": "side_R",
+    "shape": "capsule",
+    "size": [
+     0.014,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     -0.104,
+     0.104,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "wood",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "hang": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "radius": 0.014,
+     "length": 0.1,
+     "grip": "hang"
+    },
+    "support": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.014,
+     "length": 0.1,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      0.402,
+      0.0
+     ]
+    },
+    "centre": {
+     "pos": [
+      0.0,
+      0.104,
       0.0
      ]
     }
@@ -81045,6 +82976,165 @@
   }
  },
  {
+  "id": "prop-push-up-handle",
+  "name": "Push-Up Handle",
+  "kind": "prop",
+  "file": "machines/prop-push-up-handle",
+  "facing": "Foam handle along X through the origin; its two U-shaped steel feet stand on the floor 0.111 m below.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.118,
+    -0.113,
+    -0.089
+   ],
+   "max": [
+    0.118,
+    0.016,
+    0.089
+   ]
+  },
+  "tris": 1248,
+  "bytes": 36356,
+  "materials": [
+   "mat_frame",
+   "mat_grip",
+   "mat_rubber"
+  ],
+  "params": {
+   "gripHeight": 0.111,
+   "handleLength": 0.12,
+   "footprint": [
+    0.24,
+    0.146
+   ]
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "foam",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "foot_L",
+    "shape": "cylinder",
+    "size": [
+     0.011,
+     0.146,
+     0.0
+    ],
+    "pos": [
+     0.105,
+     -0.1,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "foot_R",
+    "shape": "cylinder",
+    "size": [
+     0.011,
+     0.146,
+     0.0
+    ],
+    "pos": [
+     -0.105,
+     -0.1,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.12,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "floor": {
+     "pos": [
+      0.0,
+      -0.111,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-rope",
   "name": "Triceps Rope",
   "kind": "prop",
@@ -81544,6 +83634,82 @@
   }
  },
  {
+  "id": "prop-slider",
+  "name": "Core Slider",
+  "kind": "prop",
+  "file": "machines/prop-slider",
+  "facing": "Disc lying flat with its underside's centre at the origin; the grippy top faces +Y.",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.089,
+    0.0,
+    -0.089
+   ],
+   "max": [
+    0.089,
+    0.0096,
+    0.089
+   ]
+  },
+  "tris": 544,
+  "bytes": 17288,
+  "materials": [
+   "mat_accent",
+   "mat_tread"
+  ],
+  "params": {
+   "radius": 0.089,
+   "thickness": 0.009600000000000001
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "disc",
+    "shape": "cylinder",
+    "size": [
+     0.089,
+     0.008,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.004,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "top": {
+     "origin": [
+      0.0,
+      0.0096,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-stability-ball",
   "name": "Stability Ball",
   "kind": "prop",
@@ -81719,6 +83885,161 @@
      "pos": [
       0.0,
       0.082,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-suspension-anchor",
+  "name": "Suspension Trainer Anchor",
+  "kind": "prop",
+  "file": "machines/prop-suspension-anchor",
+  "facing": "Its loop wraps a bar running along X through the origin; the anchor strap hangs to the carabiner where both arms split (point `split`).",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.031,
+    -0.361,
+    -0.03
+   ],
+   "max": [
+    0.031,
+    0.03,
+    0.03
+   ]
+  },
+  "tris": 1080,
+  "bytes": 31316,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_chrome"
+  ],
+  "params": {
+   "strapLength": 0.355
+  },
+  "nodes": {},
+  "parts": [],
+  "anchors": {
+   "points": {
+    "split": {
+     "pos": [
+      0.0,
+      -0.355,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-suspension-handle",
+  "name": "Suspension Trainer Handle",
+  "kind": "prop",
+  "file": "machines/prop-suspension-handle",
+  "facing": "Foam handle along X through the origin; its webbing triangle rises to the strap's eye above (+Y).",
+  "notes": "",
+  "bounds": {
+   "min": [
+    -0.099784,
+    -0.027294,
+    -0.016
+   ],
+   "max": [
+    0.099784,
+    0.2085,
+    0.016
+   ]
+  },
+  "tris": 1196,
+  "bytes": 35600,
+  "materials": [
+   "mat_cable",
+   "mat_chrome",
+   "mat_grip",
+   "mat_rubber"
+  ],
+  "params": {
+   "handleLength": 0.135,
+   "radius": 0.016
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "foam",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.135,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.135,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.135,
+     "grip": "hang"
+    }
+   },
+   "points": {
+    "eye": {
+     "pos": [
+      0.0,
+      0.205,
       0.0
      ]
     }
@@ -83763,6 +86084,102 @@
       0.0,
       0.0,
       0.24
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-weighted-vest",
+  "name": "Weighted Vest",
+  "kind": "prop",
+  "file": "machines/prop-weighted-vest",
+  "facing": "Worn: its origin is the thoracic joint and its axes are that joint's (Y up the spine, Z out of the chest, X to the lifter's left).",
+  "notes": "Front and back weight panels 0.28 wide, 3.5 cm thick, joined over the shoulders. No side straps: the hanging arms rest where they would run.",
+  "bounds": {
+   "min": [
+    -0.14,
+    -0.032672,
+    -0.132696
+   ],
+   "max": [
+    0.14,
+    0.358775,
+    0.214369
+   ]
+  },
+  "tris": 2760,
+  "bytes": 72864,
+  "materials": [
+   "mat_accent",
+   "mat_cable",
+   "mat_pad"
+  ],
+  "params": {
+   "panelWidth": 0.28,
+   "panelThickness": 0.035
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "front",
+    "shape": "box",
+    "size": [
+     0.28,
+     0.266807,
+     0.035
+    ],
+    "pos": [
+     0.0,
+     0.100467,
+     0.182881
+    ],
+    "quat": [
+     0.058193,
+     0.0,
+     0.0,
+     0.998305
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "back",
+    "shape": "box",
+    "size": [
+     0.28,
+     0.2411,
+     0.035
+    ],
+    "pos": [
+     0.0,
+     0.128331,
+     -0.10492
+    ],
+    "quat": [
+     -0.047753,
+     0.0,
+     0.0,
+     0.998859
+    ],
+    "material": "pad",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "points": {
+    "chest": {
+     "pos": [
+      0.0,
+      0.098433,
+      0.200263
+     ]
+    },
+    "back": {
+     "pos": [
+      0.0,
+      0.126661,
+      -0.12234
      ]
     }
    }

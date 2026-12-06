@@ -1,4 +1,4 @@
-"""Forearm, shrug and neck machines, the split-squat stand, and their props (dossiers g20 and g22).
+"""Forearm, shrug and neck machines and their props (dossiers g20 and g22).
 
 Each machine is fitted to the 1.78 m lifter as `docs/machines/forearm-shrug-neck.md` records: the head of the
 multi-forearm turns about his wrists, the neck lever about his `neck` joint, and the shrug handles sit where his hands
@@ -667,43 +667,6 @@ def prop_head_harness():
 
 
 # ---------------------------------------------------------------------------
-# Split-squat roller stand
-# ---------------------------------------------------------------------------
-
-
-def split_squat_stand():
-    m = Machine(
-        "split-squat-stand",
-        "Split Squat Roller Stand",
-        facing="Stands behind the lifter: he faces +Z away from it with the laces of his rear foot across the roller.",
-        notes="`carriage` slides on the two uprights (+Y) to set the roller's height; `roller` turns about X as the foot rolls on it.",
-    )
-    ux = 0.255
-    rest = 0.45
-    for sx in (1, -1):
-        A.floor_beam_z(m, sx * ux, -0.28, 0.28, w=0.06)
-        m.beam((sx * ux, 0.07, 0), (sx * ux, 0.74, 0), 0.05, 0.05, up=(0, 0, 1), part=f"upright_{'L' if sx > 0 else 'R'}")
-        for k in range(8):
-            y = 0.30 + 0.06 * k
-            m.disc((sx * ux, y, 0.0255), (0, 0, 1), 0.007, 0.002, "mat_rubber", None, 10)
-        m.box((sx * ux, 0.743, 0), (0.048, 0.006, 0.048), "mat_rubber", bevel=0.002)
-    m.beam((-ux, 0.042, 0.0), (ux, 0.042, 0.0), 0.06, 0.05)
-    m.node("carriage", (0, rest, 0))
-    for sx in (1, -1):
-        m.box((sx * ux, rest, 0), (0.07, 0.10, 0.07), "mat_frame", node="carriage", bevel=0.004)
-        A.pop_pin(m, (sx * ux, rest, 0.035), (0, 0, 1), node="carriage")
-    m.tube((-(ux - 0.03), rest, 0), (ux - 0.03, rest, 0), 0.012, "mat_chrome", "carriage", 14)
-    m.node("roller", (0, rest, 0), parent="carriage")
-    m.revolve((-0.20, rest, 0), (1, 0, 0), [(0, 0), (0.045, 0), (0.05, 0.01), (0.05, 0.39), (0.045, 0.40), (0, 0.40)], "mat_pad", "roller", 28)
-    m.collider("roller", "capsule", (0.05, 0.30, 0), (0, rest, 0), mat="mat_pad", node="roller")
-    m.surface("roller", (0, rest + 0.05, 0), (0, 1, 0), (0, 0, -1), node="carriage")
-    m.rail("carriage", (0, rest, 0), (0, 1, 0), 0.30 - rest, 0.64 - rest, node="carriage")
-    m.pivot("roller", (0, rest, 0), (1, 0, 0), -360, 360, node="roller")
-    m.params.update({"rollerY": rest, "rollerRadius": 0.05, "rollerRange": [0.30, 0.64]})
-    return m
-
-
-# ---------------------------------------------------------------------------
 # Wrist roller and its loading pin (g22)
 # ---------------------------------------------------------------------------
 
@@ -754,6 +717,5 @@ MACHINES = [
     shrug_machine_seated_pin,
     neck_machine_pin,
     neck_machine_plate,
-    split_squat_stand,
 ]
 PROPS = [prop_hand_gripper, prop_head_harness, prop_wrist_roller, prop_wrist_roller_pin]

@@ -1,7 +1,7 @@
 # Forearm, shrug and neck machines
 
 Builders: `scripts/machines/defs/forearm-shrug-neck.py`. Factories: `src/machines/forearm-machines.ts`,
-`shrug-machines.ts`, `neck-machine.ts`, `split-squat-stand.ts`; props in `forearm-shrug-neck-props.ts`. Research:
+`shrug-machines.ts`, `neck-machine.ts`; props in `forearm-shrug-neck-props.ts`. Research:
 `docs/research/g20-upper-machines-new.md` (forearm, shrug, neck, split squat stand) and `g22-props-new.md` (wrist
 roller, split squat stand). Every number marked *fitted* is fitted to the 1.78 m lifter (seated at 0.42 m: shoulder
 0.994, grip 0.311, neck joint seat + 0.645; standing: grip 0.753, hip 0.947), not read off a spec sheet.
@@ -146,14 +146,8 @@ that slides along the lever.
 
 ## split-squat-stand — Split squat roller stand
 
-- **Dimensions:** two uprights at x ±0.255, 0.74 m tall, on a floor frame. A padded roller Ø 0.10 × 0.40 m on a
-  carriage, axis 0.30–0.64 m (g22, Titan), 0.45 at rest.
-- **Moving parts:** `carriage` (rail `carriage`), `roller` (pivot `roller`, free).
-- **Settings:** `rollerY` (axis height), `rollerDeg` (spin as the foot rolls).
-- **Anchors:** surface `roller` (top of the roller); params `rollerY`, `rollerRadius`, `rollerRange`.
-- **Exercises:** none. A scratch Bulgarian split squat with the roller at 0.35 m put the rear instep on the roller.
-  Weight Vest BSS needs a vest prop; Shrug Machine BSS needs this stand and the lever shrug in one scene (the engine
-  takes several machines, so it is authorable).
+Built with the small props: see `small-props.md`. Shrug Machine BSS needs that stand and the lever shrug in one scene
+(the engine takes several machines, so it is authorable); Weight Vest BSS uses `prop-weighted-vest`.
 
 ## prop-wrist-roller / prop-wrist-roller-pin — Wrist roller
 
