@@ -5201,7 +5201,7 @@
    "mat_stack"
   ],
   "params": {
-   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is his midline.",
+   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is the lifter's midline.",
    "workingHip": [
     -0.08799999952316284,
     0.9710000157356262,
@@ -5721,7 +5721,7 @@
    "mat_tread"
   ],
   "params": {
-   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is his midline.",
+   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is the lifter's midline.",
    "workingHip": [
     -0.08799999952316284,
     0.9710000157356262,
@@ -6289,7 +6289,7 @@
    "mat_stack"
   ],
   "params": {
-   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is his midline.",
+   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is the lifter's midline.",
    "workingHip": [
     -0.08799999952316284,
     0.9300000071525574,
@@ -6669,7 +6669,7 @@
    "mat_tread"
   ],
   "params": {
-   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is his midline.",
+   "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is the lifter's midline.",
    "workingHip": [
     -0.08799999952316284,
     0.8999999761581421,
@@ -8161,7 +8161,7 @@
   "kind": "machine",
   "file": "machines/multi-hip",
   "facing": "Three stations on one platform, the right (working) hip on the hub's axle each time: flexion and extension stand side-on facing +Z, pelvis at x = 0; abduction stands back to the tower facing +X, pelvis at (-0.088, z -0.088); adduction faces the tower (-X), pelvis at (-0.088, z +0.088).",
-  "notes": "`arm` turns about world X at the hub; positive X rotation swings the roller from under the hub toward -Z. `roller` slides along the arm (rail `roller`, 0.30-0.45 m from the hub); `platform` rises on its rail.",
+  "notes": "`arm` turns about world X at the hub; positive X rotation swings the roller from under the hub toward -Z. `roller` slides along the arm (rail `roller`, 0.25-0.45 m from the hub); `platform` rises on its rail.",
   "bounds": {
    "min": [
     -0.765,
@@ -8188,7 +8188,7 @@
    "mat_tread"
   ],
   "params": {
-   "asymmetric": "The tower and hub stand on the lifter's right (-X); x = 0 is his midline at the flexion/extension station.",
+   "asymmetric": "The tower and hub stand on the lifter's right (-X); x = 0 is the lifter's midline at the flexion/extension station.",
    "platformTopY": 0.15,
    "hubY": 1.085,
    "rollerRadius": 0.05,
@@ -14465,7 +14465,7 @@
   "name": "Standing Hip Thrust Machine",
   "kind": "machine",
   "file": "machines/standing-hip-thrust",
-  "facing": "Lifter stands facing +Z on the platform, the pad across the front of his hips, hands on the tall handles.",
+  "facing": "Lifter stands facing +Z on the platform, the pad across the front of the hips, hands on the tall handles.",
   "notes": "`lever` turns about world X at its low front axles; positive X rotation carries the pad forward and up as the hips drive through. The pad slides along the arms (rail `pad`).",
   "bounds": {
    "min": [

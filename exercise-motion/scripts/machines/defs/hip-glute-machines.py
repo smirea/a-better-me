@@ -1,8 +1,8 @@
 """Hip and glute machines: the multi-hip, standing and kneeling glute kickbacks, seated hip thrust machines, the Glute
 Drive and the standing hip thrust.
 
-Each machine is laid out round the library's one lifter (`src/body.ts`, hip joints 0.176 m apart): where his working
-hip, his pelvis and his feet sit is written into `params` as the station the geometry was fitted to, and
+Each machine is laid out round the library's one lifter (`src/body.ts`, hip joints 0.176 m apart): where the working
+hip, the pelvis and the feet sit is written into `params` as the station the geometry was fitted to, and
 `docs/machines/hip-glute-machines.md` gives the sources and the fit. Every pad a limb pushes rides a lever node with
 identity rotation at its axle, so a TypeScript `rotOffset` about world X turns it; settings slide their node on a rail.
 """
@@ -93,7 +93,7 @@ def multi_hip():
         ),
         notes=(
             "`arm` turns about world X at the hub; positive X rotation swings the roller from under the hub toward -Z. "
-            "`roller` slides along the arm (rail `roller`, 0.30-0.45 m from the hub); `platform` rises on its rail."
+            "`roller` slides along the arm (rail `roller`, 0.25-0.45 m from the hub); `platform` rises on its rail."
         ),
     )
     plat_top = 0.15
@@ -105,7 +105,7 @@ def multi_hip():
     hub = Vector((arm_x, hub_y, 0.0))
     m.params.update(
         {
-            "asymmetric": "The tower and hub stand on the lifter's right (-X); x = 0 is his midline at the flexion/extension station.",
+            "asymmetric": "The tower and hub stand on the lifter's right (-X); x = 0 is the lifter's midline at the flexion/extension station.",
             "platformTopY": plat_top,
             "hubY": hub_y,
             "rollerRadius": 0.05,
@@ -170,7 +170,7 @@ def multi_hip():
     gl = 0.14
     for tag, x in (("L", 0.20), ("R", -0.20)):
         _grip(m, f"front_{tag}", (x - gl / 2, hy, fz), (x + gl / 2, hy, fz), (0, -1, 0), grip="bar", r=0.02, cap=False)
-    # Abduction faces +X (his left is -Z); adduction faces -X (his left is +Z). Grips a shoulder width apart round
+    # Abduction faces +X (the lifter's left is -Z); adduction faces -X (the lifter's left is +Z). Grips a shoulder width apart round
     # each station's midline.
     for tag, z in (("L", -0.088 - 0.21), ("R", -0.088 + 0.21)):
         _grip(m, f"abduction_{tag}", (far_x, hy, z - gl / 2), (far_x, hy, z + gl / 2), (0, -1, 0), grip="bar", r=0.02, cap=False)
@@ -187,7 +187,7 @@ def multi_hip():
 def _kickback(mid, name, kneeling, plate):
     """Shared layout of the four kickback machines.
 
-    The working hip `H` is where the lifter's right hip joint sits in his fitted posture (standing: trunk on the chest
+    The working hip `H` is where the lifter's right hip joint sits in the fitted posture (standing: trunk on the chest
     or forearm pad, stance knee soft; kneeling: left knee on its pad, thigh vertical). The arm's axle and length were
     searched so the sole stays on the bar or plate from the stretched start to the extended finish while it pushes
     nearly square to it (see the docs).
@@ -226,7 +226,7 @@ def _kickback(mid, name, kneeling, plate):
     )
     m.params.update(
         {
-            "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is his midline.",
+            "asymmetric": "The arm hangs on the lifter's right (-X), the working side; x = 0 is the lifter's midline.",
             "workingHip": [H.x, H.y, H.z],
             "armReach": reach,
             "axle": [axle.x, axle.y, axle.z],
@@ -597,7 +597,7 @@ def standing_hip_thrust():
     m = Machine(
         "standing-hip-thrust",
         "Standing Hip Thrust Machine",
-        facing="Lifter stands facing +Z on the platform, the pad across the front of his hips, hands on the tall handles.",
+        facing="Lifter stands facing +Z on the platform, the pad across the front of the hips, hands on the tall handles.",
         notes="`lever` turns about world X at its low front axles; positive X rotation carries the pad forward and up as the hips drive through. The pad slides along the arms (rail `pad`).",
     )
     top = 0.03
