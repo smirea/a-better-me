@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SETTINGS_ID, SYNCED_TABLES, type SyncedTable } from "../../../shared/db/schema";
 import { exerciseLookup } from "./catalog";
-import type { Db } from "./db";
+import type { Db, RowOf } from "./db";
 import {
   dayIn,
   expenditure,
@@ -26,28 +26,31 @@ const range = z.object({
 const within = (day: Day, query: { from?: Day; to?: Day }) =>
   (!query.from || day >= query.from) && (!query.to || day <= query.to);
 
-function nutritionInputs(db: Db) {
-  const row = db.get("settings", SETTINGS_ID);
-  const nutrition = (row?.nutrition ?? {}) as { expenditure?: ExpenditureSettings };
-  return { settings: nutrition.expenditure ?? {}, profile: (row?.profile ?? {}) as Profile };
+function nutritionInputs(db: Db, row?: RowOf<"settings">) {
+  const settingsRow = row ?? db.get("settings", SETTINGS_ID);
+  const nutrition = (settingsRow?.nutrition ?? {}) as { expenditure?: ExpenditureSettings };
+  return { settings: nutrition.expenditure ?? {}, profile: (settingsRow?.profile ?? {}) as Profile };
 }
 
 /** Every weigh-in on the owner's calendar, the phone's copies of Apple Health's among them. */
-function weighIns(db: Db, timeZone: string) {
-  return db
-    .all("body_weights")
-    .map((row) => ({ day: dayIn(row.measuredAt, timeZone), value: row.weightKg }));
+function weighIns(rows: RowOf<"body_weights">[], timeZone: string) {
+  return rows.map((row) => ({ day: dayIn(row.measuredAt, timeZone), value: row.weightKg }));
 }
 
-function trendFor(db: Db, timeZone: string, now: string) {
+function trendFor(
+  db: Db,
+  timeZone: string,
+  now: string,
+  bodyWeights?: RowOf<"body_weights">[],
+) {
   const today = dayIn(now, timeZone);
-  const points = weighIns(db, timeZone);
+  const points = weighIns(bodyWeights ?? db.all("body_weights"), timeZone);
   return { today, points, trend: weightTrend(points, today) };
 }
 
 /** `NutritionExpenditure.countedDays`: the days `DayIntake` counts, with what the incomplete-day screen compares. */
-function countedDays(db: Db): CountedDay[] {
-  return logDays(db, {}).flatMap((day) =>
+function countedDaysFrom(days: ReturnType<typeof logDays>): CountedDay[] {
+  return days.flatMap((day) =>
     day.countedKcal === null
       ? []
       : [
@@ -64,15 +67,29 @@ function countedDays(db: Db): CountedDay[] {
 
 function stepsOf(db: Db) {
   return db
-    .all("body_metrics")
-    .filter((row) => row.kind === "steps")
+    .all("body_metrics", "kind = ?", ["steps"])
     .map((row) => ({ day: row.day, value: row.value }));
 }
 
-export function expenditureFor(db: Db, timeZone: string, now: string) {
-  const { today, points, trend } = trendFor(db, timeZone, now);
-  const { counted: intake } = screenIntake(countedDays(db).filter((day) => day.day <= today));
-  const plans = db.all("nutrition_plans");
+export type ExpenditurePreload = {
+  bodyWeights?: RowOf<"body_weights">[];
+  logSummaries?: ReturnType<typeof logDays>;
+  plans?: RowOf<"nutrition_plans">[];
+  settingsRow?: RowOf<"settings">;
+};
+
+export function expenditureFor(
+  db: Db,
+  timeZone: string,
+  now: string,
+  preloaded?: ExpenditurePreload,
+) {
+  const { today, points, trend } = trendFor(db, timeZone, now, preloaded?.bodyWeights);
+  const plans = preloaded?.plans ?? db.all("nutrition_plans");
+  const summaries = preloaded?.logSummaries ?? logDays(db, {}, { plans });
+  const { counted: intake } = screenIntake(
+    countedDaysFrom(summaries).filter((day) => day.day <= today),
+  );
   return {
     today,
     trend,
@@ -83,7 +100,7 @@ export function expenditureFor(db: Db, timeZone: string, now: string) {
       today,
       plans,
       steps: stepsOf(db),
-      ...nutritionInputs(db),
+      ...nutritionInputs(db, preloaded?.settingsRow),
     }),
   };
 }
@@ -109,7 +126,7 @@ export function maintenanceFor(db: Db, timeZone: string, now: string) {
       ) / 60_000,
   }));
   const result = maintenance({
-    days: countedDays(db),
+    days: countedDaysFrom(logDays(db, {})),
     weighIns: points,
     weightKg,
     steps: stepsOf(db),

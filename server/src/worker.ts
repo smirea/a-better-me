@@ -6,19 +6,30 @@ import type {
   ScheduledController,
 } from "@cloudflare/workers-types";
 import * as Sentry from "@sentry/cloudflare";
-import { durableDriver, SpaceObject } from "sync-engine/cloudflare";
+import {
+  createQuotaGate,
+  isQuotaExceededError,
+  QUOTA_TRIP_PATH,
+  QUOTA_TRIPPED_HEADER,
+  quotaTrippedResponse,
+  SpaceObject,
+  utcDay,
+} from "sync-engine/cloudflare";
 import { schema } from "../../shared/db/schema";
 import { agentApi } from "./agent";
 import { handle } from "./api";
 import { BACKUP_CRON, backup } from "./backup";
 import { parseConfig, type Config, type Settings } from "./config";
+import { ABM_SERVER_MIGRATION } from "./db-migration";
 import { liveRambleSetup, serveLiveRamble } from "./food/ramble-live";
 import { GARMIN_CRON, GarminSyncer } from "./garmin/sync";
 import { errorResponse } from "./http";
-import { imagesRoute, listedImages, moveSupplementImageRows, sweepImages } from "./images";
+import { imagesRoute, listedImages, sweepImages } from "./images";
 import { SENTRY_DEFAULTS, withoutDedupe } from "./sentry";
 
 declare const WebSocketPair: typeof import("@cloudflare/workers-types").WebSocketPair;
+
+const QUOTA_RESET_ALARM_DELAY_MS = 60_000;
 
 type Env = Settings & { SPACE: DurableObjectNamespace; BACKUPS: R2Bucket; IMAGES: R2Bucket };
 
@@ -28,24 +39,21 @@ type Env = Settings & { SPACE: DurableObjectNamespace; BACKUPS: R2Bucket; IMAGES
  */
 class OwnerSpace extends SpaceObject<Env> {
   private readonly agent;
-  private readonly driver;
   private readonly garmin;
-  /** The move of the old picture rows into the bucket, a batch beside each request until none are left. */
-  private moving: Promise<boolean> = Promise.resolve(true);
 
   constructor(ctx: DurableObjectState, env: Env) {
     const config = configOf(env);
-    super(ctx, env, schema, config.space);
-    this.driver = durableDriver(ctx.storage);
-    const publish = (head: number) => {
-      for (const socket of this.ctx.getWebSockets()) {
-        try {
-          socket.send(JSON.stringify({ head }));
-        } catch {
-          // A socket mid-close throws on send, and it has no one left to nudge.
-        }
-      }
-    };
+    super(ctx, env, schema, {
+      ...config.space,
+      serverMigration: ABM_SERVER_MIGRATION,
+      quota: {
+        project: "a-better-me",
+        webhook: config.quotaWebhook ?? undefined,
+        tripSecret: config.quotaTripSecret ?? undefined,
+      },
+    });
+    // SpaceObject's `onHead` broadcasts on committed mutations; pass a no-op publish to avoid duplicate nudges.
+    const publish = () => {};
     this.agent = agentApi({
       space: this.space,
       driver: this.driver,
@@ -65,22 +73,53 @@ class OwnerSpace extends SpaceObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    // A move that fails is reported and tried again beside the next request; it never fails the request itself.
-    this.moving = this.moving
-      .then(async (left) => left && !!(await moveSupplementImageRows(this.driver, this.env.IMAGES)))
-      .catch((error) => {
-        Sentry.captureException(error);
-        return true;
-      });
-    await this.moving;
     const url = new URL(request.url);
     const { pathname } = url;
-    if (pathname === "/dump") return Response.json(this.space.dump());
+    if (request.method === "POST" && pathname === QUOTA_TRIP_PATH) {
+      return super.fetch(request);
+    }
     if (pathname === "/ramble-live") return this.rambleLive();
-    if (pathname === "/garmin/status") return Response.json(this.garmin.status());
-    if (pathname === "/garmin/sync") return this.handleGarminSync(url);
-    if (pathname !== "/api" && !pathname.startsWith("/api/")) return super.fetch(request);
-    return this.agent(request);
+    try {
+      this.quota?.assertAdmitted();
+      if (pathname === "/dump") return Response.json(this.space.dump());
+      if (pathname === "/garmin/status") return Response.json(this.garmin.status());
+      if (pathname === "/garmin/sync") return await this.handleGarminSync(url);
+      if (pathname !== "/api" && !pathname.startsWith("/api/")) return await super.fetch(request);
+      return await this.agent(request);
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        if (pathname === "/dump" && this.quota) {
+          this.quota.markSkippedBackup();
+          await this.ctx.storage.setAlarm(this.quota.nextResetAt() + QUOTA_RESET_ALARM_DELAY_MS);
+        }
+        return quotaTrippedResponse(error);
+      }
+      throw error;
+    }
+  }
+
+  /** Runs a deferred daily backup after UTC midnight reset if the 09:00 UTC backup cron hit a tripped quota. */
+  async alarm(): Promise<void> {
+    if (this.quota?.isTripped()) {
+      await this.ctx.storage.setAlarm(this.quota.nextResetAt() + QUOTA_RESET_ALARM_DELAY_MS);
+      return;
+    }
+    const skipped = this.quota?.consumeSkippedBackup() ?? null;
+    if (!skipped) return;
+    try {
+      const tables = this.space.dump();
+      const at = new Date();
+      console.log(`Ran deferred backup to ${await backup(tables, this.env.BACKUPS, at)}`);
+      const swept = await sweepImages(this.env.IMAGES, listedImages(tables), at);
+      console.log(`Swept ${swept.length} pictures no row lists`);
+    } catch (error) {
+      if (isQuotaExceededError(error) && this.quota) {
+        this.quota.markSkippedBackup();
+        await this.ctx.storage.setAlarm(this.quota.nextResetAt() + QUOTA_RESET_ALARM_DELAY_MS);
+        return;
+      }
+      throw error;
+    }
   }
 
   private async handleGarminSync(url: URL): Promise<Response> {
@@ -163,16 +202,30 @@ function sentryOptions(env: Env): Sentry.CloudflareOptions {
   };
 }
 
+const quotaGate = createQuotaGate({ project: "a-better-me" });
+
 /** The stub speaks the Workers Request and Response types, which this tsconfig's Bun globals do not know. */
 const owner = (env: Env) =>
   env.SPACE.get(env.SPACE.idFromName("owner")) as unknown as {
     fetch(input: Request | string): Promise<Response>;
   };
 
+async function forwardToOwner(env: Env, request: Request): Promise<Response> {
+  const blocked = quotaGate.check(request);
+  if (blocked) return blocked;
+  return quotaGate.observe(await owner(env).fetch(request));
+}
+
 async function fetch(request: Request, env: Env): Promise<Response> {
   try {
     // Before routing, so a misconfigured deploy fails every request and logs the missing setting.
     const config = configOf(env);
+    const { pathname } = new URL(request.url);
+    if (request.method === "POST" && pathname === QUOTA_TRIP_PATH) {
+      const res = await owner(env).fetch(request);
+      if (res.ok) quotaGate.trip(utcDay(Date.now()));
+      return res;
+    }
     return await handle(request, {
       config,
       report: Sentry,
@@ -180,9 +233,9 @@ async function fetch(request: Request, env: Env): Promise<Response> {
       engine(request) {
         const url = new URL(request.url);
         url.pathname = url.pathname.slice("/api".length);
-        return owner(env).fetch(new Request(url, request));
+        return forwardToOwner(env, new Request(url, request));
       },
-      agent: (request) => owner(env).fetch(request),
+      agent: (request) => forwardToOwner(env, request),
       ramble(request) {
         const url = new URL(request.url);
         url.pathname = "/ramble-live";
@@ -191,7 +244,7 @@ async function fetch(request: Request, env: Env): Promise<Response> {
       garmin(request) {
         const url = new URL(request.url);
         url.pathname = url.pathname.slice("/api".length);
-        return owner(env).fetch(new Request(url, request));
+        return forwardToOwner(env, new Request(url, request));
       },
     });
   } catch (error) {
@@ -204,7 +257,11 @@ async function fetch(request: Request, env: Env): Promise<Response> {
 /** Daily R2 backup (`0 9 * * *`) and hourly Garmin sync (`0 * * * *`). */
 async function scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext) {
   if (controller.cron === GARMIN_CRON) {
-    const res = await owner(env).fetch("https://space/garmin/sync");
+    const res = await forwardToOwner(env, new Request("https://space/garmin/sync"));
+    if (res.headers.has(QUOTA_TRIPPED_HEADER)) {
+      console.log("Garmin hourly sync skipped: project quota tripped for today");
+      return;
+    }
     if (!res.ok)
       throw new Error(
         `Garmin hourly sync answered ${res.status}: ${(await res.text()).slice(0, 200)}`,
@@ -214,10 +271,14 @@ async function scheduled(controller: ScheduledController, env: Env, _ctx: Execut
     return;
   }
   if (controller.cron !== BACKUP_CRON) throw new Error(`No job for cron ${controller.cron}`);
-  const tables = (await (await owner(env).fetch("https://space/dump")).json()) as Record<
-    string,
-    unknown[]
-  >;
+  // Always hit the DO for `/dump` so a tripped DO can record `skippedBackupDay` and arm its post-reset alarm.
+  const res = quotaGate.observe(await owner(env).fetch("https://space/dump"));
+  if (res.headers.has(QUOTA_TRIPPED_HEADER)) {
+    console.log("Daily backup deferred until after UTC reset: project quota tripped");
+    return;
+  }
+  if (!res.ok) throw new Error(`Daily backup dump answered ${res.status}`);
+  const tables = (await res.json()) as Record<string, unknown[]>;
   const at = new Date(controller.scheduledTime);
   console.log(`Backed up the space to ${await backup(tables, env.BACKUPS, at)}`);
   const swept = await sweepImages(env.IMAGES, listedImages(tables), at);

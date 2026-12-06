@@ -1,3 +1,4 @@
+import { SETTINGS_ID } from "../../../shared/db/schema";
 import { bodyRoutes } from "./body";
 import type { Db } from "./db";
 import { planOn } from "./engine";
@@ -8,7 +9,7 @@ import { muscleRoutes } from "./muscles";
 import { logDays, nutritionRoutes } from "./nutrition";
 import { programDetail, programRoutes } from "./programs";
 import type { Route } from "./route";
-import { settings, settingsRoutes } from "./settings";
+import { settingsRoutes } from "./settings";
 import { supplementRoutes } from "./supplements";
 import { workoutRoutes } from "./workouts";
 import { foodRoutes } from "../food/routes";
@@ -36,17 +37,39 @@ function omit<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K>
 
 /** What the authenticated root returns besides the docs: enough state that an agent knows where things stand. */
 export function snapshot(db: Db, timeZone: string, now: string) {
-  const active = db.all("programs", "active = 1 ORDER BY updated_at DESC")[0];
-  const defaultGym = db.all("gym_profiles", "is_default = 1 ORDER BY updated_at DESC")[0];
-  const inProgress = db.all("workout_sessions", "ended_at IS NULL")[0];
+  const active = db.all("programs", "active = 1 ORDER BY updated_at DESC LIMIT 1")[0];
+  const defaultGym = db.all("gym_profiles", "is_default = 1 ORDER BY updated_at DESC LIMIT 1")[0];
+  const inProgress = db.all("workout_sessions", "ended_at IS NULL LIMIT 1")[0];
   const last = db.all(
     "workout_sessions",
     "ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 1",
   )[0];
   const count = (table: Parameters<Db["count"]>[0]) => db.count(table);
   const activeProgram = active ? omit(programDetail(db, active), "templates") : null;
+
+  // Load shared nutrition/body inputs once per snapshot instead of scanning the same tables 3-5 times.
+  const settingsRow = db.get("settings", SETTINGS_ID);
+  const bodyWeights = db.all("body_weights");
+  const plans = db.all("nutrition_plans");
+  const logSummaries = logDays(db, {}, { plans });
+  const foodEntriesCount = logSummaries.reduce((sum, day) => sum + day.entryCount, 0);
+  const lastFoodLogDay = logSummaries.findLast((day) => day.entryCount > 0)?.day ?? null;
+  let latestWeighInRow = bodyWeights[0];
+  for (const row of bodyWeights) {
+    if (latestWeighInRow && row.measuredAt > latestWeighInRow.measuredAt) latestWeighInRow = row;
+  }
+
+  const { today, trend, result } = expenditureFor(db, timeZone, now, {
+    bodyWeights,
+    logSummaries,
+    plans,
+    settingsRow,
+  });
+  const logToday = logSummaries.find((day) => day.day === today);
+  const placed = planOn(plans, today);
+
   return {
-    weightUnit: settings(db).weightUnit,
+    weightUnit: settingsRow?.weightUnit ?? "lb",
     activeProgram,
     defaultGym: defaultGym ? { id: defaultGym.id, name: defaultGym.name } : null,
     inProgressSession: inProgress
@@ -61,26 +84,18 @@ export function snapshot(db: Db, timeZone: string, now: string) {
       programs: count("programs"),
       gyms: count("gym_profiles"),
       customExercises: count("custom_exercises"),
-      bodyWeights: count("body_weights"),
+      bodyWeights: bodyWeights.length,
       foods: count("foods"),
       recipes: count("recipes"),
-      foodEntries: count("food_entries"),
-      nutritionPlans: count("nutrition_plans"),
+      foodEntries: foodEntriesCount,
+      nutritionPlans: plans.length,
     },
-    lastFoodLogDay: db.all("food_entries", "1 ORDER BY day DESC LIMIT 1")[0]?.day ?? null,
-    ...nutritionState(db, timeZone, now),
-  };
-}
-
-function nutritionState(db: Db, timeZone: string, now: string) {
-  const { today, trend, result } = expenditureFor(db, timeZone, now);
-  const latest = db.all("body_weights", "1 ORDER BY measured_at DESC LIMIT 1")[0];
-  const log = logDays(db, { from: today, to: today })[0];
-  const placed = planOn(db.all("nutrition_plans"), today);
-  return {
+    lastFoodLogDay,
     today,
     timeZone,
-    latestWeighIn: latest ? { measuredAt: latest.measuredAt, weightKg: latest.weightKg } : null,
+    latestWeighIn: latestWeighInRow
+      ? { measuredAt: latestWeighInRow.measuredAt, weightKg: latestWeighInRow.weightKg }
+      : null,
     trendWeightKg: trend.at(-1)?.trendKg ?? null,
     expenditure: result.strategy
       ? { kcal: result.days.at(-1)!.kcal, strategy: result.strategy }
@@ -88,8 +103,8 @@ function nutritionState(db: Db, timeZone: string, now: string) {
     nutritionToday: {
       planId: placed?.plan.id ?? null,
       target: placed?.target ?? null,
-      consumed: log?.consumed ?? {},
-      entryCount: log?.entryCount ?? 0,
+      consumed: logToday?.consumed ?? {},
+      entryCount: logToday?.entryCount ?? 0,
     },
   };
 }

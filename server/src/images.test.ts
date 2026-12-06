@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { handle } from "./api";
-import { listedImages, moveSupplementImageRows, sweepImages } from "./images";
+import { listedImages, sweepImages } from "./images";
 import { localBucket } from "./local-bucket";
 import { testServer } from "./testing";
 
@@ -59,36 +59,4 @@ test("the sweep keeps the pictures supplements, foods, and the log's food snapsh
   };
   expect(listedImages(dump)).toEqual(new Set([ID, OTHER, THIRD]));
   expect(() => listedImages({ ...dump, foods: undefined } as never)).toThrow();
-});
-
-test("the move stores every old row in the bucket under its id before the table and its change log go", async () => {
-  const { driver, bucket, phone } = testServer();
-  driver.exec(
-    "CREATE TABLE supplement_images (id TEXT PRIMARY KEY, jpeg TEXT NOT NULL, updated_at TEXT NOT NULL)",
-  );
-  for (const [id, bytes] of [
-    [ID, jpeg(1)],
-    [OTHER, jpeg(2, 3)],
-  ] as const) {
-    driver.exec("INSERT INTO supplement_images VALUES (?, ?, ?)", [
-      id,
-      Buffer.from(bytes).toString("base64"),
-      "now",
-    ]);
-    driver.exec('INSERT INTO _changes ("table", id, seq, deleted) VALUES (?, ?, 0, 0)', [
-      "supplement_images",
-      id,
-    ]);
-  }
-
-  expect(await moveSupplementImageRows(driver, bucket, 1)).toBe(1);
-  expect(await moveSupplementImageRows(driver, bucket, 1)).toBe(0);
-  expect(await moveSupplementImageRows(driver, bucket, 1)).toBeNull();
-
-  const read = async (id: string) =>
-    new Uint8Array(await new Response((await bucket.get(id))!.body as never).arrayBuffer());
-  expect(await read(ID)).toEqual(jpeg(1));
-  expect(await read(OTHER)).toEqual(jpeg(2, 3));
-  expect(driver.exec("SELECT 1 FROM _changes WHERE \"table\" = 'supplement_images'")).toEqual([]);
-  expect(await phone("supplements")).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { getTableColumns } from "drizzle-orm";
-import type { Space, SqlDriver, SqlValue, Values, Write } from "sync-engine/core";
+import type { ServerWrite, Space, SqlDriver, SqlValue, Values } from "sync-engine/core";
 import { SYNCED_TABLES, type SyncedTable } from "../../../shared/db/schema";
 import { ApiError } from "../http";
 
@@ -23,12 +23,9 @@ function stableJson(value: unknown): string {
   );
 }
 
-/** The writer's client id in the space's log. Every agent write is one more seq of this client. */
-const CLIENT = "agent-api";
-
 /**
- * Reads go straight to the space's tables. Writes go through `space.sync` as one more client, so they take the same
- * validators, change log, and tombstones as a phone's, and every device pulls them on its next sync.
+ * Reads go straight to the space's tables. Writes go through `space.write`, so they take the same validators,
+ * change stamps, and tombstones as a phone's, and every device pulls them on its next sync.
  */
 export function openDb(space: Space, driver: SqlDriver) {
   const columnsOf = (table: SyncedTable) => Object.entries(getTableColumns(SYNCED_TABLES[table]));
@@ -101,21 +98,12 @@ export function openDb(space: Space, driver: SqlDriver) {
      */
     commit(...changes: Change[]) {
       if (!changes.length) return;
-      const { acked } = space.sync({
-        protocol: 1,
-        client: CLIENT,
-        cursor: space.head(),
-        writes: [],
-      });
-      const writes = changes.map(
-        (change, index) => ({ ...change, seq: acked + 1 + index }) as Write,
+      const writes: ServerWrite[] = changes.map((change) =>
+        change.op === "delete"
+          ? { table: change.table, id: change.id, op: "delete" }
+          : { table: change.table, id: change.id, op: change.op, values: change.values },
       );
-      const { rejected } = space.sync({
-        protocol: 1,
-        client: CLIENT,
-        cursor: space.head(),
-        writes,
-      });
+      const { rejected } = space.write(writes, undefined, { atomic: false });
       if (rejected.length) {
         throw new ApiError(422, rejected.map((r) => `${r.table} ${r.id}: ${r.reason}`).join("; "));
       }

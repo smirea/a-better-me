@@ -188,10 +188,14 @@ const round = (value: number) => Math.round(value * 100) / 100;
 
 export function programDetail(db: Db, row: ProgramRow) {
   const shaped = program(row);
-  const ids = new Set(shaped.days.flatMap((day) => (day.templateID ? [day.templateID] : [])));
-  const templates = db
-    .all("workout_templates")
-    .filter((t) => ids.has(t.id) || t.programId === row.id);
+  const ids = [...new Set(shaped.days.flatMap((day) => (day.templateID ? [day.templateID] : [])))];
+  const templates = ids.length
+    ? db.all(
+        "workout_templates",
+        `program_id = ? OR id IN (${ids.map(() => "?").join(", ")})`,
+        [row.id, ...ids],
+      )
+    : db.all("workout_templates", "program_id = ?", [row.id]);
   return {
     ...shaped,
     templates,

@@ -9,10 +9,11 @@ import { handle } from "./api";
 import { ASSETS_DIR, assetRoutes } from "./assets";
 import { parseConfig } from "./config";
 import { DATA_FILE } from "./data-file";
+import { ABM_SERVER_MIGRATION } from "./db-migration";
 import { serveLiveRamble, type LiveRambleSetup } from "./food/ramble-live";
 import { GarminSyncer } from "./garmin/sync";
 import { errorResponse } from "./http";
-import { imagesRoute, moveSupplementImageRows } from "./images";
+import { imagesRoute } from "./images";
 import { localBucket } from "./local-bucket";
 import { SENTRY_DEFAULTS, withoutDedupe } from "./sentry";
 import env from "./env";
@@ -24,13 +25,17 @@ if (config.sentry)
 
 mkdirSync(dirname(DATA_FILE), { recursive: true });
 const driver = bunSqlite(DATA_FILE);
-const space = createSpace(driver, schema, config.space);
+let publishHead: ((head: number) => void) | null = null;
+const space = createSpace(driver, schema, {
+  ...config.space,
+  serverMigration: ABM_SERVER_MIGRATION,
+  onHead: (head) => publishHead?.(head),
+});
 space.migrate();
 // Beside the database, so a checkout's pictures go with its rows.
 const pictures = localBucket(`${DATA_FILE}.images`);
-while (await moveSupplementImageRows(driver, pictures));
 
-const publish = (head: number) => server.publish("live", JSON.stringify({ head }));
+const publish = () => {};
 const agent = agentApi({
   space,
   driver,
@@ -76,10 +81,7 @@ const server = Bun.serve<Socket>({
           if (server.upgrade(request, { headers, data: undefined })) return undefined;
           return errorResponse(400, "Expected a WebSocket upgrade");
         }
-        const before = space.head();
-        const response = await handleSync(space, request);
-        if (space.head() > before) publish(space.head());
-        return response;
+        return handleSync(space, request);
       },
       agent,
       async garmin(request) {
@@ -117,6 +119,7 @@ const server = Bun.serve<Socket>({
     return errorResponse(500, "Internal error");
   },
 });
+publishHead = (head) => server.publish("live", JSON.stringify({ head }));
 
 console.log(`Server running at ${server.url.href} over ${DATA_FILE}`);
 console.log(`Sentry: ${config.sentry ? config.sentry.environment : "off"}`);

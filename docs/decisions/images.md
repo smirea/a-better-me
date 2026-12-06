@@ -33,7 +33,7 @@ A row lists a picture's id and syncs like any other value. The picture's bytes n
 
 ## The move
 
-- **The server moved its rows on the first requests after the deploy.** `moveSupplementImageRows` runs in the `Space` object beside each request, 20 rows at a time because a free-plan request gets about 50 calls to the bucket. A row is deleted only after the bucket answered its put with the same size, and the table and its change log go once it is empty. A failed batch is reported and tried again; it never fails the request.
+- **Legacy `supplement_images` migration completed and removed.** All legacy base64 supplement images were migrated to R2 and the table was dropped in production, so the per-request migration hook was removed.
 - **The phone moved its own rows at the next launch.** `LegacySupplementImages` writes each stored picture to the cache, queues the ones the server never received, and drops the table with its pending writes, which name a table the schema no longer has.
 - **A build from before the move keeps showing the pictures it holds**, and a picture it adds is refused by the server and lost. The window is one app update.
 - Delete both functions and their tests once the owner's phone runs a build with the move.

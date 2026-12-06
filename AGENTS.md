@@ -38,6 +38,7 @@ Full rules in [`docs/decisions/workflow.md`](docs/decisions/workflow.md).
 - `app-web/` owns React, routes, styles, and Vite. `server/` owns the Bun API. `shared/` holds environment-independent types and contracts. Read each folder's `AGENTS.md` before changing it.
 - `bun run start` runs client and server; `start:client` and `start:server` run them separately. Browser API calls use the client-relative `/api` proxy.
 - The server needs no services: `bun run start:server` runs it over a git-ignored SQLite file in `.data/`. After changing `shared/db/schema.ts`, run `bun run generate` and commit the Swift schema it writes. See [`docs/decisions/sync.md`](docs/decisions/sync.md) and [`docs/decisions/hosting.md`](docs/decisions/hosting.md).
+- Keep all Durable Object SQLite access on `SpaceObject`'s metered `this.driver` / `this.storage`, keep server-only tables and indexes inside `ABM_SERVER_MIGRATION` (`server/src/db-migration.ts`), write agent mutations through `space.write` (never protocol-1 `space.sync`), and run `bun run db:check` whenever adding or changing server SQL queries or indexes.
 - A `monorepo-swift` scaffold also has `app-ios/` with native instructions and its own launcher. See that folder's docs.
 
 # Environment

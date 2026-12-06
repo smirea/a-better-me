@@ -3,6 +3,7 @@ import { createSpace, handleSync, type SyncResponse } from "sync-engine/core";
 import { schema } from "../../shared/db/schema";
 import { agentApi } from "./agent";
 import { handle, type App, type Report } from "./api";
+import { ABM_SERVER_MIGRATION } from "./db-migration";
 import { imagesRoute } from "./images";
 import { localBucket } from "./local-bucket";
 import { parseConfig } from "./config";
@@ -12,7 +13,7 @@ const silent: Report = { captureMessage: () => undefined, captureException: () =
 /** The whole API over an in-memory space, as `index.ts` serves it, for tests. */
 export function testServer(options: { report?: Report; clock?: () => Date } = {}) {
   const driver = bunSqlite(":memory:");
-  const space = createSpace(driver, schema);
+  const space = createSpace(driver, schema, { serverMigration: ABM_SERVER_MIGRATION });
   space.migrate();
   const config = parseConfig({});
   const bucket = localBucket(null);

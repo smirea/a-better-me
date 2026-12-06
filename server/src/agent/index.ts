@@ -115,6 +115,9 @@ function match(routes: Route[], method: string, path: string) {
 export function agentApi(host: AgentHost): (request: Request) => Promise<Response> {
   const routes = agentRoutes({ geminiApiKey: host.geminiApiKey });
   return async (request) => {
+    if (request.method === "GET" || request.method === "HEAD") {
+      return answer(request, host, routes);
+    }
     const before = host.space.head();
     const response = await answer(request, host, routes);
     const head = host.space.head();

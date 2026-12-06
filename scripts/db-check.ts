@@ -1,0 +1,128 @@
+/**
+ * Runs production A Better Me space migrations (fresh + upgraded) and asserts `EXPLAIN QUERY PLAN` uses selective
+ * indexes without table scans or temp sorts on hot server queries.
+ */
+import { bunSqlite } from "sync-engine/bun-sqlite";
+import { createSpace, type SqlDriver, type SqlValue } from "sync-engine/core";
+import { ABM_SERVER_MIGRATION } from "../server/src/db-migration";
+import { schema } from "../shared/db/schema";
+
+type QueryCheck = {
+  name: string;
+  sql: string;
+  params?: SqlValue[];
+  mustInclude: RegExp[];
+  forbid?: RegExp[];
+};
+
+const FORBID_DEFAULT = [/\bSCAN\b/i, /\bUSE TEMP B-TREE\b/i];
+
+function checkPlans(driver: SqlDriver, label: string, checks: QueryCheck[]) {
+  const failures: string[] = [];
+  for (const check of checks) {
+    const plan = driver
+      .exec(`EXPLAIN QUERY PLAN ${check.sql}`, check.params ?? [])
+      .map((row) => String(row.detail))
+      .join(" | ");
+    for (const pattern of check.forbid ?? FORBID_DEFAULT) {
+      if (pattern.test(plan)) {
+        failures.push(`[${label}] ${check.name}: forbidden ${pattern} in plan "${plan}"\n  SQL: ${check.sql}`);
+      }
+    }
+    for (const pattern of check.mustInclude) {
+      if (!pattern.test(plan)) {
+        failures.push(`[${label}] ${check.name}: missing ${pattern} in plan "${plan}"\n  SQL: ${check.sql}`);
+      }
+    }
+  }
+  if (failures.length) throw new Error(`db:check failed:\n${failures.join("\n")}`);
+}
+
+const HOT_QUERIES: QueryCheck[] = [
+  {
+    name: "bot token lookup by hash",
+    sql: "SELECT * FROM api_tokens WHERE token_hash = ?",
+    params: ["abc"],
+    mustInclude: [/SEARCH api_tokens USING INDEX idx_api_tokens_hash/i],
+  },
+  {
+    name: "latest weigh-in top-1",
+    sql: "SELECT * FROM body_weights ORDER BY measured_at DESC LIMIT 1",
+    mustInclude: [/SCAN body_weights USING INDEX idx_body_weights_measured_at/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "food entries for single day",
+    sql: "SELECT * FROM food_entries WHERE day = ?",
+    params: ["2026-12-06"],
+    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_day/i],
+  },
+  {
+    name: "last food log day top-1",
+    sql: "SELECT day FROM food_entries ORDER BY day DESC LIMIT 1",
+    mustInclude: [/SCAN food_entries USING COVERING INDEX idx_food_entries_day/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "in-progress workout session lookup",
+    sql: "SELECT * FROM workout_sessions WHERE ended_at IS NULL LIMIT 1",
+    mustInclude: [/SCAN workout_sessions USING INDEX idx_workout_sessions_in_progress/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "last finished workout session top-1",
+    sql: "SELECT * FROM workout_sessions WHERE ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 1",
+    mustInclude: [/SCAN workout_sessions USING INDEX idx_workout_sessions_finished_started/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "active program top-1",
+    sql: "SELECT * FROM programs WHERE active = 1 ORDER BY updated_at DESC LIMIT 1",
+    mustInclude: [/SCAN programs USING INDEX idx_programs_active_updated/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "default gym top-1",
+    sql: "SELECT * FROM gym_profiles WHERE is_default = 1 ORDER BY updated_at DESC LIMIT 1",
+    mustInclude: [/SCAN gym_profiles USING INDEX idx_gym_profiles_default_updated/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "program sessions lookup",
+    sql: "SELECT * FROM workout_sessions WHERE program_id = ?",
+    params: ["prog-1"],
+    mustInclude: [/SEARCH workout_sessions USING INDEX idx_workout_sessions_program_id/i],
+  },
+  {
+    name: "program templates lookup",
+    sql: "SELECT * FROM workout_templates WHERE program_id = ?",
+    params: ["prog-1"],
+    mustInclude: [/SEARCH workout_templates USING INDEX idx_workout_templates_program_id/i],
+  },
+  {
+    name: "steps metrics lookup",
+    sql: "SELECT * FROM body_metrics WHERE kind = ?",
+    params: ["steps"],
+    mustInclude: [/SEARCH body_metrics USING INDEX idx_body_metrics_kind_day/i],
+  },
+];
+
+// Fresh database
+{
+  const driver = bunSqlite(":memory:");
+  const space = createSpace(driver, schema, { serverMigration: ABM_SERVER_MIGRATION });
+  space.migrate();
+  space.migrate();
+  checkPlans(driver, "fresh", HOT_QUERIES);
+}
+
+// Upgraded database
+{
+  const driver = bunSqlite(":memory:");
+  createSpace(driver, schema).migrate();
+  const upgraded = createSpace(driver, schema, { serverMigration: ABM_SERVER_MIGRATION });
+  upgraded.migrate();
+  checkPlans(driver, "upgraded", HOT_QUERIES);
+}
+
+console.log(`db:check passed (${HOT_QUERIES.length} hot queries verified on fresh and upgraded databases)`);

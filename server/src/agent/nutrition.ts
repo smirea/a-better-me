@@ -202,7 +202,11 @@ function logSummary(
 }
 
 /** Every day in the range with entries or a day row, oldest first. */
-export function logDays(db: Db, range: { from?: string; to?: string }) {
+export function logDays(
+  db: Db,
+  range: { from?: string; to?: string },
+  preloaded?: { plans?: Plans },
+) {
   const entries = Map.groupBy(
     list(db, "food_entries", dayRange("day", range), "day").map(entry),
     (e) => e.day,
@@ -210,7 +214,7 @@ export function logDays(db: Db, range: { from?: string; to?: string }) {
   const rows = new Map(
     list(db, "nutrition_days", dayRange("id", range), "id").map((row) => [row.id, row]),
   );
-  const plans = db.all("nutrition_plans");
+  const plans = preloaded?.plans ?? db.all("nutrition_plans");
   return [...new Set([...entries.keys(), ...rows.keys()])]
     .toSorted()
     .map((day) => logSummary(day, entries.get(day) ?? [], rows.get(day), plans));

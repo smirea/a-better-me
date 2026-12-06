@@ -1,5 +1,4 @@
 import type { R2Bucket, R2Object, R2ObjectBody } from "@cloudflare/workers-types";
-import type { SqlDriver } from "sync-engine/core";
 import { IMAGE_MAX_BYTES, imageID, isJpeg } from "../../shared/images";
 import { errorResponse } from "./http";
 
@@ -129,38 +128,4 @@ export function listedImages(tables: Record<string, unknown[]>): Set<string> {
         if (typeof json === "string") collect(JSON.parse(json));
       }
   return listed;
-}
-
-/** How many rows one call moves. A Worker request on the free plan gets about 50 calls to the bucket. */
-const MOVE_BATCH = 20;
-
-/**
- * The one move of the pictures that synced as base64 rows of `supplement_images` into the bucket, under the same ids.
- * A row is deleted only after the bucket answered its put with the same size, and the table and its change log go once
- * it is empty, so a call that fails halfway is repeated safely. Answers how many rows are left, or null once there is
- * no table. The host calls it until then. Delete this once production has run it.
- */
-export async function moveSupplementImageRows(
-  { exec }: Pick<SqlDriver, "exec">,
-  bucket: R2Bucket,
-  batch = MOVE_BATCH,
-): Promise<number | null> {
-  if (
-    !exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'supplement_images'").length
-  )
-    return null;
-  const rows = exec("SELECT id, jpeg FROM supplement_images ORDER BY id LIMIT ?", [batch]);
-  for (const row of rows) {
-    const id = String(row.id);
-    const bytes = Uint8Array.from(atob(String(row.jpeg)), (char) => char.charCodeAt(0));
-    const object = await bucket.put(id, bytes, jpegMetadata);
-    if (object?.size !== bytes.byteLength) throw new Error(`The bucket did not keep picture ${id}`);
-    exec("DELETE FROM supplement_images WHERE id = ?", [id]);
-  }
-  const left = Number(exec("SELECT count(*) AS count FROM supplement_images")[0]!.count);
-  if (left) return left;
-  exec("DROP TABLE supplement_images");
-  exec("DELETE FROM _changes WHERE \"table\" = 'supplement_images'");
-  exec("DELETE FROM _log WHERE \"table\" = 'supplement_images'");
-  return 0;
 }

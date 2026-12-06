@@ -1,0 +1,40 @@
+import type { ServerMigration } from "sync-engine/core";
+
+/**
+ * Server-only tables and hot-query indexes owned by A Better Me and gated by `space.migrate()`'s
+ * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
+ */
+export const ABM_SERVER_MIGRATION: ServerMigration = {
+  descriptor: "abm-server-v1",
+  apply(driver) {
+    driver.exec(
+      "CREATE TABLE IF NOT EXISTS _garmin_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_body_weights_measured_at ON body_weights (measured_at)",
+    );
+    driver.exec("CREATE INDEX IF NOT EXISTS idx_food_entries_day ON food_entries (day)");
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_workout_sessions_finished_started ON workout_sessions (started_at DESC) WHERE ended_at IS NOT NULL",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_workout_sessions_in_progress ON workout_sessions (id) WHERE ended_at IS NULL",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_workout_sessions_program_id ON workout_sessions (program_id)",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_workout_templates_program_id ON workout_templates (program_id)",
+    );
+    driver.exec("CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens (token_hash)");
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_programs_active_updated ON programs (updated_at DESC) WHERE active = 1",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_gym_profiles_default_updated ON gym_profiles (updated_at DESC) WHERE is_default = 1",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_body_metrics_kind_day ON body_metrics (kind, day)",
+    );
+  },
+};

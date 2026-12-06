@@ -26,7 +26,12 @@ const SPACE_SETTINGS = {
 type Environment = "development" | "production";
 
 type SpaceSetting = keyof typeof SPACE_SETTINGS;
-type OptionalServerSecret = "GARMIN_PERSONAL_API_KEY" | "GARMIN_CONNECT_TOKENS";
+type OptionalServerSecret =
+  | "GARMIN_PERSONAL_API_KEY"
+  | "GARMIN_CONNECT_TOKENS"
+  | "QUOTA_REVIEW_WEBHOOK_URL"
+  | "QUOTA_REVIEW_HMAC_SECRET"
+  | "QUOTA_TRIP_SECRET";
 type TextSetting =
   | "APP_ENV"
   | "RAMBLE_SCRIPT"
@@ -37,6 +42,9 @@ type TextSetting =
 export const OPTIONAL_WORKER_SECRETS: readonly OptionalServerSecret[] = [
   "GARMIN_PERSONAL_API_KEY",
   "GARMIN_CONNECT_TOKENS",
+  "QUOTA_REVIEW_WEBHOOK_URL",
+  "QUOTA_REVIEW_HMAC_SECRET",
+  "QUOTA_TRIP_SECRET",
 ];
 
 /** The generated `env.ts` parses the space settings to numbers; Worker bindings arrive as strings. */
@@ -62,6 +70,8 @@ export type Config = {
   garminPersonalApiKey: string | null;
   /** Initial Garmin Connect OAuth JSON (`garmin/sync.ts`). Rotated tokens persist in DO storage. */
   garminConnectTokens: string | null;
+  quotaWebhook: { url: string; secret: string } | null;
+  quotaTripSecret: string | null;
 };
 
 const DSN = /^https:\/\/[0-9a-f]+@[^/@\s]+\/\d+$/;
@@ -96,6 +106,13 @@ export function parseConfig(settings: Settings): Config {
       throw new Error(`${name} must be a non-negative integer`);
     space[SPACE_SETTINGS[name]] = value;
   }
+  const webhookUrl = read("QUOTA_REVIEW_WEBHOOK_URL");
+  const webhookSecret = read("QUOTA_REVIEW_HMAC_SECRET");
+  if ((webhookUrl && !webhookSecret) || (!webhookUrl && webhookSecret)) {
+    throw new Error(
+      "QUOTA_REVIEW_WEBHOOK_URL and QUOTA_REVIEW_HMAC_SECRET must either both be set or both be unset",
+    );
+  }
   return {
     environment,
     ownerToken: read("OWNER_TOKEN") ?? DEV_OWNER_TOKEN,
@@ -107,5 +124,7 @@ export function parseConfig(settings: Settings): Config {
     githubToken: read("GITHUB_TOKEN") ?? null,
     garminPersonalApiKey: read("GARMIN_PERSONAL_API_KEY") ?? null,
     garminConnectTokens: read("GARMIN_CONNECT_TOKENS") ?? null,
+    quotaWebhook: webhookUrl && webhookSecret ? { url: webhookUrl, secret: webhookSecret } : null,
+    quotaTripSecret: read("QUOTA_TRIP_SECRET") ?? null,
   };
 }
