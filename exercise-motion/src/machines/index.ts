@@ -3,6 +3,7 @@ import { MACHINES, SPECS } from "./core";
 
 export * from "./adjustable-bench";
 export * from "./aerobic-step";
+export * from "./assisted-dip-chin";
 export * from "./back-extension-bench";
 export * from "./chest-press-machine";
 export * from "./core";
@@ -17,8 +18,10 @@ export * from "./leg-extension";
 export * from "./leg-press-45";
 export * from "./lever-arms";
 export * from "./lever-press";
+export * from "./lever-row";
 export * from "./olympic-incline-bench";
 export * from "./pec-deck";
+export * from "./pin-row";
 export * from "./plyo-box";
 export * from "./power-rack";
 export * from "./preacher-bench";
@@ -30,6 +33,7 @@ export * from "./single-cable-tower";
 export * from "./skins";
 export * from "./slant-board";
 export * from "./smith-machine";
+export * from "./standing-t-bar-row";
 export * from "./t-bar-row";
 
 for (const spec of Object.values(SPECS)) {
