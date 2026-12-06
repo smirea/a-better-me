@@ -30,6 +30,7 @@ import {
 import { resolveGrips, type Grasp } from "./grasp";
 import type { Lever } from "./lever-force";
 import { lerp, minJerk, type Vec3 } from "./math";
+import type { QualityRule } from "./motion-quality";
 import { solve, type Goal, type Obstacle } from "./solver";
 
 export type Laterality = "bilateral" | "unilateral" | "alternating" | "asymmetrical";
@@ -221,6 +222,13 @@ export interface CameraHint {
   zoom?: number;
 }
 
+/** A default posture or motion rule this exercise breaks on purpose, and the instruction or reason that says so. */
+export interface RuleWaiver {
+  rule: QualityRule;
+  /** Quoted from the catalog's instructions where they say it, otherwise why the lift needs it. */
+  reason: string;
+}
+
 export interface Built {
   hints: { start: PoseHints; end: PoseHints };
   /** Optional multi-waypoint path for alternating, cyclic, or multi-stage exercises (e.g. clean & press, walking lunge, alternating curl). */
@@ -286,6 +294,8 @@ export interface Built {
   /** Finger pose for hands that hold nothing (`open`, `flat-floor`, `relaxed`, `fist`). */
   grips?: HandGripConfig;
   cameraHint?: CameraHint;
+  /** Default rules from `src/motion-quality.ts` that don't apply to this exercise (a wrist curl bends the wrist). */
+  waivers?: RuleWaiver[];
 }
 
 export interface ExerciseSpec {

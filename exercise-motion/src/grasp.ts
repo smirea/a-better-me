@@ -17,6 +17,8 @@ export interface Grasp {
   grip: HandGrip;
   /** True when `handle.palmNormal` is a real facing (a machine handle); a free bar or dumbbell rolls in the hand. */
   orient?: boolean;
+  /** Where along the handle the spec asked the hand to sit, recorded by `holdGrasp` for QA to hold it to. */
+  at?: number;
 }
 
 /** Grips that close the fingers around something, so the hand needs a grasp to close on. */
@@ -269,6 +271,7 @@ export function holdGrasp(
   const palm = grasp.orient ? (options.palm ?? 3) : 0;
   const thumb = new Vector3();
   const at = options.at ?? (grasp.handle.length < 0.3 ? 0 : undefined);
+  if (at !== undefined) grasp.at = at;
   if (grasp.prop && !live) throw new Error(`holdGrasp ${grasp.side}: grasp on prop "${grasp.prop}" needs live prop states`);
   const side = grasp.side;
   const s = sideSign(side);

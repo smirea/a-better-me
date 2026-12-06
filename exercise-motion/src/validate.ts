@@ -6,6 +6,7 @@ import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter, propEye, propPointWorld } from "./grasp";
 import { machineSpec } from "./machines/core";
 import { closestSegments, deg, quatFromRotVec, rad, rotVecFromQuat } from "./math";
+import type { QualityRule } from "./motion-quality";
 import { MUSCLE_NAMES, MUSCLES, TENDONS, type Muscle } from "./muscles";
 import {
   capsulePenetration,
@@ -39,12 +40,27 @@ export interface Issue {
     | "muscle-mismatch"
     | "off-balance"
     | "overload"
-    | "overstretch";
+    | "overstretch"
+    | QualityRule;
   severity: "error" | "warning";
   title: string;
   detail: string;
   /** Inclusive frame ranges where it happens. */
   frames: [number, number][];
+}
+
+/**
+ * Warnings the audits (`docs/audit/`) found to be a visible defect every time one fired: a jerk in a working joint, a
+ * lifter balanced on the edge of the feet, a limb through the trunk, skin through the floor. They fail a rep like an
+ * error. The other warnings stay advice: the audits saw them fire on reps they called fine.
+ */
+const FAILING_WARNINGS = new Set<Issue["code"]>(["jerky", "off-balance", "self-collision", "mesh-floor"]);
+
+/** The issues as the gate counts them: every error, and the warnings that fail a rep promoted to errors. */
+export function gate(issues: Issue[]): Issue[] {
+  return issues.map((issue) =>
+    issue.severity === "warning" && FAILING_WARNINGS.has(issue.code) ? { ...issue, severity: "error" } : issue,
+  );
 }
 
 /** Thresholds, each chosen as the point past which a person couldn't or wouldn't do what the frames show. */
@@ -73,6 +89,8 @@ const LIMITS = {
   /** How deep one piece of equipment may sit in another: a bar seated in a J-hook cradle, not through an upright. */
   propClip: 0.01,
   slide: 0.012,
+  /** A seat or pad contact sliding this far is the lifter skidding across it, which every audit that saw one faulted. */
+  slideFail: 0.025,
   /** Controlled lifting stays well under the 400°/s a joint reaches in a throw or a sprint. */
   speed: 260,
   /** A step between frames this large reads as a pop, not as fast movement. */
@@ -474,7 +492,7 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
     if (slide > LIMITS.slide) {
       collector.add(`slide:${label}`, 0, slide, (worst) => ({
         code: "contact-slides",
-        severity: "warning",
+        severity: worst > LIMITS.slideFail ? "error" : "warning",
         title: `${label}: slides`,
         detail: `moves ${cm(worst)} across the surface during the rep`,
       }));

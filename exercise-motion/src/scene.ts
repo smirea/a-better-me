@@ -18,6 +18,7 @@ import type {
   Laterality,
   LoadAttachment,
   RequiredContact,
+  RuleWaiver,
   Support,
   Tempo,
   WaypointSpec,
@@ -80,6 +81,8 @@ export interface SceneBodyPlan {
   /** Finger pose for free hands: `open`, `flat-floor` (palm on a surface), `relaxed` (default), `fist`. */
   grips?: HandGripConfig;
   cameraHint?: CameraHint;
+  /** Default posture and motion rules this exercise breaks on purpose (see `Built.waivers`). */
+  waivers?: RuleWaiver[];
 }
 
 export interface ComposeExerciseConfig {
@@ -254,6 +257,7 @@ export function composeExercise(config: ComposeExerciseConfig): ExerciseSpec {
         grasps: plan.grasps,
         grips: plan.grips,
         cameraHint: plan.cameraHint ?? machines[0]?.cameraHint,
+        ...(plan.waivers?.length ? { waivers: plan.waivers } : {}),
       };
     },
   };

@@ -94,6 +94,19 @@ interface SkinTopology {
 
 let topology: SkinTopology | null = null;
 
+const skins = new WeakMap<Body, SkinPose>();
+
+/**
+ * The lifter's skin for a body, posed with a sequence's grips. Building one solves both hands' grips, which costs a
+ * few hundred milliseconds, so every check that skins the same rep shares it.
+ */
+export function posedSkin(body: Body, grips: Sequence["grips"]) {
+  let skin = skins.get(body);
+  if (!skin) skins.set(body, (skin = new SkinPose(skinTopology(body).asset, body)));
+  skin.setGrip(grips);
+  return skin;
+}
+
 function skinTopology(body: Body): SkinTopology {
   if (topology) return topology;
   const asset = decodeLifter(new Uint8Array(readFileSync(LIFTER_PATH)).buffer as ArrayBuffer);
@@ -363,8 +376,7 @@ export async function skinFindings(
   const { asset, regions, base, vertexRegion, triRegion } = topo;
   const regionCount = regions.length;
   const vertexCount = asset.positions.length / 3;
-  const skin = new SkinPose(asset, body);
-  skin.setGrip(sequence.grips);
+  const skin = posedSkin(body, sequence.grips);
   const scene = await loadSceneGlbs(sequence, options.modelDirs);
 
   const stride = Math.max(1, options.frameStride ?? 2);

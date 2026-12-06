@@ -13,8 +13,9 @@ import { FAULTS } from "../src/faults";
 import { resolveGlbPath, validateGlbMotion } from "../src/glb-collision";
 import { validateSkinMotion } from "../src/skin-collision";
 import { MUSCLES, type Muscle } from "../src/muscles";
-import { runChecks, validateLoad, validateMotion } from "../src/validate";
-import { listedMuscles, loadAppCatalog, MOTION_ROOT, REPO_ROOT } from "./catalog-io";
+import { validateQuality } from "../src/motion-quality";
+import { gate, runChecks, validateLoad, validateMotion } from "../src/validate";
+import { listedMuscles, loadAppCatalog, MOTION_ROOT, qualityContext, REPO_ROOT } from "./catalog-io";
 import { specReads } from "../src/machines/core";
 import { hasBuild, poseSlot, readBuild, readPose, writeBuild, writePose, type PosedRep } from "./motion-cache";
 
@@ -181,12 +182,14 @@ for (const spec of specsToBuild) {
   }
   const kin = kinematics(body, sequence);
   const analysis = analyze(body, sequence, kin);
-  const issues = [
+  const quality = qualityContext(spec, built);
+  const issues = gate([
     ...validateMotion(body, sequence, kin),
     ...(await validateGlbMotion(body, sequence, kin)),
     ...(await validateSkinMotion(body, sequence, kin)),
-  ];
-  const loadIssues = validateLoad(sequence, analysis, listedMuscles(spec));
+    ...(await validateQuality(body, sequence, kin, quality)),
+  ]);
+  const loadIssues = gate(validateLoad(sequence, analysis, listedMuscles(spec)));
   const checks = runChecks(body, built, sequence, kin);
   const stretched = groupsOf(entry.selection?.stretchedMuscles ?? []);
 
@@ -216,7 +219,8 @@ for (const spec of specsToBuild) {
     stretched: stretched.length,
   };
 
-  const faults = FAULTS.filter((fault) => fault.exercise === spec.id).map((fault) => {
+  const faults = [];
+  for (const fault of FAULTS.filter((fault) => fault.exercise === spec.id)) {
     const broken = structuredClone(sequence);
     fault.apply?.(broken, body, built);
     if (fault.loadKg) broken.loadKg = fault.loadKg;
@@ -224,6 +228,7 @@ for (const spec of specsToBuild) {
     const brokenIssues = [
       ...validateMotion(body, broken, brokenKin),
       ...validateLoad(broken, analyze(body, broken, brokenKin)),
+      ...(await validateQuality(body, broken, brokenKin, quality)),
     ];
     const brokenChecks = runChecks(body, built, broken, brokenKin);
     const raised = [
@@ -233,7 +238,7 @@ for (const spec of specsToBuild) {
       ]),
     ];
     const caught = fault.expect.filter((code) => raised.includes(code));
-    return {
+    faults.push({
       id: fault.id,
       label: fault.label,
       what: fault.what,
@@ -242,8 +247,8 @@ for (const spec of specsToBuild) {
       raised,
       sequence: broken,
       checks: brokenChecks,
-    };
-  });
+    });
+  }
 
   const libraryImages = entry.images
     .filter((name) => existsSync(join(REPO_ROOT, `app-ios/Assets/ExerciseImages/${name}.webp`)))

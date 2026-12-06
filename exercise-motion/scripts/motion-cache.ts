@@ -23,6 +23,8 @@ const ANCHORS = join(MACHINES_DIR, "anchors.json");
  */
 const AFTER_POSING = new Set([
   "validate.ts",
+  "motion-quality.ts",
+  "scene-quality.ts",
   "glb-collision.ts",
   "skin-collision.ts",
   "tri-bvh.ts",

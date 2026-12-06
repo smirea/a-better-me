@@ -115,6 +115,23 @@ Each check tests the cue it quotes, exactly as written, on both sides when the c
 - `checkJointWithinAt(id, label, cue, angleKey, "start" | "peak", loDeg, hiDeg)` — `"start"` evaluates frame 0, `"peak"` evaluates the end of phase 1 (the lockout or the stretch, whichever the rep moves to first).
 - `checkFlatBack`, `checkNeutralNeck`, `checkJointRange`, `checkAnchorTravel`, `checkFeetPlanted`.
 
+## Movement and posture validation
+
+`src/motion-quality.ts` and `src/scene-quality.ts` judge every rep against default rules, and every rule that fires is an error. Limits live in `QUALITY_LIMITS` and `SCENE_LIMITS`; they were calibrated so the reps the audits call clean pass and the defects they name fail. Never raise a limit to pass a rep.
+
+- **Motion shape, per phase:** `reversal` (a joint, the pelvis or the pelvis path turns back mid-phase by more than 5° / 8° for forearm and wrist / 3 cm, or a quarter of its range), `drift` (a joint the exercise doesn't name moves, or the head or pelvis travels), `spike` (a one-frame jump far above its neighbours), `load-path` (a load doubles back more than 1.5 cm along its path inside a phase), `asymmetric-path` (in a two-sided lift the mirrored elbows, wrists, knees or ankles sit more than 4 cm apart), and the sweep part of `reversal` (the upper arm or thigh leaves the plane through its start and end directions by more than 15°).
+- **Posture on joints the exercise doesn't work:** `shrug` (shoulder elevation above 12° unless the exercise names it), `wrist-bent` (flexion 25° / deviation 15° on a loaded hand, 45° / 30° on a free one), `neck-off` (flexion 20°, extension 12°, side bend or turn 8°), `trunk-twist` (spine twist 10°, side bend 5°, pelvis turned off the facing 10°, 20° in a staggered stance), `elbow-flare` (elbows past 45° from the trunk where the instructions say to tuck them), `knee-line` (knees caving or bowing off the foot), `toe-out` (planted feet turned out past 30°), `heel-lift` (a planted sole tilts more than 1 cm off its surface).
+- **Hands and equipment:** `grip-slide` (a hand slides along its handle), `grip-place` (a hand sits away from the handle's `at`), `equipment-overlap` (two pieces of equipment pass into each other; pairs whose relative position never changes through the rep and permanently joined parts are skipped), `prop-floor` (a prop sinks below the floor).
+- **Setup:** `seat-place` (the pelvis sits more than 60% of the way from the seat's centre to its edge), `stance-width` (planted heels outside the shoulder- or hip-width stance the instructions name), `cable-short` (a cable attachment comes within 15 cm of its pulley), `framing` (a working joint, grip or prop leaves the frame, is mostly hidden, or moves edge-on to the camera).
+
+When a rule is wrong for one exercise, waive it in the spec by name and quote the instruction or image that makes the posture right. There is no blanket switch; an unknown rule, or a reason that quotes nothing, throws.
+
+```ts
+waivers: [{ rule: "asymmetric-path", reason: "The arms start crossed: \"Return to being centered between the cables with your arms crossed in front of your torso\"." }],
+```
+
+**The gate.** `gate()` in `src/validate.ts` turns the warnings the audits found to be defects every time into errors: `jerky`, `off-balance`, `self-collision`, `mesh-floor`, and `contact-slides` past 2.5 cm. `equipment-clip`, `mesh-clip`, `mesh-self`, `asymmetric` and `muscle-mismatch` stay warnings because they also fire on correct reps; judge each one in the render. `bun run motion` and `batch-qa.ts` both apply the gate, and `src/faults.ts` injects one fault per rule class to prove the validators still catch it.
+
 ## Goals, key goals and extras
 
 - `goals` apply to every solve: both key poses and every frame between them. `keyGoals.start` and `keyGoals.end` apply only to their key pose; the frames between are blended from the two keys and re-solved with `goals` alone.
@@ -134,7 +151,7 @@ Run `bun exercise-motion/scripts/batch-qa.ts <slug> --explain`. For the start an
   - `lumbar.flex` (`-25..50`), `lumbar.bend` (`-25..25`), `lumbar.twist` (`-10..10`), `thoracic.flex` (`-20..35`), `thoracic.bend` (`-25..25`), `thoracic.twist` (`-35..35`), `neck.flex` (`-60..50`)
   - `clavicle.prot` (`-28..25`, `-` retracted), `clavicle.elev` (`-10..35`, `+` shrug)
   - `shoulder.elev` (`0..180`), `shoulder.plane` (`-180..180`, `0` side, `90` forward, `-90` back), `shoulder.twist` (`-100..100`, `+` internal)
-  - `elbow.flex` (`0..150`), `forearm.pron` (`-85..85`, `+` overhand, `0` neutral, `-` underhand), `wrist.flex` (`-70..80`), `wrist.dev` (`-30..20`)
+  - `elbow.flex` (`0..150`), `forearm.pron` (`-85..85`, `+` overhand, `0` neutral, `-` underhand), `wrist.flex` (`-85..80`), `wrist.dev` (`-30..20`)
 
 ## Available body anchors (`body.anchors`)
 
@@ -146,7 +163,7 @@ Run `bun exercise-motion/scripts/batch-qa.ts <slug> --explain`. For the start an
 
 1. Read the exercise's brief (`bun exercise-motion/scripts/exercise-brief.ts "<name>"`) and look at its reference images. If the instructions or images are unclear, check standard form online.
 2. Write `exercise-motion/src/exercises/<slug>.ts` (don't edit `src/exercises/index.ts`; `scripts/sync-exercises.ts` regenerates it).
-3. Run `bun exercise-motion/scripts/batch-qa.ts <slug>`. It must report `0` errors and pass every form check; treat each warning as a defect unless you can say why it is right. Add `--explain` when something fights you.
+3. Run `bun exercise-motion/scripts/batch-qa.ts <slug>`. It must report `0` errors (which include the movement and posture rules and the promoted warnings in [Movement and posture validation](#movement-and-posture-validation)) and pass every form check; treat each remaining warning as a defect unless you can say why it is right. Add `--explain` when something fights you.
 4. Run `bun exercise-motion/scripts/render-3d.ts <slug> --closeups` and look at the PNG: full views, hand close-ups and foot close-ups. Compare with the reference images. Check that the equipment is right and set up correctly, that nothing floats, sinks or clips, that the fingers wrap what they hold and the soles sit flat, and that the motion matches the instructions.
 5. Fix every error, failed check and visual defect at its cause (pose, placement, equipment state), never by widening a contact allowance or loosening a check, until both are clean.
 6. Run `bun check` and `bunx oxlint exercise-motion/src/exercises/<slug>.ts`, and leave no untracked temp files.
