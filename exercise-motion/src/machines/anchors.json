@@ -20320,7 +20320,7 @@
    ]
   },
   "tris": 17716,
-  "bytes": 494968,
+  "bytes": 496120,
   "materials": [
    "mat_accent",
    "mat_cable",
@@ -31135,7 +31135,7 @@
    ]
   },
   "tris": 12764,
-  "bytes": 361664,
+  "bytes": 362816,
   "materials": [
    "mat_accent",
    "mat_cable",
@@ -48663,7 +48663,7 @@
    ]
   },
   "tris": 9112,
-  "bytes": 254700,
+  "bytes": 255852,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -49672,7 +49672,7 @@
    ]
   },
   "tris": 8608,
-  "bytes": 239396,
+  "bytes": 240548,
   "materials": [
    "mat_accent",
    "mat_chrome",

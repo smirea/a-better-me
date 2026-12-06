@@ -45,7 +45,7 @@ on the plate-loaded model.
 **Catalog slugs.** `overhand-`, `wide-`, `neutral-grip-pin-loaded-machine-lat-pulldown` (pin);
 `overhand-`, `wide-`, `neutral-`, `underhand-grip-plate-loaded-machine-lat-pulldown` (plate).
 Built: `overhand-grip-pin-loaded-machine-lat-pulldown`, `overhand-grip-plate-loaded-machine-lat-pulldown`
-(`src/exercises/_lever-pulldown.ts`).
+(`src/exercises/_g16-lever-pulldown.ts`).
 
 **Author notes.** Drive each arm from its hand with `handOnLever`: the turn is positive as the handle comes down. A
 stack loads with `leverLoad(grasp, share, pivot, -1)` (the arm falls back by turning negatively); plates with
@@ -80,7 +80,7 @@ Plate: a horn per arm.
 **Catalog slugs.** `pin-loaded-machine-front-lat-pulldown` (built); `single-arm-front-lat-pulldown` (plate; not built:
 one arm, free hand on `center`).
 
-**Author notes.** The same `_lever-pulldown.ts` builder with `kind: "chest"`: the chest rests on `chest` within the
+**Author notes.** The same `_g16-lever-pulldown.ts` builder with `kind: "chest"`: the chest rests on `chest` within the
 foam's 1.5 cm, and the end key puts the elbows 0–8 cm behind the shoulders. The dossier's finish angles
 (`shoulder.elev` 20–35, `elbow.flex` 110–125) put the hands at belly height; the arc reaches y ≈ 1.00 so either reading
 fits. The levers bring the handles back to the face before they drop, so the arm bends its elbow first and then
