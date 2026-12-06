@@ -810,7 +810,7 @@ def seated_leg_curl():
         "seated-leg-curl",
         "Seated Leg Curl",
         facing="Lifter sits facing +Z with legs out on the calf pad; the thigh pad locks the thighs down.",
-        notes="`lever_arm` rotates about world X at the knee axis; positive X rotation curls the pad down and back.",
+        notes="`lever_arm` rotates about world X at the knee axis; positive X rotation curls the pad down and back. It rests on its stop at -30°, legs straight.",
     )
     seat_top = 0.50
     m.params.update({"seatTopY": seat_top, "asymmetric": "Lever and cam sit on the lifter's right; x = 0 is the lifter's midline."})
@@ -840,7 +840,8 @@ def seated_leg_curl():
     _lever_hub(m, "lever_arm", hub, arm_to, Vector((-0.22, pad_c.y, pad_c.z)), Vector((0, pad_c.y, pad_c.z)), 0.40, 0.058)
     m.collider("calf_pad", "capsule", (0.058, 0.30, 0), (0, pad_c.y, pad_c.z), mat="mat_pad", node="lever_arm")
     m.surface("calf_pad", (0, pad_c.y + 0.058, pad_c.z), (0, 1, 0), (0, 0, 1), node="lever_arm")
-    m.pivot("lever_arm", pivot, (1, 0, 0), -5, 110, node="lever_arm")
+    # The bind pose leaves the knee about 24° bent with the thigh level on the seat; the stop at -30° lets the legs straighten.
+    m.pivot("lever_arm", pivot, (1, 0, 0), -30, 110, node="lever_arm")
     m.params["stackTravel"] = travel
     return m
 
