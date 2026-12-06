@@ -43,6 +43,8 @@ export interface RowStationOptions {
   restCable: number;
   /** Feet on the plates: both, or one plate and the other foot flat on the floor beside the seat. */
   floorFoot?: { side: Side; x: number; z: number };
+  /** How hard the feet keep flat on the plates. */
+  plateWeight?: number;
 }
 
 /**
@@ -63,7 +65,7 @@ export function rowStation(o: RowStationOptions) {
     const plateNormal = new Vector3(...plate.normal);
     const floor = o.floorFoot;
     const feet: Goal[] = [
-      ...plated.flatMap((side) => plantFootFlat(body, side, m.surfaces![`foot_${side}`], pointOnPad(m.surfaces![`foot_${side}`], HEEL_ALONG, 0), 0, 300)),
+      ...plated.flatMap((side) => plantFootFlat(body, side, m.surfaces![`foot_${side}`], pointOnPad(m.surfaces![`foot_${side}`], HEEL_ALONG, 0), 0, o.plateWeight ?? 300)),
       ...(floor ? plantFoot(body, floor.side, new Vector3(floor.x, 0, floor.z), 0.15, 150) : []),
     ];
     const hands: Goal[] = [
