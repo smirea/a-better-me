@@ -64,9 +64,10 @@ import { spec as ex60 } from "./standing-dumbbell-biceps-curl";
 import { spec as ex61 } from "./standing-dumbbell-calf-raise";
 import { spec as ex62 } from "./standing-dumbbell-hammer-curl";
 import { spec as ex63 } from "./standing-dumbbell-lateral-raise";
-import { spec as ex64 } from "./underhand-grip-cable-lat-pulldown";
-import { spec as ex65 } from "./weight-vest-squat";
-import { spec as ex66 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex64 } from "./suspension-trainer-inverted-row";
+import { spec as ex65 } from "./underhand-grip-cable-lat-pulldown";
+import { spec as ex66 } from "./weight-vest-squat";
+import { spec as ex67 } from "./wide-grip-cable-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -136,4 +137,5 @@ export const EXERCISES: ExerciseSpec[] = [
   ex64,
   ex65,
   ex66,
+  ex67,
 ];
