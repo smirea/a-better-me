@@ -13,6 +13,8 @@ export interface HackSquatState {
 export const hackSquatMachine = defineMachine<HackSquatState>({
   id: "hack-squat",
   defaults: { carriageTravel: 0, footplateDeg: 25 },
+  // The loaded carriage sits on its bottom stops.
+  rest: { carriageTravel: 0 },
   normalize: (s, spec) => {
     const r = spec.anchors.rails!.carriage;
     const p = spec.anchors.pivots!.footplate;
