@@ -644,7 +644,8 @@ MF_DECK = 0.10
 MF_AXLE_Y = 1.436 + MF_DECK
 MF_AXLE_X = 0.19
 MF_ARM_Z = -0.285
-MF_REACH = 0.62
+# The long end of the dossier's 0.60-0.66 m: a nearly straight arm (elbow <= 15°) reaches 0.66-0.68 m to the grip.
+MF_REACH = 0.66
 
 
 def arm_multi_flight():

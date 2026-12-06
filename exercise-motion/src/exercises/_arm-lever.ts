@@ -47,17 +47,18 @@ export function offAxle(body: Body, frame: Frame, joint: string, pivot: PivotSpe
 }
 
 /** Each side's `joint` held on its lever's axle. */
-export function holdOnAxle(body: Body, rig: LeverRig, joint: "elbow" | "shoulder", max = 0.012, weight = 600): Goal[] {
-  return SIDES.map((side) => within(({ frame }) => offAxle(body, frame, `${joint}_${side}`, pivotOf(rig, side)), 0, max, weight));
+export function holdOnAxle(body: Body, rig: LeverRig, joint: "elbow" | "shoulder", max = 0.012, weight = 600, sides: Side[] = SIDES): Goal[] {
+  return sides.map((side) => within(({ frame }) => offAxle(body, frame, `${joint}_${side}`, pivotOf(rig, side)), 0, max, weight));
 }
 
-export function checkOnAxle(body: Body, rig: LeverRig, joint: "elbow" | "shoulder", cue: string, limitCm = 4): FormCheck {
+export function checkOnAxle(body: Body, rig: LeverRig, joint: "elbow" | "shoulder", cue: string, limitCm = 4, sides: Side[] = SIDES): FormCheck {
+  const one = sides.length === 1;
   return {
     id: `${joint}s-on-axle`,
-    label: `${joint === "elbow" ? "Elbows" : "Shoulders"} in line with the levers' pivots`,
+    label: `${joint === "elbow" ? "Elbow" : "Shoulder"}${one ? "" : "s"} in line with the lever${one ? "'s pivot" : "s' pivots"}`,
     cue,
     evaluate: (context) =>
-      everyFrame(context, (frame) => Math.max(...SIDES.map((s) => offAxle(body, frame, `${joint}_${s}`, pivotOf(rig, s)))) * 100, limitCm, " cm from the axle"),
+      everyFrame(context, (frame) => Math.max(...sides.map((s) => offAxle(body, frame, `${joint}_${s}`, pivotOf(rig, s)))) * 100, limitCm, " cm from the axle"),
   };
 }
 

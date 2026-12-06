@@ -40,7 +40,7 @@ function seatedLateral(id: string, stack: boolean) {
     normalize: (s, spec) => ({ ...normalizeRaise(s, spec), seatOffset: seatTravel(spec, s.seatOffset) }),
     nodes: (s, spec) => ({ ...raiseNodes(s, spec, stack), seat: slideY(s.seatOffset) }),
     contacts: (p) => ({ [`${p}.arm_pad_`]: ARMS, [`${p}.back_pad`]: BACK_PAD, [`${p}.seat_pad`]: SEAT_PAD, [`${p}.grip_`]: HANDS }),
-    cameraHint: { view: "Back" },
+    cameraHint: { view: "Front" },
   });
 }
 
