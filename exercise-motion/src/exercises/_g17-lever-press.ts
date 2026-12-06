@@ -49,8 +49,6 @@ export interface LeverPressConfig {
   /** A stack lifting `lift` metres per radian of the arms' mean press, or plates on each arm's horn. */
   load: { lift: number } | { plates: true };
   seatOffset?: number;
-  /** How far forward of the backrest's corner the buttocks sit on a reclined seat, metres. */
-  seatSlide?: number;
   posture: PressPosture;
   stance?: { x: number; heelZ: number };
   forearm: ForearmLine;
@@ -339,7 +337,7 @@ export function leverPress(config: LeverPressConfig): ExerciseSpec {
             config.forearm === "press"
               ? // Near lockout the forearm lies along the straight arm, wherever the handle's path points.
                 within(({ frame, angles }) => (angles[`elbow_${g.side}.flex`] < rad(30) ? 0 : rad(offPressLine(body, frame, g, pivots[g.side].origin))), 0, rad(12), 100)
-              : within(({ frame }) => elbowOff(body, frame, g, axis), config.forearm === "level" ? -0.005 : -0.025, config.forearm === "level" ? 0.035 : 0.025, 300),
+              : within(({ frame }) => elbowOff(body, frame, g, axis), -0.025, 0.025, 300),
           ),
           ...(config.arms === "both" ? [] : [squareBody(body, 150)]),
           ...(config.extraGoals?.(body, grasps) ?? []),
@@ -351,7 +349,8 @@ export function leverPress(config: LeverPressConfig): ExerciseSpec {
             within(({ frame }) => pressed(frame), startPress[0], startPress[1], 200 / 57.3),
             ...(config.startElev ? sides.map((s) => angleWithin(body, `shoulder_${s}.elev`, config.startElev![0], config.startElev![1], 40)) : []),
             ...(config.startElbow ? sides.map((s) => angleWithin(body, `elbow_${s}.flex`, config.startElbow![0], config.startElbow![1], 40)) : []),
-            ...(config.startPlane ? sides.map((s) => angleWithin(body, `shoulder_${s}.plane`, config.startPlane![0], config.startPlane![1], 40)) : []),
+            // The pose settles on the window's edge; aim inside it so the check, held to the edge, has room.
+            ...(config.startPlane ? sides.map((s) => angleWithin(body, `shoulder_${s}.plane`, config.startPlane![0], config.startPlane![1] - 3, 40)) : []),
             ...(config.startForearm ? sides.map((s) => within(({ frame }) => forearmRise(body, frame, s), config.startForearm!.range[0], config.startForearm!.range[1], 2)) : []),
           ],
           end: sides.map((s) => lockAngle(body, `elbow_${s}.flex`, 5, 40)),
@@ -398,7 +397,7 @@ function postureOf(
         ...plantBothFeet(body, stance.x, stance.heelZ, 0.1, 0, 80),
         ...(config.posture === "seated"
           ? [restOnPlane(body, "pelvisBottom", new Vector3(...seat.origin), new Vector3(...seat.normal), 300, 0.008)]
-          : sitOnSeat(body, seat.origin[1], seat.origin[2] - 0.03 + (config.seatSlide ?? 0), 0.008, 300)),
+          : sitOnSeat(body, seat.origin[1], seat.origin[2] - 0.03, 0.008, 300)),
         ...restBackOnPad(body, back, { sacrumAlong: null, occiputAlong: config.posture === "reclined" ? 0.66 : null, weight: 200 }),
         ...spine,
         lockAngle(body, "neck.flex", 0, 6),
