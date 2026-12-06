@@ -63,10 +63,31 @@ export const SPECS: Record<string, MachineSpec> = Object.fromEntries(
   (anchorsJson as unknown as MachineSpec[]).map((s) => [s.id, s]),
 );
 
+const read = new Set<string>();
+
+/**
+ * Runs `work` and returns it with the ids of the machines and props it read: what a cached pose rests on besides
+ * its sources, so rebuilding one machine re-poses only the reps that use it.
+ */
+export function specReads<T>(work: () => T): { value: T; reads: string[] } {
+  read.clear();
+  const value = work();
+  return { value, reads: [...read].sort() };
+}
+
 export function machineSpec(id: string): MachineSpec {
   const spec = SPECS[id];
   if (!spec) throw new Error(`Unknown canonical machine "${id}" (anchors.json is stale? rerun build_machines.py)`);
+  read.add(id);
   return spec;
+}
+
+/** A prop's spec when its GLB is one of the canonical ones. */
+export function canonicalSpec(glbId: string): MachineSpec | null {
+  const id = glbId.replace(/^machines\//, "");
+  if (!SPECS[id]) return null;
+  read.add(id);
+  return SPECS[id];
 }
 
 export const specParam = (spec: MachineSpec, key: string): number => {
@@ -155,13 +176,21 @@ function nodeMatrix(spec: MachineSpec, states: NodeStates, node: string | undefi
   return m;
 }
 
+/** Every canonical machine's default instance, keyed by id (also the GLB file name under `models/machines/`). */
+export const MACHINES: Record<string, () => MachineInstance<object>> = {};
+
 export function defineMachine<S extends object>(def: MachineDefinition<S>) {
   const spec = machineSpec(def.id);
   for (const node of Object.keys(def.nodes(def.defaults, spec))) {
     if (!spec.nodes[node]) throw new Error(`${def.id}: definition drives unknown node "${node}"`);
   }
 
-  return function build(options: Partial<S> & Placement & { drive?: Drive<S> } = {}): MachineInstance<S> {
+  if (MACHINES[def.id]) throw new Error(`${def.id}: defined twice`);
+  MACHINES[def.id] = () => build() as unknown as MachineInstance<object>;
+  return build;
+
+  function build(options: Partial<S> & Placement & { drive?: Drive<S> } = {}): MachineInstance<S> {
+    read.add(def.id);
     const { pos = [0, 0, 0], yawDeg = 0, idPrefix = def.id, drive, ...rest } = options as Partial<S> &
       Placement & { drive?: Drive<S> };
     const resolve = (partial: Partial<S>): S => {
@@ -397,7 +426,7 @@ export function defineMachine<S extends object>(def: MachineDefinition<S>) {
     };
 
     return make(resolve(rest as Partial<S>));
-  };
+  }
 }
 
 // ---------------------------------------------------------------------------

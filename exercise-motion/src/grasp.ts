@@ -2,7 +2,7 @@ import { Matrix4, Quaternion, Vector3 } from "three";
 import { anchorPoint, GRIP_RADIUS, sideSign, worldPoint, type Body, type Frame, type Side } from "./body";
 import type { HandGrip, HandGripConfig, HandleSpec, PerHandGrip } from "./contracts";
 import type { PropDef, PropState } from "./equipment";
-import { SPECS } from "./machines/core";
+import { canonicalSpec } from "./machines/core";
 import type { Goal } from "./solver";
 
 /**
@@ -121,7 +121,7 @@ const basis = (x: Vector3, up: Vector3) => {
 /** Where a cable attachment's eye sits in its prop frame, or null for a prop with no eye. */
 export function propEye(prop: PropDef): Vector3 | null {
   if (prop.kind !== "glb") return null;
-  const eye = SPECS[prop.glbId.replace(/^machines\//, "")]?.anchors.points?.eye;
+  const eye = canonicalSpec(prop.glbId)?.anchors.points?.eye;
   return eye ? propPointWorld(prop, { pos: [0, 0, 0], quat: [0, 0, 0, 1] }, eye.pos) : null;
 }
 
