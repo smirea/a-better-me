@@ -1,8 +1,9 @@
-import { cablesTaut, handsAlongLoads, leastEffort, neutralPosture, overMidfoot } from "./effort";
+import { cablesTaut, handsAlongLoads, leastEffort, neutralPosture, overMidfoot, pathCourse } from "./effort";
 import { Vector3 } from "three";
 import {
   anchorPoint,
   angles,
+  continuousTurns,
   createBody,
   fk,
   interpolatePose,
@@ -1031,6 +1032,11 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         if (!NEUTRAL_JOINTS.has(joint.name.replace(/_[LR]$/, ""))) continue;
         anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
       }
+      // Every knot's turns on one branch, so the bend between knots and the course read the turn, not its writing.
+      continuousTurns(body, samples);
+      // And the joints the hints don't move, which the course holds to one place through the rep.
+      const course = pathCourse(body, samples, built.hints);
+      for (const d of course.heldDofs) anchoredKey[d] = PATH_ANCHOR;
       const probe = Float64Array.from(samples[0]);
       const pathSolved = solvePath(posed, samples, {
         knots: samples.map((relaxed, k) => {
@@ -1046,6 +1052,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
           };
         }),
         smoothness: bend,
+        course,
         held: heldQuantities(probe),
         iterations: 80,
       });
@@ -1092,6 +1099,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       samples.push(solved.q);
     }
 
+    continuousTurns(body, samples);
     const last = samples.length - 1;
     const poseAt = (u: number) => {
       const x = Math.min(Math.max(u, 0), 1) * last;

@@ -6,6 +6,7 @@ import {
   equipmentAllowance,
   fk,
   fleshGive,
+  hipLine,
   newFrame,
   selfCollisionPairs,
   shoulderElevationLimit,
@@ -391,7 +392,137 @@ export interface PathOptions {
    * holds it only through those knots, such as one part of a rep of several.
    */
   held?: { read: (frame: Frame, q: Float64Array) => number; weight: number; knots?: number[] }[];
+  /** How each knot's readings may move to the next knot's: on one way, or as little as they can. */
+  course?: PathCourse;
   iterations?: number;
+}
+
+/**
+ * Readings of a pose (joint angles, the pelvis's turn and place) and the way each may travel along the path. A
+ * reading with a direction pays for every step against it; one without pays for every step. Either cost grows with
+ * the distance, not its square, so a slow drift of a degree a knot costs as much as a jump of twelve, and the
+ * cheapest path has none.
+ */
+export interface PathCourse {
+  count: number;
+  read: (q: Float64Array, out: Float64Array) => void;
+  /**
+   * Per step from a knot to the next, then per reading: +1 or -1 for the way it travels through that part of the rep,
+   * 0 to hold it.
+   */
+  direction: ArrayLike<number>[];
+  /** Per step, then per reading: what a unit of travel the wrong way costs, as the square root. Zero leaves it alone. */
+  weight: ArrayLike<number>[];
+  /**
+   * Per step, then per reading: how far a step may go on its way before the rest of it costs as travel the wrong way
+   * does, so a reading spreads its motion along the path rather than making it all in a few knots. Zero leaves it free.
+   */
+  pace?: ArrayLike<number>[];
+  /** Readings that wrap a full turn, so a step across ±π is the short way round. */
+  wraps?: ArrayLike<boolean>;
+}
+
+/** Below this step, in the readings' units, the cost of travel rounds off to a square so the solve stays smooth. */
+const COURSE_ROUNDING = 0.015;
+
+/** The residual of one step of a reading and its slope: the square root of a rounded absolute value of the wrong-way part. */
+function courseStep(direction: number, weight: number, step: number, allowance = 0): [number, number] {
+  const wrong = (direction ? -direction * step : Math.abs(step)) - allowance;
+  if (wrong <= 0) return [0, 0];
+  const root = Math.sqrt(wrong * wrong + COURSE_ROUNDING * COURSE_ROUNDING);
+  const rounded = root - COURSE_ROUNDING;
+  if (rounded < 1e-14) return [0, 0];
+  const residual = weight * Math.sqrt(rounded);
+  // d residual / d wrong, then d wrong / d step.
+  const slope = ((weight * (wrong / root)) / (2 * Math.sqrt(rounded))) * (direction ? -direction : Math.sign(step));
+  return [residual, slope];
+}
+
+function courseDelta(course: PathCourse, j: number, from: number, to: number) {
+  const step = to - from;
+  return course.wraps?.[j] ? step - 2 * Math.PI * Math.round(step / (2 * Math.PI)) : step;
+}
+
+/** The residuals of one step of reading `j` and their slopes with the step: the way it may go, and its pace. */
+function courseTerms(course: PathCourse, k: number, j: number, step: number): [number, number][] {
+  const weight = course.weight[k][j];
+  if (!weight) return [];
+  const terms = [courseStep(course.direction[k][j], weight, step)];
+  const pace = course.pace?.[k][j];
+  if (pace) terms.push(courseStep(-course.direction[k][j], weight, step, pace));
+  return terms;
+}
+
+/**
+ * Adds the course's Gauss-Newton terms to the normal equations of a path solve: each step's residual meets the two
+ * knots either side of it, through the readings' slopes with the joints, taken by finite differences.
+ */
+function addCourse(
+  course: PathCourse,
+  knots: Float64Array[],
+  width: number,
+  size: number,
+  A: Float64Array,
+  g: Float64Array,
+) {
+  const m = course.count;
+  const probe = new Float64Array(width);
+  const shifted = new Float64Array(m);
+  const readings = knots.map((knot) => {
+    const out = new Float64Array(m);
+    course.read(knot, out);
+    return out;
+  });
+  // Each reading moves with a few joints only, so its slopes are kept as the joints it moves with and how fast.
+  const slopes = knots.map((knot, k) => {
+    const J = new Float64Array(m * width);
+    probe.set(knot);
+    for (let d = 0; d < width; d++) {
+      probe[d] += 1e-6;
+      course.read(probe, shifted);
+      probe[d] = knot[d];
+      for (let j = 0; j < m; j++) J[j * width + d] = courseDelta(course, j, readings[k][j], shifted[j]) / 1e-6;
+    }
+    return Array.from({ length: m }, (_, j) => {
+      const joints: number[] = [];
+      for (let d = 0; d < width; d++) if (J[j * width + d]) joints.push(d);
+      return { joints, rates: joints.map((d) => J[j * width + d]) };
+    });
+  });
+  for (let k = 0; k + 1 < knots.length; k++) {
+    const [a, b] = [k * width, (k + 1) * width];
+    for (let j = 0; j < m; j++)
+      for (const [r, slope] of courseTerms(course, k, j, courseDelta(course, j, readings[k][j], readings[k + 1][j]))) {
+        if (!slope) continue;
+        const from = slopes[k][j];
+        const to = slopes[k + 1][j];
+        // The residual's gradient is -slope along the knot before and +slope along the knot after.
+        const sides = [
+          { base: a, joints: from.joints, rates: from.rates.map((rate) => -slope * rate) },
+          { base: b, joints: to.joints, rates: to.rates.map((rate) => slope * rate) },
+        ];
+        for (const side of sides) side.joints.forEach((d, i) => (g[side.base + d] += side.rates[i] * r));
+        for (const row of sides)
+          for (const col of sides) {
+            if (col.base > row.base) continue;
+            row.joints.forEach((p, i) => {
+              col.joints.forEach((q, n) => {
+                if (col.base === row.base && q > p) return;
+                A[(row.base + p) * size + col.base + q] += row.rates[i] * col.rates[n];
+              });
+            });
+          }
+      }
+  }
+}
+
+/** The course's cost over a path of readings, one row per knot. */
+function courseCost(course: PathCourse, readings: Float64Array[]) {
+  let cost = 0;
+  for (let k = 0; k + 1 < readings.length; k++)
+    for (let j = 0; j < course.count; j++)
+      for (const [r] of courseTerms(course, k, j, courseDelta(course, j, readings[k][j], readings[k + 1][j]))) cost += r * r;
+  return cost;
 }
 
 export interface PathSolution {
@@ -461,6 +592,12 @@ export function solvePath(body: Body, start: Float64Array[], options: PathOption
     x[count * width + i] = sum / knots;
   });
   const smooth = Float64Array.from(options.smoothness);
+  const course = options.course;
+  const readCourse = (knot: Float64Array) => {
+    const out = new Float64Array(course!.count);
+    course!.read(knot, out);
+    return out;
+  };
   const first = new Int32Array(size);
   for (let k = 0; k < count; k++) first.fill(Math.max(0, k - 2) * width, k * width, (k + 1) * width);
 
@@ -481,6 +618,7 @@ export function solvePath(body: Body, start: Float64Array[], options: PathOption
         cost += bend * bend;
       }
     }
+    if (course) cost += courseCost(course, Array.from({ length: count }, (_, k) => readCourse(knotOf(at, k))));
     return cost;
   };
 
@@ -553,6 +691,7 @@ export function solvePath(body: Body, start: Float64Array[], options: PathOption
         }
       }
     }
+    if (course) addCourse(course, Array.from({ length: count }, (_, k) => knotOf(x, k)), width, size, A, g);
 
     let improved = false;
     let largest = 0;
@@ -1154,7 +1293,7 @@ const LEG_JOINTS = /^(hip|knee|ankle|toes)_/;
 export function mirrored(body: Body, weight: number, options: { legs?: boolean } = {}): Goal {
   const { legs = true } = options;
   const pairs: [number, number, number][] = [];
-  const zero: number[] = [0, 4, 5];
+  const zero: number[] = [0];
   for (const joint of body.joints) {
     if (joint.side === null && joint.kind === "ball")
       zero.push(joint.dofStart + 1, joint.dofStart + 2);
@@ -1174,5 +1313,18 @@ export function mirrored(body: Body, weight: number, options: { legs?: boolean }
   return ({ q, push }) => {
     for (const [left, right, sign] of pairs) push(weight * (q[left] - sign * q[right]));
     for (const index of zero) push(weight * q[index]);
+    squareHips(weight, q, push);
   };
+}
+
+const hips = new Vector3();
+/**
+ * Lays the hip line along the room's left-right axis, either way round, so a lifter turned to face the other way is as
+ * square as one facing forward and the pelvis pitches freely: read off its rotation vector's components instead, a
+ * half turn about the vertical was the farthest a pose could be from square.
+ */
+export function squareHips(weight: number, q: ArrayLike<number>, push: (r: number) => void) {
+  hipLine(q, hips);
+  push(weight * hips.y);
+  push(weight * hips.z);
 }

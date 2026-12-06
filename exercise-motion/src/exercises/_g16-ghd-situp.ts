@@ -12,14 +12,14 @@ import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 const TRAVEL = 0.02;
 
 const up = new Vector3();
-/** How far the thorax lies back past horizontal, in degrees, for a lifter facing the feet at +Z: 0 is level, −90 upright. */
-export function thoraxBelowLevel(body: Body, frame: Frame) {
+/** How far the thorax lies back past horizontal, in degrees, for a lifter facing the feet `toward` along Z: 0 is level, −90 upright. */
+export function thoraxBelowLevel(body: Body, frame: Frame, toward: number) {
   up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.y, -up.z));
+  return deg(Math.atan2(-up.y, -toward * up.z));
 }
-const shouldersPastHips = (body: Body, frame: Frame) => {
+const shouldersPastHips = (body: Body, frame: Frame, toward: number) => {
   const i = body.index;
-  return (frame.pos[i.shoulder_L].z + frame.pos[i.shoulder_R].z - frame.pos[i.hip_L].z - frame.pos[i.hip_R].z) / 2;
+  return (toward * (frame.pos[i.shoulder_L].z + frame.pos[i.shoulder_R].z - frame.pos[i.hip_L].z - frame.pos[i.hip_R].z)) / 2;
 };
 
 type Station = ReturnType<typeof ghdStation>;
@@ -46,7 +46,7 @@ function seatCheck(body: Body, station: Station, padEdgeZ: number, cue: string):
     cue,
     evaluate: (context) => {
       const gap = everyFrame(context, (frame) => Math.max(...SIDES.map((s) => padGap(body, frame, `thigh_${s}`, station.pad))) * 100, 1, " cm between thigh and pad");
-      const off = (padEdgeZ - context.frames[context.top].pos[body.index.pelvis].z) * 100;
+      const off = station.toward * (padEdgeZ - context.frames[context.top].pos[body.index.pelvis].z) * 100;
       return { pass: gap.pass && off >= -3 && off <= 8, measured: `${gap.measured}; hip joints ${off.toFixed(0)} cm past the pad's edge` };
     },
   };
@@ -77,8 +77,9 @@ export interface GhdSitUpOptions {
  */
 export function ghdSitUp(o: GhdSitUpOptions) {
   const station = ghdStation(TRAVEL, "up");
+  const { toward } = station;
   /** The pad's edge farthest from the feet, which the buttocks hang just off. */
-  const padEdgeZ = station.pad.center.z - station.pad.radius;
+  const padEdgeZ = station.pad.center.z - toward * station.pad.radius;
   return composeExercise({
     id: o.id,
     catalogId: o.catalogId,
@@ -104,7 +105,7 @@ export function ghdSitUp(o: GhdSitUpOptions) {
           label: "Torso level or a little past at the bottom, back not overarched",
           cue: SITUP_CUES.bottom,
           evaluate: ({ frames, angles, bottom }) => {
-            const below = thoraxBelowLevel(body, frames[bottom]);
+            const below = thoraxBelowLevel(body, frames[bottom], toward);
             const lumbar = deg(angles[bottom]["lumbar.flex"]);
             return { pass: below >= -3 && below <= 15 && lumbar >= -10, measured: `thorax ${below.toFixed(0)}° past level, lumbar ${lumbar.toFixed(0)}° at the bottom` };
           },
@@ -123,7 +124,7 @@ export function ghdSitUp(o: GhdSitUpOptions) {
           label: "Shoulders over the hips at the top",
           cue: SITUP_CUES.top,
           evaluate: ({ frames, top }) => {
-            const past = shouldersPastHips(body, frames[top]) * 100;
+            const past = shouldersPastHips(body, frames[top], toward) * 100;
             return { pass: Math.abs(past) <= 6, measured: `shoulders ${past.toFixed(1)} cm off over the hips at the top` };
           },
         },
@@ -138,7 +139,8 @@ export function ghdSitUp(o: GhdSitUpOptions) {
       ];
       const sit = {
         "root.y": 1.25,
-        "root.z": padEdgeZ - 0.02,
+        "root.z": padEdgeZ - toward * 0.02,
+        "root.yaw": 180,
         "hip.abd": 4,
         "knee.flex": 10,
         "ankle.dorsi": 0,
@@ -166,13 +168,13 @@ export function ghdSitUp(o: GhdSitUpOptions) {
         effort: true,
         keyGoals: {
           start: [
-            within(({ frame }) => shouldersPastHips(body, frame), -0.04, 0.04, 300),
+            within(({ frame }) => shouldersPastHips(body, frame, toward), -0.04, 0.04, 300),
             within(({ frame }) => frame.pos[body.index.neck].y - frame.pos[body.index.pelvis].y, 0.3, 1, 300),
             angleWithin(body, "lumbar.flex", 20, 28, 120),
             angleWithin(body, "thoracic.flex", 18, 26, 120),
           ],
           end: [
-            within(({ frame }) => rad(thoraxBelowLevel(body, frame)), rad(2), rad(12), 300),
+            within(({ frame }) => rad(thoraxBelowLevel(body, frame, toward)), rad(2), rad(12), 300),
             // Face up: the chest above the back.
             within(({ frame }) => anchorPoint(body, frame, "sternum").y - anchorPoint(body, frame, "upperBack").y, 0.1, 1, 300),
             angleWithin(body, "lumbar.flex", -6, 0, 120),
@@ -180,7 +182,7 @@ export function ghdSitUp(o: GhdSitUpOptions) {
           ],
         },
         stiffness: { default: 0.3, root: 0.3 },
-        progress: (frame) => rad(thoraxBelowLevel(body, frame)),
+        progress: (frame) => rad(thoraxBelowLevel(body, frame, toward)),
         ground: "heel_L",
         loads: [],
         ...arms.plan,
@@ -190,7 +192,7 @@ export function ghdSitUp(o: GhdSitUpOptions) {
         checks,
         tempo: hypertrophyTempo("toStart"),
         phaseLabels: ["Lean back", "Bottom", "Curl up", "Top"],
-        cameraHint: { view: "Side", azimuthDeg: -90, elevationDeg: 8 },
+        cameraHint: { view: "Side", azimuthDeg: 90, elevationDeg: 8 },
       };
     },
   });
@@ -219,7 +221,8 @@ const CROSSFIT_TEMPO: Tempo = { lower: 0.95, bottom: 0.1, raise: 0.8, top: 0.1 }
  */
 export function ghdCrossfitSitUp(o: { id: string; catalogId: string; name: string }) {
   const station = ghdStation(TRAVEL, "up");
-  const padEdgeZ = station.pad.center.z - station.pad.radius;
+  const { toward } = station;
+  const padEdgeZ = station.pad.center.z - toward * station.pad.radius;
   const roller = station.machine.equipment.find((p) => p.id === "ghd.ankle_roller_1")!;
   const rollerRadius = roller.size[0];
   /** How far a fingertip is off the top roller's surface, in metres. */
@@ -254,7 +257,7 @@ export function ghdCrossfitSitUp(o: { id: string; catalogId: string; name: strin
           label: "Leaned back past level with the back arched",
           cue: CROSSFIT_CUES.arch,
           evaluate: ({ frames, angles, bottom }) => {
-            const below = thoraxBelowLevel(body, frames[bottom]);
+            const below = thoraxBelowLevel(body, frames[bottom], toward);
             const lumbar = deg(angles[bottom]["lumbar.flex"]);
             return { pass: below >= 0 && below <= 15 && lumbar >= -25 && lumbar <= -5, measured: `thorax ${below.toFixed(0)}° past level, lumbar ${lumbar.toFixed(0)}° at the bottom` };
           },
@@ -293,7 +296,7 @@ export function ghdCrossfitSitUp(o: { id: string; catalogId: string; name: strin
           },
         },
       ];
-      const sit = { "root.y": 1.25, "root.z": padEdgeZ - 0.02, "hip.abd": 4, "ankle.dorsi": 0, "elbow.flex": 4, "forearm.pron": 0 };
+      const sit = { "root.y": 1.25, "root.z": padEdgeZ - toward * 0.02, "root.yaw": 180, "hip.abd": 4, "ankle.dorsi": 0, "elbow.flex": 4, "forearm.pron": 0 };
       return {
         hints: {
           start: { ...sit, "root.pitch": 25, "knee.flex": 3, "hip.flex": 110, "lumbar.flex": 16, "thoracic.flex": 16, "neck.flex": 5, "shoulder.elev": 90, "shoulder.plane": 90, "clavicle.prot": 12, "clavicle.elev": 3 },
@@ -323,13 +326,13 @@ export function ghdCrossfitSitUp(o: { id: string; catalogId: string; name: strin
               angleWithin(body, `shoulder_${side}.elev`, 85, 100, 80),
               within(({ frame }) => offRoller(body, frame, side), 0, 0.05, 300),
               // Each hand on its own side of the roller.
-              within(({ frame }) => sideSign(side) * anchorPoint(body, frame, `fingertips_${side}`).x, 0.1, 0.18, 300),
+              within(({ frame }) => toward * sideSign(side) * anchorPoint(body, frame, `fingertips_${side}`).x, 0.1, 0.18, 300),
             ]),
             angleWithin(body, "lumbar.flex", 12, 20, 120),
             angleWithin(body, "thoracic.flex", 12, 20, 120),
           ],
           end: [
-            within(({ frame }) => rad(thoraxBelowLevel(body, frame)), rad(2), rad(13), 300),
+            within(({ frame }) => rad(thoraxBelowLevel(body, frame, toward)), rad(2), rad(13), 300),
             within(({ frame }) => anchorPoint(body, frame, "sternum").y - anchorPoint(body, frame, "upperBack").y, 0.1, 1, 300),
             ...SIDES.flatMap((side) => [angleWithin(body, `knee_${side}.flex`, 12, 20, 120), angleWithin(body, `shoulder_${side}.elev`, 155, 168, 80)]),
             angleWithin(body, "lumbar.flex", -22, -12, 120),
@@ -338,7 +341,7 @@ export function ghdCrossfitSitUp(o: { id: string; catalogId: string; name: strin
           ],
         },
         stiffness: { default: 0.3, root: 0.3 },
-        progress: (frame) => rad(thoraxBelowLevel(body, frame)),
+        progress: (frame) => rad(thoraxBelowLevel(body, frame, toward)),
         ground: "heel_L",
         loads: [],
         support: { kind: "seated", passive: ["knee", "ankle"], contacts: station.contacts },
@@ -347,7 +350,7 @@ export function ghdCrossfitSitUp(o: { id: string; catalogId: string; name: strin
         checks,
         tempo: CROSSFIT_TEMPO,
         phaseLabels: ["Lean back", "Bottom", "Sit up", "Tap"],
-        cameraHint: { view: "Side", azimuthDeg: -90, elevationDeg: 8 },
+        cameraHint: { view: "Side", azimuthDeg: 90, elevationDeg: 8 },
       };
     },
   });

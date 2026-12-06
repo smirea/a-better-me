@@ -1,4 +1,3 @@
-import { Vector3 } from "three";
 import { SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
@@ -28,8 +27,6 @@ export function hingeOffLegs(body: Body, frame: Frame) {
   const trunkZ = mid(i.shoulder_L, i.shoulder_R, "z") - mid(i.hip_L, i.hip_R, "z");
   return -deg(Math.atan2(legZ * trunkY - legY * trunkZ, legY * trunkY + legZ * trunkZ));
 }
-
-const leftAxis = new Vector3();
 
 export const HINGE_CUES = {
   pad: "Horizontally adjust the machine's footplate to a setting that will allow the pad to support your thighs without contacting your hip bones when you set up with your feet on the foot plate.",
@@ -109,12 +106,7 @@ export function ghdHinge(o: GhdHingeOptions) {
       const prone = {
         "root.y": 1.25,
         "root.z": PAD.center.z + 0.1,
-        // Turned 180° about the vertical and rolled 180° is the same pose as pitched 79° forward. Written this way the
-        // pelvis, which pitches past 120° at the bottom where the trunk-twist rule reads its yaw as −180°, is seen to
-        // face the way it started.
-        "root.yaw": -180,
-        "root.roll": 180,
-        "root.pitch": 180 - 79,
+        "root.pitch": 79,
         "hip.flex": 0,
         "hip.abd": 3,
         "knee.flex": 4,
@@ -125,7 +117,7 @@ export function ghdHinge(o: GhdHingeOptions) {
         ...arms.hints,
       };
       return {
-        hints: { start: prone, end: { ...prone, "root.pitch": 180 - 155, "hip.flex": 76 } },
+        hints: { start: prone, end: { ...prone, "root.pitch": 155, "hip.flex": 76 } },
         goals: [
           ...station.feet(body),
           ...thighsOnPad(body, 200),
@@ -135,12 +127,6 @@ export function ghdHinge(o: GhdHingeOptions) {
             angleWithin(body, `hip_${side}.abd`, 3, 9, 40),
             angleWithin(body, `hip_${side}.rot`, -8, 8, 40),
           ]),
-          // Turned a degree to its left about the vertical. Past 120° of pitch the trunk-twist rule reads the pelvis's yaw
-          // as ±180° and compares it with the hint's −180° unwrapped, so square on, the reading flips between 0° and 360°.
-          within(({ frame }) => {
-            leftAxis.set(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-            return Math.atan2(-leftAxis.z, leftAxis.x);
-          }, rad(0.5), rad(2), 200),
           lockAngle(body, "lumbar.flex", -2, 80),
           lockAngle(body, "thoracic.flex", 2, 80),
           lockAngle(body, "neck.flex", 0, 30),

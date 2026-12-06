@@ -1,8 +1,10 @@
 import { Euler, Quaternion, Vector3 } from "three";
-import { anchorPoint, clavicleRhythm, sideSign, SIDES, type Body, type Frame, type Side } from "./body";
+import { anchorPoint, clavicleRhythm, makePose, sideSign, SIDES, type Body, type Frame, type Side } from "./body";
 import { compileParts, signedDistance } from "./equipment";
 import type { Kinematics, RuleWaiver, Sequence } from "./exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
+import { hintedMotions } from "./effort";
+import { limbSweep, onSweep } from "./limb-path";
 import { deg, quatFromRotVec } from "./math";
 import { limbOf, requiredAt } from "./schedule";
 import { sceneReadings } from "./scene-quality";
@@ -273,11 +275,15 @@ function rootTurns(poses: ArrayLike<number>[]) {
   });
 }
 
-/** The pelvis's absolute turn left, in degrees, or null when it lies too flat for a turn to mean anything. */
-function rootYaw(pose: ArrayLike<number>) {
-  quatFromRotVec(pose[3], pose[4], pose[5], quat);
-  euler.setFromQuaternion(quat, "YXZ");
-  return Math.abs(deg(euler.x)) > 60 ? null : deg(euler.y);
+const across = new Vector3();
+/**
+ * The way the pelvis faces in the room, in degrees: the heading of the line through its hips, which pitching about
+ * that line never tilts, so a lifter hinged face down past vertical reads as square as one standing. Null when the
+ * pelvis has rolled onto its side, where the line stands too upright to have a heading.
+ */
+function pelvisHeading(pose: ArrayLike<number>) {
+  across.set(1, 0, 0).applyQuaternion(quatFromRotVec(pose[3], pose[4], pose[5], quat));
+  return Math.hypot(across.x, across.z) < 0.5 ? null : deg(Math.atan2(-across.z, across.x));
 }
 
 /** A vector in a joint's own frame. */
@@ -319,17 +325,9 @@ function prepare(body: Body, sequence: Sequence, kin: Kinematics, context: Quali
   for (const action of context.actions)
     if (!(action in ACTION_KEYS)) throw new Error(`${sequence.id}: catalog joint action "${action}" has no entry in ACTION_KEYS`);
   const laterality = sequence.laterality ?? "bilateral";
-  const hinted = new Set<string>();
-  const { start, end, waypoints = [] } = context.hints;
-  const keyHints = [start, end, ...waypoints];
-  for (const key of new Set(keyHints.flatMap((hints) => Object.keys(hints)))) {
-    const values = keyHints.map((hints) => hints[key] ?? 0);
-    if (Math.max(...values) - Math.min(...values) <= 5) continue;
-    if (key.startsWith("root.")) hinted.add(key === "root.pitch" || key === "root.yaw" || key === "root.roll" ? key : "root.pos");
-    else if (/_[LR]\./.test(key)) hinted.add(key);
-    else if (LIMB.test(key.split(".")[0])) for (const side of SIDES) hinted.add(key.replace(".", `_${side}.`));
-    else hinted.add(key);
-  }
+  // The pelvis's place is hinted in metres, so it moves once it changes by more than the 3 cm it may drift: read
+  // against the 5° the angles use, no hint ever moved it, and a pull-up's body counted as travelling 75 cm unasked.
+  const hinted = hintedMotions(context.hints);
   const hintedSides = new Set([...hinted].map(sideOf).filter((side): side is Side => side !== null));
   const sides: Side[] = laterality === "unilateral" && hintedSides.size === 1 ? [...hintedSides] : [...SIDES];
   const worked = new Set<string>();
@@ -363,6 +361,8 @@ const trunkWorked = (rep: Rep) => rep.worked.has("lumbar.flex") || rep.hinted.ha
 
 /** The shoulder's elevation and plane are ill-defined where the arm hangs, and its other angles where it points along an axis. */
 const SHOULDER_DERIVED = /^shoulder_[LR]\.(flex|abd)$/;
+/** A ball joint's own angles, read for turning back as the limb's sweep instead. */
+const BALL_ANGLE = /^(shoulder_[LR]\.(elev|plane|flex|abd|twist)|hip_[LR]\.(flex|abd|rot))$/;
 
 /**
  * The joints of each limb that is off the ground at some frame of `from`..`to`: a leg stepping through or an arm
@@ -399,11 +399,7 @@ function motionShape(rep: Rep, out: Findings, limits: Limits) {
     const frames = [phase.from, phase.to];
     const swinging = swingingJoints(body, sequence, phase.from, phase.to);
     for (const [key, series] of rep.angle) {
-      if (SHOULDER_DERIVED.test(key) || swinging.has(key.split(".")[0])) continue;
-      if (key.endsWith(".plane")) {
-        const elev = rep.angle.get(key.replace(".plane", ".elev"))!;
-        if (elev.slice(phase.from, phase.to + 1).some((value) => value < 35)) continue;
-      }
+      if (BALL_ANGLE.test(key) || swinging.has(key.split(".")[0])) continue;
       const { back, range } = turnBack(series, phase.from, phase.to);
       const floor = /^(forearm|wrist)_/.test(key) ? limits.reversalHand : limits.reversal;
       out.note("reversal", key, frames, back, Math.max(floor, limits.reversalShare * range), (worst) => ({
@@ -427,26 +423,40 @@ function motionShape(rep: Rep, out: Findings, limits: Limits) {
         detail: `its path turns back ${cm(worst)} ${axis === "x" ? "side to side" : axis === "y" ? "up and down" : "front to back"} inside one phase`,
       }));
     }
-    // A limb that swings out of its own sweep and back: an upper arm against the trunk, a thigh against the pelvis.
-    // A joint turning about one axis keeps the limb in the plane of its start and end, whatever arc it draws; the
-    // elbows flaring wide mid-press, or an arm sweeping behind the body on the way up, leave it.
+    // An upper arm against the trunk and a thigh against the pelvis, read as a viewer sees them (`limbSweep`): how far
+    // along the great circle through its start and end it has swung, how far it has rolled about its own length
+    // beyond what swinging turns it, and how far off the circle it sits. A ball joint's own angles mix as the limb
+    // travels: a seated chest press's elevation dips 13° mid-lower while the elbow stays 13 cm below the shoulder.
+    // A joint turning about one axis keeps the limb on its circle, whatever arc it draws; the elbows flaring wide
+    // mid-press, or an arm sweeping behind the body on the way up, leave it.
     for (const side of SIDES)
-      for (const [limb, from, to, frameOf] of [
-        ["upper arm", `shoulder_${side}`, `elbow_${side}`, body.index.thoracic],
-        ["thigh", `hip_${side}`, `knee_${side}`, 0],
+      for (const [limb, joint, frameOf] of [
+        ["upper arm", "shoulder", body.index.thoracic],
+        ["thigh", "hip", 0],
       ] as const) {
-        if (swinging.has(from)) continue;
-        const dirs = Array.from({ length: phase.to - phase.from + 1 }, (_, i) => {
+        const ball = `${joint}_${side}`;
+        if (swinging.has(ball)) continue;
+        const turns = Array.from({ length: phase.to - phase.from + 1 }, (_, i) => {
           const frame = kin.frames[phase.from + i];
-          return local(frame, frameOf, frame.pos[body.index[to]].clone().sub(frame.pos[body.index[from]])).normalize();
+          return quat.copy(frame.rot[frameOf]).invert().multiply(frame.rot[body.index[ball]]).clone();
         });
-        const first = dirs[0];
-        const last = dirs[dirs.length - 1];
-        if (first.angleTo(last) < (10 * Math.PI) / 180) continue;
-        const normal = first.clone().cross(last).normalize();
-        const off = Math.max(...dirs.map((dir) => Math.abs(deg(Math.asin(Math.max(-1, Math.min(1, dir.dot(normal))))))));
-        out.note("reversal", `${from.split("_")[0] === "shoulder" ? "elbow" : "knee"}_${side}.sweep`, frames, off, limits.sweep, (worst) => ({
-          title: `${pretty(`${limb.replace(" ", "_")}_${side}`).replace("_", " ")} swings out of its sweep mid-${phase.name}`,
+        const sweep = limbSweep(turns);
+        const read = turns.map((turn) => onSweep(sweep, turn, { swing: 0, off: 0, roll: 0 }));
+        const name = `${pretty(`${limb.replace(" ", "_")}_${side}`).replace("_", " ")}`;
+        for (const [motion, verb] of [
+          ["swing", "swings back"],
+          ["roll", "rolls back"],
+        ] as const) {
+          const { back, range } = turnBack(unwrap(read.map((r) => deg(r[motion]))));
+          out.note("reversal", `${ball}.${motion}`, frames, back, Math.max(limits.reversal, limits.reversalShare * range), (worst) => ({
+            title: `${name} turns back mid-${phase.name}`,
+            detail: `it ${verb} ${dg(worst)} ${motion === "swing" ? "along its own path" : "about its own length"} inside one phase`,
+          }));
+        }
+        if (!sweep.swept) continue;
+        const off = Math.max(...read.map((r) => Math.abs(deg(r.off))));
+        out.note("reversal", `${joint === "shoulder" ? "elbow" : "knee"}_${side}.sweep`, frames, off, limits.sweep, (worst) => ({
+          title: `${name} swings out of its sweep mid-${phase.name}`,
           detail: `it leaves the plane it moves in by ${dg(worst)} and comes back inside one phase`,
         }));
       }
@@ -669,8 +679,11 @@ function posture(rep: Rep, out: Findings, limits: Limits, context: QualityContex
           detail: `${dg(worst)} of side bend`,
         }));
   if (rep.bilateral) {
-    const yawHint = context.hints.start["root.yaw"] ?? 0;
-    const yaw = sequence.poses.map(rootYaw);
+    const facing = pelvisHeading(makePose(body, context.hints.start)) ?? 0;
+    const yaw = sequence.poses.map((pose) => {
+      const heading = pelvisHeading(pose);
+      return heading === null ? null : heading - facing - 360 * Math.round((heading - facing) / 360);
+    });
     for (const f of frames) {
       if (!rep.worked.has("lumbar.twist"))
         out.note("trunk-twist", "twist", f, Math.abs(lumbar("twist")[f] + thoracic("twist")[f]), limits.trunkTwist, (worst) => ({
@@ -683,7 +696,7 @@ function posture(rep: Rep, out: Findings, limits: Limits, context: QualityContex
           detail: `the spine side-bends ${dg(worst)}`,
         }));
       if (!rep.worked.has("root.yaw") && yaw[f] !== null)
-        out.note("trunk-twist", "pelvis", f, Math.abs(yaw[f]! - yawHint), sequence.support.stance === "staggered" ? limits.pelvisYawStaggered : limits.pelvisYaw, (worst) => ({
+        out.note("trunk-twist", "pelvis", f, Math.abs(yaw[f]!), sequence.support.stance === "staggered" ? limits.pelvisYawStaggered : limits.pelvisYaw, (worst) => ({
           title: "Pelvis turned away from square in a two-sided lift",
           detail: `${dg(worst)} off the way the lifter faces`,
         }));

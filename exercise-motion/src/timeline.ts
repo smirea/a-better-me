@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
-import { anchorPoint, angles, centerOfMass, fk, interpolatePose, makePose, newFrame, type Body, type Frame, type PoseHints } from "./body";
+import { anchorPoint, angles, centerOfMass, continuousTurns, fk, interpolatePose, makePose, newFrame, type Body, type Frame, type PoseHints } from "./body";
+import { pathCourse } from "./effort";
 import type { Built, Contact, Ease, ExerciseSpec, Phase, ScheduledTouch, Touch } from "./exercise";
 import { lerp, minJerk } from "./math";
 import { limbOf } from "./schedule";
@@ -644,14 +645,25 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     const hinted = waypoints.map((wp) => makePose(body, wp.hints));
     const twoSided = kit.neutral(hinted, true);
     const oneSided = kit.neutral(hinted, false);
+    continuousTurns(body, knots);
+    // Each part keeps every reading on the way it goes from its key to the next, and holds what no key's hints move.
+    const course = pathCourse(
+      body,
+      knots,
+      { start: waypoints[0].hints, end: waypoints[keyCount - 1].hints, waypoints: waypoints.map((wp) => wp.hints) },
+      parts.map((part) => [...Array(part.knots + 1).keys()].map((j) => part.first + j).concat(keyKnot[part.to])),
+    );
+    const anchoredKey = Float64Array.from(kit.anchoredKey);
+    for (const d of course.heldDofs) anchoredKey[d] = kit.anchored[d];
     const solved = solvePath(body, knots, {
       knots: knots.map((relaxed, i) => {
         const key = keyKnot.indexOf(i);
         const part = key >= 0 ? (leaving(key) ?? arriving(key)!) : partOfKnot(i);
         const goals = key >= 0 ? keyOptions[key] : goalsOf[i];
-        return options([...goals, bilateralPart(part) ? twoSided : oneSided], Float64Array.from(relaxed), key >= 0 ? kit.anchoredKey : kit.anchored);
+        return options([...goals, bilateralPart(part) ? twoSided : oneSided], Float64Array.from(relaxed), key >= 0 ? anchoredKey : kit.anchored);
       }),
       smoothness: kit.bend,
+      course,
       held: [
         ...kit.held(Float64Array.from(knots[0])),
         ...holding.slice(kit.steady.length).flatMap(({ read, knots: over }) =>
@@ -660,11 +672,13 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       ],
       iterations: 80,
     });
-    solved.knots.forEach((pose, i) => (knots[i] = shortest(body, pose)));
+    solved.knots.forEach((pose, i) => (knots[i] = pose));
   }
 
   // Timing: each part eased over its duration along the knots, the pause at its arrival key, and the floor's travel
   // taken out at a steady pace.
+  // Splined between knots, a turn written a whole turn apart at two of them spins the joint round.
+  continuousTurns(body, knots);
   const knotAt = (x: number) => {
     const i = Math.floor(x);
     const t = x - i;
