@@ -673,6 +673,7 @@ export async function validateGlbMotion(
     // 1. Body capsule vs actual GLB mesh penetration.
     for (const i of visible) {
       const col = body.colliders[i];
+      if (col.collides) continue;
       const a = capsules.a[i];
       const b = capsules.b[i];
       for (let s = 0; s < CAPSULE_SAMPLES; s++) {
@@ -680,7 +681,7 @@ export async function validateGlbMotion(
         samplePt.lerpVectors(a, b, t);
         const radius = col.ra + (col.rb - col.ra) * t;
         for (const placed of allPlaced) {
-          const allow = defaultGlbAllowance(placed.prim.semantic, col.id, col.contactAs, sequence, placed.ownerId);
+          const allow = defaultGlbAllowance(placed.prim.semantic, col.id, col.contactAs, sequence, placed.ownerId) + col.slack;
           // Skip pads where resting is expected unless deep penetration occurs.
           const cutoff = radius - allow;
           if (cutoff <= 0.003) continue;

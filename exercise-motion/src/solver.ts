@@ -239,7 +239,12 @@ export function solve(body: Body, start: ArrayLike<number>, options: SolveOption
     for (const obstacle of moving.length ? [...(options.obstacles ?? []), ...moving] : (options.obstacles ?? [])) {
       for (let i = 0; i < body.colliders.length; i++) {
         const collider = body.colliders[i];
-        const allowed = obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined) ?? 0;
+        if (collider.collides) {
+          residuals.push(0);
+          continue;
+        }
+        const allowed =
+          (obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined) ?? 0) + collider.slack;
         const depth =
           obstaclePenetration(body, capsules, i, obstacle.shape) - allowed + COLLISION_MARGIN;
         residuals.push(COLLISION_WEIGHT * Math.max(0, depth));

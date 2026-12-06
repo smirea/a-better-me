@@ -28,9 +28,10 @@ import { newCrossings, TriBvh } from "../src/tri-bvh";
  * are the smallest that leave all but a sliver of that skin inside them. Writes `src/body-fit.ts`; run it after
  * `figure-asset.ts` rebuilds the mesh. `--report` prints how far the skin lies outside the capsules now in use.
  *
- * A second pass (`--contacts`, run on its own process so it loads the capsules just written) measures how far each
- * pair of parts' capsules overlap when their meshes first press in past what they give, and writes that to
- * `src/body-contact.ts` as the solver's allowance for the pair: capsules bound the skin, so they meet before it does.
+ * A second pass (`--contacts`, run on its own process so it loads the capsules just written) sweeps parts into each
+ * other and finds, for each pair, the capsule overlap that best splits the poses where their meshes press in past what
+ * they give from those where they don't, and writes it to `src/body-contact.ts` as the solver's allowance for the
+ * pair: capsules bound the skin, so how far they overlap is not how far the skin does.
  */
 
 const MOTION_ROOT = join(import.meta.dir, "..");
@@ -44,6 +45,7 @@ interface Capsule {
   b: V3;
   ra: number;
   rb: number;
+  slack?: number;
 }
 interface Slot {
   id: string;
@@ -177,6 +179,8 @@ const LITRE_COST = 0.02;
 const TRIM = 0.01;
 /** `--quick` runs every step on a handful of points and writes nowhere: a check that the script works end to end. */
 const QUICK = process.argv.includes("--quick");
+/** How far short of the shallowest press a contact allowance may sit, in metres. */
+const PRESS_SHORT = 0.01;
 const POSES = QUICK ? 2 : 28;
 const POINTS_PER_POSE = QUICK ? 60 : 450;
 
@@ -386,23 +390,46 @@ function coverage(caps: Capsule[], points: Float64Array) {
   return { p50: at(0.5), p95: at(0.95), p99: at(0.99), max: out[out.length - 1] };
 }
 
-const mirror = (c: Capsule): Capsule => cap([-c.a[0], c.a[1], c.a[2]], [-c.b[0], c.b[1], c.b[2]], c.ra, c.rb);
+const mirror = (c: Capsule): Capsule => ({ ...c, a: [-c.a[0], c.a[1], c.a[2]], b: [-c.b[0], c.b[1], c.b[2]] });
 const round = (v: number) => Math.round(v * 10000) / 10000;
-const capText = (c: Capsule) => `{ a: [${c.a.map(round).join(", ")}], b: [${c.b.map(round).join(", ")}], ra: ${round(c.ra)}, rb: ${round(c.rb)} }`;
+const capText = (c: Capsule) =>
+  `{ a: [${c.a.map(round).join(", ")}], b: [${c.b.map(round).join(", ")}], ra: ${round(c.ra)}, rb: ${round(c.rb)}${c.slack !== undefined ? `, slack: ${round(c.slack)}` : ""} }`;
+
+/**
+ * How far in from each capsule's surface the skin it bounds lies, on the median: what a check measuring equipment
+ * against the capsule adds to the surfaces' give, so it measures against the skin, not the bound.
+ */
+function withSlack(caps: Capsule[], points: Float64Array): Capsule[] {
+  const inset: number[][] = caps.map(() => []);
+  for (let i = 0; i < points.length; i += 3) {
+    let best = 0;
+    let out = Infinity;
+    caps.forEach((c, k) => {
+      const d = outside(c, points[i], points[i + 1], points[i + 2]);
+      if (d < out) [out, best] = [d, k];
+    });
+    inset[best].push(-out);
+  }
+  return caps.map((c, k) => {
+    const sorted = inset[k].sort((x, y) => x - y);
+    return { ...c, slack: sorted.length ? Math.max(0, sorted[Math.floor(sorted.length / 2)]) : 0 };
+  });
+}
 const cm = (m: number) => (m * 100).toFixed(1).padStart(5);
 
 /**
  * Anchors that name a place on the skin a goal or a check holds something to, each with the way out of the body it
  * is found along in its joint's frame: the anchor moves along that line to where it leaves the skin, so a bar held to
- * the front of the thigh or clear of the forehead is held to what is drawn. Contact points on pads (the sacrum, the upper back, the bottom of the pelvis) are left
- * where they are: they stand for the most posterior flesh, which is not the skin straight out from them.
+ * the chest or clear of the forehead is held to what is drawn. Contact points on pads (the sacrum, the upper back,
+ * the bottom of the pelvis, the front of the thigh under a pulldown's pad) are left where they are: they stand for the
+ * flesh that presses, which is not the skin straight out from them, and the specs that measure a bar against the legs
+ * measure it from them.
  */
 const SURFACE_ANCHORS: Record<string, { joint: string; from?: V3; out: V3 }> = {
   sternum: { joint: "thoracic", out: [0, 0, 1] },
   chestFront: { joint: "thoracic", out: [0, 0, 1] },
   belly: { joint: "lumbar", out: [0, 0, 1] },
   forehead: { joint: "neck", out: [0, 0, 1] },
-  thighFront_L: { joint: "hip_L", out: [0, 0, 1] },
 };
 
 /** Where each surface anchor leaves the skin at rest, in its joint's frame. */
@@ -511,9 +538,10 @@ for (const group of GROUPS.filter((g) => !only || only.includes(g.frame))) {
   const points = gatherSkin(body, skin, poses, group.skin.map(index), index(group.frame));
   const { capsules } = fit(group.slots, points, group.flush?.(body));
   const s = coverage(capsules, points);
-  group.slots.forEach((slot, i) => {
-    fitted[slot.id] = capsules[i];
-    if (slot.id.endsWith("_L")) fitted[slot.id.replace(/_L$/, "_R")] = mirror(capsules[i]);
+  withSlack(capsules, points).forEach((capsule, i) => {
+    const slot = group.slots[i];
+    fitted[slot.id] = capsule;
+    if (slot.id.endsWith("_L")) fitted[slot.id.replace(/_L$/, "_R")] = mirror(capsule);
   });
   report.push(`${group.frame.padEnd(12)} ${group.slots.map((s) => s.id).join("+").padEnd(28)} ${cm(s.p50)} ${cm(s.p95)} ${cm(s.p99)} ${cm(s.max)}`);
 }
@@ -530,6 +558,7 @@ if (only) {
  */
 const fingerJoints = asset.fingers.map((bone, i) => (bone.side === "L" ? body.joints.length + i : -1)).filter((j) => j >= 0);
 const RADII = [0.0135, 0.022];
+const FLAT_GRIPS = new Set<HandGrip>(["flat-floor"]);
 const fingers: Record<string, { at: number; capsules: Capsule[] }[]> = {};
 const fingerProbes: Record<string, { at: number; points: V3[] }[]> = {};
 for (const grip of HAND_GRIPS as readonly HandGrip[]) {
@@ -537,12 +566,13 @@ for (const grip of HAND_GRIPS as readonly HandGrip[]) {
   fingers[grip] = radii.map((radius) => {
     skin.setGrip(radius ? { L: grip, R: grip, radiusL: radius, radiusR: radius } : grip);
     const points = gatherSkin(body, skin, [poses[0]], fingerJoints, index("wrist_L"), true);
-    const { capsules } = fit(FINGER_SLOTS, points);
+    // Fingers laid flat on a bench or the floor rest on the palm's plane with it.
+    const { capsules } = fit(FINGER_SLOTS, points, FLAT_GRIPS.has(grip) ? { axis: 0, min: -PALM_PLANE } : undefined);
     const all = gatherSkin(body, skin, [poses[0]], fingerJoints, index("wrist_L"), true, true);
     (fingerProbes[grip] ??= []).push({ at: radius, points: extremes(all) });
     const s = coverage(capsules, points);
     report.push(`fingers ${grip}${radius ? ` r=${radius}` : ""}`.padEnd(41) + ` ${cm(s.p50)} ${cm(s.p95)} ${cm(s.p99)} ${cm(s.max)}`);
-    return { at: radius, capsules };
+    return { at: radius, capsules: withSlack(capsules, points) };
   });
 }
 
@@ -647,6 +677,7 @@ function contactSweeps(): Record<string, number>[][] {
     sweep({ "shoulder_L.plane": 90, "shoulder_L.elev": 30, "elbow_L.flex": 140 }, "shoulder_L.twist", 0, 100, 5),
     sweep({ "shoulder_L.plane": 90, "shoulder_L.elev": 30, "elbow_L.flex": 140 }, "shoulder_L.twist", 0, -100, 5),
     sweep({ "shoulder_L.plane": 0, "shoulder_L.elev": 20, "elbow_L.flex": 100 }, "shoulder_L.twist", 0, -100, 5),
+    sweep({ "shoulder_L.plane": 0, "shoulder_L.elev": 5, "elbow_L.flex": 90 }, "shoulder_L.twist", 0, -100, 5),
     sweep({}, "hip_L.abd", 20, -25, 2.5),
     sweep({ "knee_L.flex": 90 }, "hip_L.flex", 60, 125, 5),
     sweep({ "knee_L.flex": 90, "lumbar.flex": 30, "thoracic.flex": 20 }, "hip_L.flex", 50, 125, 5),
@@ -668,50 +699,117 @@ async function calibrateContacts() {
     if (!byMesh.has(key)) byMesh.set(key, []);
     byMesh.get(key)!.push([i, j]);
   }
-  const measured = new Map<string, number>();
+  const point = new Vector3();
+  const closest = new Vector3();
+  const segment = new Vector3();
+  /** How far a point lies outside a capsule's surface, negative inside. */
+  const outside = (k: number) => {
+    const c = fresh.colliders[k];
+    segment.subVectors(capsules.b[k], capsules.a[k]);
+    const t = Math.min(1, Math.max(0, point.clone().sub(capsules.a[k]).dot(segment) / Math.max(segment.lengthSq(), 1e-12)));
+    closest.copy(capsules.a[k]).addScaledVector(segment, t);
+    return point.distanceTo(closest) - (c.ra + (c.rb - c.ra) * t);
+  };
+  // Every step of every sweep is a sample for each capsule pair: how far the two overlap, and whether the meshes pressed
+  // in past what they give between them. A press counts against the pairs most of its sunk skin lies between; the
+  // pair's other capsules (a forearm by the belly while the press is by the pecs) say nothing either way there.
+  const samples = new Map<string, { overlap: number; pressed: boolean }[]>();
+  const regionsOf = new Map<string, [string, string]>();
   const unmodelled = new Set<string>();
   for (const steps of contactSweeps()) {
-    const last = new Map<string, number>();
-    const first = new Map<string, number>();
-    const done = new Set<string>();
+    const sweep = new Map<string, { overlap: number; pressed: boolean | null }[]>();
     for (const hints of steps) {
       const q = makePose(fresh, hints as never);
       const frame = fk(fresh, q);
       const sequence = { poses: [Array.from(q)], phases: [], grips: "relaxed", props: [], propStates: [[]], glb: [] };
       const findings = await skinFindings(fresh, sequence as never, { frames: [frame] } as never, { frameStride: 1 });
-      const pressed = new Set(findings.filter((f) => f.kind === "self").map((f) => `${f.part}|${f.into}`));
+      const pressed = new Map(findings.filter((f) => f.kind === "self").map((f) => [`${f.part}|${f.into}`, f.sunk ?? []]));
       capsulesInWorld(fresh, frame, capsules);
+      // Both sides' pairs share a key; the deepest of them speaks for the step.
+      const step = new Map<string, { overlap: number; pressed: boolean | null }>();
       for (const [key, members] of byMesh) {
-        if (done.has(key)) continue;
-        const overlap = Math.max(...members.map(([i, j]) => capsulePenetration(fresh, capsules, i, j)));
-        if (!first.has(key)) first.set(key, overlap);
-        if (!pressed.has(key)) {
-          last.set(key, overlap);
-          continue;
+        const sunk = pressed.get(key);
+        const votes = members.map(() => 0);
+        for (const at of sunk ?? []) {
+          point.set(...at);
+          let best = 0;
+          let bestScore = Infinity;
+          members.forEach(([i, j], m) => {
+            const score = Math.max(outside(i), outside(j));
+            if (score < bestScore) [best, bestScore] = [m, score];
+          });
+          votes[best]++;
         }
-        done.add(key);
-        const before = last.get(key);
-        // Pressed in from the first step says nothing about where pressing in starts.
-        if (before === undefined) continue;
-        const [a, b] = key.split("|");
-        const contact = contactKey(a, b);
-        // The mesh names skin by the bone that moves it most, so a hand on the pecs by the armpit reads as on the upper
-        // arm. Only a press the two parts' capsules closed in on, and nearly meet at, is theirs.
-        if (overlap - first.get(key)! < 0.005 || before < -0.01) {
-          unmodelled.add(`${contact} (capsules ${cm(before).trim()} cm)`);
-          continue;
-        }
-        measured.set(contact, Math.min(measured.get(contact) ?? Infinity, before));
+        const most = Math.max(...votes);
+        members.forEach(([i, j], m) => {
+          const contact = contactKey(fresh.colliders[i].id, fresh.colliders[j].id);
+          regionsOf.set(contact, [fresh.colliders[i].region, fresh.colliders[j].region]);
+          const overlap = capsulePenetration(fresh, capsules, i, j);
+          const mine = !sunk ? false : votes[m] > 0 && votes[m] >= most / 3 ? true : null;
+          const seen = step.get(contact);
+          if (!seen) step.set(contact, { overlap, pressed: mine });
+          else {
+            seen.overlap = Math.max(seen.overlap, overlap);
+            seen.pressed = seen.pressed || mine ? true : seen.pressed === null || mine === null ? null : false;
+          }
+        });
+      }
+      for (const [contact, sample] of step) {
+        if (!sweep.has(contact)) sweep.set(contact, []);
+        sweep.get(contact)!.push(sample);
       }
       if (QUICK) break;
     }
+    for (const [contact, list] of sweep) {
+      const range = Math.max(...list.map((x) => x.overlap)) - Math.min(...list.map((x) => x.overlap));
+      for (const sample of list) {
+        if (sample.pressed === null) continue;
+        // The mesh names skin by the bone that moves it most, so a hand on the pecs by the armpit reads as on the upper
+        // arm. Only a press the pair's capsules moved on, and nearly meet at, is theirs.
+        if (sample.pressed && (range < 0.005 || sample.overlap < -0.01)) {
+          unmodelled.add(contact);
+          continue;
+        }
+        if (!samples.has(contact)) samples.set(contact, []);
+        samples.get(contact)!.push({ overlap: sample.overlap, pressed: sample.pressed });
+      }
+    }
+  }
+  // The allowance is the overlap that best splits the samples the mesh passed from those it pressed into, at the
+  // deepest the mesh passed: between that and the shallowest it pressed into, nothing says which it would be. A sweep
+  // can step from clear straight into a press (a relaxed hand already presses the thigh at rest), so the allowance
+  // stays within PRESS_SHORT of the shallowest press. A pair the mesh never pressed may overlap as deep as the sweeps
+  // took it, or what its flesh gives if that is more.
+  const measured = new Map<string, number>();
+  const misread = new Map<string, number>();
+  for (const [contact, list] of samples) {
+    const [ra, rb] = regionsOf.get(contact)!;
+    const give = selfGive(ra, rb);
+    list.sort((x, y) => x.overlap - y.overlap);
+    if (!list.some((x) => x.pressed)) {
+      const deepest = list[list.length - 1].overlap;
+      if (deepest > give) measured.set(contact, deepest);
+      misread.set(contact, 0);
+      continue;
+    }
+    let best = { errors: Infinity, at: 0 };
+    for (let split = 0; split <= list.length; split++) {
+      let errors = 0;
+      for (let i = 0; i < list.length; i++) if ((i < split) === list[i].pressed) errors++;
+      if (errors < best.errors) best = { errors, at: split };
+    }
+    const shallowest = list.find((x, i) => i >= best.at && x.pressed)?.overlap ?? list[0].overlap;
+    measured.set(contact, Math.max(best.at > 0 ? list[best.at - 1].overlap : -Infinity, shallowest - PRESS_SHORT));
+    misread.set(contact, best.errors / list.length);
   }
   const lines = [
     "// Generated by scripts/fit-colliders.ts --contacts. Do not edit; run the script again.",
     "",
     "/**",
-    " * How far two parts' capsules may overlap, by `contactKey`, measured as how far they overlapped the step before",
-    " * their meshes pressed in past what they give. Parts not listed fall back to what their flesh gives.",
+    " * How far two of the body's capsules may overlap, by `contactKey` of their ids: the deepest overlap at which the meshes",
+    " * between them still don't press in past what they give, among the poses that best split those that do from those",
+    " * that don't, or as deep as the sweeps took a pair the meshes never pressed. Pairs not listed fall back to what their",
+    " * flesh gives.",
     " */",
     "export const CONTACTS: Record<string, number> = {",
     ...[...measured].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `  ${JSON.stringify(key)}: ${round(value)},`),
@@ -719,11 +817,11 @@ async function calibrateContacts() {
     "",
   ];
   if (!QUICK) writeFileSync(CONTACT_OUT, lines.join("\n"));
-  console.log(`Mesh presses no capsule pair closed in on, left to what the flesh gives: ${[...unmodelled].join(", ") || "none"}`);
-  console.log("Capsule overlap allowed before the mesh presses in past its give (cm):");
+  console.log(`Mesh presses no capsule pair moved on, dropped: ${[...unmodelled].join(", ") || "none"}`);
+  console.log("Capsule overlap allowed before the mesh presses in past its give (cm), and the share of samples it misreads:");
   for (const [key, value] of [...measured].sort(([a], [b]) => a.localeCompare(b))) {
-    const [a, b] = key.replace(" crossed", "").split(" ");
-    console.log(`  ${key.padEnd(28)} ${cm(value)}   give ${cm(selfGive(`${a}_L`, `${b}_${key.endsWith("crossed") ? "R" : "L"}`))}`);
+    const give = selfGive(...regionsOf.get(key)!);
+    console.log(`  ${key.padEnd(28)} ${cm(value)}   give ${cm(give)}   misread ${Math.round(misread.get(key)! * 100)}% of ${samples.get(key)!.length}`);
   }
 }
 
@@ -737,6 +835,8 @@ const lines = [
   "  b: [number, number, number];",
   "  ra: number;",
   "  rb: number;",
+  "  /** How far in from the surface the skin it bounds lies, on the median. */",
+  "  slack: number;",
   "}",
   "",
   "/** Each body capsule in its joint's frame, fitted to the skin over poses that span the joints' ranges. */",

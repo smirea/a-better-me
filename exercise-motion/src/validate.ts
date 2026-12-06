@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, selfCollisionPairs, SIDES, withGrips, type Body } from "./body";
+import { anchorPoint, fleshGive, selfCollisionPairs, SIDES, withGrips, type Body } from "./body";
 import type { Analysis } from "./biomech";
 import { compileParts, propParts, signedDistance, surfaceSamples, type Shape } from "./equipment";
 import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
@@ -56,6 +56,8 @@ const LIMITS = {
   /** Share of the rep a joint may sit pinned before it reads as a forced pose. */
   pinnedShare: 0.4,
   clip: 0.004,
+  /** How far skin may sink into the floor past what its flesh gives: where the mesh floor check calls it an error. */
+  floor: 0.015,
   contactGap: 0.012,
   /** How far a handle's axis may sit off the centre of the closed fingers before the hand visibly misses it. */
   gripOffAxis: 0.008,
@@ -209,7 +211,8 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
     for (const shape of shapes) {
       for (const i of visible) {
         const collider = body.colliders[i];
-        const depth = obstaclePenetration(body, capsules, i, shape) - allowance(shape.part.id, collider);
+        if (collider.collides) continue;
+        const depth = obstaclePenetration(body, capsules, i, shape) - allowance(shape.part.id, collider) - collider.slack;
         if (depth <= LIMITS.clip) continue;
         collector.add(`clip:${collider.id}:${shape.part.id}`, f, depth, (worst) => ({
           code: "equipment-clip",
@@ -268,7 +271,7 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
     // rests on.
     for (const probe of body.probes) {
       const low = -floorPenetration(frame, probe, Infinity, 0);
-      if (low < -0.012) {
+      if (low < -fleshGive(probe.region) - LIMITS.floor) {
         collector.add(`floor:${probe.region}`, f, -low, (worst) => ({
           code: "floor",
           severity: "error",

@@ -52,6 +52,19 @@ export interface Collider {
   contactAs?: string;
   /** The part of the drawn body it stands for, with its side: `thigh_L`, `chest`. The mesh checks name the same parts. */
   region: string;
+  /**
+   * How far in from its surface the skin it bounds lies, on the median. Equipment is held to the skin, not the bound:
+   * the solver and the capsule checks add this to what a surface gives.
+   */
+  slack: number;
+  /**
+   * What it is kept out of, when not both the body and the equipment. The deltoid is kept off the hand and the head
+   * only: it bounds the shoulder's cap, which presses into a back pad as the upper back does, and the upper arm's
+   * capsule keeps the arm out of the equipment. Fingers closed round a handle collide with nothing: their capsules bound
+   * the curl and so the handle inside it, and a calibration made on an open hand doesn't fit a fist. The palm of a hand
+   * that holds a handle is kept off the body only: its capsules reach round to where the handle lies in the fingers.
+   */
+  collides?: "body" | "nothing";
 }
 
 /** Points on the skin round one joint, in its frame: the lowest of them is the lowest skin that joint carries. */
@@ -237,6 +250,7 @@ export function selfGive(regionA: string, regionB: string) {
 }
 
 /** The finger capsules every hand carries, shaped by its grip. */
+const PALM_COLLIDERS = ["hand", "metacarpals"];
 const FINGER_COLLIDERS = ["fingers", "fingersOuter", "thumb"] as const;
 
 /** Reads a table fitted at some handle radii at another radius, straight between the two nearest. */
@@ -255,12 +269,12 @@ function fingerCapsule(grip: HandGrip, radius: number | undefined, n: number, si
     at: lerp(a.at, b.at, t),
     capsules: a.capsules.map((c, i) => {
       const d = b.capsules[i];
-      return { a: lerp3(c.a, d.a, t), b: lerp3(c.b, d.b, t), ra: lerp(c.ra, d.ra, t), rb: lerp(c.rb, d.rb, t) };
+      return { a: lerp3(c.a, d.a, t), b: lerp3(c.b, d.b, t), ra: lerp(c.ra, d.ra, t), rb: lerp(c.rb, d.rb, t), slack: lerp(c.slack, d.slack, t) };
     }),
   }));
   const c = table.capsules[n];
   const s = sideSign(side);
-  return { a: [s * c.a[0], c.a[1], c.a[2]], b: [s * c.b[0], c.b[1], c.b[2]], ra: c.ra, rb: c.rb };
+  return { a: [s * c.a[0], c.a[1], c.a[2]], b: [s * c.b[0], c.b[1], c.b[2]], ra: c.ra, rb: c.rb, slack: c.slack };
 }
 
 function fingerProbe(index: Record<string, number>, side: Side, grip: HandGrip, radius: number | undefined, k: number): Probe {
@@ -285,6 +299,8 @@ export function withGrips(body: Body, grips: PerHandGrip): Body {
   for (const side of SIDES) {
     const grip = grips[side];
     const radius = side === "L" ? grips.radiusL : grips.radiusR;
+    // A grip fitted at handle radii is one that closes round a handle.
+    const wraps = skinFit.FINGERS[grip]?.some((fit) => fit.at > 0) ?? false;
     FINGER_COLLIDERS.forEach((finger, n) => {
       const i = body.colliderIndex[`${finger}_${side}`];
       const c = fingerCapsule(grip, radius, n, side);
@@ -294,8 +310,16 @@ export function withGrips(body: Body, grips: PerHandGrip): Body {
         b: new Vector3(c.b[0] * k, c.b[1] * k, c.b[2] * k),
         ra: c.ra * k,
         rb: c.rb * k,
+        slack: c.slack * k,
+        collides: wraps ? "nothing" : undefined,
       };
     });
+    // The palm's capsules reach round to where the handle lies in the fingers, so a hand that holds one is kept off the
+    // body by them but leaves the handle to the grasp.
+    for (const palm of PALM_COLLIDERS) {
+      const i = body.colliderIndex[`${palm}_${side}`];
+      colliders[i] = { ...colliders[i], collides: wraps ? "body" : undefined };
+    }
     probes.push(fingerProbe(body.index, side, grip, radius, k));
   }
   return { ...body, colliders, probes };
@@ -511,7 +535,7 @@ function fitToSkin(skeleton: Body): Body {
     b: Vec3,
     ra: number,
     rb = ra,
-    options: { visible?: boolean; contactAs?: string; region?: string } = {},
+    options: { visible?: boolean; contactAs?: string; region?: string; slack?: number; collides?: Collider["collides"] } = {},
   ) => {
     if (colliderIndex[id] !== undefined) throw new Error(`Collider ${id} is defined twice`);
     colliderIndex[id] = colliders.length;
@@ -524,17 +548,23 @@ function fitToSkin(skeleton: Body): Body {
       rb: rb * k,
       visible: options.visible ?? true,
       region: options.region ?? id,
+      slack: (options.slack ?? 0) * k,
+      ...(options.collides ? { collides: options.collides } : {}),
       ...(options.contactAs ? { contactAs: options.contactAs } : {}),
     });
   };
   /** A capsule fitted to the skin by `scripts/fit-colliders.ts`; `from`..`to` takes part of its length. */
-  const fitted = (id: string, joint: string, options: { visible?: boolean; contactAs?: string; region?: string; of?: string; from?: number; to?: number } = {}) => {
+  const fitted = (
+    id: string,
+    joint: string,
+    options: { visible?: boolean; contactAs?: string; region?: string; of?: string; from?: number; to?: number; collides?: Collider["collides"] } = {},
+  ) => {
     const c = skinFit.FITTED[options.of ?? id];
     if (!c) throw new Error(`No fitted capsule for ${options.of ?? id}: run scripts/fit-colliders.ts`);
     const { from = 0, to = 1 } = options;
     const at = (t: number): Vec3 => [0, 1, 2].map((i) => c.a[i] + (c.b[i] - c.a[i]) * t) as Vec3;
     const r = (t: number) => c.ra + (c.rb - c.ra) * t;
-    cap(id, joint, at(from), at(to), r(from), r(to), options);
+    cap(id, joint, at(from), at(to), r(from), r(to), { ...options, slack: c.slack });
   };
   fitted("pelvis", "pelvis");
   fitted("glutes", "pelvis", { contactAs: "pelvis", region: "pelvis" });
@@ -549,7 +579,7 @@ function fitToSkin(skeleton: Body): Body {
   fitted("face", "neck", { contactAs: "head", region: "head" });
   for (const side of SIDES) {
     fitted(`upperarm_${side}`, `shoulder_${side}`);
-    fitted(`deltoid_${side}`, `shoulder_${side}`, { contactAs: `upperarm_${side}`, region: `upperarm_${side}` });
+    fitted(`deltoid_${side}`, `shoulder_${side}`, { contactAs: `upperarm_${side}`, region: `upperarm_${side}`, collides: "body" });
     // The upper arm past its root, for the arm against the ribs: the root always overlaps the chest it hangs from.
     fitted(`armShaft_${side}`, `shoulder_${side}`, {
       of: `upperarm_${side}`,
@@ -875,10 +905,10 @@ export function selfCollisionPairs(body: Body): [number, number, number][] {
     for (const i of members(a))
       for (const j of members(b)) {
         const key = i < j ? `${i}:${j}` : `${j}:${i}`;
-        if (seen.has(key)) continue;
+        if (seen.has(key) || body.colliders[i].collides === "nothing" || body.colliders[j].collides === "nothing") continue;
         seen.add(key);
-        const [ra, rb] = [body.colliders[i].region, body.colliders[j].region];
-        pairs.push([i, j, tolerance ?? CONTACTS[contactKey(ra, rb)] ?? selfGive(ra, rb)]);
+        const [ci, cj] = [body.colliders[i], body.colliders[j]];
+        pairs.push([i, j, tolerance ?? CONTACTS[contactKey(ci.id, cj.id)] ?? selfGive(ci.region, cj.region)]);
       }
   };
   const fold = (a: string, b: string, key: string) => {
@@ -913,12 +943,12 @@ export function selfCollisionPairs(body: Body): [number, number, number][] {
   return pairs;
 }
 
-/** Names a pair of body regions without their sides, and says whether they are on opposite sides: `hand thigh crossed`. */
-export function contactKey(regionA: string, regionB: string) {
-  const a = regionA.replace(/_[LR]$/, "");
-  const b = regionB.replace(/_[LR]$/, "");
-  const sideA = /_([LR])$/.exec(regionA)?.[1];
-  const sideB = /_([LR])$/.exec(regionB)?.[1];
+/** Names a pair of capsules without their sides, and says whether they are on opposite sides: `hand thigh crossed`. */
+export function contactKey(idA: string, idB: string) {
+  const a = idA.replace(/_[LR]$/, "");
+  const b = idB.replace(/_[LR]$/, "");
+  const sideA = /_([LR])$/.exec(idA)?.[1];
+  const sideB = /_([LR])$/.exec(idB)?.[1];
   return `${a < b ? `${a} ${b}` : `${b} ${a}`}${sideA && sideB && sideA !== sideB ? " crossed" : ""}`;
 }
 

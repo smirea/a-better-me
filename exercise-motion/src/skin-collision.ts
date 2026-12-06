@@ -277,6 +277,8 @@ export interface SkinFinding {
   allowed: number;
   worstFrame: number;
   frames: number[];
+  /** The skin points sunk past what the surfaces give at the worst frame, for a press between two parts. */
+  sunk?: [number, number, number][];
 }
 
 export interface SkinValidationOptions {
@@ -327,22 +329,28 @@ export async function skinFindings(
   const nearby = new Int32Array(256);
 
   const found = new Map<string, SkinFinding & { excess: number }>();
-  const frameDeepest = new Map<string, { deepest: Deepest; finding: Omit<SkinFinding, "depth" | "worstFrame" | "frames"> }>();
-  const note = (kind: SkinFinding["kind"], part: string, into: string, depth: number, allowed: number) => {
+  const frameDeepest = new Map<
+    string,
+    { deepest: Deepest; sunk: [number, number, number][]; finding: Omit<SkinFinding, "depth" | "worstFrame" | "frames"> }
+  >();
+  const note = (kind: SkinFinding["kind"], part: string, into: string, depth: number, allowed: number, at?: [number, number, number]) => {
     const key = `${kind}|${part}|${into}`;
     let entry = frameDeepest.get(key);
-    if (!entry) frameDeepest.set(key, (entry = { deepest: new Deepest(), finding: { kind, part, into, allowed } }));
+    if (!entry) frameDeepest.set(key, (entry = { deepest: new Deepest(), sunk: [], finding: { kind, part, into, allowed } }));
     entry.deepest.add(depth);
+    if (at && depth > allowed) entry.sunk.push(at);
   };
   const closeFrame = (f: number, minimum: number) => {
-    for (const [key, { deepest, finding }] of frameDeepest) {
+    for (const [key, { deepest, sunk, finding }] of frameDeepest) {
       const depth = minimum === 1 ? deepest.depth[0] : deepest.agreed;
       if (depth - finding.allowed <= 0) continue;
+      const at = sunk.length ? { sunk } : {};
       const entry = found.get(key);
-      if (!entry) found.set(key, { ...finding, depth, worstFrame: f, frames: [f], excess: depth - finding.allowed });
+      if (!entry) found.set(key, { ...finding, ...at, depth, worstFrame: f, frames: [f], excess: depth - finding.allowed });
       else {
         entry.frames.push(f);
         if (depth > entry.depth) {
+          Object.assign(entry, at);
           entry.depth = depth;
           entry.worstFrame = f;
           entry.excess = depth - finding.allowed;
@@ -560,7 +568,7 @@ export async function skinFindings(
       const nearest = bodyBvh.nearest(px, py, pz, best, (tri) => triRegion[tri] === into);
       const depth = bodyBvh.nearestTri < 0 ? best : nearest;
       const [a, b] = part < regions[other] ? [part, regions[other]] : [regions[other], part];
-      note("self", a, b, depth, selfGive(part, regions[other]));
+      note("self", a, b, depth, selfGive(part, regions[other]), [px, py, pz]);
     }
     closeFrame(f, MIN_VERTICES);
 
