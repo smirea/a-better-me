@@ -124,6 +124,10 @@ THIGH = 0.436
 SHANK = 0.438
 SOLE = 0.0735
 COMBO_PAD_ALONG = 0.38
+# The lower thigh's skin at the pads, measured from the hip joint's line on the lifter: 0.047 m out, 0.0665 m in. The
+# swivel post sits between them so the pad's face lands on the outer thigh at 0° and on the inner thigh at 180°.
+COMBO_POST_X = HIP_X - (0.0665 - 0.047) / 2
+COMBO_PAD_REACH = (0.0665 + 0.047) / 2
 
 
 def _combo_leg_points():
@@ -172,7 +176,7 @@ def _hip_abductor_adductor(mid, name, plate):
     hub_y = 0.105
     post_top = 0.44
     pad_size = (0.05, 0.20, 0.16)
-    pad_c = Vector((HIP_X + 0.0615 + pad_size[0] / 2, COMBO_HIP_Y, COMBO_PAD_ALONG))
+    pad_c = Vector((COMBO_POST_X + COMBO_PAD_REACH + pad_size[0] / 2, COMBO_HIP_Y, COMBO_PAD_ALONG))
     foot_c = sole + toes * 0.045
     for sx, tag in SIDES:
         arm = f"arm_{tag}"
@@ -191,12 +195,13 @@ def _hip_abductor_adductor(mid, name, plate):
         m.footplate(f"foot_{tag}", heel_end + sole_n * 0.0015, sole_n, toes, 0.12, 0.0, 0.25, node=arm)
         # Knee pad on a post under the distal thigh. The pad's bracket swivels 180° about the post, from outside the
         # knee (abduction) to inside it (adduction): the post sits under the thigh's axis so both land on the knee.
-        post = Vector((sx * HIP_X, post_top, pad_c.z))
+        post = Vector((sx * COMBO_POST_X, post_top, pad_c.z))
         m.beam(Vector((post.x, hub_y, post.z)), post - Vector((0, 0.03, 0)), 0.04, 0.04, node=arm, up=(0, 0, 1))
         pad_node = f"pad_{tag}"
         m.node(pad_node, post, parent=arm)
         m.tube(post - Vector((0, 0.035, 0)), post + Vector((0, 0.02, 0)), 0.026, "mat_frame", pad_node, 18, chamfer=0.003)
-        A.pop_pin(m, post + Vector((0, 0, -0.026)), (0, 0, -1), node=pad_node)
+        # The pop pin is the post's plunger, fixed to the arm: on the swivel it would point under the calf in adduction.
+        A.pop_pin(m, post + Vector((0, 0, -0.026)), (0, 0, -1), node=arm)
         strut_x = sx * (pad_c.x + pad_size[0] / 2 + 0.02)
         m.beam(post, Vector((strut_x, post.y, post.z)), 0.035, 0.035, node=pad_node)
         m.beam(Vector((strut_x, post.y - 0.017, post.z)), Vector((strut_x, pad_c.y + 0.03, post.z)), 0.035, 0.035, node=pad_node, up=(0, 0, 1))
