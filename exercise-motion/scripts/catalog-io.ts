@@ -75,7 +75,7 @@ export function qualityContext(spec: Pick<ExerciseSpec, "id" | "catalogId">, bui
   return {
     actions: [...entry.primaryJointActions, ...entry.secondaryJointActions],
     instructions: readInstructionMarkdown(spec.catalogId) ?? "",
-    hints: built.hints,
+    hints: { ...built.hints, ...(built.waypoints ? { waypoints: built.waypoints.map((wp) => wp.hints) } : {}) },
     waivers: built.waivers,
   };
 }

@@ -11,6 +11,7 @@ import { normalizeSemanticMaterial } from "./skin";
 import { capsulesInWorld, newCapsules } from "./solver";
 import { pointTriangleDistSq } from "./tri-bvh";
 import type { Issue } from "./validate";
+import { requiredAt } from "./schedule";
 
 interface BvhNode {
   minX: number;
@@ -738,7 +739,7 @@ export async function validateGlbMotion(
 
     // 3. Required contact grounding against actual GLB surfaces (catches backwards/offset GLBs).
     if (hideStaticEquipment || framePropPlaced.length > 0) {
-      for (const req of sequence.required) {
+      for (const { contact: req } of requiredAt(sequence, f)) {
         if (req.surfaceY !== undefined) continue;
         let candidates: PlacedPrimitive[] = [];
         if (req.part && hideStaticEquipment) {
