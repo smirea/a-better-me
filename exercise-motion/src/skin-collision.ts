@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkinPose } from "../viewer/figure";
 import { decodeLifter, type LifterAsset } from "../viewer/lifter-asset";
-import type { Body } from "./body";
+import { fleshGive, selfGive, type Body } from "./body";
 import type { Kinematics, Sequence } from "./exercise";
 import { loadSceneGlbs, type PlacedPrimitive, type PrimitiveMesh } from "./glb-collision";
 import { newCrossings, TriBvh, type Crossings } from "./tri-bvh";
@@ -36,23 +36,7 @@ const REGION_OF_JOINT: Record<string, string> = {
   toes: "foot",
 };
 
-/**
- * How far each part's flesh gives against something rigid, in metres: glutes and thighs most, a skull hardly at all.
- * A pad gives `PAD_GIVE` more. These are what a lifter's own weight or grip does, not room to hide a clip in.
- */
-const FLESH_GIVE: Record<string, number> = {
-  pelvis: 0.02,
-  abdomen: 0.015,
-  chest: 0.015,
-  girdle: 0.015,
-  head: 0.004,
-  upperarm: 0.012,
-  forearm: 0.008,
-  hand: 0.006,
-  thigh: 0.015,
-  shank: 0.008,
-  foot: 0.008,
-};
+/** A pad gives this much more than the flesh against it. Flesh and folds give what `body.ts` says (`FLESH_GIVE`, `CREASE_GIVE`). */
 const PAD_GIVE = 0.025;
 
 /** Past its allowance, overlap this deep is a warning and this deep an error: about where it shows at a glance. */
@@ -306,6 +290,8 @@ export interface SkinFinding {
   allowed: number;
   worstFrame: number;
   frames: number[];
+  /** The skin points sunk past what the surfaces give at the worst frame, for a press between two parts. */
+  sunk?: [number, number, number][];
 }
 
 export interface SkinValidationOptions {
@@ -315,49 +301,8 @@ export interface SkinValidationOptions {
   frameStride?: number;
 }
 
-function fleshGive(base: string) {
-  return FLESH_GIVE[base] ?? 0.008;
-}
-
 function equipmentGive(base: string, mesh: SceneMesh) {
   return fleshGive(base) + (mesh.placed.prim.semantic === "mat_pad" ? PAD_GIVE : 0);
-}
-
-/**
- * How far two parts that fold against each other at a joint overlap on a mesh whose flesh can't squash: a calf
- * against its hamstring, an arm against the ribs. The rig reads about a centimetre under these in the deepest
- * positions a lifter reaches, so past them a limb has gone through the part, not folded against it.
- */
-const CREASE_GIVE: Record<string, number> = {
-  "chest upperarm": 0.045,
-  "forearm upperarm": 0.035,
-  "shank thigh": 0.045,
-  "pelvis thigh": 0.045,
-  "abdomen thigh": 0.05,
-  "abdomen pelvis": 0.05,
-  "abdomen chest": 0.05,
-  "chest head": 0.03,
-  "chest girdle": 0.03,
-  "girdle upperarm": 0.03,
-  "girdle head": 0.03,
-  "forearm hand": 0.02,
-  "foot shank": 0.02,
-};
-
-/**
- * Two parts of the body pressed together give what both fleshes give, but never enough to bury the smaller. A fold
- * at a joint is only one between a limb's own segments, or between a limb and the trunk.
- */
-function selfGive(regionA: string, regionB: string) {
-  const a = regionA.replace(/_[LR]$/, "");
-  const b = regionB.replace(/_[LR]$/, "");
-  const sideA = /_([LR])$/.exec(regionA)?.[1];
-  const sideB = /_([LR])$/.exec(regionB)?.[1];
-  const crease = !sideA || !sideB || sideA === sideB ? CREASE_GIVE[a < b ? `${a} ${b}` : `${b} ${a}`] : undefined;
-  if (crease !== undefined) return crease;
-  const ga = fleshGive(a);
-  const gb = fleshGive(b);
-  return Math.min(ga + gb, 2 * Math.min(ga, gb) + 0.005);
 }
 
 /**
@@ -396,22 +341,28 @@ export async function skinFindings(
   const nearby = new Int32Array(256);
 
   const found = new Map<string, SkinFinding & { excess: number }>();
-  const frameDeepest = new Map<string, { deepest: Deepest; finding: Omit<SkinFinding, "depth" | "worstFrame" | "frames"> }>();
-  const note = (kind: SkinFinding["kind"], part: string, into: string, depth: number, allowed: number) => {
+  const frameDeepest = new Map<
+    string,
+    { deepest: Deepest; sunk: [number, number, number][]; finding: Omit<SkinFinding, "depth" | "worstFrame" | "frames"> }
+  >();
+  const note = (kind: SkinFinding["kind"], part: string, into: string, depth: number, allowed: number, at?: [number, number, number]) => {
     const key = `${kind}|${part}|${into}`;
     let entry = frameDeepest.get(key);
-    if (!entry) frameDeepest.set(key, (entry = { deepest: new Deepest(), finding: { kind, part, into, allowed } }));
+    if (!entry) frameDeepest.set(key, (entry = { deepest: new Deepest(), sunk: [], finding: { kind, part, into, allowed } }));
     entry.deepest.add(depth);
+    if (at && depth > allowed) entry.sunk.push(at);
   };
   const closeFrame = (f: number, minimum: number) => {
-    for (const [key, { deepest, finding }] of frameDeepest) {
+    for (const [key, { deepest, sunk, finding }] of frameDeepest) {
       const depth = minimum === 1 ? deepest.depth[0] : deepest.agreed;
       if (depth - finding.allowed <= 0) continue;
+      const at = sunk.length ? { sunk } : {};
       const entry = found.get(key);
-      if (!entry) found.set(key, { ...finding, depth, worstFrame: f, frames: [f], excess: depth - finding.allowed });
+      if (!entry) found.set(key, { ...finding, ...at, depth, worstFrame: f, frames: [f], excess: depth - finding.allowed });
       else {
         entry.frames.push(f);
         if (depth > entry.depth) {
+          Object.assign(entry, at);
           entry.depth = depth;
           entry.worstFrame = f;
           entry.excess = depth - finding.allowed;
@@ -629,7 +580,7 @@ export async function skinFindings(
       const nearest = bodyBvh.nearest(px, py, pz, best, (tri) => triRegion[tri] === into);
       const depth = bodyBvh.nearestTri < 0 ? best : nearest;
       const [a, b] = part < regions[other] ? [part, regions[other]] : [regions[other], part];
-      note("self", a, b, depth, selfGive(part, regions[other]));
+      note("self", a, b, depth, selfGive(part, regions[other]), [px, py, pz]);
     }
     closeFrame(f, MIN_VERTICES);
 
