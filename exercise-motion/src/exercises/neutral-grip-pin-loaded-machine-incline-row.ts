@@ -137,7 +137,7 @@ export const spec = composeExercise({
           ]),
         ),
         ...SIDES.flatMap((side, i) => [
-          ...holdGrasp(body, grasps[i], ctx.live, { style: "neutral", weight: 400, align: 16, wrist: 1 }),
+          ...holdGrasp(body, grasps[i], ctx.live, { style: "neutral", weight: 400, align: 16 }),
           angleWithin(body, `knee_${side}.flex`, 0, 35, 30),
         ]),
       ],

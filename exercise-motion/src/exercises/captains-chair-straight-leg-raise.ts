@@ -142,7 +142,7 @@ export const spec = composeExercise({
       },
       goals: [
         ...SIDES.flatMap((side, i) => [
-          ...holdGrasp(body, grasps[i], ctx.live, { style: "neutral", weight: 200, align: 12, wrist: 1 }),
+          ...holdGrasp(body, grasps[i], ctx.live, { style: "neutral", weight: 200, align: 12 }),
           restOnPlane(body, `forearmMid_${side}`, new Vector3(...pads[i].origin), new Vector3(...pads[i].normal), 200, 0.006),
           restOnPlane(body, `elbowTip_${side}`, new Vector3(...pads[i].origin), new Vector3(...pads[i].normal), 100, 0.006),
           within(({ frame }) => anchorPoint(body, frame, `forearmMid_${side}`).x - pads[i].origin[0], -0.03, 0.03, 300),

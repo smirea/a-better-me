@@ -217,7 +217,7 @@ export function scapularPulldown(o: { id: string; catalogId: string; name: strin
           lockAngle(body, `ankle_${side}.dorsi`, 2, 14),
           angleWithin(body, `elbow_${side}.flex`, 0, 6, 80),
         ]),
-        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "overhand", at: sideSign(g.side) * o.grip, weight: 90, align: 16, wrist: 1 })),
+        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "overhand", at: sideSign(g.side) * o.grip, weight: 90, align: 16 })),
         ...SIDES.flatMap((side) => [angleWithin(body, `wrist_${side}.flex`, -15, 20, 80), angleWithin(body, `wrist_${side}.dev`, -10, 10, 60)]),
         lockAngle(body, "lumbar.flex", -3, 20),
         lockAngle(body, "thoracic.flex", -3, 20),

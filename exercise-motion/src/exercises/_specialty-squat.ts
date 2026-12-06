@@ -155,7 +155,7 @@ export function specialtySquat(o: SpecialtySquatOptions) {
           ...SIDES.flatMap((side) => {
             const i = side === "L" ? 0 : 1;
             return [
-              ...holdGrasp(body, grasps[i], ctx.live, { at: o.at?.[i], style: o.style, weight: 80, align: o.style === "neutral" ? 8 : 3, wrist: o.style === "neutral" ? 1 : 0 }),
+              ...holdGrasp(body, grasps[i], ctx.live, { at: o.at?.[i], style: o.style, weight: 80, align: o.style === "neutral" ? 8 : 3 }),
               within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
             ];
           }),

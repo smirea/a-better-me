@@ -264,7 +264,7 @@ export function standingRow<S>(config: StandingRowConfig<S>) {
           ]),
           ...SIDES.flatMap((side, i) => [
             // "Firmly grasp the handles": a loaded fist holds a straight wrist.
-            ...holdGrasp(body, grasps[i], ctx.live, { style: config.style, weight: 400, align: 16, wrist: 4 }),
+            ...holdGrasp(body, grasps[i], ctx.live, { style: config.style, weight: 400, align: 16 }),
             angleWithin(body, `knee_${side}.flex`, 15, 35, 60),
             angleWithin(body, `hip_${side}.flex`, 75, 90, 60),
           ]),

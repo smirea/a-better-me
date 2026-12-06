@@ -283,7 +283,7 @@ export function dumbbellBridge(kind: BridgeKind) {
         "thoracic.flex": 12,
         "neck.flex": 25,
       };
-      const hands = grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 260, align: 4, palm: 2, wrist: 2 }));
+      const hands = grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 260, align: 4, palm: 2 }));
       const feetGoals: Goal[] = frog
         ? [
             // The outer edges' anchors sit inside the drawn foot, so they rest a little above the floor.

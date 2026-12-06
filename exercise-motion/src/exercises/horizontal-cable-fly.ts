@@ -308,7 +308,7 @@ export const spec = composeExercise({
           within(({ frame }) => thumbUp(body, frame, side), 0.92, 1, 300),
           angleWithin(body, `wrist_${side}.flex`, -22, 8, 60),
           angleWithin(body, `wrist_${side}.dev`, -10, 10, 60),
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: "neutral", weight: 90, align: 16, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: "neutral", weight: 90, align: 16 }),
         ]),
         within(({ frame }) => torsoTilt(body, frame) / 57, 0, 6 / 57, 300),
         lockAngle(body, "lumbar.flex", -4, 60),

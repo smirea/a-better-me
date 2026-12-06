@@ -246,7 +246,7 @@ export function backPadSquat(o: BackPadSquatOptions) {
           ...ride(body, ctx.live),
           ...plantBothFeetOnPlate(body, plate, o.stanceX, o.heelAlong, o.toeOut, 100),
           // Fists beside the head with the elbows out: the thumbs point back toward the pad, which no grip style names.
-          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 120, wrist: 4 })),
+          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 120 })),
           ...(o.extraGoals?.(body) ?? []),
           mirrored(body, 40),
           lockAngle(body, "lumbar.flex", 0, 20),

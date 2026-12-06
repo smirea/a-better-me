@@ -69,7 +69,7 @@ export function rowStation(o: RowStationOptions) {
       ...(floor ? plantFoot(body, floor.side, new Vector3(floor.x, 0, floor.z), 0.15, 150) : []),
     ];
     const hands: Goal[] = [
-      ...grasps.flatMap((g) => holdGrasp(body, g, live, { style: "overhand", at: sideSign(g.side) * o.grip, weight: 90, align: 16, wrist: 1 })),
+      ...grasps.flatMap((g) => holdGrasp(body, g, live, { style: "overhand", at: sideSign(g.side) * o.grip, weight: 90, align: 16 })),
       ...SIDES.flatMap((side) => [angleWithin(body, `wrist_${side}.flex`, -15, 20, 80), angleWithin(body, `wrist_${side}.dev`, -10, 10, 60)]),
     ];
     const required: RequiredContact[] = [

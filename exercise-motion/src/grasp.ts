@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { anchorPoint, GRIP_RADIUS, RACK_SHAFT, sideSign, worldPoint, type Body, type Frame, type Side } from "./body";
 import type { HandGrip, HandGripConfig, HandleSpec, PerHandGrip } from "./contracts";
-import type { Vec3 } from "./math";
+import { rad, type Vec3 } from "./math";
 import type { PropDef, PropState } from "./equipment";
 import { canonicalSpec } from "./machines/core";
 import type { Goal } from "./solver";
@@ -55,14 +55,10 @@ export function graspWorld(side: Side, handle: HandleSpec, grip: HandGrip = hand
   return { side, handle, grip, orient: true };
 }
 
-/**
- * Which way the thumb points along a shaft for a grip style: overhand turns the thumbs toward each other, underhand
- * away from each other, neutral toward the shaft's forward or upward end.
- */
-export function thumbAlong(axis: Vector3, style: "overhand" | "underhand" | "neutral", side: Side, out = new Vector3()) {
+/** Which way the thumb points along a bar for a grip style: overhand turns the thumbs toward each other, underhand away. */
+export function thumbAlong(axis: Vector3, style: "overhand" | "underhand", side: Side, out = new Vector3(), check = true) {
   out.copy(axis).normalize();
-  if (style === "neutral") return out.dot(new Vector3(0, 0.6, 1)) < 0 ? out.negate() : out;
-  if (Math.abs(out.x) < 0.5) {
+  if (check && Math.abs(out.x) < 0.5) {
     throw new Error(`${style} grip needs a bar running side to side; this handle runs (${out.toArray().map((v) => v.toFixed(2)).join(", ")}), so use "neutral"`);
   }
   if (out.x < 0) out.negate();
@@ -384,23 +380,35 @@ export function holdGrasp(
     weight?: number;
     align?: number;
     palm?: number;
-    wrist?: number;
     /** Where along the handle the hand sits, from its centre toward `axis`; free when omitted on a long bar. */
     at?: number;
-    /** Overhand, underhand or neutral: sets which way the thumb points along the shaft. */
+    /**
+     * Overhand or underhand sets which way the thumb points along a bar. A neutral grip's thumb follows from the palm
+     * and the arm: a world rule ("toward the forward or upper end") pointed it at the feet of a lifter lying on a
+     * sled and away from the face of one racking a log, and a straight wrist then moved the whole body to obey.
+     */
     style?: "overhand" | "underhand" | "neutral";
   } = {},
 ): Goal[] {
-  const { weight = 40, align = 6, wrist = 0.6, style } = options;
+  const { weight = 40, align = 6 } = options;
+  const style = options.style === "neutral" ? undefined : options.style;
+  const neutral = options.style === "neutral";
   // A surface grip's palm faces the surface whatever holds it; a free bar rolls in the hand.
   const palm = grasp.orient || SURFACE_GRIPS.has(grasp.grip) ? (options.palm ?? 3) : 0;
+  const surface = SURFACE_GRIPS.has(grasp.grip);
   const thumb = new Vector3();
+  const elToH = new Vector3();
+  // Checked once on the handle as it is built; a carried bar can swing end-on in a trial step of the solve.
+  if (style && !grasp.prop) thumbAlong(new Vector3(...grasp.handle.axis), style, grasp.side);
   const at = options.at ?? (grasp.handle.length < SHORT_HANDLE ? 0 : undefined);
   if (at !== undefined) grasp.at = at;
+  // A hand on a bar finds its own spot near the mark the spec gives; a short handle has room for the hand and no more.
+  const placeGives = grasp.handle.length < SHORT_HANDLE ? ON_HANDLE : ON_BAR;
   if (grasp.prop && !live) throw new Error(`holdGrasp ${grasp.side}: grasp on prop "${grasp.prop}" needs live prop states`);
   const side = grasp.side;
   const s = sideSign(side);
   const j = body.index[`wrist_${side}`];
+  const elbowIdx = body.index[`elbow_${side}`];
   const centre = new Vector3();
   const shaft = new Vector3();
   const along0 = gripShaft(grasp.grip);
@@ -412,7 +420,7 @@ export function holdGrasp(
     return graspHandleAt(grasp, props, states);
   };
   return [
-    ({ frame, q, push }) => {
+    ({ frame, q, posed, push }) => {
       const h = resolve(frame, q);
       gripCenter(body, frame, side, grasp.grip, grasp.handle.radius, centre).sub(h.pos);
       const along = centre.dot(h.axis);
@@ -420,33 +428,149 @@ export function holdGrasp(
       push(weight * centre.x);
       push(weight * centre.y);
       push(weight * centre.z);
-      push(at === undefined ? 0 : weight * 0.5 * (along - at));
+      // In effort-posed reps the fingers stay closed on the handle whatever else the pose wants: off it by more than
+      // soft tissue gives, the grasp outweighs any wrist, roll or effort the miss would save. Hand-posed reps (sled
+      // machines) balance pads at weight 30–40 and solve each frame independently, so a 1000/m radial cliff stalls LM
+      // and lifts the body off its pads; their own linear `weight` already holds the hand on its handle.
+      push(posed ? 0 : ON_HANDLE_STIFF * Math.max(0, centre.length() - ON_HANDLE));
+      if (at === undefined) return push(0), push(0);
+      push(weight * 0.5 * (along - at));
+      push(posed ? 0 : (ON_HANDLE_STIFF / 2) * Math.sign(along - at) * Math.max(0, Math.abs(along - at) - placeGives));
     },
     ({ frame, q, push }) => {
       const h = resolve(frame, q);
       shaft.copy(along0).applyQuaternion(frame.rot[j]);
+      // A fist holds its handle a little across the palm at no cost; further, the handle leaves the fingers' crease. The
+      // first 10° past that cost twice the wrist's slope: where the arm can't line the forearm up with a handle, a real
+      // wrist deviates and the handle stays in the crease. As stiff as the wrist, hands turned 27° across chest-press
+      // handles instead. Beyond, the slope eases so a hand tried the wrong way round its bar still turns back.
+      let across: number;
       if (style) {
-        thumbAlong(h.axis, style, side, thumb);
-        push(align * (shaft.x - thumb.x));
-        push(align * (shaft.y - thumb.y));
-        push(align * (shaft.z - thumb.z));
+        across = Math.acos(Math.max(-1, Math.min(1, shaft.dot(thumbAlong(h.axis, style, side, thumb, false)))));
+      } else if (neutral && palm > 0 && !surface) {
+        // With thumb along t (±axis) and palm facing palmNormal, the forearm-to-hand direction is s * (t × palmNormal).
+        // Pick the sign of h.axis that points from elbow to handle so a prone/supine seed cannot lock the hand upside-down.
+        thumb.copy(h.axis).cross(h.palmNormal).multiplyScalar(s);
+        const dir = elToH.subVectors(h.pos, frame.pos[elbowIdx]).dot(thumb);
+        thumb.copy(h.axis).multiplyScalar(dir < 0 ? -1 : 1);
+        across = Math.acos(Math.max(-1, Math.min(1, shaft.dot(thumb))));
       } else {
-        const c = shaft.cross(h.axis);
-        push(align * c.x);
-        push(align * c.y);
-        push(align * c.z);
+        across = Math.asin(Math.min(1, shaft.cross(h.axis).length()));
       }
+      push(align * 0.2 * across);
+      const past = Math.max(0, across - rad(HANDLE_ACROSS));
+      push(GRASP_STEEP * past + GRASP_STEEP * Math.min(past, rad(10)));
       facing.set(-s, 0, 0).applyQuaternion(frame.rot[j]);
-      push(palm * (facing.x - h.palmNormal.x));
-      push(palm * (facing.y - h.palmNormal.y));
-      push(palm * (facing.z - h.palmNormal.z));
-    },
-    ({ angles: a, push }) => {
-      push(wrist * a[`wrist_${side}.flex`]);
-      push(wrist * a[`wrist_${side}.dev`]);
+      if (surface) {
+        push(palm * (facing.x - h.palmNormal.x));
+        push(palm * (facing.y - h.palmNormal.y));
+        push(palm * (facing.z - h.palmNormal.z));
+        return;
+      }
+      if (!palm) return;
+      // Fingers wrap a fixed handle at any roll inside a band about the way it is held, which leaves the arm its say.
+      const roll = rollAbout(h.axis, h.palmNormal, facing);
+      push(palm * 0.2 * roll);
+      push(GRASP_STEEP * Math.sign(roll) * Math.max(0, Math.abs(roll) - rad(HANDLE_ROLL)));
     },
   ];
 }
+
+/** How far a hand may hold its handle across the fist's crease, in degrees, before it costs: fists grip obliquely. */
+export const HANDLE_ACROSS = 8;
+/** How far a hand may roll round a fixed handle from the way it is held, in degrees, before it costs. */
+export const HANDLE_ROLL = 35;
+/** How far, in metres, a closed hand gives on its handle before the grasp stiffens, and what a metre past it costs. */
+const ON_HANDLE = 0.003;
+const ON_HANDLE_STIFF = 1000;
+/** How far, in metres, a hand on a bar may sit from the spec's `at` before that stiffens (QA's `gripPlace` allows 2 cm). */
+const ON_BAR = 0.015;
+/**
+ * What a radian past a grasp's free band costs (a handle across the fist, a hand rolled round a fixed handle). Kept
+ * under the solver's joint-limit weight: steeper, a trial pose with a hand turned the wrong way round its bar got out
+ * by bending the elbow 98° backward rather than through the grasp.
+ */
+const GRASP_STEEP = 20;
+
+
+const rollA = new Vector3();
+const rollB = new Vector3();
+/** The signed angle about `axis` from `from` to `to`, both taken square to the axis. */
+function rollAbout(axis: Vector3, from: Vector3, to: Vector3) {
+  rollA.copy(from).addScaledVector(axis, -from.dot(axis));
+  rollB.copy(to).addScaledVector(axis, -to.dot(axis));
+  return Math.atan2(rollA.clone().cross(rollB).dot(axis), rollA.dot(rollB));
+}
+
+/**
+ * How far a wrist holding a loaded handle bends before it costs, in degrees: inside this a lifter's wrist is straight.
+ * Past it the cost climbs steeply, so the arm behind the hand turns until the forearm lines up with the handle and
+ * the load, as a lifter puts the elbows under a pressed bar and the forearms along a cable. `QUALITY_LIMITS` allows
+ * 25° and 15°; the free band sits well inside them so a rep that answers to other goals as well still passes.
+ */
+export const WRIST_FREE = { flex: 10, dev: 8 };
+/** What a radian of wrist bend past `WRIST_FREE` costs, against muscle effort (3 for a muscle flat out). */
+const WRIST_STEEP = 20;
+/** Grips that set the wrist themselves: over the bar (a false grip), or a palm laid on a surface the hold bends it to. */
+const WRIST_SET_BY_GRIP = new Set<HandGrip>(["false", "cup", "palm", "ball"]);
+
+/**
+ * Every grasped hand keeps its wrist straight under the load: free inside `WRIST_FREE`, steep past it. Added for each
+ * grasp by the solve itself, so a spec states only an exception: a grip that bends the wrist by design is skipped,
+ * and a cue that asks for a bent wrist is a range that outweighs this. `posed` is a rep posed from hints rather than by
+ * least effort (the sled machines), whose goals weigh a centimetre off a pad about as `WRIST_STEEP` weighs a degree:
+ * there the slope is `POSED_WRIST_STEEP`, and a hand on a fixed handle with nothing loaded on it only steadies the
+ * lifter, as QA judges it, so it gets `BRACING_WRIST_FREE`. In a least-effort rep the same hand hangs or pushes the
+ * body (a pull-up, a dip) and keeps `WRIST_FREE`.
+ */
+export function straightWrists(
+  body: Body,
+  grasps: Grasp[],
+  grips: PerHandGrip | undefined,
+  { loadAnchors, posed }: { loadAnchors: string[]; posed: boolean },
+): Goal[] {
+  const handLoaded = (side: Side) => loadAnchors.some((anchor) => HAND_ANCHOR.test(anchor) && anchor.endsWith(`_${side}`));
+  const held = grasps
+    .filter((grasp) => !WRIST_SET_BY_GRIP.has(grasp.grip))
+    .map((grasp) => ({ side: grasp.side, free: posed && !grasp.prop && !handLoaded(grasp.side) ? BRACING_WRIST_FREE : WRIST_FREE }));
+  // A hand left hanging sits straight too, with the slack a relaxed wrist has; least effort alone let one flop 68°.
+  const relaxed = (["L", "R"] as const).filter((side) => grips?.[side] === "relaxed").map((side) => ({ side, free: RELAXED_WRIST_FREE }));
+  const steep = posed ? POSED_WRIST_STEEP : WRIST_STEEP;
+  const gentle = steep / WRIST_STEEP;
+  return [...held, ...relaxed].map(({ side, free }) => {
+    const flex = `wrist_${side}.flex`;
+    const dev = `wrist_${side}.dev`;
+    const pron = `forearm_${side}.pron`;
+    const relaxedHand = free === RELAXED_WRIST_FREE;
+    return ({ angles: a, push }) => {
+      push(gentle * a[flex]);
+      push(gentle * a[dev]);
+      push(steep * outside(a[flex], free.flex));
+      push(steep * outside(a[dev], free.dev));
+      // Nothing turns an empty hand's forearm, so least effort let it wander 60° through a calf raise.
+      push(relaxedHand ? gentle * RELAXED_PRON * outside(a[pron], RELAXED_PRON_FREE) : 0);
+    };
+  });
+}
+
+const HAND_ANCHOR = /^(grip|press|rack|false|fingers|palm)_[LR]$/;
+/** How far a wrist that only steadies the lifter on a fixed handle bends before it costs (QA allows 45° and 30°). */
+const BRACING_WRIST_FREE = { flex: 35, dev: 22 };
+/**
+ * `WRIST_STEEP` for a hand-posed rep. At 20 a 45° leg press lifted the pelvis 7 cm off its seat and locked the elbows
+ * to straighten a wrist the hints had bent 20° on a handle that only steadies it.
+ */
+const POSED_WRIST_STEEP = 3;
+
+/** How far an empty hand's forearm turns from palm-in before it costs, in degrees, and what a radian past it costs. */
+const RELAXED_PRON_FREE = 30;
+const RELAXED_PRON = 5;
+
+/** How far a relaxed, empty hand's wrist hangs off straight before it costs, in degrees (QA allows 45° and 30°). */
+const RELAXED_WRIST_FREE = { flex: 20, dev: 12 };
+
+/** How far `value` (radians) lies outside ±`free` degrees, signed. */
+export const outside = (value: number, free: number) => Math.sign(value) * Math.max(0, Math.abs(value) - rad(free));
 
 /**
  * The finger pose for each hand: the grasped handle's grip and radius, or the author's grip for a free hand. Throws on

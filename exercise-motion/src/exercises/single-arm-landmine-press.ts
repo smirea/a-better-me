@@ -143,7 +143,7 @@ export const spec = composeExercise({
         // "Take a small step forward on the side you are not training to adopt a staggered stance."
         ...plantFoot(body, "L", new Vector3(0.14, 0, 0.12), 0.12, 140),
         ...plantFoot(body, "R", new Vector3(-0.14, 0, -0.1), 0.2, 140),
-        ...holdGrasp(body, grasp, ctx.live, { at: sleeve.length / 2 - FROM_TIP, weight: 80, align: 14, wrist: 0 }),
+        ...holdGrasp(body, grasp, ctx.live, { at: sleeve.length / 2 - FROM_TIP, weight: 80, align: 14 }),
         onLandmineArc(body, grasp, landmine, RADIUS, 300),
         angleWithin(body, "wrist_R.flex", -15, 15, 60),
         angleWithin(body, "wrist_R.dev", -12, 12, 40),

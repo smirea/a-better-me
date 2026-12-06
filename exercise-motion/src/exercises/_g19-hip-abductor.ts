@@ -293,7 +293,7 @@ export function hipAbductor(o: HipAbductorOptions) {
           ...SIDES.flatMap((s) => restOnPad(body, machine, `knee_pad_${s}`, ctx.live, on(s), { along: [-0.06, 0.06], weight: 200 })),
           ...padAlong,
           // Reclined, the handles sit low beside the hips: the hand lines up with them through the elbow, not a bent wrist.
-          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "neutral", weight: 300, wrist: o.posture === "reclined" ? 4 : undefined })),
+          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "neutral", weight: 300 })),
           ...hands.flatMap((h) => h.goals),
           ...elbowsOut,
           ...SIDES.map((s) => within(({ frame }) => axleOff(frame, s), 0, 0.02, 400)),

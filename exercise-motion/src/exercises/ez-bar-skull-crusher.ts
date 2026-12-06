@@ -181,7 +181,7 @@ export const spec = composeExercise({
         ...restBackOnPad(body, back, { sacrumAlong: null, occiputAlong: null, upperBackAlong: 0.62, weight: 80 }),
         restOnPlane(body, "occiput", new Vector3(...back.origin), new Vector3(...back.normal), 120, 0.008),
         ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.3, 0, 120),
-        ...grasps.map((g) => holdGrasp(body, g, ctx.live, { style: "overhand", weight: 80, align: 6, wrist: 1 })).flat(),
+        ...grasps.map((g) => holdGrasp(body, g, ctx.live, { style: "overhand", weight: 80, align: 6 })).flat(),
         keepGraspSpan(body, gL, gR, ez, 80),
         ...SIDES.flatMap((side) => [
           within(({ frame }) => upperArmLean(body, frame, side), -4, 4, 6),

@@ -73,7 +73,7 @@ export const spec = composeExercise({
         ...plantBothFeet(body, 0.12, -0.04, 0.12, 0, 400),
         // The weight over the balls of the feet, so the calves hold steady as the bar swings out and back.
         balance(body, [{ anchor: "grip_L", kg: LOAD_KG / 2 }, { anchor: "grip_R", kg: LOAD_KG / 2 }], 0.06, 60),
-        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "underhand", weight: 150, align: 16, wrist: 1 })),
+        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "underhand", weight: 150, align: 16 })),
         keepGraspSpan(body, grasps[0], grasps[1], bar.props[0], 80),
         // The shaft crosses in front of the thighs, not through them: the hands hang wider than the legs.
         within(({ frame }) => anchorPoint(body, frame, "grip_L").z - anchorPoint(body, frame, "thighFront_L").z, 0.03, 1, 200),

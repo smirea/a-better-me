@@ -29,7 +29,7 @@ import {
   type TetherDef,
   type TetherState,
 } from "./equipment";
-import { graspHandleAt, gripCenter, resolveGrips, SHORT_HANDLE, type Grasp } from "./grasp";
+import { graspHandleAt, gripCenter, resolveGrips, SHORT_HANDLE, straightWrists, type Grasp } from "./grasp";
 import type { Lever } from "./lever-force";
 import { lerp, minJerk, type Vec3 } from "./math";
 import type { QualityRule } from "./motion-quality";
@@ -785,18 +785,20 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   const free = priorWeights(body, built.stiffness, built.extras, 0);
   const seedOnly = new Float64Array(n + built.extras).fill(0.02);
   const laterality = built.laterality ?? spec.laterality ?? "bilateral";
+  const wrists = straightWrists(body, built.grasps ?? [], grips, { loadAnchors: built.loads.map((load) => load.anchor), posed: !built.effort });
   // A pose on a moving path (`motion`) is balanced by the timeline's plan, which sees the whole path, not here.
   const poseGoalsFor = (setup: Setup, motion?: KnotMotion, scale?: number[]) => {
     if (scale) setup = { ...setup, loads: scaledLoads(setup.loads, scale) };
     return built.effort
       ? [
           ...built.goals,
+          ...wrists,
           ...cablesTaut(body, built.loads),
           ...handsAlongLoads(body, built.loads),
           ...(motion ? [] : overMidfoot(body, setup, spec.defaultLoadKg)),
           leastEffort(body, setup, spec.defaultLoadKg, motion),
         ]
-      : built.goals;
+      : [...built.goals, ...wrists];
   };
   const everyPose = poseGoalsFor({ loads: built.loads, support: built.support });
   // Muscle effort has creases where a muscle switches on or a contact lets go, and a solve can stall on one. Starting
@@ -864,6 +866,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         selfPairs,
         obstacles: built.obstacles,
         movingObstacles,
+        posed: !built.effort,
         iterations: 150,
       },
       scattered,
@@ -922,7 +925,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     const smooth = new Float64Array(width).fill(PATH_SMOOTHNESS);
     smooth.fill(200, n);
     const contactSets = new Map<string, Goal[]>();
-    const airborne = built.effort ? [...built.goals, ...cablesTaut(body, built.loads), ...handsAlongLoads(body, built.loads)] : built.goals;
+    const airborne = built.effort ? [...built.goals, ...wrists, ...cablesTaut(body, built.loads), ...handsAlongLoads(body, built.loads)] : [...built.goals, ...wrists];
     const rep = waypointRep({
       // The body with its grips: every solve the timeline makes keeps the drawn hand out of the body and the kit.
       body: posed,
@@ -1137,7 +1140,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       }
       const prior = blendAt(u, new Float64Array(n + built.extras));
       path(uTarget, startExtras, endExtras).forEach((value, e) => (prior[n + e] = value));
-      const options = { goals: built.goals, prior, priorWeights: driven, selfPairs, obstacles: built.obstacles, movingObstacles };
+      const options = { goals: built.goals, prior, priorWeights: driven, selfPairs, obstacles: built.obstacles, movingObstacles, posed: true };
       let solved = solve(posed, prior, options);
       // A sample solved from the blend alone can land on the far side of a pad from the one before it: a hack squat's
       // blend put the trunk 4 to 10 cm through its shoulder pads, and the collision term pushed some samples out

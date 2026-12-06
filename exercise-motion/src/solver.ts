@@ -28,6 +28,8 @@ export interface GoalContext {
   q: Float64Array;
   frame: Frame;
   angles: Angles;
+  /** True during a hand-posed solve (no least-effort term, softer pad weights). */
+  posed?: boolean;
   push: (residual: number) => void;
 }
 
@@ -48,6 +50,8 @@ export interface SolveOptions {
   obstacles?: Obstacle[];
   /** Equipment that moves with the pose (carried weights, a driven sled or lever), placed for each candidate pose. */
   movingObstacles?: (frame: Frame, q: Float64Array) => Obstacle[];
+  /** True during a hand-posed solve (no least-effort term, softer pad weights). */
+  posed?: boolean;
   iterations?: number;
 }
 
@@ -263,6 +267,7 @@ export function residuals(body: Body, n: number, options: SolveOptions): (at: Fl
     q,
     frame,
     angles: anglesOut,
+    posed: options.posed,
     push: (value) => out.push(value),
   };
 
@@ -987,8 +992,20 @@ export function braceHandOnSurface(
       // The cross term is blind to fingers pointing straight back; this one isn't.
       push(weight * 0.15 * (1 - along.normalize().dot(ahead)));
     },
+    // A palm steadying against an upright carries little, so the arm meets it from below or above rather than square
+    // on, which would cock the wrist back 80° or more. A palm the body rests on bends the wrist as the push-up asks.
+    ({ angles: a, push }) => {
+      const upright = Math.abs(frame.normal.y) < 0.7;
+      push(upright ? BRACE_STEEP * beyond(a[`wrist_${side}.flex`], BRACED_WRIST_FREE.flex) : 0);
+      push(upright ? BRACE_STEEP * beyond(a[`wrist_${side}.dev`], BRACED_WRIST_FREE.dev) : 0);
+    },
   ];
 }
+
+/** How far a palm braced on an upright bends the wrist before it costs, in degrees: inside QA's 45° and 30° for a hand that only braces. */
+const BRACED_WRIST_FREE = { flex: 38, dev: 22 };
+const BRACE_STEEP = 20;
+const beyond = (value: number, free: number) => Math.sign(value) * Math.max(0, Math.abs(value) - rad(free));
 
 /**
  * A hand flat on a surface wherever it lands: the heel of the hand, the palm and the knuckle pads on it, the palm

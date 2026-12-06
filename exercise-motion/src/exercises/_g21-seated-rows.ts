@@ -233,7 +233,7 @@ export function seatedRow(config: SeatedRowConfig) {
       const onSides = (make: (side: Side) => Goal) => sides.map(make);
       const freeHold: Goal[] = hold
         ? [
-            ...holdGrasp(body, hold, ctx.live, { style: "overhand", weight: 400, align: 16, wrist: 4 }),
+            ...holdGrasp(body, hold, ctx.live, { style: "overhand", weight: 400, align: 16 }),
             // "Keep your torso in contact with the chest pad": a one-arm pull doesn't turn the trunk off it.
             angleWithin(body, "lumbar.twist", -4, 4, 60),
             angleWithin(body, "thoracic.twist", -4, 4, 60),
@@ -273,7 +273,7 @@ export function seatedRow(config: SeatedRowConfig) {
             : sides.map((side) =>
                 within(({ frame }) => sideSign(side) * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`shoulder_${side}`]].x), -1, config.elbowOut!, 100),
               )),
-          ...work.flatMap((g) => holdGrasp(body, g, ctx.live, { style: config.style, weight: 500, align: 16, wrist: 4 })),
+          ...work.flatMap((g) => holdGrasp(body, g, ctx.live, { style: config.style, weight: 500, align: 16 })),
         ],
         effort: true,
         // Seated on the pad, the pelvis and the chest's place on the pad are still.

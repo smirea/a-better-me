@@ -216,7 +216,7 @@ export function leverPulldown(config: LeverPulldownConfig): ExerciseSpec {
         // The hooked neutral grips run forward and down from the bar: the palm facing in says how the hand sits, not a
         // thumb direction along them. On the straight bars a firm palm goal bends the wrists under the load.
         ...grasps.flatMap((g) =>
-          holdGrasp(body, g, ctx.live, { ...(config.style === "neutral" ? { palm: 12 } : { style: config.style, palm: 6 }), weight: 250, align: 16, wrist: 1 }),
+          holdGrasp(body, g, ctx.live, { ...(config.style === "neutral" ? { palm: 12 } : { style: config.style, palm: 6 }), weight: 250, align: 16 }),
         ),
         ...(one ? braceHandOnSurface(body, "L", sidePad!, new Vector3(...sidePad!.origin), new Vector3(0, 0.3, 1), 150) : []),
         ({ angles: a, push }) => {

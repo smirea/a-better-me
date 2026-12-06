@@ -124,7 +124,7 @@ export function trapPull(o: TrapPullOptions) {
           ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.15, 0, 140),
           mirrored(body, 40),
           ...SIDES.flatMap((side) => [
-            ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: "neutral", weight: 80, align: 6, wrist: 1 }),
+            ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: "neutral", weight: 80, align: 6 }),
             angleWithin(body, `elbow_${side}.flex`, 2, 8, 60),
             within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
           ]),

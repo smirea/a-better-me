@@ -483,7 +483,12 @@ def _chest_pad_arm(plate):
             gx = sx * 0.26
             g_top = Vector((gx, pad.y + 0.04, bar_z - 0.02))
             g_bot = Vector((gx, pad.y - 0.10, bar_z - 0.10))
-            _grip(m, f"handle_{tag}", g_top + (g_bot - g_top).normalized() * 0.02, g_bot, (-sx, 0, 0), "neutral", node="arm")
+            # Palms turned 45° from facing in toward the chest: with the elbows out round the roller, a fist on these
+            # posts faces back and in, and a palm squared to the other post twisted the hands 56° round them.
+            along = (g_bot - g_top).normalized()
+            palm = Vector((-sx, 0, -1))
+            palm = palm - along * palm.dot(along)
+            _grip(m, f"handle_{tag}", g_top + along * 0.02, g_bot, tuple(palm), "neutral", node="arm")
             if plate:
                 back = pivot + Vector((sx * 0.02, 0.02, -0.34))
                 m.beam(pivot, back, 0.05, 0.04, node="arm", up=(1, 0, 0))

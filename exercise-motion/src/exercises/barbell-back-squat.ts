@@ -178,7 +178,6 @@ export const spec = composeExercise({
             style: "overhand",
             weight: 80,
             align: 3,
-            wrist: 0,
           }),
           within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
         ]),

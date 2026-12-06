@@ -210,7 +210,7 @@ export function cablePulldown(options: CablePulldownOptions) {
         rhythm,
         // The blades glide a little round the ribs with the arms, never rolled forward at the bottom or pinned back at the top.
         ...SIDES.map((side) => (options.softBlades ? lockAngle(body, `clavicle_${side}.prot`, -4, 25) : angleWithin(body, `clavicle_${side}.prot`, -15, 8, 60))),
-        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 200, align: 16, wrist: 1, ...handOptions(g.side) })),
+        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 200, align: 16, ...handOptions(g.side) })),
         lockAngle(body, "lumbar.flex", -3, 30),
         lockAngle(body, "thoracic.flex", -3, 30),
         ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, 75, 100, 80)),

@@ -195,7 +195,7 @@ export const spec = composeExercise({
         lockAngle(body, "thoracic.flex", 0, 25),
         lockAngle(body, "neck.flex", -10, 8),
         ...SIDES.flatMap((side) => [
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: "overhand", weight: 90, align: 16, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { style: "overhand", weight: 90, align: 16 }),
           angleWithin(body, `knee_${side}.flex`, 0, 35, 30),
         ]),
       ],

@@ -195,7 +195,7 @@ export const spec = composeExercise({
       },
       goals: [
         ...plantBothToes(body, FOOT_X, FOOT_Z, 0, 70),
-        ...grasps.flatMap((grasp) => holdGrasp(body, grasp, ctx.live, { style: "neutral", weight: 250, wrist: 1 })),
+        ...grasps.flatMap((grasp) => holdGrasp(body, grasp, ctx.live, { style: "neutral", weight: 250 })),
         // Between the keys the arms stay off the chest: the elbows never tuck flat to the sides.
         ...SIDES.map((side) => within(({ frame }) => elbowFlareDeg(body, frame, side), 20, 70, 10)),
         // "holding the handles with mostly straight wrists".

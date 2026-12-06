@@ -260,7 +260,7 @@ export const spec = composeExercise({
           angleWithin(body, `wrist_${side}.dev`, -15, 15, 60),
           angleWithin(body, `forearm_${side}.pron`, -78, 85, 200),
           // No thumb convention: the thumbs point forward at the start and back at the finish.
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16 }),
         ]),
         // The elbows travel round at about shoulder height, each hand on its own side.
         ...SIDES.flatMap((side) => [

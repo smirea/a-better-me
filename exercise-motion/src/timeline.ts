@@ -804,6 +804,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     selfPairs: kit.selfPairs,
     obstacles: kit.obstacles,
     movingObstacles: kit.movingObstacles,
+    posed: !kit.effort,
   });
   const blendWeights = new Float64Array(width).fill(BLEND);
   blendWeights.fill(200, n);

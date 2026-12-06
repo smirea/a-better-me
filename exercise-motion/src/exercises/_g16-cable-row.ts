@@ -169,7 +169,7 @@ export function cableRow(options: CableRowOptions) {
           one ? 600 : 300,
         ),
         keepApart(body, SIDES.map((side): [string, string] => [`upperarm_${side}`, "chest"]), one || (hold.kind === "lat-bar" && hold.style === "underhand") ? 300 : 130),
-        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 90, align: 16, wrist: 1, ...handOptions(g.side) })),
+        ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { weight: 90, align: 16, ...handOptions(g.side) })),
         ...(hold.kind === "lat-bar" ? grasps.map((g) => gripAt(body, g, sideSign(g.side) * hold.grip, ctx.live!)) : []),
         ...(hold.kind === "parallel-bar" ? [keepGraspSpan(body, grasps[0], grasps[1], held, 400)] : []),
         // The flare the grip gives the elbows holds from the moment they bend, not only at the finish.

@@ -274,8 +274,8 @@ export const spec = composeExercise({
           SIDES.map((side): [string, string] => [`upperarm_${side}`, "chest"]),
           130,
         ),
-        ...holdGrasp(body, gL, ctx.live, { style: "neutral", weight: 90, align: 16, wrist: 1 }),
-        ...holdGrasp(body, gR, ctx.live, { style: "neutral", weight: 90, align: 16, wrist: 1 }),
+        ...holdGrasp(body, gL, ctx.live, { style: "neutral", weight: 90, align: 16 }),
+        ...holdGrasp(body, gR, ctx.live, { style: "neutral", weight: 90, align: 16 }),
       ],
       effort: true,
       // The knees and the hips hold still with the trunk: with shoes that grip the footplate, least effort would
