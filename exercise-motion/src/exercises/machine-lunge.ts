@@ -15,7 +15,10 @@ const LOAD_KG = 40;
 const FOOT_X = 0.12;
 const FRONT_HEEL_Z = 0.1;
 const REAR_BALL_Z = -0.6;
-/** The slider's travel along its rail, solved with the pose as the one extra unknown. */
+/**
+ * The slider's travel along its rail, solved with the pose as the one extra unknown: centred at the top, then free,
+ * as the catalog lunges down "while letting your rear foot slide back".
+ */
 const SLIDER_START = 0;
 
 const still = lungeMachine();
@@ -131,22 +134,28 @@ export const spec = composeExercise({
         }),
         ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "neutral", weight: 120 })),
         ...SIDES.flatMap((side) => [
-          angleWithin(body, `elbow_${side}.flex`, 0, 10, 40),
+          angleWithin(body, `elbow_${side}.flex`, 5, 10, 60),
+          lockAngle(body, `shoulder_${side}.elev`, 15, 30),
+          lockAngle(body, `shoulder_${side}.plane`, 60, 10),
+          lockAngle(body, `clavicle_${side}.prot`, 0, 30),
           within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
         ]),
+        // The slider only gives way backward: travelling forward it ran into the frame's middle cross-beam.
+        within(({ q }) => q[body.dofCount], -0.3, SLIDER_START + 0.02, 400),
         within(({ frame }) => pelvisTilt(body, frame), -0.01, 0.01, 300),
         within(({ frame }) => frame.pos[body.index.hip_L].z - frame.pos[body.index.hip_R].z, -0.02, 0.02, 300),
         within(({ frame }) => frame.pos[body.index.shoulder_L].z - frame.pos[body.index.shoulder_R].z, -0.02, 0.02, 300),
-        ({ q, push }) => push(40 * (q[body.dofCount] - SLIDER_START)),
         lockAngle(body, "lumbar.twist", 0, 16),
         lockAngle(body, "thoracic.twist", 0, 16),
-        lockAngle(body, "lumbar.flex", -4, 16),
-        lockAngle(body, "thoracic.flex", -4, 14),
+        lockAngle(body, "lumbar.bend", 0, 20),
+        lockAngle(body, "thoracic.bend", 0, 20),
+        lockAngle(body, "lumbar.flex", -4, 24),
+        lockAngle(body, "thoracic.flex", -4, 24),
         lockAngle(body, "neck.flex", 0, 8),
       ],
       effort: true,
       keyGoals: {
-        start: [angleWithin(body, "knee_L.flex", 6, 14, 60)],
+        start: [angleWithin(body, "knee_L.flex", 6, 14, 60), ({ q, push }) => push(40 * (q[body.dofCount] - SLIDER_START))],
         end: [lockAngle(body, "knee_L.flex", 92, 30)],
       },
       stiffness: { default: 0.3, root: 0.3 },
