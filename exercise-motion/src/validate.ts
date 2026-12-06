@@ -344,7 +344,7 @@ export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematic
             // The cable leaves the attachment right behind the hand, so only the hand itself may touch it.
             if ((col.contactAs ?? col.id).startsWith("hand_")) continue;
             const hit = closestSegments(p0, p1, capsules.a[i], capsules.b[i]);
-            const colR = col.ra + (col.rb - col.ra) * hit.t;
+            const colR = col.ra + (col.rb - col.ra) * hit.t - col.slack;
             const pen = colR + tetherR - hit.distance;
             if (pen > 0.015) {
               collector.add(`cable:${tetherId}:${col.id}`, f, pen, (worst) => ({

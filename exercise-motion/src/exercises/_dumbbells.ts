@@ -220,7 +220,8 @@ export function dumbbellsOffTrunk(body: Body, weight: number, parts = ["pelvis",
           toward.subVectors(segB, segA);
           const t = Math.max(0, Math.min(1, closest.subVectors(headAt, segA).dot(toward) / toward.lengthSq()));
           closest.copy(segA).addScaledVector(toward, t);
-          const radius = c.ra + (c.rb - c.ra) * t;
+          // The capsules reach past the skin by their slack; the heads are kept off the skin.
+          const radius = c.ra + (c.rb - c.ra) * t - c.slack;
           push(weight * Math.min(0, headAt.distanceTo(closest) - radius - HEAD_RADIUS - 0.005));
         }
       }

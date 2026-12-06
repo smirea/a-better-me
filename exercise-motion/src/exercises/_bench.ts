@@ -95,10 +95,12 @@ export function upperArmsOffPad(body: Body, equipment: Part[], partId: string, w
   if (!shapes.length) throw new Error(`upperArmsOffPad: no equipment part ${partId}`);
   const ids = ["upperarm_L", "upperarm_R"];
   if (ids.some((id) => body.colliderIndex[id] === undefined)) throw new Error("upperArmsOffPad: no upper arm colliders");
-  const arms = body.colliders.flatMap((c, i) => (ids.includes(c.id) || (c.contactAs && ids.includes(c.contactAs)) ? [i] : []));
+  // The shoulder's cap is kept off the body only: it presses into the pad as the upper back does.
+  const arms = body.colliders.flatMap((c, i) => (!c.collides && (ids.includes(c.id) || (c.contactAs && ids.includes(c.contactAs))) ? [i] : []));
   const capsules = newCapsules(body);
   return ({ frame, push }) => {
     capsulesInWorld(body, frame, capsules);
-    for (const i of arms) for (const shape of shapes) push(weight * Math.max(0, obstaclePenetration(body, capsules, i, shape)));
+    for (const i of arms)
+      for (const shape of shapes) push(weight * Math.max(0, obstaclePenetration(body, capsules, i, shape) - body.colliders[i].slack));
   };
 }
