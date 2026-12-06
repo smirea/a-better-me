@@ -199,13 +199,16 @@ The lifter lies on a carriage with his head toward −Z and his shoulders under 
   - surfaces: `back`, `head`, `shoulder_L/R` (on `carriage`), `footplate`
   - footplate: `footplate`, part `footplate`, 0.62 m tall
   - handles: `handle_L/R`, beside the head
-- **Fit.** `horizontal-hack-squat`: knee 10 → 106° (hip 12 → 69°), carriage 0.36 → 0 m, out of 0.62 m available. The stack touches down at the bottom.
-  - The heels sit 0.32 up the plate. Lower placements max the ankle and lift the back off the pad.
+- **Fit.** `horizontal-hack-squat`: knee 10 → 103° (hip 16 → 72°), carriage 0.34 → 0 m, out of 0.62 m available. The stack touches down at the bottom.
+  - The heels sit 0.38 up the plate. Lower placements max the ankle and lift the back off the pad.
   - The toes are turned out only 0.10 rad. Wider settings push the knees off the foot line.
-- **Exercises.** `horizontal-hack-squat`, `horizontal-hack-squat-calf-raise`.
+- **Exercises.** `horizontal-hack-squat`. The calf raise is not built; see the notes.
 - **Notes.**
   - The design stroke was 0.48 m. It's now 0.38 m, because at the old bind the knees reached 125° with the heels off the plate.
   - Hold the handles like the hack squat's (no grip style, `HANDS_BY_HEAD`).
+  - `rest` is travel 0, the stack on its pins. Specs drive `carriageTravel` from the shoulders with `padOnLimb` on `shoulder_L`: the back pad runs along the rail, so it can't read the travel. The stack loads the shoulders through `padLoad` on both shoulder pads, and the back pad is a `rideContact`.
+  - The rubber stops end 0.30 m below the hips, where the carriage's foot blocks reach at bind. They used to overlap the blocks by 2 cm.
+  - The calf raise isn't built. With the balls of the feet on the plate's lower edge, straight legs need about 25° of hip extension, past the body's 20°. The pelvis lifts off the pad and the ankles never dorsiflex.
 
 ## `horizontal-hack-seated`: seated hack squat
 
@@ -214,7 +217,7 @@ A seat and back pad (20° off upright) on a carriage that slides up and back alo
 - **Sources.** The catalog's equipment photo `2f65c6f170d880b4ba50fbd9b02ab069`. The dossier estimates about 30° rails. The rest is fitted to the lifter:
   - Footplate 65° from level, its ankle point at (y 0.52, z 0.42), so the leg line at lockout runs about 22° below level.
   - Seat only 0.26 m deep, so the sloping thighs clear its front edge.
-  - Handles beside the hips at (±0.32, 0.59, −0.04).
+  - Handles beside the hips at (±0.32, 0.59, −0.14), their grips rising 45° toward the plate. At z −0.04 they sat 0.66 m from the shoulder, past a straight arm. Level, they lay 55° off the forearm, which reaches down and forward about 36° off vertical. Either way, the wrists sat at their 30° deviation limit.
 - **Settings.** `carriageTravel`, 0 to 0.50 m.
 - **Moving parts.**
   - `carriage` on `rails.carriage`, direction (0, 0.57, −0.82). Bind is the bottom stop.
@@ -224,11 +227,12 @@ A seat and back pad (20° off upright) on a carriage that slides up and back alo
   - footplate: `footplate`, part `footplate_plate`
   - handles: `handle_L/R`, along Z
   - points: `horn_L/R`, `hornTip_L/R`
-- **Fit.** `seated-hack-squat`: knee 10 → 89°, carriage 0.27 → 0 m, out of 0.50 m available. Grips stay within 1 mm.
+- **Fit.** `seated-hack-squat`: knee 15 → 89° (hip 62 → 106°), carriage 0.27 → 0 m, out of 0.50 m available. Grips stay within 1 mm.
+  - The heels sit 0.18 up the plate. At 0.12 the top stops at 22°: the carriage settles near 0.26 m whatever the start key asks, so lower feet only bend the knees more.
 - **Exercises.** `seated-hack-squat`.
 - **Notes.**
   - Use `ground: "heel_L"`. The feet are the part fixed to the world.
-  - The seat contact is `restOnMovingPad(body, "pelvisBottom", seat, slideBy(rail))`.
+  - `rest` is travel 0, the carriage on its bottom stop. Specs drive `carriageTravel` from the pelvis with `padOnLimb` on `seat`. The plates load the seat through `padLoad(..., { kg: 40, plates: true })`, and the seat and back pads are `rideContact`s.
 
 ## `vertical-leg-press`: vertical leg press
 

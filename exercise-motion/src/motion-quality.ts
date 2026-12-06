@@ -4,6 +4,7 @@ import { compileParts, signedDistance } from "./equipment";
 import type { Kinematics, RuleWaiver, Sequence } from "./exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
 import { deg, quatFromRotVec } from "./math";
+import { limbOf, requiredAt } from "./schedule";
 import { sceneReadings } from "./scene-quality";
 import type { Issue } from "./validate";
 
@@ -47,7 +48,7 @@ export interface QualityContext {
   /** The catalog's instructions, read for the cues some rules apply only under (tucked elbows, a stance width). */
   instructions: string;
   /** The spec's key-pose hints, whose differences say what the author meant to move. */
-  hints: { start: Record<string, number>; end: Record<string, number> };
+  hints: { start: Record<string, number>; end: Record<string, number>; waypoints?: Record<string, number>[] };
   waivers?: RuleWaiver[];
 }
 
@@ -319,9 +320,11 @@ function prepare(body: Body, sequence: Sequence, kin: Kinematics, context: Quali
     if (!(action in ACTION_KEYS)) throw new Error(`${sequence.id}: catalog joint action "${action}" has no entry in ACTION_KEYS`);
   const laterality = sequence.laterality ?? "bilateral";
   const hinted = new Set<string>();
-  const { start, end } = context.hints;
-  for (const key of new Set([...Object.keys(start), ...Object.keys(end)])) {
-    if (Math.abs((start[key] ?? 0) - (end[key] ?? 0)) <= 5) continue;
+  const { start, end, waypoints = [] } = context.hints;
+  const keyHints = [start, end, ...waypoints];
+  for (const key of new Set(keyHints.flatMap((hints) => Object.keys(hints)))) {
+    const values = keyHints.map((hints) => hints[key] ?? 0);
+    if (Math.max(...values) - Math.min(...values) <= 5) continue;
     if (key.startsWith("root.")) hinted.add(key === "root.pitch" || key === "root.yaw" || key === "root.roll" ? key : "root.pos");
     else if (/_[LR]\./.test(key)) hinted.add(key);
     else if (LIMB.test(key.split(".")[0])) for (const side of SIDES) hinted.add(key.replace(".", `_${side}.`));
@@ -361,13 +364,42 @@ const trunkWorked = (rep: Rep) => rep.worked.has("lumbar.flex") || rep.hinted.ha
 /** The shoulder's elevation and plane are ill-defined where the arm hangs, and its other angles where it points along an axis. */
 const SHOULDER_DERIVED = /^shoulder_[LR]\.(flex|abd)$/;
 
+/**
+ * The joints of each limb that is off the ground at some frame of `from`..`to`: a leg stepping through or an arm
+ * reaching for its next hold folds and unfolds to clear the floor, which is no joint changing its mind. A limb is its
+ * touches' anchors' joints up to the trunk, and it is off the ground while none of its touches is down.
+ */
+function swingingJoints(body: Body, sequence: Sequence, from: number, to: number): Set<string> {
+  const limbs = new Map<string, { joints: Set<string>; touches: [number, number][][] }>();
+  for (const touch of sequence.touches ?? []) {
+    for (const contact of touch.required) {
+      const joints = limbOf(body, contact.anchor);
+      const top = joints.at(-1);
+      if (!top) continue;
+      const limb = limbs.get(top) ?? { joints: new Set<string>(), touches: [] };
+      joints.forEach((joint) => limb.joints.add(joint));
+      if (!limb.touches.includes(touch.down)) limb.touches.push(touch.down);
+      limbs.set(top, limb);
+    }
+  }
+  const out = new Set<string>();
+  for (const { joints, touches } of limbs.values())
+    for (let f = from; f <= to; f++)
+      if (!touches.some((down) => down.some(([a, b]) => f >= a && f <= b))) {
+        joints.forEach((joint) => out.add(joint));
+        break;
+      }
+  return out;
+}
+
 function motionShape(rep: Rep, out: Findings, limits: Limits) {
   const { body, kin, sequence } = rep;
   // A joint turning back inside a phase.
   for (const phase of rep.moving) {
     const frames = [phase.from, phase.to];
+    const swinging = swingingJoints(body, sequence, phase.from, phase.to);
     for (const [key, series] of rep.angle) {
-      if (SHOULDER_DERIVED.test(key)) continue;
+      if (SHOULDER_DERIVED.test(key) || swinging.has(key.split(".")[0])) continue;
       if (key.endsWith(".plane")) {
         const elev = rep.angle.get(key.replace(".plane", ".elev"))!;
         if (elev.slice(phase.from, phase.to + 1).some((value) => value < 35)) continue;
@@ -403,6 +435,7 @@ function motionShape(rep: Rep, out: Findings, limits: Limits) {
         ["upper arm", `shoulder_${side}`, `elbow_${side}`, body.index.thoracic],
         ["thigh", `hip_${side}`, `knee_${side}`, 0],
       ] as const) {
+        if (swinging.has(from)) continue;
         const dirs = Array.from({ length: phase.to - phase.from + 1 }, (_, i) => {
           const frame = kin.frames[phase.from + i];
           return local(frame, frameOf, frame.pos[body.index[to]].clone().sub(frame.pos[body.index[from]])).normalize();
@@ -677,11 +710,13 @@ function posture(rep: Rep, out: Findings, limits: Limits, context: QualityContex
   // Feet: a planted foot keeps its knee over it, points roughly forward and stays flat.
   const fixed = compileParts(sequence.equipment);
   for (const side of SIDES) {
-    const sole = sequence.required.filter((contact) => new RegExp(`^(heel|ballIn|ballOut|forefoot|toe)_${side}$`).test(contact.anchor));
-    if (!sole.length) continue;
-    const heel = sole.find((contact) => contact.anchor === `heel_${side}`);
+    const soleOf = new RegExp(`^(heel|ballIn|ballOut|forefoot|toe)_${side}$`);
     const s = sideSign(side);
     for (const f of frames) {
+      // A foot is judged while it is planted: all through the rep, or while its touch is down.
+      const sole = requiredAt(sequence, f).map(({ contact }) => contact).filter((contact) => soleOf.test(contact.anchor));
+      if (!sole.length) continue;
+      const heel = sole.find((contact) => contact.anchor === `heel_${side}`);
       const frame = kin.frames[f];
       const hip = frame.pos[body.index[`hip_${side}`]];
       const knee = frame.pos[body.index[`knee_${side}`]];

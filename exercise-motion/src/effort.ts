@@ -262,7 +262,7 @@ export function neutralPosture(
   options: {
     bilateral: boolean;
     staggered: boolean;
-    /** The rep's two ends: a joint they hold far apart, both as an angle and off neutral, is one the exercise works. */
+    /** The rep's keys: a joint they hold far apart, both as an angle and off neutral, is one the exercise works. */
     ends: Float64Array[];
   },
 ): Goal {
@@ -279,7 +279,7 @@ export function neutralPosture(
       // Both, or the collarbone of a pulldown, which follows the arm by rhythm, would count as worked.
       const [raw, off] = [0, 1].map((neutral) => {
         const at = endAngles.map((a) => a[key] - (neutral && arm ? rad(clavicleRhythm(deg(a[arm]))) : 0));
-        return Math.abs(at[1] - at[0]);
+        return Math.max(...at) - Math.min(...at);
       });
       if (raw > rad(NEUTRAL_WORKED) && off > rad(NEUTRAL_WORKED)) continue;
       terms.push({ key, weight: EFFORT * weight, arm });

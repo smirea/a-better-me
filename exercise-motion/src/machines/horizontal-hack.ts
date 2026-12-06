@@ -11,6 +11,8 @@ export interface HorizontalHackState {
 export const horizontalHackMachine = defineMachine<HorizontalHackState>({
   id: "horizontal-hack",
   defaults: { carriageTravel: 0 },
+  // The selected plates sit on the stack with the carriage on its stop nearest the plate.
+  rest: { carriageTravel: 0 },
   normalize: (s, spec) => {
     const r = spec.anchors.rails!.carriage;
     return { carriageTravel: clamp(s.carriageTravel, r.minTravel, r.maxTravel) };
@@ -33,6 +35,8 @@ export const horizontalHackMachine = defineMachine<HorizontalHackState>({
 export const seatedHackMachine = defineMachine<HorizontalHackState>({
   id: "horizontal-hack-seated",
   defaults: { carriageTravel: 0 },
+  // The loaded carriage sits on its bottom stop, nearest the plate.
+  rest: { carriageTravel: 0 },
   normalize: (s, spec) => {
     const r = spec.anchors.rails!.carriage;
     return { carriageTravel: clamp(s.carriageTravel, r.minTravel, r.maxTravel) };
