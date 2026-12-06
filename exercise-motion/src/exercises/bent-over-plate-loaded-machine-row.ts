@@ -13,7 +13,7 @@ export const spec = standingLeverRow({
   handle: "neutral",
   style: "neutral",
   yoke: false,
-  feet: { parts: () => "platform", y: 0.103, stanceX: 0.13, heelZ: -0.3 },
+  feet: { parts: () => "platform", y: 0.103, stanceX: 0.13, heelZ: -0.12 },
   start: {
     "clavicle.prot": 15,
     "shoulder.elev": 60,

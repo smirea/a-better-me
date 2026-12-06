@@ -49,6 +49,8 @@ export interface SeatedLeverRowConfig {
   end: Hints;
   /** Where the hands start the pull, as a band of shoulder elevation the start key holds. */
   startElev?: [number, number];
+  /** Elbow bend the end key holds, in degrees, where the pull's path leaves elbow travel to the solve's choice. */
+  endElbow?: [number, number];
   checks: FormCheck[];
   cue: { chest: string; reach: string; apart: string; together: string; finish: string; back: string };
 }
@@ -125,7 +127,7 @@ export function seatedLeverRow(config: SeatedLeverRowConfig) {
         goals: [
           ...sitOnSeat(body, seat.origin[1], config.seatZ, 0.006, 400),
           ...plantBothFeet(body, 0.15, config.seatZ + 0.25, 0.1, 0, 80),
-          within(({ frame }) => offPad(body, frame, "chestFront", padOrigin, padNormal) / 100, -0.015, 0.003, 2000),
+          within(({ frame }) => offPad(body, frame, "chestFront", padOrigin, padNormal) / 100, -0.006, 0.003, 2000),
           mirrored(body, 40),
           lockAngle(body, "lumbar.flex", 0, 25),
           lockAngle(body, "thoracic.flex", 0, 25),
@@ -151,6 +153,7 @@ export function seatedLeverRow(config: SeatedLeverRowConfig) {
           end: [
             ...SIDES.map((side) => within(({ frame }) => elbowBehind(body, frame, side), 0.01, 0.08, 300)),
             ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, -25, -10, 60)),
+            ...(config.endElbow ? SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, config.endElbow![0], config.endElbow![1], 60)) : []),
           ],
         },
         stiffness: { default: 0.3, root: 0.3 },

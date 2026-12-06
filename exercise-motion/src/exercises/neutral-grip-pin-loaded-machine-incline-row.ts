@@ -8,7 +8,7 @@ import { leverLoad } from "../levers";
 import { PIN_ROW_LIFT, pinRowInclineMachine } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
-import { angleWithin, keepApart, lockAngle, mirrored, pin, plantFootFlat, restOnPlane, within } from "../solver";
+import { angleWithin, keepApart, lockAngle, mirrored, pin, plantFootFlat, within } from "../solver";
 import {
   armsStraight,
   bladesApart,
@@ -18,6 +18,7 @@ import {
   elbowBehind,
   elbowsReachTorso,
   flareDeg,
+  offPad,
   PULL_PHASES,
   PULL_TEMPO,
 } from "./_rows";
@@ -27,7 +28,7 @@ const LOAD_KG = 45;
 /** Where the heels sit up the footplate from its top edge, in metres. */
 const HEEL_ALONG = 0.05;
 /** Where the chest presses on the pad, up from its low end. */
-const CHEST_ALONG = 0.25;
+const CHEST_ALONG = 0.36;
 
 const still = pinRowInclineMachine();
 const pivots = { L: still.pivots!.lever_L, R: still.pivots!.lever_R };
@@ -88,7 +89,7 @@ export const spec = composeExercise({
   setup(body, ctx) {
     const m = ctx.machine!;
     const grasps = SIDES.map((side) => m.grasp(side, `neutral_${side}`));
-    const chest = pointOnPad(PAD, CHEST_ALONG, 0.01);
+    const chest = pointOnPad(PAD, CHEST_ALONG, 0);
     const lean = {
       ...POSTURE_HINTS.pronePlank,
       "root.y": 0.7,
@@ -120,9 +121,9 @@ export const spec = composeExercise({
       extras: 1,
       extraStart: [12],
       goals: [
-        restOnPlane(body, "chestFront", PAD_ORIGIN, PAD_NORMAL, 200, 0.01),
+        within(({ frame }) => offPad(body, frame, "chestFront", PAD_ORIGIN, PAD_NORMAL) / 100, -0.006, 0.003, 2000),
         pin(body, "chestFront", () => chest, 200),
-        ...SIDES.flatMap((side) => plantFootFlat(body, side, FEET, pointOnPad(FEET, HEEL_ALONG, 0, sideSign(side) * 0.12), 0.1, 80)),
+        ...SIDES.flatMap((side) => plantFootFlat(body, side, FEET, pointOnPad(FEET, HEEL_ALONG, 0, sideSign(side) * 0.12), 0.1, 140)),
         mirrored(body, 40),
         lockAngle(body, "lumbar.flex", 0, 25),
         lockAngle(body, "thoracic.flex", 0, 25),
@@ -132,6 +133,7 @@ export const spec = composeExercise({
           SIDES.flatMap((side): [string, string][] => [
             [`forearm_${side}`, "abdomen"],
             [`forearm_${side}`, "chest"],
+            [`upperarm_${side}`, "chest"],
           ]),
         ),
         ...SIDES.flatMap((side, i) => [
@@ -140,7 +142,7 @@ export const spec = composeExercise({
         ]),
       ],
       effort: true,
-      steady: [(frame) => frame.pos[0].y, (frame) => frame.pos[0].z],
+      steady: [(frame) => frame.pos[0].y, (frame) => frame.pos[0].z, (frame) => frame.pos[body.index.knee_L].y, (frame) => frame.pos[body.index.knee_L].z],
       keyGoals: {
         start: [
           ...SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 0, 8, 60)),

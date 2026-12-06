@@ -80,11 +80,11 @@ def _cable(m, points):
 # Assisted dip / chin-up station
 # ---------------------------------------------------------------------------
 
-# Kneeling lifter's line (knees on the pad's front edge) is z = 0; the tower stands in front of him at +Z.
+# Kneeling lifter's line (knees on the pad's front edge) is z = 0; the tower stands in front of the lifter at +Z.
 ADC_PIVOT = V(0, 0.75, 0.61)
 ADC_ARM = 0.70
 ADC_LINK_DROP = 0.12
-ADC_RANGE = (-27, 27)
+ADC_RANGE = (-30, 27)
 ADC_PAD = (0.425, 0.064, 0.254)
 ADC_PAD_RISE = 0.075
 ADC_DIP_Y = 1.20
@@ -107,7 +107,7 @@ def _assisted_dip_chin(mid, name, loading):
     # Base: side rails under the uprights and the tower, cross members front, middle and back.
     _floor_rails(m, 0.55, -0.45, 1.12, cross=(-0.45, 0.32, 1.12))
     # Front frame: two uprights in front of the lifter carrying the dip handles and the top frame with the pull-up
-    # handles, which cantilever back over him.
+    # handles, which cantilever back over the lifter.
     up_z = 0.32
     top_y = 2.33
     for sx, tag in SIDES:
@@ -260,33 +260,38 @@ def lever_row_low():
     )
     _row_seat(m)
     _chest_pad(m, (0, 0.80, -0.10), 8, 0.34, 0.24)
-    _floor_rails(m, 0.48, -0.55, 0.72, cross=(-0.55, 0.72, 0.10))
+    _floor_rails(m, 0.48, -0.55, 0.72, cross=(-0.55, 0.72))
     m.beam((0, 0.042, -0.55), (0, 0.042, 0.72), 0.07, 0.06)
     m.beam((0, 0.07, 0.10), (0, 0.86, 0.10), 0.07, 0.07, up=(0, 0, 1), part="pad_post")
     m.beam((0, 0.86, 0.10), (0, 0.92, -0.06), 0.06, 0.06, up=(1, 0, 0))
     _centre_handle(m, 1.08, 0.12, post_from=(0, 0.86, 0.10))
-    py, pz, px = 1.45, 0.32, 0.36
+    # The axle sits 1.58 m up and 8 cm ahead of the handles at full reach, so they rise about 10 cm as they swing
+    # 0.35 m back to the lower ribs: the catalog's "upward angle". Plumb over them, they rose 6 cm.
+    py, pz, px = 1.58, 0.50, 0.36
+    top = py + 0.10
     for sx, tag in SIDES:
-        m.beam((sx * 0.48, 0.07, 0.66), (sx * 0.48, 1.55, 0.66), 0.08, 0.08, up=(0, 0, 1), part=f"upright_{tag}")
-        m.beam((sx * 0.48, 1.55, 0.70), (sx * 0.48, 1.55, pz - 0.06), 0.07, 0.07, up=(1, 0, 0))
+        m.beam((sx * 0.48, 0.07, 0.72), (sx * 0.48, top, 0.72), 0.08, 0.08, up=(0, 0, 1), part=f"upright_{tag}")
+        m.beam((sx * 0.48, top, 0.76), (sx * 0.48, top, pz - 0.06), 0.07, 0.07, up=(1, 0, 0))
         m.beam((sx * 0.48, py, pz), (sx * (px + 0.06), py, pz), 0.05, 0.05)
+        m.beam((sx * 0.48, py, pz - 0.04), (sx * 0.48, top - 0.035, pz - 0.04), 0.05, 0.05, up=(0, 0, 1))
         n = f"lever_{tag}"
         pivot = V(sx * px, py, pz)
         m.node(n, pivot)
         _hub(m, n, pivot, (1, 0, 0))
-        bottom = V(sx * px, 0.70, 0.40)
+        bottom = V(sx * px, 0.70, 0.43)
         m.beam(pivot, bottom + V(0, -0.02, 0), 0.06, 0.05, node=n, up=(0, 0, 1), part=f"lever_{tag}")
-        # Neutral handle: angled 25° from plumb, top toward the lifter, hung inward off the arm.
-        tilt = math.radians(25)
+        # Neutral handle: 15° from plumb, top toward the lifter, hung inward off the arm. The arm turns it about 35°
+        # forward over the pull, so it is off the forearm's line by about as much at full reach as at the finish.
+        tilt = math.radians(15)
         axis = V(0, math.cos(tilt), -math.sin(tilt))
-        g = V(sx * 0.18, 0.88, 0.37)
-        top = g + axis * 0.10
-        m.beam(V(sx * px, top.y + 0.03, 0.365), top + axis * 0.03, 0.03, 0.03, node=n)
-        _grip(m, n, g - axis * 0.09, top, caps=(True, False))
+        g = V(sx * 0.18, 0.88, 0.42)
+        gtop = g + axis * 0.10
+        m.beam(V(sx * px, gtop.y + 0.03, 0.43), gtop + axis * 0.03, 0.03, 0.03, node=n)
+        _grip(m, n, g - axis * 0.09, gtop, caps=(True, False))
         m.handle(f"neutral_{tag}", g, tuple(axis), (-sx, 0, 0), GRIP_R, 0.17, "neutral", node=n)
         # Horizontal grip low on the arm, for underhand rows.
-        h0, h1 = V(sx * 0.13, 0.70, 0.42), V(sx * 0.27, 0.70, 0.42)
-        m.beam(V(sx * px, 0.70, 0.40), V(sx * 0.27, 0.70, 0.42), 0.035, 0.035, node=n)
+        h0, h1 = V(sx * 0.13, 0.70, 0.46), V(sx * 0.27, 0.70, 0.46)
+        m.beam(V(sx * px, 0.70, 0.43), V(sx * 0.27, 0.70, 0.46), 0.035, 0.035, node=n)
         _grip(m, n, h0, h1, caps=(True, False))
         m.handle(f"underhand_{tag}", (h0 + h1) / 2, (1, 0, 0), (0, 1, 0), GRIP_R, 0.12, "bar", node=n)
         m.handle(f"horizontal_{tag}", (h0 + h1) / 2, (1, 0, 0), (0, -1, 0), GRIP_R, 0.12, "bar", node=n)
@@ -294,10 +299,13 @@ def lever_row_low():
         hb = pivot + V(0, -0.45, -0.15)
         m.beam(pivot + V(0, -0.40, 0), hb, 0.05, 0.05, node=n, up=(1, 0, 0))
         _horn(m, n, hb + V(sx * 0.03, 0, 0), (sx, 0, 0), tag)
-        m.pivot(n, pivot, (1, 0, 0), -8, 50, node=n)
-        _rubber_stop(m, V(sx * px, py - 0.65, 0.48), (0, 0, 1), r=0.03)
-        m.beam(V(sx * px, py - 0.65, 0.50), V(sx * 0.48, py - 0.65, 0.66), 0.035, 0.035)
-    m.beam((-0.52, 1.55, 0.66), (0.52, 1.55, 0.66), 0.07, 0.07)
+        m.pivot(n, pivot, (1, 0, 0), -2, 40, node=n)
+        # Front stop: the arm rests against it at full reach.
+        stop_y = py - 0.65
+        stop_z = pz + (bottom.z - pz) * (py - stop_y) / (py - bottom.y) + 0.06
+        _rubber_stop(m, V(sx * px, stop_y, stop_z), (0, 0, 1), r=0.03)
+        m.beam(V(sx * px, stop_y, stop_z + 0.012), V(sx * 0.48, stop_y, 0.72), 0.035, 0.035)
+    m.beam((-0.52, top, 0.72), (0.52, top, 0.72), 0.07, 0.07)
     m.params.update({"leverPivot": [px, py, pz]})
     return m
 
@@ -311,7 +319,7 @@ def lever_row_dy():
     )
     _row_seat(m)
     _chest_pad(m, (0, 0.73, -0.10), 8, 0.30, 0.24)
-    _floor_rails(m, 0.50, -0.95, 0.62, cross=(-0.95, 0.62, 0.10))
+    _floor_rails(m, 0.50, -0.95, 0.62, cross=(-0.95, 0.62))
     m.beam((0, 0.042, -0.55), (0, 0.042, 0.62), 0.07, 0.06)
     m.beam((0, 0.07, 0.10), (0, 0.80, 0.10), 0.07, 0.07, up=(0, 0, 1), part="pad_post")
     m.beam((0, 0.80, 0.10), (0, 0.86, -0.06), 0.06, 0.06, up=(1, 0, 0))
@@ -354,7 +362,7 @@ def _high_row(mid, name, loading):
     m = Machine(
         mid,
         name,
-        facing="Lifter sits facing +Z, thighs under the pad and chest on the upright pad; the arms reach back over him from axles in front at chest height, handles overhead.",
+        facing="Lifter sits facing +Z, thighs under the pad and chest on the upright pad; the arms reach back over the lifter from axles in front at chest height, handles overhead.",
         notes="`lever_L/R` turn about world X at the front axles; negative X rotation draws the handles down and back. Bind holds the arms at their top stops, handles at full reach. `seat` and `thigh_pad` slide in Y.",
     )
     _row_seat(m)
@@ -430,9 +438,12 @@ def pin_row_high():
     return _high_row("pin-row-high", "Pin-Loaded High Row (a stack per arm)", "stack")
 
 
-# Standing rows: the lifter straddles or stands between levers pivoting low behind his heels.
-TBAR_PIVOT = V(0, 0.08, -0.80)
-TBAR_HANDLE = 1.25
+# Standing rows: the lifter straddles or stands between levers pivoting low behind the heels.
+# The pivot sits far enough behind the heels, and the handles far enough out along the lever, that the hands start
+# just ahead of the toes and the lever finishes about 34° up: steeper, and the bar beyond the handles rises into the
+# head; further forward, the hands pull the lifter off the toes.
+TBAR_PIVOT = V(0, 0.08, -1.25)
+TBAR_HANDLE = 1.45
 TBAR_REST = 10.0
 
 
@@ -452,8 +463,8 @@ def standing_t_bar_row():
     side = V(1, 0, 0)
     up = d.cross(side).normalized()
     # Base: a long spine under the lever, the pivot yoke at the back and the footplates either side of the lever.
-    A.floor_beam_z(m, 0, -0.98, 0.95, w=0.09)
-    for z in (-0.95, 0.90):
+    A.floor_beam_z(m, 0, -1.43, 1.20, w=0.09)
+    for z in (-1.40, 1.15):
         m.beam((-0.36, 0.042, z), (0.36, 0.042, z), 0.07, 0.06)
         for x in (0.36, -0.36):
             A.floor_foot(m, x, z, 0.07, 0.08)
@@ -479,7 +490,8 @@ def standing_t_bar_row():
     m.node("lever", TBAR_PIVOT)
     m.disc(TBAR_PIVOT, (1, 0, 0), 0.045, 0.05, "mat_frame", "lever", 24, chamfer=0.004)
     yoke = TBAR_PIVOT + d * TBAR_HANDLE
-    sleeve0 = TBAR_PIVOT + d * 1.42
+    # The sleeve starts 0.55 m past the handles, so a 45 cm plate stays ahead of the head at the top of the row.
+    sleeve0 = TBAR_PIVOT + d * (TBAR_HANDLE + 0.55)
     m.beam(TBAR_PIVOT, sleeve0, 0.05, 0.05, node="lever", up=tuple(up), part="lever")
     m.disc(sleeve0 + d * 0.006, d, 0.05, 0.012, "mat_chrome", "lever", 24, chamfer=0.002)
     m.tube(sleeve0 + d * 0.012, sleeve0 + d * 0.34, 0.0245, "mat_chrome", "lever", 20, chamfer=0.003)
@@ -524,7 +536,7 @@ def lever_row_bent_over():
     m = Machine(
         "lever-row-bent-over",
         "Bent-Over Plate-Loaded Iso-Lateral Row",
-        facing="Lifter stands on the platform facing +Z, hinged forward, between two levers that pivot low behind his heels and run forward outside his feet.",
+        facing="Lifter stands on the platform facing +Z, hinged forward, between two levers that pivot low behind the heels and run forward outside the feet.",
         notes="`lever_L/R` turn about world X at the rear pivots; negative X rotation lifts the handles. Bind rests each lever on its stop, 10° above level. Plate horns stick out on each lever's front end.",
     )
     d = _lever_dir(TBAR_REST)
@@ -537,7 +549,7 @@ def lever_row_bent_over():
         for z in (-0.28, 0.18):
             m.beam(V(sx * 0.18, 0.07, z), V(sx * 0.18, deck_y - 0.025, z), 0.04, 0.04, up=(0, 0, 1))
     px = 0.38
-    _floor_rails(m, px + 0.12, -0.98, 0.95, cross=(-0.98, 0.90, -0.05))
+    _floor_rails(m, px + 0.12, -1.43, 0.62, cross=(-1.43, 0.58, -0.05))
     for sx, tag in SIDES:
         pivot = V(sx * px, TBAR_PIVOT.y + 0.04, TBAR_PIVOT.z)
         for dx in (-0.05, 0.05):
@@ -546,7 +558,7 @@ def lever_row_bent_over():
         n = f"lever_{tag}"
         m.node(n, pivot)
         m.disc(pivot, (1, 0, 0), 0.045, 0.05, "mat_frame", n, 24, chamfer=0.004)
-        tip = pivot + d * 1.45
+        tip = pivot + d * (TBAR_HANDLE + 0.20)
         m.beam(pivot, tip, 0.05, 0.05, node=n, up=tuple(up), part=f"lever_{tag}")
         _horn(m, n, tip + V(sx * 0.03, 0, 0), (sx, 0, 0), tag, length=0.24)
         # Handle bracket: down from the lever and inward, a neutral grip along the lever and an overhand bar inward of it.
@@ -721,7 +733,7 @@ def pin_row_diverging():
     m = Machine(
         "pin-row-diverging",
         "Diverging Seated Row (no chest support)",
-        facing="Lifter sits facing +Z on the low seat with his feet on the angled footplates; two arms hang from axles overhead and swing back and apart.",
+        facing="Lifter sits facing +Z on the low seat with the feet on the angled footplates; two arms hang from axles overhead and swing back and apart.",
         notes="`lever_L/R` turn about their pivot anchors' axes, tilted 12.7° from X so the handles diverge; positive rotation about that axis draws the handles back and out. Bind holds the arms at their front stops.",
     )
     seat_top = 0.42

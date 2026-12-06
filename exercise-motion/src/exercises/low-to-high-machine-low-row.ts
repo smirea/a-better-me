@@ -23,6 +23,7 @@ export const spec = seatedLeverRow({
   },
   end: { "clavicle.prot": -15, "shoulder.elev": 40, "shoulder.plane": -70, "elbow.flex": 90 },
   startElev: [60, 80],
+  endElbow: [80, 100],
   checks: [
     {
       id: "upward-path",

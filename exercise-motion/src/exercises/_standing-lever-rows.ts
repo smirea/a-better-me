@@ -1,16 +1,24 @@
-import { anchorPoint, SIDES, type Side } from "../body";
+import { Vector3 } from "three";
+import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
 import { hornLoad } from "../levers";
 import { hornPlates, machineSpec, type Drive, type MachineInstance } from "../machines";
-import type { Vec3 } from "../math";
+import { deg, type Vec3 } from "../math";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, within } from "../solver";
 import { armsStraight, bladesApart, bladesTogether, controlledReturn, elbowBehind, elbowsReachTorso, flareDeg, PULL_PHASES, PULL_TEMPO } from "./_rows";
 
 type Hints = Record<string, number>;
+
+const spine = new Vector3();
+/** How far the trunk rises above level, in degrees: 0 flat, 90 upright. */
+function trunkRise(body: Body, frame: Frame) {
+  spine.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
+  return deg(Math.asin(Math.max(-1, Math.min(1, spine.y))));
+}
 
 /**
  * An unsupported standing row on a plate-loaded floor lever (`standing-t-bar-row`, `lever-row-bent-over`): the lifter
@@ -138,6 +146,8 @@ export function standingLeverRow<S>(config: StandingLeverRowConfig<S>) {
         extraStart: [12],
         goals: [
           ...plantBothFeet(body, feet.stanceX, feet.heelZ, 0.1, feet.y, 140),
+          // "Meaningfully inclined closer to horizontal than vertical, with your hips mostly bent".
+          within(({ frame }) => trunkRise(body, frame), 30, 45, 300),
           mirrored(body, 40),
           lockAngle(body, "lumbar.flex", 0, 22),
           lockAngle(body, "thoracic.flex", 3, 20),
@@ -147,6 +157,7 @@ export function standingLeverRow<S>(config: StandingLeverRowConfig<S>) {
             SIDES.flatMap((side): [string, string][] => [
               [`forearm_${side}`, "abdomen"],
               [`forearm_${side}`, `thigh_${side}`],
+              [`upperarm_${side}`, "chest"],
             ]),
           ),
           ...SIDES.flatMap((side, i) => [
@@ -156,17 +167,25 @@ export function standingLeverRow<S>(config: StandingLeverRowConfig<S>) {
           ]),
         ],
         effort: true,
-        // The hinge is held: the pelvis and the legs stay where the setup put them.
+        // The hinge is held: the pelvis and the legs stay where the setup put them. Scaled up, as a few millimetres of
+        // knee or pelvis drift is already degrees of hip and knee bend.
         steady: [
-          (frame) => frame.pos[0].y,
-          (frame) => frame.pos[0].z,
+          (frame) => 5 * frame.pos[0].y,
+          (frame) => 5 * frame.pos[0].z,
           (frame) => frame.pos[body.index.thoracic].y,
-          (frame) => frame.pos[body.index.knee_L].z,
+          (frame) => 5 * frame.pos[body.index.knee_L].z,
+          (frame) => 5 * frame.pos[body.index.knee_L].y,
+          (frame) => 5 * frame.rot[0].x,
         ],
         keyGoals: {
           start: [
             ...SIDES.map((side) => angleWithin(body, `elbow_${side}.flex`, 0, 8, 60)),
             ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, 10, 22, 60)),
+            // The lever lifted just off its stops, as the setup deadlift leaves it (the extra is in degrees).
+            ({ q, push }) => {
+              push(30 * Math.min(0, q[body.dofCount] - 5));
+              push(30 * Math.max(0, q[body.dofCount] - 18));
+            },
           ],
           end: [
             ...SIDES.map((side) => within(({ frame }) => elbowBehind(body, frame, side), 0, 0.08, 300)),

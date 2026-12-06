@@ -1794,7 +1794,7 @@
       0.0,
       0.0
      ],
-     "minAngleRad": -0.471239,
+     "minAngleRad": -0.523599,
      "maxAngleRad": 0.471239,
      "nodeName": "knee_lever"
     }
@@ -2778,7 +2778,7 @@
       0.0,
       0.0
      ],
-     "minAngleRad": -0.471239,
+     "minAngleRad": -0.523599,
      "maxAngleRad": 0.471239,
      "nodeName": "knee_lever"
     }
@@ -6411,22 +6411,22 @@
   "name": "Bent-Over Plate-Loaded Iso-Lateral Row",
   "kind": "machine",
   "file": "machines/lever-row-bent-over",
-  "facing": "Lifter stands on the platform facing +Z, hinged forward, between two levers that pivot low behind his heels and run forward outside his feet.",
+  "facing": "Lifter stands on the platform facing +Z, hinged forward, between two levers that pivot low behind the heels and run forward outside the feet.",
   "notes": "`lever_L/R` turn about world X at the rear pivots; negative X rotation lifts the handles. Bind rests each lever on its stop, 10\u00b0 above level. Plate horns stick out on each lever's front end.",
   "bounds": {
    "min": [
     -0.65,
     0.0,
-    -1.025
+    -1.475
    ],
    "max": [
     0.65,
-    0.42179,
-    0.995
+    0.45652,
+    0.665
    ]
   },
   "tris": 5828,
-  "bytes": 170756,
+  "bytes": 170728,
   "materials": [
    "mat_chrome",
    "mat_frame",
@@ -6438,9 +6438,9 @@
    "leverPivot": [
     0.38,
     0.11999999821186066,
-    -0.800000011920929
+    -1.25
    ],
-   "handleArm": 1.25,
+   "handleArm": 1.45,
    "restDeg": 10.0,
    "platformY": 0.1
   },
@@ -6449,7 +6449,7 @@
     "pivot": [
      0.38,
      0.12,
-     -0.8
+     -1.25
     ],
     "parent": null
    },
@@ -6457,7 +6457,7 @@
     "pivot": [
      -0.38,
      0.12,
-     -0.8
+     -1.25
     ],
     "parent": null
    }
@@ -6491,12 +6491,12 @@
     "size": [
      0.05,
      0.05,
-     1.45
+     1.65
     ],
     "pos": [
      0.38,
-     0.245895,
-     -0.086014
+     0.26326,
+     -0.437534
     ],
     "quat": [
      -0.087156,
@@ -6518,8 +6518,8 @@
     ],
     "pos": [
      0.18,
-     0.207972,
-     0.441429
+     0.242701,
+     0.18839
     ],
     "quat": [
      0.0,
@@ -6541,8 +6541,8 @@
     ],
     "pos": [
      0.24,
-     0.277972,
-     0.541429
+     0.312701,
+     0.28839
     ],
     "quat": [
      0.0,
@@ -6560,12 +6560,12 @@
     "size": [
      0.05,
      0.05,
-     1.45
+     1.65
     ],
     "pos": [
      -0.38,
-     0.245895,
-     -0.086014
+     0.26326,
+     -0.437534
     ],
     "quat": [
      -0.087156,
@@ -6587,8 +6587,8 @@
     ],
     "pos": [
      -0.18,
-     0.207972,
-     0.441429
+     0.242701,
+     0.18839
     ],
     "quat": [
      0.0,
@@ -6610,8 +6610,8 @@
     ],
     "pos": [
      -0.24,
-     0.277972,
-     0.541429
+     0.312701,
+     0.28839
     ],
     "quat": [
      0.0,
@@ -6629,8 +6629,8 @@
     "neutral_L": {
      "pos": [
       0.18,
-      0.207972,
-      0.441429
+      0.242701,
+      0.18839
      ],
      "axis": [
       0.0,
@@ -6650,8 +6650,8 @@
     "overhand_L": {
      "pos": [
       0.24,
-      0.277972,
-      0.541429
+      0.312701,
+      0.28839
      ],
      "axis": [
       1.0,
@@ -6671,8 +6671,8 @@
     "neutral_R": {
      "pos": [
       -0.18,
-      0.207972,
-      0.441429
+      0.242701,
+      0.18839
      ],
      "axis": [
       0.0,
@@ -6692,8 +6692,8 @@
     "overhand_R": {
      "pos": [
       -0.24,
-      0.277972,
-      0.541429
+      0.312701,
+      0.28839
      ],
      "axis": [
       1.0,
@@ -6743,7 +6743,7 @@
      "origin": [
       0.38,
       0.12,
-      -0.8
+      -1.25
      ],
      "axis": [
       1.0,
@@ -6758,7 +6758,7 @@
      "origin": [
       -0.38,
       0.12,
-      -0.8
+      -1.25
      ],
      "axis": [
       1.0,
@@ -6774,32 +6774,32 @@
     "horn_L": {
      "pos": [
       0.424,
-      0.37179,
-      0.627971
+      0.40652,
+      0.374933
      ],
      "node": "lever_L"
     },
     "hornTip_L": {
      "pos": [
       0.65,
-      0.37179,
-      0.627971
+      0.40652,
+      0.374933
      ],
      "node": "lever_L"
     },
     "horn_R": {
      "pos": [
       -0.424,
-      0.37179,
-      0.627971
+      0.40652,
+      0.374933
      ],
      "node": "lever_R"
     },
     "hornTip_R": {
      "pos": [
       -0.65,
-      0.37179,
-      0.627971
+      0.40652,
+      0.374933
      ],
      "node": "lever_R"
     }
@@ -6825,8 +6825,8 @@
     0.665
    ]
   },
-  "tris": 6696,
-  "bytes": 194496,
+  "tris": 6588,
+  "bytes": 191540,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -7352,7 +7352,7 @@
   "name": "Plate-Loaded High Row",
   "kind": "machine",
   "file": "machines/lever-row-high",
-  "facing": "Lifter sits facing +Z, thighs under the pad and chest on the upright pad; the arms reach back over him from axles in front at chest height, handles overhead.",
+  "facing": "Lifter sits facing +Z, thighs under the pad and chest on the upright pad; the arms reach back over the lifter from axles in front at chest height, handles overhead.",
   "notes": "`lever_L/R` turn about world X at the front axles; negative X rotation draws the handles down and back. Bind holds the arms at their top stops, handles at full reach. `seat` and `thigh_pad` slide in Y.",
   "bounds": {
    "min": [
@@ -7985,12 +7985,12 @@
    ],
    "max": [
     0.6,
-    1.585,
+    1.715,
     0.765
    ]
   },
-  "tris": 7200,
-  "bytes": 206304,
+  "tris": 7308,
+  "bytes": 209220,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -8003,8 +8003,8 @@
    "seatTopY": 0.48,
    "leverPivot": [
     0.36,
-    1.45,
-    0.32
+    1.58,
+    0.5
    ]
   },
   "nodes": {
@@ -8019,16 +8019,16 @@
    "lever_L": {
     "pivot": [
      0.36,
-     1.45,
-     0.32
+     1.58,
+     0.5
     ],
     "parent": null
    },
    "lever_R": {
     "pivot": [
      -0.36,
-     1.45,
-     0.32
+     1.58,
+     0.5
     ],
     "parent": null
    }
@@ -8173,12 +8173,12 @@
     "size": [
      0.08,
      0.08,
-     1.48
+     1.61
     ],
     "pos": [
      0.48,
-     0.81,
-     0.66
+     0.875,
+     0.72
     ],
     "quat": [
      0.0,
@@ -8195,18 +8195,18 @@
     "size": [
      0.06,
      0.05,
-     0.774145
+     0.902718
     ],
     "pos": [
      0.36,
-     1.065,
-     0.36
+     1.13,
+     0.465
     ],
     "quat": [
-     0.669575,
+     0.734011,
      0.0,
      0.0,
-     0.742745
+     0.679138
     ],
     "material": "steel",
     "collide": true,
@@ -8223,12 +8223,12 @@
     "pos": [
      0.18,
      0.88,
-     0.37
+     0.42
     ],
     "quat": [
      -0.0,
-     0.298836,
-     0.640856,
+     0.183013,
+     0.683013,
      0.707107
     ],
     "material": "rubber",
@@ -8246,7 +8246,7 @@
     "pos": [
      0.2,
      0.7,
-     0.42
+     0.46
     ],
     "quat": [
      0.0,
@@ -8269,7 +8269,7 @@
     "pos": [
      0.2,
      0.7,
-     0.42
+     0.46
     ],
     "quat": [
      0.0,
@@ -8287,12 +8287,12 @@
     "size": [
      0.08,
      0.08,
-     1.48
+     1.61
     ],
     "pos": [
      -0.48,
-     0.81,
-     0.66
+     0.875,
+     0.72
     ],
     "quat": [
      0.0,
@@ -8309,18 +8309,18 @@
     "size": [
      0.06,
      0.05,
-     0.774145
+     0.902718
     ],
     "pos": [
      -0.36,
-     1.065,
-     0.36
+     1.13,
+     0.465
     ],
     "quat": [
-     0.669575,
+     0.734011,
      0.0,
      0.0,
-     0.742745
+     0.679138
     ],
     "material": "steel",
     "collide": true,
@@ -8337,12 +8337,12 @@
     "pos": [
      -0.18,
      0.88,
-     0.37
+     0.42
     ],
     "quat": [
      -0.0,
-     0.298836,
-     0.640856,
+     0.183013,
+     0.683013,
      0.707107
     ],
     "material": "rubber",
@@ -8360,7 +8360,7 @@
     "pos": [
      -0.2,
      0.7,
-     0.42
+     0.46
     ],
     "quat": [
      0.0,
@@ -8383,7 +8383,7 @@
     "pos": [
      -0.2,
      0.7,
-     0.42
+     0.46
     ],
     "quat": [
      0.0,
@@ -8442,12 +8442,12 @@
      "pos": [
       0.18,
       0.88,
-      0.37
+      0.42
      ],
      "axis": [
       0.0,
-      0.906308,
-      -0.422618
+      0.965926,
+      -0.258819
      ],
      "palmNormal": [
       -1.0,
@@ -8463,7 +8463,7 @@
      "pos": [
       0.2,
       0.7,
-      0.42
+      0.46
      ],
      "axis": [
       1.0,
@@ -8484,7 +8484,7 @@
      "pos": [
       0.2,
       0.7,
-      0.42
+      0.46
      ],
      "axis": [
       1.0,
@@ -8505,12 +8505,12 @@
      "pos": [
       -0.18,
       0.88,
-      0.37
+      0.42
      ],
      "axis": [
       0.0,
-      0.906308,
-      -0.422618
+      0.965926,
+      -0.258819
      ],
      "palmNormal": [
       1.0,
@@ -8526,7 +8526,7 @@
      "pos": [
       -0.2,
       0.7,
-      0.42
+      0.46
      ],
      "axis": [
       1.0,
@@ -8547,7 +8547,7 @@
      "pos": [
       -0.2,
       0.7,
-      0.42
+      0.46
      ],
      "axis": [
       1.0,
@@ -8623,31 +8623,31 @@
     "lever_L": {
      "origin": [
       0.36,
-      1.45,
-      0.32
+      1.58,
+      0.5
      ],
      "axis": [
       1.0,
       0.0,
       0.0
      ],
-     "minAngleRad": -0.139626,
-     "maxAngleRad": 0.872665,
+     "minAngleRad": -0.034907,
+     "maxAngleRad": 0.698132,
      "nodeName": "lever_L"
     },
     "lever_R": {
      "origin": [
       -0.36,
-      1.45,
-      0.32
+      1.58,
+      0.5
      ],
      "axis": [
       1.0,
       0.0,
       0.0
      ],
-     "minAngleRad": -0.139626,
-     "maxAngleRad": 0.872665,
+     "minAngleRad": -0.034907,
+     "maxAngleRad": 0.698132,
      "nodeName": "lever_R"
     }
    },
@@ -8655,32 +8655,32 @@
     "horn_L": {
      "pos": [
       0.404,
-      1.0,
-      0.17
+      1.13,
+      0.35
      ],
      "node": "lever_L"
     },
     "hornTip_L": {
      "pos": [
       0.6,
-      1.0,
-      0.17
+      1.13,
+      0.35
      ],
      "node": "lever_L"
     },
     "horn_R": {
      "pos": [
       -0.404,
-      1.0,
-      0.17
+      1.13,
+      0.35
      ],
      "node": "lever_R"
     },
     "hornTip_R": {
      "pos": [
       -0.6,
-      1.0,
-      0.17
+      1.13,
+      0.35
      ],
      "node": "lever_R"
     }
@@ -9396,7 +9396,7 @@
   "name": "Diverging Seated Row (no chest support)",
   "kind": "machine",
   "file": "machines/pin-row-diverging",
-  "facing": "Lifter sits facing +Z on the low seat with his feet on the angled footplates; two arms hang from axles overhead and swing back and apart.",
+  "facing": "Lifter sits facing +Z on the low seat with the feet on the angled footplates; two arms hang from axles overhead and swing back and apart.",
   "notes": "`lever_L/R` turn about their pivot anchors' axes, tilted 12.7\u00b0 from X so the handles diverge; positive rotation about that axis draws the handles back and out. Bind holds the arms at their front stops.",
   "bounds": {
    "min": [
@@ -9831,7 +9831,7 @@
   "name": "Pin-Loaded High Row (a stack per arm)",
   "kind": "machine",
   "file": "machines/pin-row-high",
-  "facing": "Lifter sits facing +Z, thighs under the pad and chest on the upright pad; the arms reach back over him from axles in front at chest height, handles overhead.",
+  "facing": "Lifter sits facing +Z, thighs under the pad and chest on the upright pad; the arms reach back over the lifter from axles in front at chest height, handles overhead.",
   "notes": "`lever_L/R` turn about world X at the front axles; negative X rotation draws the handles down and back. Bind holds the arms at their top stops, handles at full reach. `seat` and `thigh_pad` slide in Y.",
   "bounds": {
    "min": [
@@ -16729,16 +16729,16 @@
    "min": [
     -0.422,
     0.0,
-    -1.025
+    -1.475
    ],
    "max": [
     0.422,
-    0.409228,
-    0.995
+    0.509944,
+    1.245
    ]
   },
   "tris": 5868,
-  "bytes": 175120,
+  "bytes": 175108,
   "materials": [
    "mat_chrome",
    "mat_frame",
@@ -16750,9 +16750,9 @@
    "pivot": [
     0.0,
     0.07999999821186066,
-    -0.800000011920929
+    -1.25
    ],
-   "handleArm": 1.25,
+   "handleArm": 1.45,
    "restDeg": 10.0,
    "footplateY": 0.15
   },
@@ -16761,7 +16761,7 @@
     "pivot": [
      0.0,
      0.08,
-     -0.8
+     -1.25
     ],
     "parent": null
    }
@@ -16817,12 +16817,12 @@
     "size": [
      0.05,
      0.05,
-     1.42
+     2.0
     ],
     "pos": [
      0.0,
-     0.20329,
-     -0.100787
+     0.253648,
+     -0.265192
     ],
     "quat": [
      -0.087156,
@@ -16844,8 +16844,8 @@
     ],
     "pos": [
      0.24,
-     0.24782,
-     0.439692
+     0.282549,
+     0.186654
     ],
     "quat": [
      0.0,
@@ -16867,8 +16867,8 @@
     ],
     "pos": [
      0.2,
-     0.24782,
-     0.439692
+     0.282549,
+     0.186654
     ],
     "quat": [
      0.0,
@@ -16890,8 +16890,8 @@
     ],
     "pos": [
      0.35,
-     0.24782,
-     0.439692
+     0.282549,
+     0.186654
     ],
     "quat": [
      0.0,
@@ -16913,8 +16913,8 @@
     ],
     "pos": [
      0.075,
-     0.166982,
-     0.321515
+     0.201712,
+     0.068477
     ],
     "quat": [
      0.0,
@@ -16936,8 +16936,8 @@
     ],
     "pos": [
      0.19,
-     0.166982,
-     0.321515
+     0.201712,
+     0.068477
     ],
     "quat": [
      0.0,
@@ -16959,8 +16959,8 @@
     ],
     "pos": [
      -0.24,
-     0.24782,
-     0.439692
+     0.282549,
+     0.186654
     ],
     "quat": [
      0.0,
@@ -16982,8 +16982,8 @@
     ],
     "pos": [
      -0.2,
-     0.24782,
-     0.439692
+     0.282549,
+     0.186654
     ],
     "quat": [
      0.0,
@@ -17005,8 +17005,8 @@
     ],
     "pos": [
      -0.35,
-     0.24782,
-     0.439692
+     0.282549,
+     0.186654
     ],
     "quat": [
      0.0,
@@ -17028,8 +17028,8 @@
     ],
     "pos": [
      -0.075,
-     0.166982,
-     0.321515
+     0.201712,
+     0.068477
     ],
     "quat": [
      0.0,
@@ -17051,8 +17051,8 @@
     ],
     "pos": [
      -0.19,
-     0.166982,
-     0.321515
+     0.201712,
+     0.068477
     ],
     "quat": [
      0.0,
@@ -17070,8 +17070,8 @@
     "overhand_L": {
      "pos": [
       0.24,
-      0.24782,
-      0.439692
+      0.282549,
+      0.186654
      ],
      "axis": [
       1.0,
@@ -17091,8 +17091,8 @@
     "underhand_L": {
      "pos": [
       0.2,
-      0.24782,
-      0.439692
+      0.282549,
+      0.186654
      ],
      "axis": [
       1.0,
@@ -17112,8 +17112,8 @@
     "wide_L": {
      "pos": [
       0.35,
-      0.24782,
-      0.439692
+      0.282549,
+      0.186654
      ],
      "axis": [
       1.0,
@@ -17133,8 +17133,8 @@
     "neutral_L": {
      "pos": [
       0.075,
-      0.166982,
-      0.321515
+      0.201712,
+      0.068477
      ],
      "axis": [
       0.0,
@@ -17154,8 +17154,8 @@
     "semi_L": {
      "pos": [
       0.19,
-      0.166982,
-      0.321515
+      0.201712,
+      0.068477
      ],
      "axis": [
       -0.573576,
@@ -17175,8 +17175,8 @@
     "overhand_R": {
      "pos": [
       -0.24,
-      0.24782,
-      0.439692
+      0.282549,
+      0.186654
      ],
      "axis": [
       1.0,
@@ -17196,8 +17196,8 @@
     "underhand_R": {
      "pos": [
       -0.2,
-      0.24782,
-      0.439692
+      0.282549,
+      0.186654
      ],
      "axis": [
       1.0,
@@ -17217,8 +17217,8 @@
     "wide_R": {
      "pos": [
       -0.35,
-      0.24782,
-      0.439692
+      0.282549,
+      0.186654
      ],
      "axis": [
       1.0,
@@ -17238,8 +17238,8 @@
     "neutral_R": {
      "pos": [
       -0.075,
-      0.166982,
-      0.321515
+      0.201712,
+      0.068477
      ],
      "axis": [
       0.0,
@@ -17259,8 +17259,8 @@
     "semi_R": {
      "pos": [
       -0.19,
-      0.166982,
-      0.321515
+      0.201712,
+      0.068477
      ],
      "axis": [
       0.573576,
@@ -17333,7 +17333,7 @@
      "origin": [
       0.0,
       0.08,
-      -0.8
+      -1.25
      ],
      "axis": [
       1.0,
@@ -17349,16 +17349,16 @@
     "horn_T": {
      "pos": [
       0.0,
-      0.329011,
-      0.612214
+      0.429727,
+      0.733403
      ],
      "node": "lever"
     },
     "hornTip_T": {
      "pos": [
       0.0,
-      0.385621,
-      0.933262
+      0.486337,
+      1.05445
      ],
      "node": "lever"
     }
