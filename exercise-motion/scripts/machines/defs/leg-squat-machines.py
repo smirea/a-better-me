@@ -652,7 +652,7 @@ def horizontal_hack():
     return m
 
 
-SEATED_HACK = {"rail": 35, "seat_top": 0.62, "lockout": 0.40}
+SEATED_HACK = {"rail": 35, "seat_top": 0.62}
 
 
 def seated_hack():
