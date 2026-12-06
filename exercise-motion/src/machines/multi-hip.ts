@@ -8,7 +8,7 @@ export interface MultiHipState {
   startDeg: number;
   /** Which way the arm lifts the stack from `startDeg`: 1 toward positive `armDeg`, -1 toward negative. */
   resist: 1 | -1;
-  /** Roller carriage along the arm away from the hub (m, -0.10..0.05 off the 0.40 m bind: arm length 0.30..0.45). */
+  /** Roller carriage along the arm away from the hub (m, -0.15..0.05 off the 0.40 m bind: arm length 0.25..0.45). */
   rollerOffset: number;
   /** Platform height above its bind (m, -0.06..0.10). */
   platformOffset: number;

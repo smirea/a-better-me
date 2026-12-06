@@ -142,7 +142,8 @@ def multi_hip():
     for name, s in (("roller_front", 1), ("roller_rear", -1)):
         m.surface(name, roller_c + Vector((0, 0, s * 0.05)), (0, 0, s), (0, -1, 0), node="roller")
     m.point("roller_center", roller_c, node="roller")
-    m.rail("roller", rc, (0, -1, 0), -0.10, 0.05, node="roller")
+    # 0.25-0.45 m from the hub: a bent-knee extension sets it high on the thigh so the calf clears it.
+    m.rail("roller", rc, (0, -1, 0), -0.15, 0.05, node="roller")
 
     # Platform on a rail: the lifter stands on it in every station.
     px0, px1, pz = -0.30, 0.33, 0.32
@@ -630,9 +631,10 @@ def standing_hip_thrust():
     hz = 0.62
     for sx, tag in SIDES:
         m.beam((sx * 0.30, 0.06, hz + 0.20), (sx * 0.30, 1.58, hz + 0.20), 0.06, 0.06, up=(0, 0, 1), part=f"upright_{'L' if sx > 0 else 'R'}")
-        m.beam((sx * 0.30, 1.03, hz + 0.20), (sx * 0.28, 1.03, hz), 0.04, 0.04)
+        # One long vertical grip: hands sit low on it at the hinged start and high at lockout.
+        m.beam((sx * 0.30, 0.78, hz + 0.20), (sx * 0.28, 0.78, hz), 0.04, 0.04)
         m.beam((sx * 0.30, 1.49, hz + 0.20), (sx * 0.28, 1.49, hz), 0.04, 0.04)
-        _grip(m, f"handle_{tag}", (sx * 0.28, 1.05, hz), (sx * 0.28, 1.47, hz), (-sx, 0, 0), cap=False)
+        _grip(m, f"handle_{tag}", (sx * 0.28, 0.80, hz), (sx * 0.28, 1.47, hz), (-sx, 0, 0), cap=False)
     m.beam((-0.30, 1.58, hz + 0.20), (0.30, 1.58, hz + 0.20), 0.06, 0.06)
     m.beam((-0.30, 0.40, hz + 0.20), (0.30, 0.40, hz + 0.20), 0.05, 0.05)
     A.floor_beam_x(m, -0.36, 0.36, hz + 0.20)
