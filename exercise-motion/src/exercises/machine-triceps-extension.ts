@@ -1,13 +1,12 @@
 import { armTricepsExtensionMachine } from "../machines";
-import { padArmExercise } from "./_pad-arm";
+import { padArmExercise, stackRig } from "./_pad-arm";
 
 export const spec = padArmExercise({
   id: "machine-triceps-extension",
   catalogId: "2985c6f170d8800b94d6cc7918bfe6db",
   name: "Machine Triceps Extension",
   loadKg: 25,
-  machine: armTricepsExtensionMachine,
-  machineId: "arm-triceps-extension",
+  rig: stackRig("arm-triceps-extension", armTricepsExtensionMachine),
   mode: "extension",
   bentDeg: 118,
   style: "neutral",

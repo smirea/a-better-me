@@ -1,13 +1,12 @@
 import { armHorizontalCurlMachine } from "../machines";
-import { padArmExercise } from "./_pad-arm";
+import { padArmExercise, stackRig } from "./_pad-arm";
 
 export const spec = padArmExercise({
   id: "machine-horizontal-biceps-curl",
   catalogId: "2f25c6f170d880c0ae20d65312649ada",
   name: "Machine Horizontal Biceps Curl",
   loadKg: 25,
-  machine: armHorizontalCurlMachine,
-  machineId: "arm-horizontal-curl",
+  rig: stackRig("arm-horizontal-curl", armHorizontalCurlMachine),
   mode: "curl",
   bentDeg: 132,
   style: "underhand",

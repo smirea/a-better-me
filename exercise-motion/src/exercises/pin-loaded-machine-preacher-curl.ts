@@ -1,13 +1,12 @@
 import { armPreacherCurlStackMachine } from "../machines";
-import { padArmExercise } from "./_pad-arm";
+import { padArmExercise, stackRig } from "./_pad-arm";
 
 export const spec = padArmExercise({
   id: "pin-loaded-machine-preacher-curl",
   catalogId: "1a15c6f170d880b08845d6f0fe186dd1",
   name: "Pin-Loaded Machine Preacher Curl",
   loadKg: 25,
-  machine: armPreacherCurlStackMachine,
-  machineId: "arm-preacher-curl-stack",
+  rig: stackRig("arm-preacher-curl-stack", armPreacherCurlStackMachine),
   mode: "curl",
   bentDeg: 132,
   style: "underhand",

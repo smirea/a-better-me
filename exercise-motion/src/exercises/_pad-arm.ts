@@ -1,11 +1,13 @@
 import { Vector3 } from "three";
 import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
+import type { FormCheck, LoadAttachment } from "../exercise";
 import { everyFrame } from "../checks";
-import type { FormCheck } from "../exercise";
-import { gripCenter, holdGrasp } from "../grasp";
-import { handOnLever, leverLoad } from "../levers";
-import { deg } from "../math";
-import { armPreacherCurlStackMachine, machineSpec, stackShare } from "../machines";
+import { gripCenter, holdGrasp, type Grasp } from "../grasp";
+import { handOnLever, hornLoad, leverLoad } from "../levers";
+import { deg, type Vec3 } from "../math";
+import { hornPlates, machineSpec, preacherCurlMachine, stackShare, type MachineInstance } from "../machines";
+import type { PivotSpec } from "../contracts";
+import type { PropDef, PropState } from "../equipment";
 import { checkFeetPlanted, plantBothFeet } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
@@ -26,12 +28,10 @@ export interface PadArmOptions {
   catalogId: string;
   name: string;
   loadKg: number;
-  /** One of the pin-loaded pad-lever machines (`arm-pad-levers.ts`); they share one state. */
-  machine: typeof armPreacherCurlStackMachine;
-  machineId: string;
-  /** A curl lifts the stack as the elbows bend; an extension, as they straighten from bent. */
+  rig: PadArmRig;
+  /** A curl lifts the load as the elbows bend; an extension, as they straighten from bent. */
   mode: "curl" | "extension";
-  style: "underhand" | "neutral";
+  style: "underhand" | "overhand" | "neutral";
   /** Elbow bend at the bent end of the rep (deg): the handles close on the face or the head past it. */
   bentDeg: number;
   /** The seated posture both ends share, without the elbows. */
@@ -41,13 +41,63 @@ export interface PadArmOptions {
   cues: { pad: string; pivot: string; grip: string; wrists: string; start: string; still: string; lower: string; feet: string };
 }
 
+// oxlint-disable-next-line typescript/no-explicit-any -- each rig's own state stays behind `make`.
+type AnyMachine = MachineInstance<any>;
+
+interface RigLoads {
+  loads: LoadAttachment[];
+  props?: PropDef[];
+  propState?: (frame: Frame, extras: number[]) => PropState[];
+}
+
+/** A pad-supported lever machine as the pad-arm reps drive and load it. */
+export interface PadArmRig {
+  machineId: string;
+  /** The machine with its lever at `curlDeg` of elbow bend each frame, or at rest without a drive. */
+  make(curlDeg?: (frame: Frame) => number): AnyMachine;
+  /** Degrees of curl per degree the lever turns about its pivot's own axis. */
+  curlPerTurn: 1 | -1;
+  loads(o: { grasps: Grasp[]; machine: AnyMachine; still: AnyMachine; pivot: PivotSpec; bindHandles: Record<Side, Vec3>; curl: boolean; loadKg: number }): RigLoads;
+}
+
+/** The pin-loaded pad levers (`arm-pad-levers.ts`): the stack resists with the same moment at every angle. */
+export function stackRig(machineId: string, factory: (o?: { drive?: (frame: Frame) => { curlDeg: number } }) => AnyMachine): PadArmRig {
+  const spec = machineSpec(machineId);
+  const share = stackShare(spec, spec.params.reach as number, 2);
+  return {
+    machineId,
+    make: (curlDeg) => factory(curlDeg ? { drive: (frame) => ({ curlDeg: curlDeg(frame) }) } : {}),
+    curlPerTurn: 1,
+    // The stack falls back by turning the lever back toward where the pins rest it.
+    loads: ({ grasps, pivot, curl }) => ({ loads: grasps.map((g) => leverLoad(g, share, pivot, curl ? -1 : 1)) }),
+  };
+}
+
+/**
+ * The plate-loaded preacher (`preacherCurlMachine`), its horn re-pinned behind the lever for extensions. Its lever
+ * curls by turning negatively about +X.
+ */
+export function platePreacherRig(mode: "curl" | "extension"): PadArmRig {
+  const horn = machineSpec("preacher-curl-machine").anchors.points!.horn_L;
+  return {
+    machineId: "preacher-curl-machine",
+    make: (curlDeg) => preacherCurlMachine({ mode, ...(curlDeg ? { drive: (frame: Frame) => ({ curlDeg: curlDeg(frame) }) } : {}) }),
+    curlPerTurn: -1,
+    loads: ({ grasps, machine, still, pivot, bindHandles, loadKg }) => {
+      const at = still.pointAt(horn.pos as Vec3, horn.node);
+      const plates = hornPlates(machine, loadKg);
+      // One plate horn on the lever, shared by both hands.
+      return { loads: grasps.map((g) => hornLoad(g, 0.5, pivot, at, bindHandles[g.side], "hang")), props: plates.props, propState: plates.states };
+    },
+  };
+}
+
 export function padArmExercise(o: PadArmOptions) {
   const curl = o.mode === "curl";
-  const still = o.machine();
+  const still = o.rig.make();
   const pivot = still.pivots!.lever;
   const bindHandles = { L: still.handles!.handle_L.pos, R: still.handles!.handle_R.pos };
-  const share = stackShare(machineSpec(o.machineId), machineSpec(o.machineId).params.reach as number, 2);
-  const part = (name: string) => `${o.machineId}.${name}`;
+  const part = (name: string) => `${o.rig.machineId}.${name}`;
   const elbowOffAxle = (body: Body, frame: Frame, side: Side) => {
     const e = frame.pos[body.index[`elbow_${side}`]];
     return Math.hypot(e.y - pivot.origin[1], e.z - pivot.origin[2]);
@@ -65,7 +115,7 @@ export function padArmExercise(o: PadArmOptions) {
       const left = handOnLever(body, still.grasp("L", "handle_L"), pivot, bindHandles.L);
       const right = handOnLever(body, still.grasp("R", "handle_R"), pivot, bindHandles.R);
       // One lever under both hands follows their mean.
-      return o.machine({ drive: (frame) => ({ curlDeg: deg((left(frame) + right(frame)) / 2) }) });
+      return o.rig.make((frame) => o.rig.curlPerTurn * deg((left(frame) + right(frame)) / 2));
     },
     setup(body, ctx) {
       const machine = ctx.machine!;
@@ -73,7 +123,9 @@ export function padArmExercise(o: PadArmOptions) {
       const pad = machine.surfaces!.arm_pad;
       const padPoint = new Vector3(...pad.origin);
       const padNormal = new Vector3(...pad.normal);
-      const grasps = SIDES.map((side) => machine.grasp(side, `handle_${side}`));
+      // The bar's palm normal is the curl's, palms up; held overhand, the thumbs alone set the roll.
+      const grasps = SIDES.map((side) => ({ ...machine.grasp(side, `handle_${side}`), ...(o.style === "overhand" ? { orient: false } : {}) }));
+      const load = o.rig.loads({ grasps, machine: machine as AnyMachine, still, pivot, bindHandles, curl, loadKg: o.loadKg });
       const checks: FormCheck[] = [
         {
           id: "arms-on-pad",
@@ -108,7 +160,15 @@ export function padArmExercise(o: PadArmOptions) {
             return { pass: ratio >= 0.7 && ratio <= 1.25, measured: `hands ${(l.distanceTo(r) * 100).toFixed(0)} cm apart, ${ratio.toFixed(2)} shoulder widths` };
           },
         },
-        o.style === "underhand"
+        o.style === "overhand"
+          ? {
+              id: "palms-down",
+              label: "Palms facing forward",
+              cue: o.cues.grip,
+              evaluate: (context) =>
+                everyFrame(context, (_, a) => Math.max(...SIDES.map((s) => 45 - deg(a[`forearm_${s}.pron`]))), 0, "° short of palms forward (45 - forearm rotation)"),
+            }
+          : o.style === "underhand"
           ? {
               id: "palms-up",
               label: "Palms angled upward",
@@ -176,7 +236,7 @@ export function padArmExercise(o: PadArmOptions) {
           ]),
           // A neutral grip takes its roll from the handle's palm normal: the style rule reads the thumb's way off the
           // live handle, which flips once the lever turns past about 110°.
-          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: o.style === "underhand" ? "underhand" : undefined, weight: 400, align: 16 })),
+          ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: o.style === "neutral" ? undefined : o.style, weight: 400, align: 16 })),
           mirrored(body, 40),
           ...holdShouldersSet(body, SIDES),
           ...SIDES.map((s) => angleWithin(body, `wrist_${s}.flex`, -15, 15, 30)),
@@ -198,8 +258,9 @@ export function padArmExercise(o: PadArmOptions) {
         progress: (frame) => (curl ? -1 : 1) * anchorPoint(body, frame, "grip_L").distanceTo(frame.pos[body.index.shoulder_L]),
         ground: "pelvisBottom",
         grasps,
-        // The stack falls back by turning the lever back toward where the pins rest it.
-        loads: grasps.map((g) => leverLoad(g, share, pivot, curl ? -1 : 1)),
+        loads: load.loads,
+        props: load.props,
+        propState: load.propState,
         // The pad takes the push the lift puts back through each upper arm, as a seat takes the pelvis.
         support: {
           kind: "seated",
