@@ -218,6 +218,23 @@ export const FLESH_GIVE: Record<string, number> = {
 
 export const fleshGive = (region: string) => FLESH_GIVE[region.replace(/_[LR]$/, "")] ?? 0.008;
 
+/** A pad's foam gives this much more than the flesh pressed into it. */
+export const PAD_GIVE = 0.025;
+
+/** How far a part's skin may press into equipment: what its flesh gives, and a pad's foam on top. */
+export const equipmentGive = (region: string, padded: boolean) => fleshGive(region) + (padded ? PAD_GIVE : 0);
+
+/**
+ * How deep a capsule may sit in a piece of equipment: what its skin may press in by (`equipmentGive`), or what the
+ * machine or spec declares for it if that is more, plus how far the capsule reaches past the skin. The solver, the
+ * capsule checks and the mesh check all hold the body to the same give: machine allowances were written for capsules
+ * that sat inside the skin, and taken alone they kept the fitted ones further off a pad than the mesh check asks, so
+ * a back pad pushed a pec deck's arms and a shrug's trunk off the path the mesh had passed.
+ */
+export function equipmentAllowance(collider: Collider, declared: number | undefined, padded: boolean) {
+  return Math.max(declared ?? 0, equipmentGive(collider.region, padded)) + collider.slack;
+}
+
 /**
  * How far two parts that fold against each other at a joint overlap on a mesh whose flesh can't squash: a calf
  * against its hamstring, an arm against the ribs. The rig reads about a centimetre under these in the deepest

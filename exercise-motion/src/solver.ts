@@ -3,6 +3,7 @@ import {
   anchorPoint,
   angles,
   BALL_LIMITS,
+  equipmentAllowance,
   fk,
   fleshGive,
   newFrame,
@@ -243,8 +244,11 @@ export function residuals(body: Body, n: number, options: SolveOptions): (at: Fl
           out.push(0);
           continue;
         }
-        const allowed =
-          (obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined) ?? 0) + collider.slack;
+        const allowed = equipmentAllowance(
+          collider,
+          obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined),
+          obstacle.shape.part.material === "pad",
+        );
         const depth =
           obstaclePenetration(body, capsules, i, obstacle.shape) - allowed + COLLISION_MARGIN;
         out.push(COLLISION_WEIGHT * Math.max(0, depth));

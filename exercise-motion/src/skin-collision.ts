@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkinPose } from "../viewer/figure";
 import { decodeLifter, type LifterAsset } from "../viewer/lifter-asset";
-import { fleshGive, selfGive, type Body } from "./body";
+import { equipmentGive, fleshGive, selfGive, type Body } from "./body";
 import type { Kinematics, Sequence } from "./exercise";
 import { loadSceneGlbs, type PlacedPrimitive, type PrimitiveMesh } from "./glb-collision";
 import { newCrossings, TriBvh, type Crossings } from "./tri-bvh";
@@ -36,8 +36,6 @@ const REGION_OF_JOINT: Record<string, string> = {
   toes: "foot",
 };
 
-/** A pad gives this much more than the flesh against it. Flesh and folds give what `body.ts` says (`FLESH_GIVE`, `CREASE_GIVE`). */
-const PAD_GIVE = 0.025;
 
 /** Past its allowance, overlap this deep is a warning and this deep an error: about where it shows at a glance. */
 const WARN_EXCESS = 0.004;
@@ -301,9 +299,8 @@ export interface SkinValidationOptions {
   frameStride?: number;
 }
 
-function equipmentGive(base: string, mesh: SceneMesh) {
-  return fleshGive(base) + (mesh.placed.prim.semantic === "mat_pad" ? PAD_GIVE : 0);
-}
+/** What a part's skin may press into a mesh by: the same give the solver holds its capsules to (`equipmentGive`). */
+const meshGive = (base: string, mesh: SceneMesh) => equipmentGive(base, mesh.placed.prim.semantic === "mat_pad");
 
 /**
  * Every place the lifter's mesh overlaps something through the rep, deepest frame first, before any threshold: what
@@ -491,7 +488,7 @@ export async function skinFindings(
         if (inside > 0) {
           const { depth, through } = wayOut(px, py, pz, nx, ny, nz, inside);
           if (through >= 0 && depth > fleshGive(partBase))
-            note("equipment", part, meshName(meshes[through]), depth, equipmentGive(partBase, meshes[through]));
+            note("equipment", part, meshName(meshes[through]), depth, meshGive(partBase, meshes[through]));
         }
       }
 
@@ -522,7 +519,7 @@ export async function skinFindings(
         const t = rays.hits.t[i];
         if (t >= thickness) continue;
         const mesh = meshes[rays.mesh[i]];
-        const allowed = equipmentGive(partBase, mesh);
+        const allowed = meshGive(partBase, mesh);
         // The equipment's surface inside the body is no deeper than the nearer of the two skins the ray runs between.
         if (Math.min(t, thickness - t) <= allowed) continue;
         const depth = bodyBvh.nearest(ox - nx * t, oy - ny * t, oz - nz * t, Math.min(t, thickness - t));

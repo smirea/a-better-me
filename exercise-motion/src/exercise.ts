@@ -978,7 +978,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         const handle = graspHandleAt(grasp, built.props, built.propState(frame, [...q.subarray(n)]));
         return gripCenter(body, frame, grasp.side, grasp.grip, grasp.handle.radius, centre).sub(handle.pos).dot(handle.axis);
       });
-      const pathSolved = solvePath(body, samples, {
+      const pathSolved = solvePath(posed, samples, {
         knots: samples.map((relaxed, k) => {
           const prior = Float64Array.from(relaxed);
           path(k / KNOTS, startExtras, endExtras).forEach((value, e) => (prior[n + e] = value));
@@ -1015,6 +1015,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       start = samples[0];
       end = samples[KNOTS];
     }
+    const priors: Float64Array[] = [];
     for (let i = 0; !built.effort && i <= SAMPLES; i++) {
       const uTarget = i / SAMPLES;
       let u = uTarget;
@@ -1031,7 +1032,12 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       }
       const prior = blendAt(u, new Float64Array(n + built.extras));
       path(uTarget, startExtras, endExtras).forEach((value, e) => (prior[n + e] = value));
-      const solved = solve(posed, prior, {
+      // Each sample starts where the one before it settled, moved on by as much as the blend moves: started from the
+      // blend itself, a hack squat's trunk began 4 to 10 cm through its shoulder pads, and the collision term pushed
+      // some samples out of them backwards, so the rep jumped from one side of the pads to the other.
+      const seed = i === 0 ? prior : Float64Array.from(prior, (value, d) => samples[i - 1][d] + value - priors[i - 1][d]);
+      priors.push(prior);
+      const solved = solve(posed, seed, {
         goals: built.goals,
         prior,
         priorWeights: driven,

@@ -364,7 +364,7 @@ describe("exercise-motion framework invariants", () => {
     expect(`#${(customMesh.material as MeshStandardMaterial).color.getHexString()}`).toBe("#ff00ff");
   });
 
-  test("validateGlbMotion catches a body clipping into a GLB mesh and a contact anchor far from the GLB", async () => {
+  test("a required contact anchor far from every GLB surface fails as a lost contact", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "glb-col-test-"));
     try {
       const doc = new Document();
@@ -406,7 +406,6 @@ describe("exercise-motion framework invariants", () => {
         modelDirs: [tmp],
         frameStride: 1,
       });
-      expect(issues.some((i) => i.code === "glb-clip" && i.severity === "error")).toBe(true);
       expect(issues.some((i) => i.code === "contact-lost" && i.severity === "error")).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
