@@ -586,7 +586,7 @@ def belt_squat_pulley():
 # 5. Body-moving presses: the lifter rides a carriage away from a fixed footplate
 # ---------------------------------------------------------------------------
 
-HHACK = {"deg": -80, "top_hip": yz(0.60, -0.10), "lockout": 0.48}
+HHACK = {"deg": -80, "top_hip": yz(0.60, -0.10), "lockout": 0.38}
 
 
 def horizontal_hack():
