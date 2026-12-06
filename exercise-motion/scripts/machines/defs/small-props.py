@@ -256,8 +256,10 @@ def prop_band_grip():
         kind="prop",
         facing="The doubled band bunched in the fist along X through the origin; the band leaves it below (-Y) at the eye.",
     )
-    m.box((0, 0, 0), (0.07, 0.026, 0.018), "mat_grip", bevel=0.008, segments=3)
-    m.box((0, -0.022, 0), (0.045, 0.03, 0.01), "mat_grip", bevel=0.004)
+    r = 0.012
+    m.revolve((0, 0, 0), (1, 0, 0), [(0, -0.037), (r * 0.7, -0.036), (r, -0.03), (r, 0.03), (r * 0.7, 0.036), (0, 0.037)], "mat_grip", None, 20)
+    m.sweep([(0.02, -0.004, 0), (0.008, -0.03, 0)], 0.005, "mat_grip", None, 10)
+    m.sweep([(-0.02, -0.004, 0), (-0.008, -0.03, 0)], 0.005, "mat_grip", None, 10)
     m.point("eye", (0, -0.035, 0))
     m.handle("grip", (0, 0, 0), (1, 0, 0), (0, 1, 0), 0.012, 0.06, "hang")
     return m
@@ -509,7 +511,7 @@ def foot_anchor():
         "Sit-Up Foot Anchor",
         facing="The insteps hook under the rollers from -Z; the base runs back under nothing the lifter touches (+Z).",
     )
-    ay, rr, rl = 0.125, 0.075, 0.16
+    ay, rr, rl = 0.165, 0.075, 0.16
     m.box((0, 0.006, 0.24), (0.42, 0.012, 0.28), "mat_frame", bevel=0.003)
     for sx in (1, -1):
         floor_foot(m, sx * 0.18, 0.36, 0.05, 0.05, 0.006)
