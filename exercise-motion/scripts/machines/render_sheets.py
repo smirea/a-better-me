@@ -58,6 +58,14 @@ RIG = {
     "seated-dip-machine": {"arm_L": ("rot", 30), "arm_R": ("rot", 30)},
     "ab-crunch-machine": {"arm": ("rot", 35), "stack": ("off", (0, 0.2, 0))},
     "back-extension-bench": {"hip_pad": ("rail", 0.1)},
+    "hip-abductor-adductor": {"arm_L": ("pivot", 40), "arm_R": ("pivot", 40), "backrest": ("pivot", -20), "stack": ("off", (0, 0.1, 0))},
+    "hip-abductor-adductor-plate": {"arm_L": ("pivot", 40), "arm_R": ("pivot", 5), "pad_R": ("pivot", 180), "weight_arm": ("pivot", 22)},
+    "standing-hip-abductor": {"arm_L": ("pivot", 20), "arm_R": ("pivot", 20), "pad_L": ("rail", -0.1), "stack": ("off", (0, 0.1, 0))},
+    "standing-hip-abductor-plate": {"arm_L": ("pivot", 20), "arm_R": ("pivot", 20), "weight_arm": ("pivot", 16)},
+    "hip-abductor-3d": {"arm_L": ("pivot", 57), "arm_R": ("pivot", 57), "weight_arm": ("pivot", 28)},
+    "reverse-hyper": {"pendulum": ("pivot", 60), "strap": ("pivot", -60)},
+    "reverse-hyper-lever": {"lever": ("pivot", 60), "roller": ("rail", 0.08)},
+    "reverse-hyper-pin": {"lever": ("pivot", 60), "stack": ("off", (0, 0.12, 0))},
 }
 
 
@@ -201,6 +209,9 @@ def pose_rig(mid, entry):
             obj.matrix_basis = obj.matrix_basis @ Matrix.Rotation(math.radians(val), 4, "X")
         elif kind == "yaw":
             obj.matrix_basis = obj.matrix_basis @ Matrix.Rotation(math.radians(val), 4, "Z")
+        elif kind == "pivot":
+            axis = gltf_to_blender(entry["anchors"]["pivots"][node]["axis"])
+            obj.matrix_basis = obj.matrix_basis @ Matrix.Rotation(math.radians(val), 4, axis)
         elif kind == "off":
             obj.location = obj.location + gltf_to_blender(val)
         elif kind == "rail":
