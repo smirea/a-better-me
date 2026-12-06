@@ -5,6 +5,7 @@ import type { CameraHint, ExerciseSpec, FormCheck } from "../exercise";
 import { carryProp, graspProp } from "../grasp";
 import { deg } from "../math";
 import { adjustableBenchMachine, dumbbellProp, propHandles } from "../machines";
+import { benchRiserPlate, riserDeclineDeg } from "../machines/existing-equipment-props";
 import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored } from "../solver";
@@ -19,6 +20,8 @@ export interface DumbbellPress {
   loadKg: number;
   /** Backrest above horizontal, in degrees: 0 flat, 90 fully upright. */
   backAngle: number;
+  /** A plate of this many kg under the bench's foot end, pitching it head-down a couple of degrees. */
+  riserKg?: number;
   /** Bench press (arms angle out from the torso) or overhead press (elbows out under the hands). */
   kind: "bench" | "overhead";
   /** Elbow flare at the bottom the instructions allow, in degrees, in the instruction's own measure. */
@@ -168,7 +171,7 @@ function elbowBelowShoulder(body: Body, frame: Frame, side: Side): number {
 /** A two-dumbbell press from a bench: the bench's angle and the grip are what tell the variants apart. */
 export function dumbbellPress(c: DumbbellPress): ExerciseSpec {
   const flat = c.backAngle < 10;
-  const bench = adjustableBenchMachine({ backAngleDeg: c.backAngle, seatTiltDeg: 0 });
+  const bench = adjustableBenchMachine({ backAngleDeg: c.backAngle, seatTiltDeg: 0, declineDeg: c.riserKg ? riserDeclineDeg(c.riserKg) : 0 });
   const flare = c.kind === "bench" ? benchFlare : overheadFlare;
   const handleRead = c.neutral ? handleOffBody : handleOffUpperArm;
 
@@ -193,6 +196,7 @@ export function dumbbellPress(c: DumbbellPress): ExerciseSpec {
       const handle = propHandles("prop-dumbbell").grip;
       const props = [dumbbellProp("dbL"), dumbbellProp("dbR")];
       const grasps = [graspProp("L", "dbL", handle, "press"), graspProp("R", "dbR", handle, "press")];
+      const riser = c.riserKg ? benchRiserPlate(bench, "riser", c.riserKg) : null;
 
       const base = flat
         ? { ...POSTURE_HINTS.supineFlat, "root.y": 0.6, "root.z": 0.05, "root.pitch": -88, "hip.flex": 10, "knee.flex": 80 }
@@ -365,8 +369,8 @@ export function dumbbellPress(c: DumbbellPress): ExerciseSpec {
         tempo: { lower: 2.2, bottom: 0.3, raise: 2, top: 0.4 },
         progress: (frame) => -anchorPoint(body, frame, "press_L").y,
         ground: flat ? "sacrum" : "pelvisBottom",
-        props,
-        propState: (frame) => props.map((prop) => carryProp(body, frame, prop, grasps)),
+        props: riser ? [...props, riser.prop] : props,
+        propState: (frame) => [...props.map((prop) => carryProp(body, frame, prop, grasps)), ...(riser ? [riser.state] : [])],
         grasps,
         loads: SIDES.map((side) => ({ anchor: `press_${side}`, share: 1, grip: "press" as const })),
         support: { kind: flat ? "lying" : "seated", passive: ["hip", "knee", "ankle", "lumbar", "thoracic", "neck"] },
