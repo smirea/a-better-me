@@ -32,9 +32,9 @@ def _grip(m, name, a, b, palm, radius, grip, node=None, mat="mat_grip"):
 
 FOREARM_SEAT = 0.45
 FOREARM_PAD_TOP = 0.72
-FOREARM_PAD_Z = (0.38, 0.66)
+FOREARM_PAD_Z = (0.30, 0.58)
 # The wrists sit just past the pad's front edge, a forearm's half-thickness above it.
-WRIST_AXIS = Vector((0, 0.75, 0.69))
+WRIST_AXIS = Vector((0, 0.75, 0.61))
 # Grip centre to wrist joint for this lifter (`grip_L` to `wrist_L`, measured standing): the bar's arc stays in the hand.
 FOREARM_REACH = 0.095
 HUB_X = 0.30
@@ -60,11 +60,12 @@ def forearm_machine_multi():
             "the factory's `attachment` mounts one. Anchors of attachments are authored parked (bind) and move with their node."
         ),
     )
-    _seat(m, FOREARM_SEAT, -0.24, 0.08, width=0.36, post_z=-0.10, travel=(-0.06, 0.08))
-    A.floor_beam_z(m, 0, -0.40, TOWER_Z, w=0.09)
-    m.beam((-0.26, 0.042, -0.40), (0.26, 0.042, -0.40), 0.07, 0.06)
+    # The seat sits close in under the pad: hips over its middle, shoulders a hand ahead, elbows on the pad's back edge.
+    _seat(m, FOREARM_SEAT, -0.12, 0.20, width=0.36, post_z=0.02, travel=(-0.06, 0.08))
+    A.floor_beam_z(m, 0, -0.28, TOWER_Z, w=0.09)
+    m.beam((-0.26, 0.042, -0.28), (0.26, 0.042, -0.28), 0.07, 0.06)
     for x in (0.26, -0.26):
-        A.floor_foot(m, x, -0.40, 0.07, 0.08)
+        A.floor_foot(m, x, -0.28, 0.07, 0.08)
 
     travel, _ = A.stack_tower(m, 0, TOWER_Z, -1, "stack", height=1.62, plates=12, part="stack_tower")
     # Forearm pad on a beam cantilevered from the tower at the midline, clear between the knees.
@@ -198,9 +199,10 @@ def forearm_machine_seated_gripper():
         ),
     )
     seat_top = 0.45
-    _seat(m, seat_top, -0.20, 0.14, width=0.34, post_z=-0.03, travel=(-0.03, 0.06))
-    A.floor_beam_z(m, 0, -0.30, 1.32, w=0.09)
-    for z in (-0.30, 1.32):
+    # The seat sits close enough that the hands reach the handles with the elbows bent and the shoulders over the hips.
+    _seat(m, seat_top, 0.04, 0.38, width=0.34, post_z=0.21, travel=(-0.03, 0.06))
+    A.floor_beam_z(m, 0, -0.06, 1.32, w=0.09)
+    for z in (-0.06, 1.32):
         m.beam((-0.30, 0.042, z), (0.30, 0.042, z), 0.07, 0.06)
         for x in (0.30, -0.30):
             A.floor_foot(m, x, z, 0.07, 0.08)
@@ -215,7 +217,7 @@ def forearm_machine_seated_gripper():
     hx, hz = 0.17, 0.615
     # Front handles at the open position ride the lever; each closes along its arc onto a fixed back handle, palms down
     # and in on the upper pair, up and in on the lower.
-    pairs = {"upper": (0.85, 50), "lower": (0.70, -50)}
+    pairs = {"upper": (0.85, 50), "lower": (0.74, -50)}
     m.node("lever", pivot)
     m.disc(pivot, (1, 0, 0), 0.05, 0.10, "mat_frame", "lever", 24, chamfer=0.004)
     arm_top = Vector((0, 0.88, hz))
@@ -346,7 +348,7 @@ def prop_hand_gripper():
 # Lever shrug / deadlift machine (plate)
 # ---------------------------------------------------------------------------
 
-SHRUG_PIVOT = Vector((0, 0.35, -1.20))
+SHRUG_PIVOT = Vector((0, 0.50, -1.20))
 SHRUG_ARM_X = 0.40
 SHRUG_HANDLE_X = 0.30
 SHRUG_LOW = 0.44
@@ -438,7 +440,7 @@ def _seated_shrug(mid, name, plate):
     )
     seat = SEATED_SHRUG_SEAT
     _seat(m, seat, -0.14, 0.16, width=0.34, post_z=0.0, travel=(-0.04, 0.08))
-    _back_pad(m, (0, seat + 0.05, -0.14), 90, 0.62, width=0.30)
+    _back_pad(m, (0, seat + 0.05, -0.14), 90, 0.62, width=0.26)
     m.beam((0, 0.07, -0.26), (0, seat + 0.62, -0.26), 0.07, 0.07, up=(0, 0, 1), part="back_post")
     m.beam((0, seat + 0.55, -0.26), (0, seat + 0.55, -0.19), 0.05, 0.05)
     m.beam((0, seat + 0.15, -0.26), (0, seat + 0.15, -0.19), 0.05, 0.05)
@@ -449,9 +451,10 @@ def _seated_shrug(mid, name, plate):
         A.floor_beam_z(m, sx * rail_x, pz - 0.12, 0.55, w=0.07)
         m.beam((sx * rail_x, 0.07, pz), (sx * rail_x, py + 0.04, pz), 0.07, 0.07, up=(0, 0, 1))
         m.tube((sx * (rail_x + 0.035), py, pz), (sx * (arm_x - 0.05), py, pz), 0.02, "mat_chrome", None, 14)
-    for z in (pz - 0.12, 0.55):
+    # The front cross beam sits clear of the toes of a lifter seated with flat feet.
+    for z in (pz - 0.12, 0.75):
         m.beam((-rail_x, 0.042, z), (rail_x, 0.042, z), 0.07, 0.06)
-    m.beam((0, 0.042, pz - 0.12), (0, 0.042, 0.55), 0.08, 0.06)
+    m.beam((0, 0.042, pz - 0.12), (0, 0.042, 0.75), 0.08, 0.06)
     handle_z = 0.0
     front = Vector((0, 0.40, 0.42))
     d = (front - Vector((0, py, pz))).normalized()
