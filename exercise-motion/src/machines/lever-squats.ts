@@ -27,6 +27,8 @@ function leverSquat(id: string, node: string, sign: 1 | -1) {
   return defineMachine<LeverSquatState>({
     id,
     defaults: { liftDeg: 0, footplateDeg: specParam(machineSpec(id), "footplateDeg") },
+    // The arm sits on its bottom stop at bind.
+    rest: { liftDeg: 0 },
     normalize: (s, spec) => {
       const [lo, hi] = range(spec);
       const [plo, phi] = plateRange(spec);
