@@ -995,18 +995,42 @@ export function interpolatePose(
  * -180° midway and the solve would start each frame on the far side of the turn.
  */
 function nearestTurn(v: Vec3, a: ArrayLike<number>, b: ArrayLike<number>, r: number, t: number): Vec3 {
+  return nearestVector(v, [0, 1, 2].map((n) => a[r + n] + (b[r + n] - a[r + n]) * t));
+}
+
+/** Of the rotation vectors that write `v`'s rotation (its angle plus or minus whole turns), the one nearest `target`. */
+function nearestVector(v: Vec3, target: ArrayLike<number>): Vec3 {
   const angle = Math.hypot(v[0], v[1], v[2]);
   if (angle < 1e-9) return v;
-  const blend = [0, 1, 2].map((n) => a[r + n] + (b[r + n] - a[r + n]) * t);
   let best = v;
   let bestDistance = Infinity;
-  for (const turns of [0, -1, 1]) {
+  for (const turns of [0, -1, 1, -2, 2]) {
     const scale = (angle + turns * 2 * Math.PI) / angle;
     const candidate: Vec3 = [v[0] * scale, v[1] * scale, v[2] * scale];
-    const distance = Math.hypot(candidate[0] - blend[0], candidate[1] - blend[1], candidate[2] - blend[2]);
+    const distance = Math.hypot(candidate[0] - target[0], candidate[1] - target[1], candidate[2] - target[2]);
     if (distance < bestDistance - 1e-12) [best, bestDistance] = [candidate, distance];
   }
   return best;
+}
+
+/**
+ * Writes every ball joint's and the pelvis's turn along a path of poses on one branch, in place: the shortest vector at
+ * the first pose, then at each pose the vector for its turn nearest the pose before. A turn stored near a whole turn
+ * at one knot and near zero at the next is the same pose, but a spline through the two spins the joint all the way
+ * round between them (a kickback's neck and hips turned 175° in two frames).
+ */
+export function continuousTurns(body: Body, poses: Float64Array[]) {
+  const zero = [0, 0, 0];
+  poses.forEach((pose, k) => {
+    for (const joint of body.joints) {
+      if (joint.kind !== "ball" && joint.kind !== "root") continue;
+      const r = joint.kind === "root" ? joint.dofStart + 3 : joint.dofStart;
+      const v: Vec3 = [pose[r], pose[r + 1], pose[r + 2]];
+      const near = k === 0 ? zero : [poses[k - 1][r], poses[k - 1][r + 1], poses[k - 1][r + 2]];
+      [pose[r], pose[r + 1], pose[r + 2]] = nearestVector(v, near);
+    }
+  });
+  return poses;
 }
 
 /**

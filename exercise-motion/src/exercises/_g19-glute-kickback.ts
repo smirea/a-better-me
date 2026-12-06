@@ -69,22 +69,9 @@ export function headOffChest(body: Body, frame: Frame) {
   return deg(Math.acos(Math.max(-1, Math.min(1, headUp.dot(chestUp)))));
 }
 
-/**
- * Keeps a ball joint's stored rotation vector shorter than `maxRad`. A vector near a full turn is the same pose as one
- * near zero, but the frames drawn between two knots stored either way spin the joint all the way round.
- */
-export function noWrap(body: Body, joint: string, maxRad: number, weight = 200): Goal {
-  const at = body.joints[body.index[joint]];
-  if (at?.kind !== "ball") throw new Error(`noWrap: ${joint} is not a ball joint`);
-  const i = at.dofStart;
-  return ({ q, push }) => push(weight * Math.max(0, Math.hypot(q[i], q[i + 1], q[i + 2]) - maxRad));
-}
-
 /** One-sided lifts keep no spine or neck neutral of their own: the lifter holds his back square and his head in line. */
 export function squareSpine(body: Body, weight = 60): Goal[] {
   return [
-    ...["lumbar", "thoracic", "neck"].map((j) => noWrap(body, j, 1.2)),
-    ...["hip_L", "hip_R"].map((j) => noWrap(body, j, 2.6)),
     within(({ frame }) => headOffChest(body, frame), 0, 10, 8),
     lockAngle(body, "lumbar.twist", 0, weight),
     lockAngle(body, "thoracic.twist", 0, weight),

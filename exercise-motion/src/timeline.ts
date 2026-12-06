@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, angles, centerOfMass, fk, interpolatePose, makePose, newFrame, type Body, type Frame, type PoseHints } from "./body";
+import { anchorPoint, angles, centerOfMass, continuousTurns, fk, interpolatePose, makePose, newFrame, type Body, type Frame, type PoseHints } from "./body";
 import { pathCourse } from "./effort";
 import type { Built, Contact, Ease, ExerciseSpec, Phase, ScheduledTouch, Touch } from "./exercise";
 import { lerp, minJerk } from "./math";
@@ -645,6 +645,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     const hinted = waypoints.map((wp) => makePose(body, wp.hints));
     const twoSided = kit.neutral(hinted, true);
     const oneSided = kit.neutral(hinted, false);
+    continuousTurns(body, knots);
     // Each part keeps every reading on the way it goes from its key to the next, and holds what no key's hints move.
     const course = pathCourse(
       body,
@@ -671,11 +672,13 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       ],
       iterations: 80,
     });
-    solved.knots.forEach((pose, i) => (knots[i] = shortest(body, pose)));
+    solved.knots.forEach((pose, i) => (knots[i] = pose));
   }
 
   // Timing: each part eased over its duration along the knots, the pause at its arrival key, and the floor's travel
   // taken out at a steady pace.
+  // Splined between knots, a turn written a whole turn apart at two of them spins the joint round.
+  continuousTurns(body, knots);
   const knotAt = (x: number) => {
     const i = Math.floor(x);
     const t = x - i;
