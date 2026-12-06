@@ -12,6 +12,7 @@ export const seatedLegCurlMachine = defineMachine<SeatedLegCurlState>({
   id: "seated-leg-curl",
   defaults: { curlDeg: 0 },
   normalize: (s) => ({ curlDeg: clamp(s.curlDeg, -5, 110) }),
+  rest: { curlDeg: 0 },
   nodes: (s, spec) => ({
     lever_arm: rotX(rad(s.curlDeg)),
     stack: slideY(clamp(CAM * rad(Math.max(0, s.curlDeg)), 0, specParam(spec, "stackTravel"))),

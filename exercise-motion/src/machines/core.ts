@@ -128,6 +128,10 @@ export interface MachineInstance<S> extends CanonicalMachineInstance {
    * hand follows it every frame; hold it with `holdGrasp(body, grasp, ctx.live)`.
    */
   grasp(side: Side, key: string, grip?: HandGrip): Grasp;
+  /** The state in which the weight sits on its stop (the definition's `rest`). */
+  rest?: Partial<S>;
+  /** The pivot or rail that moves surface, handle or point `key` (on its node or a node it hangs from), or null. */
+  mover(key: string): { node: string; pivot?: PivotSpec; rail?: RailSpec } | null;
   /** The machine as `drive` sets it for one frame, for anchors that move: a swivelled pulley's outlet, a lever's handle. */
   atFrame(frame: Frame, extras: number[], propStates: PropState[]): MachineInstance<S>;
   /**
@@ -423,6 +427,17 @@ export function defineMachine<S extends object>(def: MachineDefinition<S>) {
           };
         },
         pointAt: (p, node) => point(p, node),
+        ...(def.rest ? { rest: def.rest } : {}),
+        mover: (key) => {
+          let cur: string | null | undefined = a.surfaces?.[key]?.node ?? a.handles?.[key]?.node ?? a.points?.[key]?.node;
+          for (; cur; cur = spec.nodes[cur]?.parent) {
+            const pivot = Object.values(pivots).find((p) => p.nodeName === cur);
+            if (pivot) return { node: cur, pivot };
+            const rail = Object.values(rails).find((r) => r.nodeName === cur);
+            if (rail) return { node: cur, rail };
+          }
+          return null;
+        },
       };
       def.finish?.(instance, state);
       return instance;

@@ -75,6 +75,28 @@ export interface LoadAttachment {
    * the arm (`src/lever-force.ts`). Overrides gravity when set.
    */
   lever?: Lever;
+  /**
+   * The weight rests on a stop here (a stack on its pins, an arm on its stop, a bar on the safeties): the load acts
+   * in full once the anchor is `STOP_FADE` past this plane along `normal`, and not at all on it.
+   */
+  stop?: { origin: Vec3; normal: Vec3 };
+  /** Kilograms this point carries whatever weight is logged: a hack squat's carriage, a lever's own weight. */
+  kg?: number;
+  /**
+   * An elastic band toward `pulley` or `toward`, `rest` metres long slack: it pulls with `share` of the logged weight
+   * stretched to `rated` (twice `rest` unless given, where bands are rated), more stretched further and nothing slack.
+   */
+  band?: { rest: number; rated?: number };
+  /**
+   * Another body anchor this load pulls toward: a band whose both ends are on the body (a mini band round the
+   * knees, a band between the hands). It pulls that anchor back just as hard, so it loads joints and moves no weight.
+   */
+  toward?: string;
+  /**
+   * The logged weight helps the lifter (an assisted dip's knee pad, a band under a pull-up): heavier is easier.
+   * The force is what lifts him; the catalog logs it as assistance.
+   */
+  assist?: boolean;
 }
 
 /**

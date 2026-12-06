@@ -3,6 +3,7 @@ import { worldPoint, type Body } from "./body";
 import { Vector3 } from "three";
 import type { LoadAttachment } from "./exercise";
 import { leverForce, type Lever } from "./lever-force";
+import { pullForce, stopFactor } from "./load-force";
 import { jointRanges, limbAlongForce, type Goal } from "./solver";
 
 /** What a muscle group working flat out costs a pose, against a centimetre of miss on a contact or a grasp. */
@@ -35,7 +36,7 @@ function leverPush(lever: Lever, at: Vector3, out: Vector3) {
  */
 export function handsAlongLoads(body: Body, loads: LoadAttachment[]): Goal[] {
   return loads.flatMap((load) => {
-    if (load.grip !== "hang") return [];
+    if (load.grip !== "hang" || load.toward) return [];
     const pulley = load.pulley && new Vector3(...load.pulley);
     const fixed = load.direction ? new Vector3(...load.direction) : DOWN;
     const pull = new Vector3();
@@ -91,8 +92,10 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   // move the middle of the planted feet back under it.
   if (setup.support.kind !== "standing" || setup.support.leanOnRails) return [];
   const contacts = setup.support.contacts?.filter((contact) => contact.kind === "rest").map((contact) => contact.anchors);
-  const carried = setup.loads.filter((load) => !load.pulley && !load.direction && !load.lever);
-  const pulled = setup.loads.filter((load) => load.pulley || load.direction || load.lever);
+  // A band between two anchors pulls the body on itself, which moves no weight and needs no balance.
+  const carried = setup.loads.filter((load) => !load.pulley && !load.direction && !load.lever && !load.toward);
+  const pulled = setup.loads.filter((load) => (load.pulley || load.direction || load.lever) && !load.toward);
+  const target = new Vector3();
   const staggered = setup.support.stance === "staggered";
   const pull = new Vector3();
   let weight = 0;
@@ -115,8 +118,9 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
         const other = body.anchors[load.with];
         part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
       }
-      centre.addScaledVector(part, load.share * loadKg);
-      mass += load.share * loadKg;
+      const kg = (load.share * loadKg + (load.kg ?? 0)) * (load.stop ? stopFactor(load.stop, part) : 1);
+      centre.addScaledVector(part, kg);
+      mass += kg;
     }
     weight = mass;
     return centre.multiplyScalar(1 / mass);
@@ -134,13 +138,15 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
         const other = body.anchors[load.with];
         part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
       }
-      if (load.lever) leverForce(load.lever, part, load.share * loadKg, 1, pull);
+      if (load.lever) leverForce(load.lever, part, load.share * loadKg + (load.kg ?? 0), 1, pull);
+      else if (load.band && load.pulley) pullForce(load, part, target.set(...load.pulley), load.share * loadKg + (load.kg ?? 0), 1, pull);
       else {
         if (load.pulley) pull.set(load.pulley[0], load.pulley[1], load.pulley[2]).sub(part).normalize();
         else pull.set(load.direction![0], load.direction![1], load.direction![2]).normalize();
         if (load.pulley && load.eye) part.addScaledVector(pull, load.eye);
-        pull.multiplyScalar(load.share * loadKg);
+        pull.multiplyScalar(load.share * loadKg + (load.kg ?? 0));
       }
+      if (load.stop) pull.multiplyScalar(stopFactor(load.stop, part));
       up -= pull.y;
       momentX += part.y * pull.x - part.x * pull.y;
       momentZ += part.y * pull.z - part.z * pull.y;

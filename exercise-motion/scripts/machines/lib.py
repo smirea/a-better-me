@@ -475,7 +475,7 @@ class Machine:
         }
 
     def surface(self, name, origin, normal, up, node=None, radius=None):
-        """A face the body touches. A roller passes its `radius`; its axis runs along `up`."""
+        """A face the body touches. A roller passes its `radius`; its axis runs across the face, square to `up` and `normal`."""
         self.anchors["surfaces"][name] = {
             "origin": vec_list(origin),
             "normal": vec_list(v(normal).normalized()),

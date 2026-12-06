@@ -3,6 +3,7 @@ import { SIDES, sideSign, worldPoint, type Anchor, type Angles, type Body, type 
 import { footContact, type Contact, type Kinematics, type Sequence } from "./exercise";
 import { solveBounded, type SparseColumn } from "./least-squares";
 import { leverForce } from "./lever-force";
+import { pullForce, stopFactor } from "./load-force";
 import { clamp, rotVecFromQuat, type Vec3 } from "./math";
 import {
   createActuators,
@@ -376,7 +377,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   const loadAnchors = sequence.loads.map((load) => body.anchors[load.anchor]);
   const masses = [
     ...body.segments.map((segment) => segment.mass),
-    ...sequence.loads.map((load) => load.share * loadKg),
+    ...sequence.loads.map((load) => load.share * loadKg + (load.kg ?? 0)),
   ];
   const locals = [
     ...body.segments.map((segment) => segment.com),
@@ -616,6 +617,8 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   const point = new Vector3();
   const far = new Vector3();
   const direction = new Vector3();
+  const partner = new Vector3();
+  const pulley = new Vector3();
   // What each hand carries, in bodyweights: the most its grip can add along a bar, or a limb can push back on a
   // weight resting against it, is a share of that.
   const barLoad = (sequence.loads.reduce((sum, load) => sum + load.share, 0) * loadKg * G) / weight / 2;
@@ -677,6 +680,13 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       } else {
         force.set(-moving.x, -G - moving.y, -moving.z).multiplyScalar(mass);
       }
+      if (load?.toward) {
+        const other = body.anchors[load.toward];
+        pullForce(load, at, worldPoint(frame, other.joint, other.local, partner), mass, G, force);
+      } else if (load?.band && load.pulley) {
+        pullForce(load, at, pulley.set(load.pulley[0], load.pulley[1], load.pulley[2]), mass, G, force);
+      }
+      if (load?.stop) force.multiplyScalar(stopFactor(load.stop, at));
       if (bar) {
         // The hands carry it, each with whatever push along and across the bar balances it. Across is measured
         // from the load's own line, so a bar hanging from its hands is held by one push per hand.
@@ -694,10 +704,21 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       }
       net.add(force);
       netMoment.add(moment.crossVectors(arm.subVectors(at, root), force));
+      if (load?.toward) {
+        // Both ends are on the body: the band pulls its other end back as hard, so the pair moves no weight.
+        for (const j of ancestors[body.anchors[load.toward].joint]) {
+          moment.crossVectors(arm.subVectors(partner, frame.pos[j]), force);
+          for (const motion of motions[j]) known[motion.row] += motion.gain * moment.dot(axes[motion.row]);
+        }
+        net.sub(force);
+        netMoment.sub(moment.crossVectors(arm.subVectors(partner, root), force));
+      }
       if (!load || load.grip === "rest") return;
       const side = load.anchor.endsWith("_L") ? "L" : load.anchor.endsWith("_R") ? "R" : null;
       if (side)
         known[rowIndex.get(`grip_${side}`)!] += (load.grip === "hang" ? 1 : PRESS_GRIP) * force.length();
+      const held = load.toward && /^(?:grip|press)_([LR])$/.exec(load.toward)?.[1];
+      if (held) known[rowIndex.get(`grip_${held}`)!] += (load.grip === "hang" ? 1 : PRESS_GRIP) * force.length();
     });
 
     SIDES.forEach((side, n) => {
