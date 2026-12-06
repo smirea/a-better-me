@@ -668,8 +668,9 @@ def seated_hack():
     seat_c = yz(seat_top, -0.05)
     pivot = seat_c + yz(-0.20, 0)
     m.node("carriage", pivot)
-    m.pad(seat_c + yz(-0.035, 0), (0.40, 0.07, 0.36), node="carriage", part="seat_pad")
-    m.box(seat_c + yz(-0.076, 0), (0.34, 0.012, 0.32), "mat_frame", node="carriage", bevel=0.002)
+    # A short seat, ending just ahead of the hips: the thighs slope down to the plate at lockout and clear its front edge.
+    m.pad(seat_c + yz(-0.035, -0.07), (0.40, 0.07, 0.26), node="carriage", part="seat_pad")
+    m.box(seat_c + yz(-0.076, -0.07), (0.34, 0.012, 0.22), "mat_frame", node="carriage", bevel=0.002)
     m.surface("seat", seat_c + yz(0, -0.16), (0, 1, 0), (0, 0, 1), node="carriage")
     # Back pad 20° off upright, its foot at the seat's back edge.
     ba = rad(20)
@@ -690,9 +691,9 @@ def seated_hack():
         b = body + rail_off + Vector((sx * 0.17, 0, 0))
         m.box(b, (0.08, 0.08, 0.16), "mat_frame", node="carriage", rot=frame_quat(d, (0, 1, 0)), bevel=0.012)
         m.beam(body + Vector((sx * 0.13, -0.06, 0)), b + Vector((-sx * 0.03, 0.02, 0)), 0.05, 0.05, node="carriage")
-        # Side handles beside the seat.
-        g = seat_c + Vector((sx * 0.29, -0.06, 0.06))
-        m.beam(body + Vector((sx * 0.15, 0.05, 0.06)), g - Vector((0, 0, 0.09)), 0.035, 0.035, node="carriage", up=(0, 1, 0))
+        # Side handles beside the hips, where the hands reach them with the arms nearly straight.
+        g = seat_c + Vector((sx * 0.32, -0.03, 0.01))
+        m.beam(body + Vector((sx * 0.15, 0.05, 0.0)), g - Vector((0, 0, 0.09)), 0.035, 0.035, node="carriage", up=(0, 1, 0))
         m.tube(g - Vector((0, 0, 0.09)), g + Vector((0, 0, 0.09)), 0.016, "mat_grip", "carriage", 18, chamfer=0.003)
         m.handle(f"handle_{tag}", g, (0, 0, 1), (-sx, 0, 0), 0.016, 0.18, "neutral", node="carriage")
     horn_pair(m, "carriage", body + yz(0.0, -0.10), out_from=0.16, length=0.26)
@@ -706,9 +707,11 @@ def seated_hack():
         m.beam((a.x, 0.07, a.z), a - yz(0.03, 0), 0.06, 0.06, up=(0, 0, 1))
         m.beam((b.x, 0.07, b.z), b - yz(0.03, 0), 0.06, 0.06, up=(0, 0, 1))
         m.revolve(rc - d * 0.14 + Vector((sx * 0.17, 0, 0)), d, [(0.0, 0.0), (0.04, 0.0), (0.04, 0.04), (0.0, 0.04)], "mat_rubber", None, 20)
-    # Ramp footplate low in front: 40° toes-up, its heel edge where the bent-knee start puts the heels.
-    fdeg = 40
-    ankle = yz(0.27, 0.62)
+    # Footplate high in front of the knees, leaning back 65°: with the carriage on its stop the canonical lifter's knees
+    # bend about 100°, and about 0.30 m up the rails straightens them along a leg line some 22° below level, which keeps
+    # the thighs off the seat's front edge.
+    fdeg = 65
+    ankle = yz(0.52, 0.42)
     edge = heel_edge_for(ankle, fdeg, 0.10)
     up, n = footplate(m, "footplate", edge, fdeg, 0.70, 0.50)
     for sx in (1, -1):
