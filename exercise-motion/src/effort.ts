@@ -1,9 +1,11 @@
 import { statics, type Setup } from "./biomech";
-import { worldPoint, type Body } from "./body";
+import { angles, clavicleRhythm, worldPoint, type Body } from "./body";
 import { Vector3 } from "three";
 import type { LoadAttachment } from "./exercise";
 import { leverForce, type Lever } from "./lever-force";
 import { pullForce, stopFactor } from "./load-force";
+import { deg, rad } from "./math";
+import { NEUTRAL_POSTURE, NEUTRAL_SYMMETRY, NEUTRAL_WORKED } from "./postures";
 import { jointRanges, limbAlongForce, type Goal } from "./solver";
 
 /** What a muscle group working flat out costs a pose, against a centimetre of miss on a contact or a grasp. */
@@ -243,6 +245,73 @@ export function cablesTaut(body: Body, loads: LoadAttachment[]): Goal[] {
     };
     return [goal];
   });
+}
+
+const LEG_JOINT = /^(hip|knee|ankle|toes)_/;
+const SPINE = /^(lumbar|thoracic)$/;
+
+/**
+ * Where the joints an exercise doesn't work sit: the collarbone riding with its arm by scapulohumeral rhythm, wrists,
+ * neck and spine straight, and a two-sided lift alike on both sides (`NEUTRAL_POSTURE`, `src/postures.ts`). Least
+ * effort can't place them: a joint nothing loads costs nothing anywhere in the middle of its range, so it lands
+ * wherever the solve leaves it and wanders from one pose of the rep to the next. A preference with one bottom
+ * settles it, while anything the exercise asks of the joint outweighs it.
+ */
+export function neutralPosture(
+  body: Body,
+  options: {
+    bilateral: boolean;
+    staggered: boolean;
+    /** The rep's two ends: a joint they hold far apart, both as an angle and off neutral, is one the exercise works. */
+    ends: Float64Array[];
+  },
+): Goal {
+  const terms: { key: string; weight: number; arm?: string }[] = [];
+  const endAngles = options.ends.map((pose) => angles(body, pose));
+  for (const [motion, weight] of Object.entries(NEUTRAL_POSTURE)) {
+    const [joint, dof] = motion.split(".");
+    // A one-sided lift turns and bends the trunk toward its working side.
+    if (!options.bilateral && SPINE.test(joint)) continue;
+    const keys = body.index[joint] !== undefined ? [motion] : [`${joint}_L.${dof}`, `${joint}_R.${dof}`];
+    for (const key of keys) {
+      if (body.index[key.split(".")[0]] === undefined) throw new Error(`NEUTRAL_POSTURE: unknown motion ${motion}`);
+      const arm = motion === "clavicle.elev" ? key.replace("clavicle", "shoulder") : undefined;
+      // Both, or the collarbone of a pulldown, which follows the arm by rhythm, would count as worked.
+      const [raw, off] = [0, 1].map((neutral) => {
+        const at = endAngles.map((a) => a[key] - (neutral && arm ? rad(clavicleRhythm(deg(a[arm]))) : 0));
+        return Math.abs(at[1] - at[0]);
+      });
+      if (raw > rad(NEUTRAL_WORKED) && off > rad(NEUTRAL_WORKED)) continue;
+      terms.push({ key, weight: EFFORT * weight, arm });
+    }
+  }
+  const pairs: [number, number, number][] = [];
+  if (options.bilateral) {
+    for (const joint of body.joints) {
+      if (joint.side !== "L" || (options.staggered && LEG_JOINT.test(joint.name))) continue;
+      const twin = body.joints[body.index[`${joint.name.slice(0, -2)}_R`]];
+      if (joint.kind === "ball") pairs.push([joint.dofStart, twin.dofStart, 1], [joint.dofStart + 1, twin.dofStart + 1, -1], [joint.dofStart + 2, twin.dofStart + 2, -1]);
+      else joint.dofs.forEach((_, n) => pairs.push([joint.dofStart + n, twin.dofStart + n, 1]));
+    }
+  }
+  const symmetry = EFFORT * NEUTRAL_SYMMETRY;
+  return ({ q, angles, push }) => {
+    for (const { key, weight, arm } of terms) {
+      if (!arm) {
+        push(weight * angles[key]);
+        continue;
+      }
+      // The rhythm is a ceiling, not a target: a lifter sets the shoulders down for a row or a press, and holding
+      // the collarbone up to the rhythm there pulled the hands off their handles.
+      push(weight * Math.max(0, angles[key] - rad(clavicleRhythm(deg(angles[arm])))));
+    }
+    for (const [left, right, sign] of pairs) push(symmetry * (q[left] - sign * q[right]));
+    // Square to the front: no yaw or roll of the whole body.
+    if (options.bilateral) {
+      push(symmetry * q[4]);
+      push(symmetry * q[5]);
+    }
+  };
 }
 
 /**

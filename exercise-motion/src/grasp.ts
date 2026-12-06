@@ -369,6 +369,9 @@ export function carried(carrier: Carrier, live: LiveProps): (frame: Frame, q: Fl
 /** Live prop states for a candidate pose, so goals can track equipment that moves with the solve (a sled, a lever). */
 export type LiveProps = (frame: Frame, q: Float64Array) => { props: PropDef[]; states: PropState[] };
 
+/** A handle shorter than this, in metres, has one place for the hand, its centre unless `at` says otherwise; a longer one is a bar. */
+export const SHORT_HANDLE = 0.3;
+
 /**
  * Puts the hand on its grasped handle: the handle's axis through the grip centre, the wrist's Z along the shaft and
  * the palm facing `palmNormal`. A handle on a moving prop is tracked through `live`.
@@ -392,7 +395,7 @@ export function holdGrasp(
   // A surface grip's palm faces the surface whatever holds it; a free bar rolls in the hand.
   const palm = grasp.orient || SURFACE_GRIPS.has(grasp.grip) ? (options.palm ?? 3) : 0;
   const thumb = new Vector3();
-  const at = options.at ?? (grasp.handle.length < 0.3 ? 0 : undefined);
+  const at = options.at ?? (grasp.handle.length < SHORT_HANDLE ? 0 : undefined);
   if (at !== undefined) grasp.at = at;
   if (grasp.prop && !live) throw new Error(`holdGrasp ${grasp.side}: grasp on prop "${grasp.prop}" needs live prop states`);
   const side = grasp.side;
