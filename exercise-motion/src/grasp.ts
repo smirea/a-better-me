@@ -1,6 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
-import { anchorPoint, GRIP_RADIUS, sideSign, worldPoint, type Body, type Frame, type Side } from "./body";
+import { anchorPoint, GRIP_RADIUS, RACK_SHAFT, sideSign, worldPoint, type Body, type Frame, type Side } from "./body";
 import type { HandGrip, HandGripConfig, HandleSpec, PerHandGrip } from "./contracts";
+import type { Vec3 } from "./math";
 import type { PropDef, PropState } from "./equipment";
 import { canonicalSpec } from "./machines/core";
 import type { Goal } from "./solver";
@@ -21,10 +22,30 @@ export interface Grasp {
   at?: number;
 }
 
-/** Grips that close the fingers around something, so the hand needs a grasp to close on. */
-export const CLOSING_GRIPS = new Set<HandGrip>(["bar", "hang", "press", "neutral", "hook", "ball-stop", "pinch"]);
-/** Grips whose fingers wrap a cylinder centred on the hand's grip anchor, running along the wrist's Z axis. */
-export const CYLINDER_GRIPS = new Set<HandGrip>(["bar", "hang", "press", "neutral", "hook"]);
+/** Grips that close the fingers around something or press the palm on it, so the hand needs a grasp to hold. */
+export const CLOSING_GRIPS = new Set<HandGrip>([
+  "bar",
+  "hang",
+  "press",
+  "neutral",
+  "hook",
+  "ball-stop",
+  "pinch",
+  "rack",
+  "false",
+  "fingers",
+  "cup",
+  "ball",
+  "palm",
+]);
+/** Grips whose fingers wrap a cylinder centred on the hand's grip anchor, running along `gripShaft`. */
+export const CYLINDER_GRIPS = new Set<HandGrip>(["bar", "hang", "press", "neutral", "hook", "rack", "false", "fingers"]);
+/**
+ * Grips where the palm lies on a surface rather than closing round a shaft: a dumbbell head cupped from below, a
+ * ball between the palms, a palm flat on a plate. Their handle's `pos` is the point the palm's centre touches,
+ * `palmNormal` points into the object, `axis` is the way the thumb points, and `radius` the object's size.
+ */
+export const SURFACE_GRIPS = new Set<HandGrip>(["cup", "ball", "palm"]);
 
 export function graspProp(side: Side, prop: string, handle: HandleSpec, grip: HandGrip = handle.grip): Grasp {
   return { side, prop, handle, grip };
@@ -48,13 +69,27 @@ export function thumbAlong(axis: Vector3, style: "overhand" | "underhand" | "neu
   return out.multiplyScalar(style === "overhand" ? -sideSign(side) : sideSign(side));
 }
 
-export const gripAnchor = (grip: HandGrip, side: Side) => `${grip === "press" ? "press" : "grip"}_${side}`;
+const OWN_ANCHOR = new Set<HandGrip>(["press", "rack", "false", "fingers"]);
+export const gripAnchor = (grip: HandGrip, side: Side) =>
+  `${SURFACE_GRIPS.has(grip) ? "palm" : OWN_ANCHOR.has(grip) ? grip : "grip"}_${side}`;
+
+/**
+ * The way a gripped shaft runs through the closed hand, in the wrist's frame: along Z, thumb side first, except in a
+ * kettlebell rack, where the handle lies diagonally from the heel of the hand to the web of the thumb.
+ */
+export function gripShaft(grip: HandGrip, out = new Vector3()) {
+  return grip === "rack" ? out.set(...RACK_SHAFT) : out.set(0, 0, 1);
+}
 
 const palmOut = new Vector3();
-/** Where the axis of a handle of `radius` sits in a closed hand: the grip anchor, pushed out of the palm for thick handles. */
+/**
+ * Where the axis of a handle of `radius` sits in a closed hand: the grip anchor, pushed out of the palm for thick
+ * handles. For a surface grip it is the palm's centre, which touches the handle's `pos`.
+ */
 export function gripCenter(body: Body, frame: Frame, side: Side, grip: HandGrip, radius: number, out = new Vector3()) {
   const { joint, local } = body.anchors[gripAnchor(grip, side)];
   worldPoint(frame, joint, local, out);
+  if (SURFACE_GRIPS.has(grip)) return out;
   palmOut.set(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
   return out.addScaledVector(palmOut, radius - GRIP_RADIUS);
 }
@@ -139,14 +174,21 @@ export function carryProp(
   frame: Frame,
   prop: PropDef,
   grasps: Grasp[],
-  options: { toward?: Vector3 | readonly [number, number, number] } = {},
+  options: {
+    toward?: Vector3 | readonly [number, number, number];
+    /**
+     * Where a kettlebell's bell sits: hanging under the handle (default), straight up over it (a bottoms-up goblet
+     * by the horns), up over the fist along the forearm (a bottoms-up press), or on the back of the forearm (rack).
+     */
+    bell?: KettlebellBell;
+  } = {},
 ): PropState {
   const held = grasps.filter((g) => g.prop === prop.id);
   if (held.length === 0 || held.length > 2) throw new Error(`carryProp ${prop.id}: needs one or two grasps on it, got ${held.length}`);
   const wrist = (g: Grasp) => frame.rot[body.index[`wrist_${g.side}`]];
   const centres = held.map((g) => gripCenter(body, frame, g.side, g.grip, g.handle.radius));
   const palms = held.map((g) => new Vector3(-sideSign(g.side), 0, 0).applyQuaternion(wrist(g)));
-  const thumbs = held.map((g) => new Vector3(0, 0, 1).applyQuaternion(wrist(g)));
+  const thumbs = held.map((g) => gripShaft(g.grip).applyQuaternion(wrist(g)));
   const local = held.map((g) => handleInPropFrame(prop, g.handle));
   let worldX: Vector3;
   let worldAt: Vector3;
@@ -164,6 +206,7 @@ export function carryProp(
   } else {
     const [a, b] = held[0].side === "L" ? [0, 1] : [1, 0];
     const span = centres[a].distanceTo(centres[b]);
+    if (span < 1e-4) throw new Error(`carryProp ${prop.id}: both hands hold it at one point; give each its own handle`);
     // One straight handle under both hands: place them symmetrically about its centre, left hand toward +axis.
     const same = held[0].handle === held[1].handle || local[a].pos.distanceTo(local[b].pos) < 1e-6;
     const la = same ? local[a].pos.clone().addScaledVector(local[a].axis, span / 2) : local[a].pos;
@@ -185,10 +228,24 @@ export function carryProp(
   if (!options.toward && propEye(prop)) {
     throw new Error(`carryProp ${prop.id}: a cable attachment hangs from its cable; pass toward (the pulley outlet)`);
   }
+  if (options.bell && kind !== "prop-kettlebell") throw new Error(`carryProp ${prop.id}: bell is for a kettlebell`);
   if (kind === "prop-kettlebell") {
-    // The bell hangs under the handle, whatever the palm does.
-    worldUp = new Vector3(0, 1, 0);
-    localUp = local[0].palmNormal.clone().negate();
+    // The bell sits where the hold puts it, whatever the palm does: below the handle unless told otherwise.
+    const bell = options.bell ?? "hangs";
+    const hand = wrist(held[0]);
+    const s = sideSign(held[0].side);
+    if (bell !== "hangs" && bell !== "inverted" && held.length !== 1) {
+      throw new Error(`carryProp ${prop.id}: a ${bell} kettlebell sits in one hand`);
+    }
+    worldUp =
+      bell === "hangs"
+        ? new Vector3(0, 1, 0)
+        : bell === "inverted"
+          ? new Vector3(0, -1, 0)
+          : bell === "fist"
+            ? new Vector3(0, 1, 0).applyQuaternion(hand)
+            : new Vector3(-s, -0.35, 0).normalize().applyQuaternion(hand);
+    localUp = new Vector3(0, 1, 0);
   }
   if (options.toward) {
     const eye = propEye(prop);
@@ -205,6 +262,70 @@ export function carryProp(
   m.decompose(pos, quat, new Vector3());
   return { pos: [pos.x, pos.y, pos.z], quat: [quat.x, quat.y, quat.z, quat.w] };
 }
+
+export type KettlebellBell = "hangs" | "inverted" | "fist" | "rack";
+
+/**
+ * Handles for props that have none of their own, in the prop's frame. Each needs the prop's own anchor to replace it
+ * once the prop agents add one; until then these place it from the prop's measurements.
+ */
+export const handles = {
+  /**
+   * A plate pinched at its rim, fingers on one face and the thumb on the other, `angle` degrees round from the
+   * plate's +Z toward +Y (a plate's disc axis is its local X). `face` is the face the fingers lie on (+1 is +X).
+   * Expects `rim_*` handles on `prop-plate-*`: 0.85 r out, axis tangent to the rim, radius half the thickness.
+   */
+  plateRim(radius: number, thickness: number, angle: number, face: 1 | -1 = 1): HandleSpec {
+    const a = (angle * Math.PI) / 180;
+    return {
+      pos: [0, 0.85 * radius * Math.sin(a), 0.85 * radius * Math.cos(a)],
+      axis: [0, Math.cos(a), -Math.sin(a)],
+      palmNormal: [-face, 0, 0],
+      radius: thickness / 2,
+      length: 0,
+      grip: "pinch",
+    };
+  },
+  /** A palm flat on a plate's face at `(y, z)`, thumb along `thumb`: a plate hugged to the chest or pressed out. */
+  plateFace(thickness: number, at: [number, number], face: 1 | -1, thumb: Vec3): HandleSpec {
+    return { pos: [(face * thickness) / 2, at[0], at[1]], axis: thumb, palmNormal: [-face, 0, 0], radius: 0, length: 0, grip: "palm" };
+  },
+  /**
+   * A kettlebell's horn, the upright side of its handle, held from outside (`side` +1 is the +X horn). Expects
+   * `horn_L/R` on `prop-kettlebell` at (±0.063, -0.025, 0), axis +Y, radius 0.016.
+   */
+  kettlebellHorn(side: 1 | -1): HandleSpec {
+    return { pos: [side * 0.063, -0.025, 0], axis: [0, 1, 0], palmNormal: [-side, 0, 0], radius: 0.016, length: 0.05, grip: "neutral" };
+  },
+  /**
+   * A palm cupped under a dumbbell head, on the face toward the handle, `z` either side of it (a goblet hold, or
+   * both hands under one head overhead). `head` picks the +X or -X head. Expects `head_*` on `prop-dumbbell` at
+   * (±handleLength / 2, 0, 0), palm normal ±X, radius the head's.
+   */
+  dumbbellHead(handleLength: number, headRadius: number, head: 1 | -1, z: number): HandleSpec {
+    return { pos: [(head * handleLength) / 2, 0, z], axis: [0, 1, 0], palmNormal: [head, 0, 0], radius: headRadius, length: 0, grip: "cup" };
+  },
+  /** A palm on a ball of `radius` about the prop's origin, at unit direction `at`, thumb along `thumb`. */
+  ball(radius: number, at: Vec3, thumb: Vec3): HandleSpec {
+    const n = new Vector3(...at).normalize();
+    return {
+      pos: [n.x * radius, n.y * radius, n.z * radius],
+      axis: thumb,
+      palmNormal: [-n.x, -n.y, -n.z],
+      radius,
+      length: 0,
+      grip: "ball",
+    };
+  },
+  /** The same handle thickened by a fat-grip sleeve (2.25 in across by default). */
+  fat(handle: HandleSpec, radius = 0.0286): HandleSpec {
+    return { ...handle, radius };
+  },
+  /** A towel slung over a bar at `over`, its end hanging `drop` below to a neutral grip, as a rolled towel is thick. */
+  towel(over: Vec3, drop = 0.22, radius = 0.02, palmNormal: Vec3 = [0, 0, -1]): HandleSpec {
+    return { pos: [over[0], over[1] - drop, over[2]], axis: [0, 1, 0], palmNormal, radius, length: 0.2, grip: "neutral" };
+  },
+};
 
 /**
  * Keeps two hands on one carried prop as far apart as its two handles are (a lat bar's angled ends, a trap bar), so
@@ -268,7 +389,8 @@ export function holdGrasp(
   } = {},
 ): Goal[] {
   const { weight = 40, align = 6, wrist = 0.6, style } = options;
-  const palm = grasp.orient ? (options.palm ?? 3) : 0;
+  // A surface grip's palm faces the surface whatever holds it; a free bar rolls in the hand.
+  const palm = grasp.orient || SURFACE_GRIPS.has(grasp.grip) ? (options.palm ?? 3) : 0;
   const thumb = new Vector3();
   const at = options.at ?? (grasp.handle.length < 0.3 ? 0 : undefined);
   if (at !== undefined) grasp.at = at;
@@ -278,6 +400,7 @@ export function holdGrasp(
   const j = body.index[`wrist_${side}`];
   const centre = new Vector3();
   const shaft = new Vector3();
+  const along0 = gripShaft(grasp.grip);
   const facing = new Vector3();
   const fixed = grasp.prop ? null : worldHandle(grasp.handle);
   const resolve = (frame: Frame, q: Float64Array) => {
@@ -298,7 +421,7 @@ export function holdGrasp(
     },
     ({ frame, q, push }) => {
       const h = resolve(frame, q);
-      shaft.set(0, 0, 1).applyQuaternion(frame.rot[j]);
+      shaft.copy(along0).applyQuaternion(frame.rot[j]);
       if (style) {
         thumbAlong(h.axis, style, side, thumb);
         push(align * (shaft.x - thumb.x));

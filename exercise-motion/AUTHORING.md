@@ -68,6 +68,70 @@ export const spec = composeExercise({
 - **Body-carried props** (a squat bar on the traps, a front rack): place the prop from body anchors in `propState`, and hold it with `holdGrasp(body, grasp, ctx.live, { at: ±halfWidth, style })`.
 - **Free hands:** `palmOnFloor` / `braceHandOnSurface` / `braceBothHands` with `grips: "flat-floor"`; otherwise `grips` defaults to `"relaxed"`. A closed grip (`bar`, `press`, `neutral`, `hook`, …) without a grasp throws.
 
+## Grips for awkward things
+
+Each grip is a `HandGrip` (`src/contracts.ts`) with a finger pose and an anchor in the hand; `gripAnchor(grip, side)` names the anchor to load and pin. The `handles` helpers (`src/grasp.ts`) build the handle a prop doesn't have yet, in the prop's own frame:
+
+- **Kettlebell:** `graspProp(side, id, propHandles("prop-kettlebell").grip, "rack")` holds the handle in a front rack, the bell on the back of the forearm; `"bar"` with `carryProp(..., { bell: "fist" })` is a bottoms-up hold, the bell straight up over the fist. `handles.kettlebellHorn(±1)` holds one horn from outside; `{ bell: "inverted" }` turns the bell up over the horns.
+  ```ts
+  propState: (frame) => [carryProp(body, frame, kb, grasps, { bell: "rack" })],
+  loads: [{ anchor: gripAnchor("rack", "L"), share: 1, grip: "hang" }],
+  ```
+- **Dumbbell by its head:** `handles.dumbbellHead(handleLength, headRadius, ±1, z)` cups a palm under one head (`"cup"`): a goblet hold is both palms under the same head at `z = ±0.035`, loaded `{ anchor: "palm_L", with: "palm_R", grip: "press" }`, with `keepGraspSpan`.
+- **Plates:** `handles.plateRim(radius, thickness, angleDeg, face)` pinches the rim (`"pinch"`), `angleDeg` round the rim (90 is the top); `handles.plateFace(thickness, [y, z], face, thumb)` lays a palm flat on a face (`"palm"`) for a plate hugged to the chest or pressed out.
+- **Balls:** `handles.ball(radius, at, thumb)` puts a palm on a medicine ball at the unit direction `at` from its centre (`"ball"`, fingers spread on it); two of them hold a ball between the palms.
+- **Bars:** `"false"` sets the bar on the heel of the hand with the wrist over it (ring and bar muscle-ups), `"hook"` traps the thumb under the fingers, `"fingers"` holds the bar in the last finger joints (a finger roll). `handles.fat(handle)` thickens any handle to a fat-grip sleeve; `handles.towel(over, drop)` hangs a towel end below a bar for a towel grip.
+- **Open hands on the body:** `grips: { L: "open" }` for a palm laid on the body (a hand on the hip, behind the head).
+
+A prop's `handles` entry is the cleaner home for these once the prop has it: plates expect `rim_*` handles (0.85 r out, axis tangent to the rim, radius half the thickness), the kettlebell `horn_L/R` at (±0.063, −0.025, 0) with axis +Y and radius 0.016, the dumbbell `head_*` at (±handleLength/2, 0, 0) with the palm along ±X.
+
+## One part of the body on another
+
+A brace presses a body anchor on a skin anchor of another part (one with a `normal`, listed below), keeps them touching, and lets them push on each other in the load analysis, equal and opposite, so a braced arm takes load off the shoulder and hands it to the thigh. `src/postures.ts` has the common ones; each returns `{ goals, brace }`:
+
+```ts
+const elbow = elbowOnThigh(body, "R");           // concentration curl
+const knee = handOnThigh(body, "L");              // the free hand on the knee
+goals: [...elbow.goals, ...knee.goals, ...],
+grips: { L: "open", R: "bar" },
+support: { kind: "seated", contacts, braces: [elbow.brace, knee.brace] },
+```
+
+`handOnHip`, `handOnShoulder`, `handBehindHead`, `armsCrossed` (both palms on the opposite pecs) and `supportArm` / `clasp` (a hand gripping a wrist or the other hand, `kind: "hold"`, which can pull too) cover the rest; `bodyBrace(body, anchor, on, options)` makes any other. The self-collision allowance stays as it is: a brace keeps the surfaces touching, not sunk.
+
+## Contacts the solver can't hold by itself
+
+- **Sliders, wheels and rollers:** `slip: "free"` on a contact pushes only along its normal (sliders, a towel on a smooth floor); `slip: [x, y, z]` rolls along that direction and grips across it (an ab wheel, a ball rolled forward).
+- **Curved surfaces:** `curve: { center, radius, axis? }` pushes along the line from the centre (a stability ball) or square to the axis (a foam roller), and an anchor carries while it is `radius` out. `restOnBall(body, anchor, center, radius)` is its goal.
+- **Part of a foot or a palm:** `footContact(side, { points: HEEL_ONLY })` (heel walks, heels on a bench) and `TOES_ONLY` (on the toes), and `palmContact(side, { points })` the same way.
+- **Bands, cuffs and belts:** a cable or band anchored off the body is a load with a `pulley`, on whichever anchor it pulls: `ankleCuff_L`, `wristCuff_L`, `beltFront`, `beltBack`, `beltSide_L`. A band looped round both thighs or both ankles pulls each end toward the other: list one load per end with `toward` the other end.
+  ```ts
+  loads: [
+    { anchor: "thighOuterLow_L", share: 1, grip: "rest", toward: "thighOuterLow_R" },
+    { anchor: "thighOuterLow_R", share: 1, grip: "rest", toward: "thighOuterLow_L" },
+  ],
+  ```
+- **Twisting exercises:** the load analysis leaves most of a twist to the joint itself (pronation, wrist deviation, hip and trunk rotation, neck twist). An exercise that trains one names it in `support.working: ["forearm.pron"]` (or one side's `forearm_R.pron`), so that torque counts in full and a shortfall on it is reported.
+
+## Floor and body postures
+
+The posture helpers in `src/postures.ts` return a `Posture` with everything the position implies: `hints`, the `goals` that put its contacts on the floor and keep the joints that least effort would let collapse in range, the `contacts` to stand it on, the `required` contacts QA checks, `braces`, and `grips` for hands it lays on the floor. Spread each into the plan and add the exercise's own goals:
+
+```ts
+const lying = lyingOnBack(body, "bent");
+return {
+  hints: { start: { ...lying.hints, ...hipsUp }, end: lying.hints },
+  goals: [...lying.goals, ...ownGoals],
+  required: lying.required,
+  grips: lying.grips,
+  support: { kind: "planted", contacts: lying.contacts, braces: lying.braces },
+};
+```
+
+Lying: `lyingOnBack(body, "straight" | "bent")`, `lyingOnFront(body)` (head held just off the floor). Sitting: `longSit`, `crossLegged`, `vSit(body, "bent" | "straight")`. Kneeling: `tallKneel`, `halfKneel(body, front)`, `quadruped`, `bear(body, hover)`. `sidePlank(body, down, "forearm" | "hand")`. Kneeling leaves the arms to the exercise. Setups that also need a place: `hangFromBar(body, barY, halfWidth, grip)` (returns `grasps` too), `backAgainstWall(body, wallZ, { part })`, `lieOnBenchHeadOff(body, back, endAlong)` and `sitOnBall(body, center, radius)` (with `stabilityBallProp`).
+
+Least effort lets anything a posture doesn't hold fall to its cheapest place: a head hangs to the end of the neck's range, knees fall together, arms on the floor spread to a T. A hint won't move a joint a posture holds in a window: an exercise that needs it elsewhere builds its own posture from the helper's parts.
+
 ## Moving machine parts
 
 Pass `drive` to the machine so its sled, lever, stack or swivel moves each frame. Cables come from `cableTether(id, machine, pulleyKey, attachmentProp, props)` (outlet to attachment eye, checked every frame). Read anchors from the static instance and let them ride: `plantBothFeetOnPlate(body, m.footplates!.sled.surface, stanceX, along, toeOut, weight, carried(m.carrier("sled")!, ctx.live))`, and the same `carry` option on `plantFootOnToeBreak`. Use `m.atFrame(frame, extras, propStates)` for anything else that moves.
@@ -150,7 +214,7 @@ Run `bun exercise-motion/scripts/batch-qa.ts <slug> --explain`. For the start an
   - `hip.flex` (`-20..125`), `hip.abd` (`-25..45`), `hip.rot` (`-35..45`), `knee.flex` (`0..150`), `ankle.dorsi` (`-45..35`), `ankle.inv` (`-20..30`)
   - `lumbar.flex` (`-25..50`), `lumbar.bend` (`-25..25`), `lumbar.twist` (`-10..10`), `thoracic.flex` (`-20..35`), `thoracic.bend` (`-25..25`), `thoracic.twist` (`-35..35`), `neck.flex` (`-60..50`)
   - `clavicle.prot` (`-28..25`, `-` retracted), `clavicle.elev` (`-10..35`, `+` shrug)
-  - `shoulder.elev` (`0..180`), `shoulder.plane` (`-180..180`, `0` side, `90` forward, `-90` back), `shoulder.twist` (`-100..100`, `+` internal)
+  - `shoulder.elev` (`0..180`), `shoulder.plane` (`-180..180`, `0` side, `90` forward, `-90` back), `shoulder.twist` (`-100..100`, `+` internal); how high the arm can go depends on its plane (`shoulderElevationLimit`): 180 to the side and forward, 80 straight behind (a bench dip's bottom)
   - `elbow.flex` (`0..150`), `forearm.pron` (`-85..85`, `+` overhand, `0` neutral, `-` underhand), `wrist.flex` (`-85..80`), `wrist.dev` (`-30..20`)
 
 ## Available body anchors (`body.anchors`)
@@ -158,6 +222,12 @@ Run `bun exercise-motion/scripts/batch-qa.ts <slug> --explain`. For the start an
 - Trunk/Head: `traps`, `upperBack`, `sternum`, `chestFront`, `belly`, `sacrum`, `pelvisBottom`, `pelvisFront`, `occiput`, `mouth`, `forehead`, `headTop`, `headSide_L/R`, `frontRack_L/R`, `shoulderTop_L/R`
 - Arms (`_L`/`_R`): `grip_L/R`, `press_L/R`, `palmFlat_L/R`, `palmHeel_L/R`, `knuckles_L/R`, `fingertips_L/R`, `elbowTip_L/R`, `forearmMid_L/R`, `upperArmBack_L/R`
 - Legs (`_L`/`_R`): `thighBack/Front/Outer/Inner_L/R`, `kneeFront/Back_L/R`, `shinFront/Back_L/R`, `ankleCuff_L/R`, `instep_L/R`, `forefootTop_L/R`, `toesTop_L/R` (top of the foot), `heel_L/R`, `ballIn_L/R`, `ballOut_L/R`, `forefoot_L/R`, `toe_L/R`, `secondToe_L/R`
+- Grip anchors in the hand (`_L`/`_R`): `grip`, `press`, `rack`, `false`, `fingers`, `palm`; read the right one with `gripAnchor(grip, side)`.
+- Skin anchors, measured on the drawn mesh, each with the `normal` a brace or a floor rest presses along (`_L`/`_R` unless centred):
+  - Head and trunk: `skullBack`, `headBack`, `neckBack`, `brow`, `nose`, `temple`, `chest`, `pec`, `blade`, `flank`, `bellyFront`, `bellyLow`, `lowBack`, `iliac`, `beltFront`, `beltBack`, `beltSide`, `seat` (the sitting bones), `glute`, `gluteLow`
+  - Arms: `shoulderSide`, `upperArmOuter/Inner/Front`, `upperArmBackHigh`, `upperArmBackLow`, `elbowCrook`, `forearmProx` (a forearm plank), `forearmFront/Back`, `handBack`, `fistKnuckles`, plus `wristCuff` (not skin)
+  - Legs: `hipOuter`, `thighFrontMid/Low`, `thighBackMid/Low`, `thighOuterMid/Low`, `thighInnerMid/Low`, `kneeOuter/Inner`, `kneecap`, `shin`, `calfTop`, `calf`, `ankleInner/Outer`, `heelBack`, `heelOuter`, `footOuter`, `soleMid`
+  - `forehead`, `occiput`, `shinFront`, `upperBack` and `thighFront` sit up to 3 cm inside the skin: rest on the skin anchors instead.
 
 ## Mandatory verification loop
 
