@@ -667,33 +667,62 @@ export class SkinPose {
     this.translation[index].copy(rest.position).applyQuaternion(q).negate().add(posed.position);
   }
 
+  /**
+   * Where the pose last set puts every vertex, and which way its skin faces when `normals` is given: what the
+   * skinning shader computes, for the checks that need the lifter's real surface.
+   */
+  skinned(positions: Float32Array, normals?: Float32Array) {
+    const { positions: rest, normals: restNormals, centers, skinIndex, skinWeight } = this.asset;
+    const { rotation, translation } = this;
+    for (let i = 0, count = rest.length / 3; i < count; i++) {
+      const i3 = i * 3;
+      const i4 = i * 4;
+      const pivot = rotation[skinIndex[i4]];
+      const mx = centers[i3], my = centers[i3 + 1], mz = centers[i3 + 2];
+      let bx = 0, by = 0, bz = 0, bw = 0, cx = 0, cy = 0, cz = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = skinWeight[i4 + k] / 255;
+        if (w === 0) continue;
+        const joint = skinIndex[i4 + k];
+        const r = rotation[joint];
+        const s = pivot.x * r.x + pivot.y * r.y + pivot.z * r.z + pivot.w * r.w < 0 ? -w : w;
+        bx += s * r.x;
+        by += s * r.y;
+        bz += s * r.z;
+        bw += s * r.w;
+        // v + 2 q × (q × v + w v), the rotation the shader applies.
+        const tx = r.y * mz - r.z * my + r.w * mx, ty = r.z * mx - r.x * mz + r.w * my, tz = r.x * my - r.y * mx + r.w * mz;
+        const t = translation[joint];
+        cx += w * (mx + 2 * (r.y * tz - r.z * ty) + t.x);
+        cy += w * (my + 2 * (r.z * tx - r.x * tz) + t.y);
+        cz += w * (mz + 2 * (r.x * ty - r.y * tx) + t.z);
+      }
+      const length = Math.hypot(bx, by, bz, bw);
+      bx /= length;
+      by /= length;
+      bz /= length;
+      bw /= length;
+      const vx = rest[i3] - mx, vy = rest[i3 + 1] - my, vz = rest[i3 + 2] - mz;
+      const tx = by * vz - bz * vy + bw * vx, ty = bz * vx - bx * vz + bw * vy, tz = bx * vy - by * vx + bw * vz;
+      positions[i3] = vx + 2 * (by * tz - bz * ty) + cx;
+      positions[i3 + 1] = vy + 2 * (bz * tx - bx * tz) + cy;
+      positions[i3 + 2] = vz + 2 * (bx * ty - by * tx) + cz;
+      if (normals) {
+        const nx = restNormals[i3], ny = restNormals[i3 + 1], nz = restNormals[i3 + 2];
+        const ux = by * nz - bz * ny + bw * nx, uy = bz * nx - bx * nz + bw * ny, uz = bx * ny - by * nx + bw * nz;
+        normals[i3] = nx + 2 * (by * uz - bz * uy);
+        normals[i3 + 1] = ny + 2 * (bz * ux - bx * uz);
+        normals[i3 + 2] = nz + 2 * (bx * uy - by * ux);
+      }
+    }
+    return positions;
+  }
+
   bounds() {
     const box = new Box3();
-    const { positions, centers, skinIndex, skinWeight } = this.asset;
-    const blended = new Vector4();
-    const carried = new Vector3();
-    const center = new Vector3();
-    const joint = new Quaternion();
-    const q = new Quaternion();
+    const positions = this.skinned(new Float32Array(this.asset.positions.length));
     const p = new Vector3();
-    const term = new Vector3();
-    for (let i = 0; i < positions.length / 3; i++) {
-      const pivot = this.rotation[skinIndex[i * 4]];
-      blended.set(0, 0, 0, 0);
-      carried.set(0, 0, 0);
-      center.fromArray(centers, i * 3);
-      for (let k = 0; k < 4; k++) {
-        const w = skinWeight[i * 4 + k] / 255;
-        if (w === 0) continue;
-        const r = this.rotation[skinIndex[i * 4 + k]];
-        blended.addScaledVector(r, pivot.dot(r) < 0 ? -w : w);
-        joint.set(r.x, r.y, r.z, r.w);
-        carried.addScaledVector(term.copy(center).applyQuaternion(joint).add(this.translation[skinIndex[i * 4 + k]]), w);
-      }
-      q.set(blended.x, blended.y, blended.z, blended.w).normalize();
-      p.fromArray(positions, i * 3).sub(center).applyQuaternion(q).add(carried);
-      box.expandByPoint(p);
-    }
+    for (let i = 0; i < positions.length; i += 3) box.expandByPoint(p.fromArray(positions, i));
     return box;
   }
 }
