@@ -34,34 +34,35 @@ import { spec as ex30 } from "./neutral-grip-dumbbell-bench-press";
 import { spec as ex31 } from "./neutral-grip-machine-rear-delt-fly";
 import { spec as ex32 } from "./neutral-grip-pin-loaded-machine-shoulder-press";
 import { spec as ex33 } from "./neutral-grip-plate-loaded-machine-row";
-import { spec as ex34 } from "./overhand-grip-cable-lat-pulldown";
-import { spec as ex35 } from "./overhand-grip-cable-rear-delt-fly";
-import { spec as ex36 } from "./pec-deck-fly";
-import { spec as ex37 } from "./pin-loaded-leg-press";
-import { spec as ex38 } from "./pin-loaded-machine-chest-press";
-import { spec as ex39 } from "./plate-loaded-machine-preacher-curl";
-import { spec as ex40 } from "./plate-loaded-machine-shoulder-press";
-import { spec as ex41 } from "./push-up";
-import { spec as ex42 } from "./seated-dumbbell-overhead-press";
-import { spec as ex43 } from "./seated-plate-loaded-machine-incline-press";
-import { spec as ex44 } from "./seated-plate-loaded-machine-triceps-dip";
-import { spec as ex45 } from "./single-arm-dumbbell-row-elbow-in";
-import { spec as ex46 } from "./single-arm-underhand-grip-cable-triceps-pushdown";
-import { spec as ex47 } from "./smith-machine-back-squat";
-import { spec as ex48 } from "./smith-machine-bench-press";
-import { spec as ex49 } from "./smith-machine-good-morning";
-import { spec as ex50 } from "./smith-machine-overhead-press";
-import { spec as ex51 } from "./smith-machine-romanian-deadlift";
-import { spec as ex52 } from "./smith-machine-shrug";
-import { spec as ex53 } from "./smith-machine-split-squat";
-import { spec as ex54 } from "./standing-cable-leg-curl";
-import { spec as ex55 } from "./standing-dumbbell-biceps-curl";
-import { spec as ex56 } from "./standing-dumbbell-calf-raise";
-import { spec as ex57 } from "./standing-dumbbell-hammer-curl";
-import { spec as ex58 } from "./standing-dumbbell-lateral-raise";
-import { spec as ex59 } from "./underhand-grip-cable-lat-pulldown";
-import { spec as ex60 } from "./weight-vest-squat";
-import { spec as ex61 } from "./wide-grip-cable-lat-pulldown";
+import { spec as ex34 } from "./one-board-press";
+import { spec as ex35 } from "./overhand-grip-cable-lat-pulldown";
+import { spec as ex36 } from "./overhand-grip-cable-rear-delt-fly";
+import { spec as ex37 } from "./pec-deck-fly";
+import { spec as ex38 } from "./pin-loaded-leg-press";
+import { spec as ex39 } from "./pin-loaded-machine-chest-press";
+import { spec as ex40 } from "./plate-loaded-machine-preacher-curl";
+import { spec as ex41 } from "./plate-loaded-machine-shoulder-press";
+import { spec as ex42 } from "./push-up";
+import { spec as ex43 } from "./seated-dumbbell-overhead-press";
+import { spec as ex44 } from "./seated-plate-loaded-machine-incline-press";
+import { spec as ex45 } from "./seated-plate-loaded-machine-triceps-dip";
+import { spec as ex46 } from "./single-arm-dumbbell-row-elbow-in";
+import { spec as ex47 } from "./single-arm-underhand-grip-cable-triceps-pushdown";
+import { spec as ex48 } from "./smith-machine-back-squat";
+import { spec as ex49 } from "./smith-machine-bench-press";
+import { spec as ex50 } from "./smith-machine-good-morning";
+import { spec as ex51 } from "./smith-machine-overhead-press";
+import { spec as ex52 } from "./smith-machine-romanian-deadlift";
+import { spec as ex53 } from "./smith-machine-shrug";
+import { spec as ex54 } from "./smith-machine-split-squat";
+import { spec as ex55 } from "./standing-cable-leg-curl";
+import { spec as ex56 } from "./standing-dumbbell-biceps-curl";
+import { spec as ex57 } from "./standing-dumbbell-calf-raise";
+import { spec as ex58 } from "./standing-dumbbell-hammer-curl";
+import { spec as ex59 } from "./standing-dumbbell-lateral-raise";
+import { spec as ex60 } from "./underhand-grip-cable-lat-pulldown";
+import { spec as ex61 } from "./weight-vest-squat";
+import { spec as ex62 } from "./wide-grip-cable-lat-pulldown";
 
 export const EXERCISES: ExerciseSpec[] = [
   ex0,
@@ -126,4 +127,5 @@ export const EXERCISES: ExerciseSpec[] = [
   ex59,
   ex60,
   ex61,
+  ex62,
 ];
