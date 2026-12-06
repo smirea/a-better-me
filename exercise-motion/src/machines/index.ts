@@ -7,6 +7,7 @@ export * from "./back-extension-bench";
 export * from "./chest-press-machine";
 export * from "./core";
 export * from "./decline-bench";
+export * from "./deficit-plate";
 export * from "./dip-pullup-station";
 export * from "./dual-adjustable-pulley";
 export * from "./free-weights";
@@ -22,6 +23,7 @@ export * from "./pec-deck";
 export * from "./plyo-box";
 export * from "./power-rack";
 export * from "./preacher-bench";
+export * from "./pull-block";
 export * from "./row-machine";
 export * from "./seated-cable-row";
 export * from "./seated-leg-curl";
@@ -30,6 +32,7 @@ export * from "./single-cable-tower";
 export * from "./skins";
 export * from "./slant-board";
 export * from "./smith-machine";
+export * from "./specialty-bars-props";
 export * from "./t-bar-row";
 
 for (const spec of Object.values(SPECS)) {

@@ -2217,6 +2217,107 @@
   }
  },
  {
+  "id": "deficit-plate",
+  "name": "Weight Plate Lying Flat (deficit stand)",
+  "kind": "machine",
+  "file": "machines/deficit-plate",
+  "facing": "A 20 kg iron plate lying flat on the floor, centred on the origin; stand on its rim.",
+  "notes": "Catalog: a 45 lb (20 kg) cast-iron plate flat side up, about 1.5 in thick; 450 mm across.",
+  "bounds": {
+   "min": [
+    -0.225,
+    0.0,
+    -0.225
+   ],
+   "max": [
+    0.225,
+    0.038,
+    0.225
+   ]
+  },
+  "tris": 1536,
+  "bytes": 39172,
+  "materials": [
+   "mat_plate"
+  ],
+  "params": {
+   "kg": 20,
+   "radius": 0.225,
+   "thickness": 0.038
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "plate",
+    "shape": "cylinder",
+    "size": [
+     0.225,
+     0.038,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.019,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "plate",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "top": {
+     "origin": [
+      0.0,
+      0.038,
+      0.2
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "stand": {
+     "origin": [
+      0.0,
+      0.038,
+      0.2
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "footplates": {
+    "stand": {
+     "surface": "stand",
+     "width": 0.45,
+     "minAlong": -0.45,
+     "maxAlong": 0.0
+    }
+   }
+  }
+ },
+ {
   "id": "dip-pullup-station",
   "name": "Dip & Pull-up Station",
   "kind": "machine",
@@ -7196,6 +7297,110 @@
   }
  },
  {
+  "id": "pull-block",
+  "name": "Pulling Block",
+  "kind": "machine",
+  "file": "machines/pull-block",
+  "facing": "One stackable block, long side along Z, centred on the origin; stack instances to the height a pull starts from.",
+  "notes": "Rogue DC Blocks: 19 \u00d7 15.5 \u00d7 2 in per block, interlocking.",
+  "bounds": {
+   "min": [
+    -0.197,
+    0.0,
+    -0.2415
+   ],
+   "max": [
+    0.197,
+    0.0508,
+    0.2415
+   ]
+  },
+  "tris": 188,
+  "bytes": 4580,
+  "materials": [
+   "mat_rubber"
+  ],
+  "params": {
+   "height": 0.0508,
+   "size": [
+    0.394,
+    0.0508,
+    0.483
+   ]
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "block",
+    "shape": "box",
+    "size": [
+     0.394,
+     0.0508,
+     0.483
+    ],
+    "pos": [
+     0.0,
+     0.0254,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "surfaces": {
+    "top": {
+     "origin": [
+      0.0,
+      0.0508,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "stand": {
+     "origin": [
+      0.0,
+      0.0508,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "up": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "footplates": {
+    "stand": {
+     "surface": "stand",
+     "width": 0.394,
+     "minAlong": -0.2415,
+     "maxAlong": 0.2415
+    }
+   }
+  }
+ },
+ {
   "id": "row-machine",
   "name": "Chest-Supported Plate-Loaded Row",
   "kind": "machine",
@@ -11163,6 +11368,848 @@
   }
  },
  {
+  "id": "prop-buffalo-bar",
+  "name": "Buffalo Bar",
+  "kind": "prop",
+  "file": "machines/prop-buffalo-bar",
+  "facing": "Bowed shaft along X: the centre at the origin, the bow falling 0.112 m to the sleeves at x = \u00b10.70 (-Y).",
+  "notes": "Rogue CB-4 38 mm (the Westside buffalo bar): 95 in long, a 55 in bend with a 4.4 in drop, 16 in sleeves, 60 lb.",
+  "bounds": {
+   "min": [
+    -1.208,
+    -0.152,
+    -0.04
+   ],
+   "max": [
+    1.208,
+    0.019,
+    0.04
+   ]
+  },
+  "tris": 4204,
+  "bytes": 94980,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 27,
+   "length": 2.413,
+   "radius": 0.019,
+   "com": [
+    0,
+    -0.07,
+    0
+   ],
+   "drop": 0.112,
+   "collarX": 0.7
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "bow_L0",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.131125,
+     0.0
+    ],
+    "pos": [
+     0.125,
+     -0.010587,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.065488,
+     0.997853
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "bow_L1",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.133267,
+     0.0
+    ],
+    "pos": [
+     0.255,
+     -0.033819,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.110713,
+     0.993852
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "bow_L2",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.133836,
+     0.0
+    ],
+    "pos": [
+     0.385,
+     -0.06439,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.119717,
+     0.992808
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "bow_L3",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.132156,
+     0.0
+    ],
+    "pos": [
+     0.515,
+     -0.092185,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.090322,
+     0.995913
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.71,
+     -0.112,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.4865,
+     0.0
+    ],
+    "pos": [
+     0.96325,
+     -0.112,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_narrow_L",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.22,
+     -0.02515,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.103193,
+     0.994661
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     -0.046001,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.120916,
+     0.992663
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_wide_L",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.4,
+     -0.068461,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.119857,
+     0.992791
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "bow_R0",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.131125,
+     0.0
+    ],
+    "pos": [
+     -0.125,
+     -0.010587,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.0,
+     -0.997853,
+     0.065488
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "bow_R1",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.133267,
+     0.0
+    ],
+    "pos": [
+     -0.255,
+     -0.033819,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.0,
+     -0.993852,
+     0.110713
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "bow_R2",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.133836,
+     0.0
+    ],
+    "pos": [
+     -0.385,
+     -0.06439,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.0,
+     -0.992808,
+     0.119717
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "bow_R3",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.132156,
+     0.0
+    ],
+    "pos": [
+     -0.515,
+     -0.092185,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.0,
+     -0.995913,
+     0.090322
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.71,
+     -0.112,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.4865,
+     0.0
+    ],
+    "pos": [
+     -0.96325,
+     -0.112,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_narrow_R",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.22,
+     -0.02515,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.103193,
+     0.994661
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     -0.046001,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.120916,
+     0.992663
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_wide_R",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.4,
+     -0.068461,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.119857,
+     0.992791
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "centre",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "narrow_L": {
+     "pos": [
+      0.22,
+      -0.02515,
+      0.0
+     ],
+     "axis": [
+      0.978702,
+      -0.205284,
+      0.0
+     ],
+     "palmNormal": [
+      -0.205284,
+      -0.978702,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "grip_L": {
+     "pos": [
+      0.31,
+      -0.046001,
+      0.0
+     ],
+     "axis": [
+      0.970759,
+      -0.240057,
+      0.0
+     ],
+     "palmNormal": [
+      -0.240057,
+      -0.970759,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "wide_L": {
+     "pos": [
+      0.4,
+      -0.068461,
+      0.0
+     ],
+     "axis": [
+      0.971269,
+      -0.237986,
+      0.0
+     ],
+     "palmNormal": [
+      -0.237986,
+      -0.971269,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "narrow_R": {
+     "pos": [
+      -0.22,
+      -0.02515,
+      0.0
+     ],
+     "axis": [
+      0.978702,
+      0.205284,
+      0.0
+     ],
+     "palmNormal": [
+      0.205284,
+      -0.978702,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "grip_R": {
+     "pos": [
+      -0.31,
+      -0.046001,
+      0.0
+     ],
+     "axis": [
+      0.970759,
+      0.240057,
+      0.0
+     ],
+     "palmNormal": [
+      0.240057,
+      -0.970759,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "wide_R": {
+     "pos": [
+      -0.4,
+      -0.068461,
+      0.0
+     ],
+     "axis": [
+      0.971269,
+      0.237986,
+      0.0
+     ],
+     "palmNormal": [
+      0.237986,
+      -0.971269,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.1,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.72,
+      -0.112,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      1.2065,
+      -0.112,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.72,
+      -0.112,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -1.2065,
+      -0.112,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-bumper-10",
+  "name": "Bumper Plate 10 kg",
+  "kind": "prop",
+  "file": "machines/prop-bumper-10",
+  "facing": "Disc axis along X so it slides onto a bar sleeve.",
+  "notes": "Rogue KG Training 2.0: 450 mm.",
+  "bounds": {
+   "min": [
+    -0.0155,
+    -0.225,
+    -0.225
+   ],
+   "max": [
+    0.0155,
+    0.225,
+    0.225
+   ]
+  },
+  "tris": 896,
+  "bytes": 28944,
+  "materials": [
+   "mat_chrome",
+   "mat_rubber"
+  ],
+  "params": {
+   "kg": 10,
+   "radius": 0.225,
+   "thickness": 0.031
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "disc",
+    "shape": "cylinder",
+    "size": [
+     0.225,
+     0.031,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {}
+ },
+ {
+  "id": "prop-bumper-15",
+  "name": "Bumper Plate 15 kg",
+  "kind": "prop",
+  "file": "machines/prop-bumper-15",
+  "facing": "Disc axis along X so it slides onto a bar sleeve.",
+  "notes": "Rogue KG Training 2.0: 450 mm.",
+  "bounds": {
+   "min": [
+    -0.02175,
+    -0.225,
+    -0.225
+   ],
+   "max": [
+    0.02175,
+    0.225,
+    0.225
+   ]
+  },
+  "tris": 896,
+  "bytes": 28944,
+  "materials": [
+   "mat_chrome",
+   "mat_rubber"
+  ],
+  "params": {
+   "kg": 15,
+   "radius": 0.225,
+   "thickness": 0.0435
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "disc",
+    "shape": "cylinder",
+    "size": [
+     0.225,
+     0.0435,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {}
+ },
+ {
+  "id": "prop-bumper-20",
+  "name": "Bumper Plate 20 kg",
+  "kind": "prop",
+  "file": "machines/prop-bumper-20",
+  "facing": "Disc axis along X so it slides onto a bar sleeve.",
+  "notes": "Rogue KG Training 2.0: 450 mm.",
+  "bounds": {
+   "min": [
+    -0.027,
+    -0.225,
+    -0.225
+   ],
+   "max": [
+    0.027,
+    0.225,
+    0.225
+   ]
+  },
+  "tris": 896,
+  "bytes": 28948,
+  "materials": [
+   "mat_chrome",
+   "mat_rubber"
+  ],
+  "params": {
+   "kg": 20,
+   "radius": 0.225,
+   "thickness": 0.054
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "disc",
+    "shape": "cylinder",
+    "size": [
+     0.225,
+     0.054,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {}
+ },
+ {
+  "id": "prop-bumper-25",
+  "name": "Bumper Plate 25 kg",
+  "kind": "prop",
+  "file": "machines/prop-bumper-25",
+  "facing": "Disc axis along X so it slides onto a bar sleeve.",
+  "notes": "Rogue KG Training 2.0: 450 mm.",
+  "bounds": {
+   "min": [
+    -0.03225,
+    -0.225,
+    -0.225
+   ],
+   "max": [
+    0.03225,
+    0.225,
+    0.225
+   ]
+  },
+  "tris": 896,
+  "bytes": 28944,
+  "materials": [
+   "mat_chrome",
+   "mat_rubber"
+  ],
+  "params": {
+   "kg": 25,
+   "radius": 0.225,
+   "thickness": 0.0645
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "disc",
+    "shape": "cylinder",
+    "size": [
+     0.225,
+     0.0645,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {}
+ },
+ {
   "id": "prop-cable-ball",
   "name": "Cable Ball Stop",
   "kind": "prop",
@@ -11240,6 +12287,973 @@
      "pos": [
       0.0,
       0.022,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-cambered-bench-bar",
+  "name": "Cambered Bench Bar",
+  "kind": "prop",
+  "file": "machines/prop-cambered-bench-bar",
+  "facing": "Straight shaft along X through the origin with a U between x = \u00b10.22 dipping 0.076 m (-Y): hung plumb, the U hangs below the hands.",
+  "notes": "EliteFTS Olympic cambered bench bar: 7 ft, 35 lb, 2.75 to 3.5 in camber.",
+  "bounds": {
+   "min": [
+    -1.0685,
+    -0.090495,
+    -0.04
+   ],
+   "max": [
+    1.0685,
+    0.04,
+    0.04
+   ]
+  },
+  "tris": 2588,
+  "bytes": 65512,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 16,
+   "length": 2.134,
+   "radius": 0.0145,
+   "com": [
+    0,
+    -0.008,
+    0
+   ],
+   "camber": 0.076,
+   "collarX": 0.655
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "u",
+    "shape": "capsule",
+    "size": [
+     0.0145,
+     0.24,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     -0.076,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "bend_L",
+    "shape": "capsule",
+    "size": [
+     0.0145,
+     0.125603,
+     0.0
+    ],
+    "pos": [
+     0.17,
+     -0.038,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.319247,
+     0.947671
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "shaft_L",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.435,
+     0.0
+    ],
+    "pos": [
+     0.4375,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.665,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.392,
+     0.0
+    ],
+    "pos": [
+     0.871,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_outer_L",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.375,
+     0.0
+    ],
+    "pos": [
+     0.4375,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_narrow_L",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.04,
+     0.0
+    ],
+    "pos": [
+     0.27,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_wide_L",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.4,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "bend_R",
+    "shape": "capsule",
+    "size": [
+     0.0145,
+     0.125603,
+     0.0
+    ],
+    "pos": [
+     -0.17,
+     -0.038,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.0,
+     0.947671,
+     0.319247
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "shaft_R",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.435,
+     0.0
+    ],
+    "pos": [
+     -0.4375,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.665,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.392,
+     0.0
+    ],
+    "pos": [
+     -0.871,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_outer_R",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.375,
+     0.0
+    ],
+    "pos": [
+     -0.4375,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_narrow_R",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.04,
+     0.0
+    ],
+    "pos": [
+     -0.27,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_wide_R",
+    "shape": "cylinder",
+    "size": [
+     0.0145,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.4,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "outer_L": {
+     "pos": [
+      0.4375,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.375,
+     "grip": "bar"
+    },
+    "grip_L": {
+     "pos": [
+      0.31,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "narrow_L": {
+     "pos": [
+      0.27,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.04,
+     "grip": "bar"
+    },
+    "wide_L": {
+     "pos": [
+      0.4,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "outer_R": {
+     "pos": [
+      -0.4375,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.375,
+     "grip": "bar"
+    },
+    "grip_R": {
+     "pos": [
+      -0.31,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.1,
+     "grip": "bar"
+    },
+    "narrow_R": {
+     "pos": [
+      -0.27,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.04,
+     "grip": "bar"
+    },
+    "wide_R": {
+     "pos": [
+      -0.4,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0145,
+     "length": 0.1,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.675,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      1.067,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.675,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -1.067,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-cambered-squat-bar",
+  "name": "Cambered Squat Bar",
+  "kind": "prop",
+  "file": "machines/prop-cambered-squat-bar",
+  "facing": "Straight shaft along X through the origin; vertical drops at x = \u00b10.66 hang the sleeves 0.356 m below it (-Y).",
+  "notes": "Rogue CB-1: 88 in long, 52 in between the drops, 14 in drop, 1.5 in shaft, 85 lb.",
+  "bounds": {
+   "min": [
+    -1.1191,
+    -0.396,
+    -0.04
+   ],
+   "max": [
+    1.1191,
+    0.0196,
+    0.04
+   ]
+  },
+  "tris": 2588,
+  "bytes": 65512,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 39,
+   "length": 2.2352,
+   "radius": 0.019,
+   "com": [
+    0,
+    -0.2209,
+    0
+   ],
+   "drop": 0.356,
+   "postX": 0.66,
+   "collarX": 0.74
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "shaft",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     1.2,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "drop_L",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.256,
+     0.0
+    ],
+    "pos": [
+     0.66,
+     -0.178,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.707107,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.75,
+     -0.356,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.3576,
+     0.0
+    ],
+    "pos": [
+     0.9388,
+     -0.356,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_post_L",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.216,
+     0.0
+    ],
+    "pos": [
+     0.66,
+     -0.178,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "drop_R",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.256,
+     0.0
+    ],
+    "pos": [
+     -0.66,
+     -0.178,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.707107,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.75,
+     -0.356,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.3576,
+     0.0
+    ],
+    "pos": [
+     -0.9388,
+     -0.356,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_post_R",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     0.216,
+     0.0
+    ],
+    "pos": [
+     -0.66,
+     -0.178,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     -0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     1.18,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "post_L": {
+     "pos": [
+      0.66,
+      -0.178,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.216,
+     "grip": "neutral"
+    },
+    "post_R": {
+     "pos": [
+      -0.66,
+      -0.178,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 0.216,
+     "grip": "neutral"
+    },
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.019,
+     "length": 1.18,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.76,
+      -0.356,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      1.1176,
+      -0.356,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.76,
+      -0.356,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -1.1176,
+      -0.356,
       0.0
      ]
     }
@@ -11774,6 +13788,301 @@
   }
  },
  {
+  "id": "prop-farmer-handle",
+  "name": "Farmer's Walk Handle",
+  "kind": "prop",
+  "file": "machines/prop-farmer-handle",
+  "facing": "Raised handle along X at the origin; the main pipe runs along X 0.10 m below it (-Y) with a plate sleeve at each end.",
+  "notes": "Rogue farmer's walk handles: 60 in long, 21.5 lb each, 1.5 in Sch. 80 pipe (1.9 in OD), 1.315 in handle, 12 in sleeves. One per hand.",
+  "bounds": {
+   "min": [
+    -0.7635,
+    -0.145,
+    -0.045
+   ],
+   "max": [
+    0.7635,
+    0.0167,
+    0.045
+   ]
+  },
+  "tris": 1592,
+  "bytes": 49984,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 9.75,
+   "length": 1.524,
+   "radius": 0.0167,
+   "com": [
+    0,
+    -0.085,
+    0
+   ],
+   "collarX": 0.457,
+   "drop": 0.1
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "pipe",
+    "shape": "cylinder",
+    "size": [
+     0.0241,
+     0.914,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     -0.1,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "handle",
+    "shape": "cylinder",
+    "size": [
+     0.0167,
+     0.136,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "riser_L",
+    "shape": "cylinder",
+    "size": [
+     0.015,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     0.085,
+     -0.05,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.045,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.467,
+     -0.1,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.0241,
+     0.285,
+     0.0
+    ],
+    "pos": [
+     0.6195,
+     -0.1,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "riser_R",
+    "shape": "cylinder",
+    "size": [
+     0.015,
+     0.1,
+     0.0
+    ],
+    "pos": [
+     -0.085,
+     -0.05,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.045,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.467,
+     -0.1,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.0241,
+     0.285,
+     0.0
+    ],
+    "pos": [
+     -0.6195,
+     -0.1,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.0167,
+     0.13,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.0167,
+     "length": 0.13,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.477,
+      -0.1,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      0.762,
+      -0.1,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.477,
+      -0.1,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -0.762,
+      -0.1,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-kettlebell",
   "name": "Kettlebell",
   "kind": "prop",
@@ -12092,6 +14401,790 @@
   }
  },
  {
+  "id": "prop-log",
+  "name": "Strongman Log (10 in)",
+  "kind": "prop",
+  "file": "machines/prop-log",
+  "facing": "Tube along X centred on the origin; neutral handles run along Z through its axis at x = \u00b10.33 in pockets open toward -Z (the lifter).",
+  "notes": "Rogue LB-1 10 in log: 77 in long, 72 lb, handles 26 in on centre, 1.66 in handles and sleeves, 14 in sleeves.",
+  "bounds": {
+   "min": [
+    -0.9795,
+    -0.127,
+    -0.127
+   ],
+   "max": [
+    0.9795,
+    0.127,
+    0.127
+   ]
+  },
+  "tris": 3080,
+  "bytes": 95396,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 33,
+   "length": 1.956,
+   "radius": 0.127,
+   "com": [
+    0,
+    0,
+    0.004
+   ],
+   "collarX": 0.622,
+   "handleX": 0.33
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "centre",
+    "shape": "cylinder",
+    "size": [
+     0.127,
+     0.51,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "end_L",
+    "shape": "cylinder",
+    "size": [
+     0.127,
+     0.217,
+     0.0
+    ],
+    "pos": [
+     0.5135,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "pocketWall_L",
+    "shape": "box",
+    "size": [
+     0.15,
+     0.16,
+     0.03
+    ],
+    "pos": [
+     0.33,
+     0.02,
+     0.107
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.0211,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.33,
+     0.0,
+     0.02
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.045,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.64,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.0211,
+     0.328,
+     0.0
+    ],
+    "pos": [
+     0.814,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "end_R",
+    "shape": "cylinder",
+    "size": [
+     0.127,
+     0.217,
+     0.0
+    ],
+    "pos": [
+     -0.5135,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "pocketWall_R",
+    "shape": "box",
+    "size": [
+     0.15,
+     0.16,
+     0.03
+    ],
+    "pos": [
+     -0.33,
+     0.02,
+     0.107
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.0211,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.33,
+     0.0,
+     0.02
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.045,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.64,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.0211,
+     0.328,
+     0.0
+    ],
+    "pos": [
+     -0.814,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip_L": {
+     "pos": [
+      0.33,
+      0.0,
+      0.02
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0211,
+     "length": 0.14,
+     "grip": "neutral"
+    },
+    "grip_R": {
+     "pos": [
+      -0.33,
+      0.0,
+      0.02
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0211,
+     "length": 0.14,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.65,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      0.978,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.65,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -0.978,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-marrs-bar",
+  "name": "Marrs Bar",
+  "kind": "prop",
+  "file": "machines/prop-marrs-bar",
+  "facing": "Shaft along X through a wide padded harness at the origin; 45\u00b0 cambers drop the sleeves 0.152 m and 0.04 m back; handles reach forward (+Z) and down.",
+  "notes": "Titan/Rogue Marrs Bar: 89 in, 55 in between sleeves, 16.25 in sleeves, a 45\u00b0 camber with a 6 in drop, 1.5 in shaft, 43 mm handles, 62-65 lb.",
+  "bounds": {
+   "min": [
+    -1.1315,
+    -0.223613,
+    -0.08
+   ],
+   "max": [
+    1.1315,
+    0.038,
+    0.388251
+   ]
+  },
+  "tris": 2668,
+  "bytes": 70364,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_grip",
+   "mat_pad"
+  ],
+  "params": {
+   "barKg": 29,
+   "length": 2.26,
+   "radius": 0.019,
+   "com": [
+    0,
+    -0.07,
+    0.0
+   ],
+   "drop": 0.152,
+   "collarX": 0.7
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "shaft",
+    "shape": "cylinder",
+    "size": [
+     0.019,
+     1.096,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "harness",
+    "shape": "capsule",
+    "size": [
+     0.058,
+     0.44,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     -0.02,
+     -0.012
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "pad",
+    "collide": true
+   },
+   {
+    "id": "camber_L",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.21865,
+     0.0
+    ],
+    "pos": [
+     0.624,
+     -0.076,
+     -0.02
+    ],
+    "quat": [
+     0.0,
+     0.099355,
+     -0.377547,
+     0.920645
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.71,
+     -0.152,
+     -0.04
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.41,
+     0.0
+    ],
+    "pos": [
+     0.925,
+     -0.152,
+     -0.04
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "arm_L",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.152069,
+     0.0
+    ],
+    "pos": [
+     0.1425,
+     0.0,
+     0.125
+    ],
+    "quat": [
+     0.0,
+     -0.646375,
+     0.0,
+     0.76302
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "armDrop_L",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.146934,
+     0.0
+    ],
+    "pos": [
+     0.1625,
+     -0.057019,
+     0.245716
+    ],
+    "quat": [
+     0.0,
+     -0.419139,
+     -0.522761,
+     0.742323
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.0215,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.17,
+     -0.16,
+     0.33
+    ],
+    "quat": [
+     0.0,
+     -0.454519,
+     -0.541675,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "camber_R",
+    "shape": "capsule",
+    "size": [
+     0.019,
+     0.21865,
+     0.0
+    ],
+    "pos": [
+     -0.624,
+     -0.076,
+     -0.02
+    ],
+    "quat": [
+     0.0,
+     0.234298,
+     -0.890332,
+     0.390401
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.71,
+     -0.152,
+     -0.04
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.41,
+     0.0
+    ],
+    "pos": [
+     -0.925,
+     -0.152,
+     -0.04
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "arm_R",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.152069,
+     0.0
+    ],
+    "pos": [
+     -0.1425,
+     0.0,
+     0.125
+    ],
+    "quat": [
+     0.0,
+     -0.76302,
+     0.0,
+     0.646375
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "armDrop_R",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.146934,
+     0.0
+    ],
+    "pos": [
+     -0.1625,
+     -0.057019,
+     0.245716
+    ],
+    "quat": [
+     0.0,
+     -0.464354,
+     -0.579154,
+     0.670042
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.0215,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     -0.17,
+     -0.16,
+     0.33
+    ],
+    "quat": [
+     0.0,
+     -0.454519,
+     -0.541675,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip_L": {
+     "pos": [
+      0.17,
+      -0.16,
+      0.33
+     ],
+     "axis": [
+      0.0,
+      -0.766044,
+      0.642788
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0215,
+     "length": 0.12,
+     "grip": "neutral"
+    },
+    "grip_R": {
+     "pos": [
+      -0.17,
+      -0.16,
+      0.33
+     ],
+     "axis": [
+      0.0,
+      -0.766044,
+      0.642788
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0215,
+     "length": 0.12,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.72,
+      -0.152,
+      -0.04
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      1.13,
+      -0.152,
+      -0.04
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.72,
+      -0.152,
+      -0.04
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -1.13,
+      -0.152,
+      -0.04
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-medicine-ball",
   "name": "Medicine Ball",
   "kind": "prop",
@@ -12143,6 +15236,535 @@
    }
   ],
   "anchors": {}
+ },
+ {
+  "id": "prop-open-trap-bar",
+  "name": "Open Trap Bar",
+  "kind": "prop",
+  "file": "machines/prop-open-trap-bar",
+  "facing": "U-frame open toward -Z (behind the lifter); low handles at x = \u00b10.31 run along Z through y = 0, high handles 0.08 m above on posts.",
+  "notes": "Rogue TB-3 / REP open trap bar: 48-69 lb, handles 25 in apart, low handles 8.3 in and high 11.3 in off the floor with full plates.",
+  "bounds": {
+   "min": [
+    -0.9265,
+    -0.04,
+    -0.208193
+   ],
+   "max": [
+    0.9265,
+    0.0955,
+    0.336988
+   ]
+  },
+  "tris": 3028,
+  "bytes": 84200,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 25,
+   "collarX": 0.46,
+   "length": 1.85,
+   "com": [
+    0,
+    0,
+    0.03
+   ]
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.47,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.445,
+     0.0
+    ],
+    "pos": [
+     0.7025,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.47,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.445,
+     0.0
+    ],
+    "pos": [
+     -0.7025,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "high_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.22,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_gripHigh_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "high_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.22,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_gripHigh_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "front",
+    "shape": "box",
+    "size": [
+     0.48,
+     0.036,
+     0.036
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.32
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "frontDiag_L",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.367151,
+     0.0
+    ],
+    "pos": [
+     0.33,
+     0.0,
+     0.16
+    ],
+    "quat": [
+     -0.0,
+     0.504846,
+     0.0,
+     0.863209
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "backDiag_L",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.228254,
+     0.0
+    ],
+    "pos": [
+     0.365,
+     0.0,
+     -0.1
+    ],
+    "quat": [
+     -0.0,
+     0.86079,
+     0.0,
+     0.50896
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "handle_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.4,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "frontDiag_R",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.367151,
+     0.0
+    ],
+    "pos": [
+     -0.33,
+     0.0,
+     0.16
+    ],
+    "quat": [
+     -0.0,
+     0.863209,
+     0.0,
+     0.504846
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "backDiag_R",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.228254,
+     0.0
+    ],
+    "pos": [
+     -0.365,
+     0.0,
+     -0.1
+    ],
+    "quat": [
+     -0.0,
+     0.50896,
+     0.0,
+     0.86079
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "handle_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.4,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip_L": {
+     "pos": [
+      0.31,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    },
+    "grip_R": {
+     "pos": [
+      -0.31,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    },
+    "gripHigh_L": {
+     "pos": [
+      0.31,
+      0.08,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    },
+    "gripHigh_R": {
+     "pos": [
+      -0.31,
+      0.08,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.48,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      0.925,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.48,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -0.925,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
  },
  {
   "id": "prop-plate-10",
@@ -13218,6 +16840,920 @@
   }
  },
  {
+  "id": "prop-swiss-bar",
+  "name": "Swiss (Multi-Grip) Bar",
+  "kind": "prop",
+  "file": "machines/prop-swiss-bar",
+  "facing": "Open frame along X, rails at z = \u00b10.127; three pairs of neutral handles run along Z across it through y = 0.",
+  "notes": "Rogue MG-1 2.0: 82 in, 40 lb, about 16 in sleeves, a 10 in frame, handle pairs 5.5, 13.5 and 21.5 in apart inside to inside.",
+  "bounds": {
+   "min": [
+    -1.0429,
+    -0.04,
+    -0.143494
+   ],
+   "max": [
+    1.0429,
+    0.04,
+    0.1435
+   ]
+  },
+  "tris": 3500,
+  "bytes": 93656,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 18,
+   "length": 2.0828,
+   "radius": 0.0159,
+   "com": [
+    0,
+    0,
+    0
+   ],
+   "collarX": 0.64
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "rail_front",
+    "shape": "cylinder",
+    "size": [
+     0.0165,
+     0.72,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.127
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "rail_back",
+    "shape": "cylinder",
+    "size": [
+     0.0165,
+     0.72,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     -0.127
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "end_L0",
+    "shape": "capsule",
+    "size": [
+     0.0165,
+     0.204277,
+     0.0
+    ],
+    "pos": [
+     0.44,
+     0.0,
+     0.0635
+    ],
+    "quat": [
+     -0.0,
+     0.329203,
+     0.0,
+     0.944259
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "end_L1",
+    "shape": "capsule",
+    "size": [
+     0.0165,
+     0.204277,
+     0.0
+    ],
+    "pos": [
+     0.44,
+     0.0,
+     -0.0635
+    ],
+    "quat": [
+     0.0,
+     -0.329203,
+     0.0,
+     0.944259
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "shaft_L",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.57,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.65,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.3814,
+     0.0
+    ],
+    "pos": [
+     0.8507,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "neutral1_L",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.08575,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutral1_L",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.08575,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "neutral2_L",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.18735,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutral2_L",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.18735,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "neutral3_L",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.28895,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutral3_L",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     0.28895,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "end_R0",
+    "shape": "capsule",
+    "size": [
+     0.0165,
+     0.204277,
+     0.0
+    ],
+    "pos": [
+     -0.44,
+     0.0,
+     0.0635
+    ],
+    "quat": [
+     -0.0,
+     0.944259,
+     0.0,
+     0.329203
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "end_R1",
+    "shape": "capsule",
+    "size": [
+     0.0165,
+     0.204277,
+     0.0
+    ],
+    "pos": [
+     -0.44,
+     0.0,
+     -0.0635
+    ],
+    "quat": [
+     0.0,
+     -0.944259,
+     0.0,
+     0.329203
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "shaft_R",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.57,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.04,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.65,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.3814,
+     0.0
+    ],
+    "pos": [
+     -0.8507,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "neutral1_R",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.08575,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutral1_R",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.08575,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "neutral2_R",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.18735,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutral2_R",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.18735,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "neutral3_R",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.28895,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_neutral3_R",
+    "shape": "cylinder",
+    "size": [
+     0.0159,
+     0.15,
+     0.0
+    ],
+    "pos": [
+     -0.28895,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "neutral1_L": {
+     "pos": [
+      0.08575,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0159,
+     "length": 0.15,
+     "grip": "neutral"
+    },
+    "neutral2_L": {
+     "pos": [
+      0.18735,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0159,
+     "length": 0.15,
+     "grip": "neutral"
+    },
+    "neutral3_L": {
+     "pos": [
+      0.28895,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0159,
+     "length": 0.15,
+     "grip": "neutral"
+    },
+    "neutral1_R": {
+     "pos": [
+      -0.08575,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0159,
+     "length": 0.15,
+     "grip": "neutral"
+    },
+    "neutral2_R": {
+     "pos": [
+      -0.18735,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0159,
+     "length": 0.15,
+     "grip": "neutral"
+    },
+    "neutral3_R": {
+     "pos": [
+      -0.28895,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0159,
+     "length": 0.15,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.66,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      1.0414,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.66,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -1.0414,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-t-bell",
+  "name": "T-Bell",
+  "kind": "prop",
+  "file": "machines/prop-t-bell",
+  "facing": "T handle along X at the origin; the loading post hangs below it (-Y); plates stack up the post from its base flange.",
+  "notes": "EliteFTS T-Bell: 14 in tall, 12 in T, 6 lb; Sideaita 9011 200 \u00d7 150 \u00d7 380 mm. Both hands side by side on the T.",
+  "bounds": {
+   "min": [
+    -0.15,
+    -0.356,
+    -0.06
+   ],
+   "max": [
+    0.15,
+    0.016,
+    0.06
+   ]
+  },
+  "tris": 896,
+  "bytes": 30104,
+  "materials": [
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 2.7,
+   "length": 0.3,
+   "radius": 0.016,
+   "com": [
+    0,
+    -0.2,
+    0
+   ]
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "t",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.24,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "stop",
+    "shape": "cylinder",
+    "size": [
+     0.042,
+     0.012,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     -0.066,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "base",
+    "shape": "cylinder",
+    "size": [
+     0.06,
+     0.016,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     -0.348,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "post",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.268,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     -0.206,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_grip",
+    "shape": "cylinder",
+    "size": [
+     0.016,
+     0.24,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip": {
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.016,
+     "length": 0.24,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "sleeve_post": {
+     "pos": [
+      0.0,
+      -0.34,
+      0.0
+     ]
+    },
+    "sleeveTip_post": {
+     "pos": [
+      0.0,
+      -0.072,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
   "id": "prop-trap-bar",
   "name": "Trap Bar",
   "kind": "prop",
@@ -13381,6 +17917,513 @@
      "radius": 0.0155,
      "length": 0.14,
      "grip": "neutral"
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-trap-bar-high",
+  "name": "Trap Bar (High Handles Up)",
+  "kind": "prop",
+  "file": "machines/prop-trap-bar-high",
+  "facing": "The trap bar flipped to its high handles: gripHigh_L/R stand 0.08 m above the frame on posts; the low grip_L/R stay in the frame plane.",
+  "notes": "Dual-handle trap bars (Rogue TB-2/TB-3, REP): high handles 3 to 4 in above the low ones.",
+  "bounds": {
+   "min": [
+    -0.9265,
+    -0.04,
+    -0.336988
+   ],
+   "max": [
+    0.9265,
+    0.0955,
+    0.336988
+   ]
+  },
+  "tris": 3420,
+  "bytes": 91264,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_grip"
+  ],
+  "params": {
+   "barKg": 25,
+   "collarX": 0.46,
+   "length": 1.85,
+   "com": [
+    0,
+    0.004,
+    0
+   ]
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "grip_grip_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_grip_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.445,
+     0.0
+    ],
+    "pos": [
+     0.7025,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.445,
+     0.0
+    ],
+    "pos": [
+     -0.7025,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "high_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.22,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_gripHigh_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "high_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.22,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_gripHigh_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.14,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.08,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "front",
+    "shape": "box",
+    "size": [
+     0.48,
+     0.036,
+     0.036
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.32
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "frontDiag_L",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.367151,
+     0.0
+    ],
+    "pos": [
+     0.33,
+     0.0,
+     0.16
+    ],
+    "quat": [
+     -0.0,
+     0.504846,
+     0.0,
+     0.863209
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "backDiag_L",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.367151,
+     0.0
+    ],
+    "pos": [
+     0.33,
+     0.0,
+     -0.16
+    ],
+    "quat": [
+     -0.0,
+     0.863209,
+     0.0,
+     0.504846
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "handle_L",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.4,
+     0.0
+    ],
+    "pos": [
+     0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "frontDiag_R",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.367151,
+     0.0
+    ],
+    "pos": [
+     -0.33,
+     0.0,
+     0.16
+    ],
+    "quat": [
+     -0.0,
+     0.863209,
+     0.0,
+     0.504846
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "backDiag_R",
+    "shape": "capsule",
+    "size": [
+     0.017,
+     0.367151,
+     0.0
+    ],
+    "pos": [
+     -0.33,
+     0.0,
+     -0.16
+    ],
+    "quat": [
+     -0.0,
+     0.504846,
+     0.0,
+     0.863209
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "handle_R",
+    "shape": "cylinder",
+    "size": [
+     0.0155,
+     0.4,
+     0.0
+    ],
+    "pos": [
+     -0.31,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     0.0,
+     0.707107
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "back",
+    "shape": "box",
+    "size": [
+     0.48,
+     0.036,
+     0.036
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     -0.32
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "grip_L": {
+     "pos": [
+      0.31,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    },
+    "grip_R": {
+     "pos": [
+      -0.31,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    },
+    "gripHigh_L": {
+     "pos": [
+      0.31,
+      0.08,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    },
+    "gripHigh_R": {
+     "pos": [
+      -0.31,
+      0.08,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.0155,
+     "length": 0.14,
+     "grip": "neutral"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.48,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      0.925,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.48,
+      0.0,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -0.925,
+      0.0,
+      0.0
+     ]
     }
    }
   }
@@ -13552,6 +18595,451 @@
       0.0,
       0.0,
       0.24
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "prop-yoke",
+  "name": "Strongman Yoke",
+  "kind": "prop",
+  "file": "machines/prop-yoke",
+  "facing": "Crossbar along X through the origin (rests on the traps); uprights at x = \u00b10.59 stand to the floor 1.44 m below, base runners along Z, plate horns outward near the floor.",
+  "notes": "Rogue Y-1: 72 in tall, 50 \u00d7 48 in footprint, 3 in crossbar, 185 lb. The crossbar is pinned at the one height this lifter unracks from.",
+  "bounds": {
+   "min": [
+    -0.9495,
+    -1.44,
+    -0.61
+   ],
+   "max": [
+    0.9495,
+    0.39,
+    0.61
+   ]
+  },
+  "tris": 3120,
+  "bytes": 93212,
+  "materials": [
+   "mat_accent",
+   "mat_chrome",
+   "mat_frame",
+   "mat_pad",
+   "mat_rubber"
+  ],
+  "params": {
+   "barKg": 84,
+   "length": 1.18,
+   "radius": 0.038,
+   "com": [
+    0,
+    -0.85,
+    0
+   ],
+   "crossbarY": 1.44,
+   "uprightX": 0.59,
+   "horn": 0.3
+  },
+  "nodes": {},
+  "parts": [
+   {
+    "id": "crossbar",
+    "shape": "cylinder",
+    "size": [
+     0.038,
+     1.18,
+     0.0
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "upright_L",
+    "shape": "box",
+    "size": [
+     0.076,
+     0.076,
+     1.75
+    ],
+    "pos": [
+     0.59,
+     -0.485,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "base_L",
+    "shape": "box",
+    "size": [
+     0.076,
+     0.09,
+     1.22
+    ],
+    "pos": [
+     0.59,
+     -1.395,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "collar_L",
+    "shape": "cylinder",
+    "size": [
+     0.05,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     0.638,
+     -1.14,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_L",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.3,
+     0.0
+    ],
+    "pos": [
+     0.798,
+     -1.14,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_upright_L",
+    "shape": "cylinder",
+    "size": [
+     0.038,
+     0.3,
+     0.0
+    ],
+    "pos": [
+     0.59,
+     -0.22,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_crossbar_L",
+    "shape": "cylinder",
+    "size": [
+     0.038,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     0.44,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "upright_R",
+    "shape": "box",
+    "size": [
+     0.076,
+     0.076,
+     1.75
+    ],
+    "pos": [
+     -0.59,
+     -0.485,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.707107,
+     0.707107,
+     0.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "base_R",
+    "shape": "box",
+    "size": [
+     0.076,
+     0.09,
+     1.22
+    ],
+    "pos": [
+     -0.59,
+     -1.395,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "steel",
+    "collide": true
+   },
+   {
+    "id": "collar_R",
+    "shape": "cylinder",
+    "size": [
+     0.05,
+     0.02,
+     0.0
+    ],
+    "pos": [
+     -0.638,
+     -1.14,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "sleeve_R",
+    "shape": "cylinder",
+    "size": [
+     0.025,
+     0.3,
+     0.0
+    ],
+    "pos": [
+     -0.798,
+     -1.14,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     -0.707107,
+     -0.707107,
+     0.0
+    ],
+    "material": "chrome",
+    "collide": true
+   },
+   {
+    "id": "grip_upright_R",
+    "shape": "cylinder",
+    "size": [
+     0.038,
+     0.3,
+     0.0
+    ],
+    "pos": [
+     -0.59,
+     -0.22,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.707107,
+     0.707107
+    ],
+    "material": "rubber",
+    "collide": true
+   },
+   {
+    "id": "grip_crossbar_R",
+    "shape": "cylinder",
+    "size": [
+     0.038,
+     0.12,
+     0.0
+    ],
+    "pos": [
+     -0.44,
+     0.0,
+     0.0
+    ],
+    "quat": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "material": "rubber",
+    "collide": true
+   }
+  ],
+  "anchors": {
+   "handles": {
+    "upright_L": {
+     "pos": [
+      0.59,
+      -0.22,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.038,
+     "length": 0.3,
+     "grip": "neutral"
+    },
+    "crossbar_L": {
+     "pos": [
+      0.44,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.038,
+     "length": 0.12,
+     "grip": "bar"
+    },
+    "upright_R": {
+     "pos": [
+      -0.59,
+      -0.22,
+      0.0
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "palmNormal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.038,
+     "length": 0.3,
+     "grip": "neutral"
+    },
+    "crossbar_R": {
+     "pos": [
+      -0.44,
+      0.0,
+      0.0
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "palmNormal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "radius": 0.038,
+     "length": 0.12,
+     "grip": "bar"
+    }
+   },
+   "points": {
+    "sleeve_L": {
+     "pos": [
+      0.648,
+      -1.14,
+      0.0
+     ]
+    },
+    "sleeveTip_L": {
+     "pos": [
+      0.948,
+      -1.14,
+      0.0
+     ]
+    },
+    "sleeve_R": {
+     "pos": [
+      -0.648,
+      -1.14,
+      0.0
+     ]
+    },
+    "sleeveTip_R": {
+     "pos": [
+      -0.948,
+      -1.14,
+      0.0
      ]
     }
    }
