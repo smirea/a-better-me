@@ -1,4 +1,4 @@
-import { cablesTaut, handsAlongLoads, leastEffort, overMidfoot } from "./effort";
+import { cablesTaut, handsAlongLoads, leastEffort, neutralPosture, overMidfoot } from "./effort";
 import { Vector3 } from "three";
 import {
   anchorPoint,
@@ -27,10 +27,11 @@ import {
   type TetherDef,
   type TetherState,
 } from "./equipment";
-import { resolveGrips, type Grasp } from "./grasp";
+import { graspHandleAt, gripCenter, resolveGrips, SHORT_HANDLE, type Grasp } from "./grasp";
 import type { Lever } from "./lever-force";
 import { lerp, minJerk, type Vec3 } from "./math";
-import { solve, type Goal, type Obstacle } from "./solver";
+import { NEUTRAL_POSTURE } from "./postures";
+import { solve, solvePath, type Goal, type Obstacle } from "./solver";
 
 export type Laterality = "bilateral" | "unilateral" | "alternating" | "asymmetrical";
 
@@ -354,6 +355,32 @@ const KNOTS = 12;
 const RELAXATIONS = 30;
 /** The path has settled once a sweep each way moves no joint of any knot by more than this, in radians. */
 const SETTLED = 0.01;
+/**
+ * What a radian of joint motion off its held value costs something the lifter keeps steady, once the path is solved
+ * whole. A held quantity's read is divided by how fast it moves with the joints, so a lean in degrees and a pelvis
+ * position in metres hold alike, to about a tenth of a degree or a millimetre.
+ */
+const HELD = 3000;
+/**
+ * What a radian of bend in the path at a knot costs once the path is solved whole: the second difference of each joint
+ * with its neighbours, at the weight the relaxing holds a knot to its neighbours' midpoint. At half that a face pull's
+ * forearm turn bunched into 9° a frame.
+ */
+const PATH_BEND = 12;
+/**
+ * What a radian away from where the relaxing left a knot costs once the path is solved whole. The relaxing picks the
+ * rep's postures; the joint solve finishes them. Unheld, what costs almost nothing either way kept drifting: a hanging
+ * lifter's hands slid together along the bar from 117% of shoulder width to 97%.
+ */
+const PATH_ANCHOR = 1;
+/**
+ * The same for the rep's two ends, which the key solves fit to their own goals. Held as loosely as the knots between,
+ * the bend of the path pulled them off those goals: a Smith squat no longer stood tall at the top.
+ */
+const PATH_ANCHOR_KEY = 10;
+const NEUTRAL_JOINTS = new Set(Object.keys(NEUTRAL_POSTURE).map((motion) => motion.split(".")[0]));
+/** What a metre of a hand's slide along a bar costs, from where it holds through the rep: ten times what the grasp charges for a metre off the bar's axis. */
+const GRIP_HELD = 400;
 /** What a radian away from the knot before costs while the path is first grown, which only keeps it in one piece. */
 const PATH_CONTINUITY = 0.3;
 /** How many scattered postures an effort-posed key is also solved from, and how far each joint is scattered, in radians. */
@@ -543,6 +570,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
 
   const free = priorWeights(body, built.stiffness, built.extras, 0);
   const seedOnly = new Float64Array(n + built.extras).fill(0.02);
+  const laterality = built.laterality ?? spec.laterality ?? "bilateral";
   const everyPose = built.effort
     ? [
         ...built.goals,
@@ -835,6 +863,71 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         samples.forEach((pose, k) => pose.forEach((value, d) => (most = Math.max(most, Math.abs(value - before[k][d])))));
         moved = [moved[1], most];
       }
+      // Then the whole path at once, from where the relaxing left it: what is held steady becomes one value the solve
+      // chooses with the poses, each knot answers to its neighbours exactly rather than to where they last were, and
+      // the joints nothing works settle to neutral. Neutral joins only here, so it can't pick the rep's postures, only
+      // straighten them: added to the keys, it tipped a one-arm row into a basin with the arm through the chest.
+      const neutral = neutralPosture(body, {
+        bilateral: laterality === "bilateral",
+        staggered: built.support.stance === "staggered",
+        ends: [samples[0], samples[KNOTS]],
+      });
+      const width = n + built.extras;
+      const bend = new Float64Array(width).fill(PATH_BEND);
+      bend.fill(0, n);
+      const anchored = new Float64Array(width).fill(PATH_ANCHOR);
+      anchored.fill(200, n);
+      const anchoredKey = Float64Array.from(anchored).fill(PATH_ANCHOR_KEY, 0, n);
+      // Except the joints neutral straightens: held at the keys, a head turned 64° at both ends of a leg curl swung
+      // to straight and back through every rep.
+      for (const joint of body.joints) {
+        if (!NEUTRAL_JOINTS.has(joint.name.replace(/_[LR]$/, ""))) continue;
+        anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
+      }
+      const probe = Float64Array.from(samples[0]);
+      // Where each hand sits along a bar is held too. Nothing else says where on a bar a hand goes, and least effort
+      // walked hands 5 to 8 cm along pushdown, curl and pulldown bars as the rep changed which spot was cheapest. A
+      // short handle has its place from the grasp (`holdGrasp`'s `at`); held as well, a chest press's hands slipped
+      // off their handles' axes instead.
+      const centre = new Vector3();
+      const gripsAlong = (built.grasps ?? []).filter((grasp) => grasp.handle.length >= SHORT_HANDLE).map((grasp) => (frame: Frame, q: Float64Array) => {
+        const handle = graspHandleAt(grasp, built.props, built.propState(frame, [...q.subarray(n)]));
+        return gripCenter(body, frame, grasp.side, grasp.grip, grasp.handle.radius, centre).sub(handle.pos).dot(handle.axis);
+      });
+      const pathSolved = solvePath(body, samples, {
+        knots: samples.map((relaxed, k) => {
+          const prior = Float64Array.from(relaxed);
+          path(k / KNOTS, startExtras, endExtras).forEach((value, e) => (prior[n + e] = value));
+          return {
+            goals: [...everyPose, neutral, ...(k === 0 ? built.keyGoals.start : k === KNOTS ? built.keyGoals.end : [taskAt(k)])],
+            prior,
+            priorWeights: k === 0 || k === KNOTS ? anchoredKey : anchored,
+            selfPairs,
+            obstacles: built.obstacles,
+            movingObstacles,
+          };
+        }),
+        smoothness: bend,
+        held: [
+          ...steady.map((read) => {
+            // How fast the read moves with the joints, near the start of the rep.
+            const at = read(fk(body, probe, scratch));
+            let rate = 0;
+            for (let d = 0; d < n; d++) {
+              probe[d] += 1e-5;
+              rate += ((read(fk(body, probe, scratch)) - at) / 1e-5) ** 2;
+              probe[d] -= 1e-5;
+            }
+            return { read, weight: HELD / Math.max(Math.sqrt(rate), 1e-6) };
+          }),
+          ...gripsAlong.map((read) => ({ read, weight: GRIP_HELD })),
+        ],
+        iterations: 80,
+      });
+      pathSolved.knots.forEach((pose, k) => {
+        assertFiniteArray(`${spec.id} knot[${k}]`, pose);
+        samples[k] = pose;
+      });
       start = samples[0];
       end = samples[KNOTS];
     }
@@ -998,7 +1091,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     lifter: { height: body.height, mass: body.mass },
     loadKg: spec.defaultLoadKg,
     loadUnit: spec.loadUnit,
-    laterality: built.laterality ?? spec.laterality ?? "bilateral",
+    laterality,
     grips,
     ...(built.grasps?.length ? { grasps: built.grasps } : {}),
     ...(built.machineIds?.length ? { machineIds: built.machineIds } : {}),

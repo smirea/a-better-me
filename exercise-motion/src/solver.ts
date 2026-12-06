@@ -175,37 +175,36 @@ export function obstaclePenetration(body: Body, capsules: CapsuleWorld, i: numbe
 }
 
 /**
- * Finds the pose nearest the prior that meets the goals, stays inside every joint's range of motion, and keeps
- * the body out of itself and the equipment, by Levenberg-Marquardt over a finite-difference Jacobian.
+ * The residuals `solve` minimises for a pose of `n` unknowns: the goals, the pull toward the prior, the joint limits and
+ * the collisions.
  */
-export function solve(body: Body, start: ArrayLike<number>, options: SolveOptions): Solution {
-  const n = start.length;
-  const q = Float64Array.from(start);
+export function residuals(body: Body, n: number, options: SolveOptions): (at: Float64Array) => number[] {
   const frame = newFrame(body);
+  const q = new Float64Array(n);
   const capsules = newCapsules(body);
   const anglesOut: Angles = {};
-  let residuals: number[] = [];
+  let out: number[] = [];
   const context: GoalContext = {
     body,
     q,
     frame,
     angles: anglesOut,
-    push: (value) => residuals.push(value),
+    push: (value) => out.push(value),
   };
 
   const evaluate = (at: Float64Array) => {
-    residuals = [];
+    out = [];
     context.q = at;
     fk(body, at, frame);
     angles(body, at, anglesOut);
     for (const goal of options.goals) goal(context);
     for (let i = 0; i < n; i++)
-      residuals.push(options.priorWeights[i] * (at[i] - options.prior[i]));
-    limitViolations(body, at, anglesOut, (_, excess) => residuals.push(LIMIT_WEIGHT * excess));
+      out.push(options.priorWeights[i] * (at[i] - options.prior[i]));
+    limitViolations(body, at, anglesOut, (_, excess) => out.push(LIMIT_WEIGHT * excess));
     capsulesInWorld(body, frame, capsules);
     for (const [i, j, tolerance] of options.selfPairs) {
       const depth = capsulePenetration(body, capsules, i, j) - tolerance + COLLISION_MARGIN;
-      residuals.push(COLLISION_WEIGHT * Math.max(0, depth));
+      out.push(COLLISION_WEIGHT * Math.max(0, depth));
     }
     const moving = options.movingObstacles?.(frame, at) ?? [];
     for (const obstacle of moving.length ? [...(options.obstacles ?? []), ...moving] : (options.obstacles ?? [])) {
@@ -214,11 +213,23 @@ export function solve(body: Body, start: ArrayLike<number>, options: SolveOption
         const allowed = obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined) ?? 0;
         const depth =
           obstaclePenetration(body, capsules, i, obstacle.shape) - allowed + COLLISION_MARGIN;
-        residuals.push(COLLISION_WEIGHT * Math.max(0, depth));
+        out.push(COLLISION_WEIGHT * Math.max(0, depth));
       }
     }
-    return residuals;
+    return out;
   };
+
+  return evaluate;
+}
+
+/**
+ * Finds the pose nearest the prior that meets the goals, stays inside every joint's range of motion, and keeps
+ * the body out of itself and the equipment, by Levenberg-Marquardt over a finite-difference Jacobian.
+ */
+export function solve(body: Body, start: ArrayLike<number>, options: SolveOptions): Solution {
+  const n = start.length;
+  const q = Float64Array.from(start);
+  const evaluate = residuals(body, n, options);
 
   const sumSquares = (r: number[]) => {
     let sum = 0;
@@ -284,6 +295,207 @@ export function solve(body: Body, start: ArrayLike<number>, options: SolveOption
     if (!improved || largest < 1e-6) break;
   }
   return { q, cost, iterations: iteration };
+}
+
+export interface PathOptions {
+  /** Each knot's own solve: its goals, prior and colliders. */
+  knots: SolveOptions[];
+  /** What a unit of bend in the path at a knot costs, per unknown: the second difference with its neighbours. */
+  smoothness: ArrayLike<number>;
+  /**
+   * Quantities read off every knot and held at one value, which the solve chooses with the poses: what a lifter
+   * keeps steady through a rep, or where a hand sits along its handle. `weight` is per unit of the read.
+   */
+  held?: { read: (frame: Frame, q: Float64Array) => number; weight: number }[];
+  iterations?: number;
+}
+
+export interface PathSolution {
+  knots: Float64Array[];
+  held: number[];
+  cost: number;
+  iterations: number;
+}
+
+/**
+ * Cholesky of a symmetric positive definite matrix in place, touching only each row's envelope: row `i` is zero left
+ * of `first[i]`, and the factor keeps that shape. Solves `A x = b` in `b`. False when `A` is not positive definite.
+ */
+function solveEnvelope(A: Float64Array, b: Float64Array, first: Int32Array, n: number) {
+  for (let i = 0; i < n; i++) {
+    const row = i * n;
+    for (let j = first[i]; j <= i; j++) {
+      const other = j * n;
+      let sum = A[row + j];
+      for (let k = Math.max(first[i], first[j]); k < j; k++) sum -= A[row + k] * A[other + k];
+      if (i === j) {
+        if (!(sum > 0)) return false;
+        A[row + i] = Math.sqrt(sum);
+      } else A[row + j] = sum / A[other + j];
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const row = i * n;
+    let sum = b[i];
+    for (let k = first[i]; k < i; k++) sum -= A[row + k] * b[k];
+    b[i] = sum / A[row + i];
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let sum = b[i];
+    for (let k = i + 1; k < n; k++) if (first[k] <= i) sum -= A[k * n + i] * b[k];
+    b[i] = sum / A[i * n + i];
+  }
+  return true;
+}
+
+/**
+ * Solves every knot of a path at once: each knot's own goals, a cost on the path bending at each knot, and the held
+ * quantities equal at every knot. Solved one knot at a time, two neighbours can settle in different basins of the
+ * same cost, and the rep jumps between them; together, a knot can only leave its neighbours' basin if the whole
+ * path is cheaper for it. Levenberg-Marquardt over finite differences, as `solve`, with the normal equations kept
+ * banded: a knot only meets the two either side of it, and the held values, which meet every knot, go last.
+ */
+export function solvePath(body: Body, start: Float64Array[], options: PathOptions): PathSolution {
+  const count = start.length;
+  const width = start[0].length;
+  const held = options.held ?? [];
+  const size = count * width + held.length;
+  const evaluators = options.knots.map((knot) => residuals(body, width, knot));
+  const frame = newFrame(body);
+  const x = new Float64Array(size);
+  start.forEach((knot, k) => x.set(knot, k * width));
+  held.forEach((h, i) => {
+    let sum = 0;
+    for (const knot of start) sum += h.read(fk(body, knot, frame), knot);
+    x[count * width + i] = sum / count;
+  });
+  const smooth = Float64Array.from(options.smoothness);
+  const first = new Int32Array(size);
+  for (let k = 0; k < count; k++) first.fill(Math.max(0, k - 2) * width, k * width, (k + 1) * width);
+
+  const knotOf = (at: Float64Array, k: number) => at.subarray(k * width, (k + 1) * width);
+  const heldRow = (at: Float64Array, knot: Float64Array, i: number) =>
+    held[i].weight * (held[i].read(fk(body, knot, frame), knot) - at[count * width + i]);
+  const total = (at: Float64Array, own: number[][]) => {
+    let cost = 0;
+    for (const r of own) for (const v of r) cost += v * v;
+    for (let k = 0; k < count; k++) {
+      const knot = knotOf(at, k);
+      for (let i = 0; i < held.length; i++) cost += heldRow(at, knot, i) ** 2;
+    }
+    for (let k = 1; k < count - 1; k++) {
+      for (let d = 0; d < width; d++) {
+        if (!smooth[d]) continue;
+        const bend = smooth[d] * (at[(k - 1) * width + d] - 2 * at[k * width + d] + at[(k + 1) * width + d]);
+        cost += bend * bend;
+      }
+    }
+    return cost;
+  };
+
+  let own = evaluators.map((evaluate, k) => [...evaluate(knotOf(x, k))]);
+  let cost = total(x, own);
+  let lambda = 1e-2;
+  const step = 1e-6;
+  const trial = new Float64Array(size);
+  const probe = new Float64Array(width);
+  const gradient = new Float64Array(width);
+  const maxIterations = options.iterations ?? 60;
+  let iteration = 0;
+  for (; iteration < maxIterations; iteration++) {
+    const A = new Float64Array(size * size);
+    const g = new Float64Array(size);
+    for (let k = 0; k < count; k++) {
+      const knot = knotOf(x, k);
+      const r = own[k];
+      const m = r.length;
+      const J = new Float64Array(m * width);
+      for (let j = 0; j < width; j++) {
+        probe.set(knot);
+        probe[j] += step;
+        const rj = evaluators[k](probe);
+        for (let i = 0; i < m; i++) J[i * width + j] = (rj[i] - r[i]) / step;
+      }
+      const base = k * width;
+      for (let i = 0; i < m; i++) {
+        const row = i * width;
+        for (let a = 0; a < width; a++) {
+          const ja = J[row + a];
+          if (ja === 0) continue;
+          g[base + a] += ja * r[i];
+          const out = (base + a) * size + base;
+          for (let b = 0; b <= a; b++) A[out + b] += ja * J[row + b];
+        }
+      }
+      for (let i = 0; i < held.length; i++) {
+        const value = heldRow(x, knot, i);
+        for (let j = 0; j < width; j++) {
+          probe.set(knot);
+          probe[j] += step;
+          gradient[j] = (held[i].weight * (held[i].read(fk(body, probe, frame), probe) - x[count * width + i]) - value) / step;
+        }
+        const h = count * width + i;
+        const w = -held[i].weight;
+        for (let a = 0; a < width; a++) {
+          const ga = gradient[a];
+          if (ga === 0) continue;
+          g[base + a] += ga * value;
+          A[h * size + base + a] += w * ga;
+          const out = (base + a) * size + base;
+          for (let b = 0; b <= a; b++) A[out + b] += ga * gradient[b];
+        }
+        g[h] += w * value;
+        A[h * size + h] += w * w;
+      }
+    }
+    const weights = [1, -2, 1];
+    for (let k = 1; k < count - 1; k++) {
+      for (let d = 0; d < width; d++) {
+        if (!smooth[d]) continue;
+        const at = [(k - 1) * width + d, k * width + d, (k + 1) * width + d];
+        const bend = smooth[d] * (x[at[0]] - 2 * x[at[1]] + x[at[2]]);
+        for (let a = 0; a < 3; a++) {
+          const ca = smooth[d] * weights[a];
+          g[at[a]] += ca * bend;
+          for (let b = 0; b < 3; b++) if (at[b] <= at[a]) A[at[a] * size + at[b]] += ca * smooth[d] * weights[b];
+        }
+      }
+    }
+
+    let improved = false;
+    let largest = 0;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const M = Float64Array.from(A);
+      const delta = Float64Array.from(g, (value) => -value);
+      for (let a = 0; a < size; a++) M[a * size + a] += lambda * (A[a * size + a] + 1e-6);
+      if (!solveEnvelope(M, delta, first, size)) {
+        lambda *= 10;
+        continue;
+      }
+      for (let a = 0; a < size; a++) trial[a] = x[a] + delta[a];
+      const next = evaluators.map((evaluate, k) => [...evaluate(knotOf(trial, k))]);
+      const nextCost = total(trial, next);
+      if (nextCost < cost) {
+        largest = 0;
+        for (let a = 0; a < size; a++) largest = Math.max(largest, Math.abs(delta[a]));
+        x.set(trial);
+        const gain = cost - nextCost;
+        own = next;
+        cost = nextCost;
+        lambda = Math.max(lambda / 3, 1e-7);
+        improved = gain > 1e-9 * (1 + cost);
+        break;
+      }
+      lambda *= 4;
+    }
+    if (!improved || largest < 1e-6) break;
+  }
+  return {
+    knots: Array.from({ length: count }, (_, k) => Float64Array.from(knotOf(x, k))),
+    held: held.map((_, i) => x[count * width + i]),
+    cost,
+    iterations: iteration,
+  };
 }
 
 const point = new Vector3();

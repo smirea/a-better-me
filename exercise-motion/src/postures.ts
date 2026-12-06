@@ -125,6 +125,36 @@ export const POSTURE_HINTS: Record<string, PoseHints> = {
   },
 };
 
+/**
+ * Where a joint rests when the exercise leaves it alone, and how firmly a lifter keeps it there, in the units of
+ * least effort per radian off neutral (`neutralPosture`, `src/effort.ts`). Neutral is 0° except the collarbone's
+ * elevation, which only costs above what scapulohumeral rhythm raises it with the arm (`clavicleRhythm`); the spine's
+ * only counts on a two-sided lift. Wrists have none: every hand either grips a handle, whose grasp sets its wrist
+ * (`holdGrasp`), or rests on a surface, and a straight-wrist preference on top turned hands 26° across a squat bar
+ * and pulled them 2 cm off row handles. Without these, a joint nothing
+ * drives sits wherever the solve leaves it: shoulders shrugged to the edge of the cost-free band, a head rolled 20°
+ * in a symmetric curl. A cue or a contact that asks for more moves them;
+ * these only say which way an undecided joint falls.
+ */
+export const NEUTRAL_POSTURE: Record<string, number> = {
+  "clavicle.elev": 6,
+  "neck.flex": 1,
+  "neck.bend": 2,
+  "neck.twist": 1,
+  "lumbar.bend": 1.5,
+  "lumbar.twist": 1.5,
+  "thoracic.bend": 1.5,
+  "thoracic.twist": 1.5,
+};
+/**
+ * How far apart, in degrees, a joint sits at the rep's two ends, both as an angle and off neutral, before it counts as
+ * one the exercise works, which then keeps no neutral: a shrug raises the collarbone 35° from bottom to top, while a
+ * pulldown's moves 27° but only as its arm's rhythm says, and a symmetric curl's head rolls 15° it shouldn't.
+ */
+export const NEUTRAL_WORKED = 20;
+/** How firmly a two-sided lift keeps its left and right alike, per radian between them. */
+export const NEUTRAL_SYMMETRY = 1;
+
 /** Common resting collider penetration allowances for benches, seats, and pads. */
 export const PAD_RESTING: Record<string, number> = {
   pelvis: 0.042,
