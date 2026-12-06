@@ -9,7 +9,19 @@ import math
 
 from mathutils import Vector
 
-from lib import Machine
+from lib import Machine, gen_revolve, quat_from_to, r6, rot_y, v, vec_list
+
+
+def grip_anchor(m, name, pos, axis, palm, radius, length, grip):
+    """A handle anchor with no collider of its own: a second way of holding a part whose collider already exists."""
+    m.anchors["handles"][name] = {
+        "pos": vec_list(pos),
+        "axis": vec_list(v(axis).normalized()),
+        "palmNormal": vec_list(v(palm).normalized()),
+        "radius": r6(radius),
+        "length": r6(length),
+        "grip": grip,
+    }
 
 # Kept identical to PLATES in src/equipment.ts: [kg, radius, thickness].
 PLATES = [
@@ -36,6 +48,13 @@ def prop_barbell():
         m.tube((s * (collar_x + 0.02), 0, 0), (s * half_len, 0, 0), 0.025, "mat_chrome", None, 28, chamfer=0.003, part=f"sleeve_{'L' if s > 0 else 'R'}")
         m.disc((s * (half_len - 0.004), 0, 0), (1, 0, 0), 0.0255, 0.008, "mat_accent", None, 28, chamfer=0.002)
     m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), r, 2 * collar_x, "bar")
+    for s, tag in ((1, "L"), (-1, "R")):
+        # The loading sleeve, held overhand on a Meadows row or in one hand at a landmine bar's free end.
+        sleeve0, sleeve1 = collar_x + 0.02, half_len
+        grip_anchor(m, f"sleeve_{tag}", (s * (sleeve0 + sleeve1) / 2, 0, 0), (1, 0, 0), (0, -1, 0), 0.025, sleeve1 - sleeve0, "bar")
+        m.point(f"tip_{tag}", (s * half_len, 0, 0))
+        m.point(f"collar_{tag}", (s * collar_x, 0, 0))
+        m.point(f"ring_{tag}", (s * 0.405, 0, 0))
     return m
 
 
@@ -65,56 +84,104 @@ def prop_plate(kg, radius, thick):
     ]
     m.revolve((0, 0, 0), (1, 0, 0), prof, "mat_plate", None, 48, closed=True)
     m.collider("disc", "cylinder", (radius, thick, 0), (0, 0, 0), mat="mat_plate")
+    # Held by the rim (front raises, pullovers, halos, neck work, pinches): fingers on one face, thumb on the other,
+    # the palm on the rim's edge facing the hole. Each anchor sits 2 cm in from the edge on the disc's mid-plane, its
+    # axis along the rim, its radius half the plate's thickness.
+    rim = radius - 0.02
+    arc = min(0.09, radius)
+    # Opposite rims share an axis direction, so two hands on them agree which way the plate's +Y (rim_top) points.
+    for name, at, along in (("rim_L", (0, 0, rim), (0, 1, 0)), ("rim_R", (0, 0, -rim), (0, 1, 0)), ("rim_top", (0, rim, 0), (0, 0, 1)), ("rim_bottom", (0, -rim, 0), (0, 0, 1))):
+        grip_anchor(m, name, at, along, -v(at).normalized(), thick / 2, arc, "pinch")
+    # Lying flat (a hand platform, a step, a weight on the back): each face's outer ring, centred on the hole.
+    for s, tag in ((1, "L"), (-1, "R")):
+        m.surface(f"face_{tag}", (s * thick / 2, 0, 0), (s, 0, 0), (0, 1, 0))
+    m.point("hole", (0, 0, 0))
     return m
 
 
 def prop_dumbbell():
-    m = Machine("prop-dumbbell", "Hex Dumbbell", kind="prop", facing="Handle along X through the origin; hex heads rest flat.", notes="Modeled at 22.5 kg.")
+    m = Machine("prop-dumbbell", "Hex Dumbbell", kind="prop", facing="Handle along X through the origin; hex heads rest on a flat.", notes="Modeled at 22.5 kg.")
     kg = 22.5
     head_r = 0.045 + 0.0016 * kg
     head_t = 0.04 + 0.0025 * kg
     handle = 0.13
     off = handle / 2 + head_t / 2
-    m.params.update({"kg": kg, "handleLength": handle, "headRadius": head_r, "headThickness": head_t})
+    m.params.update({"kg": kg, "handleLength": handle, "headRadius": head_r, "headThickness": head_t, "headInner": handle / 2, "headOuter": handle / 2 + head_t})
     m.tube((-off, 0, 0), (off, 0, 0), 0.012, "mat_chrome", None, 18)
     m.tube((-handle / 2, 0, 0), (handle / 2, 0, 0), 0.016, "mat_grip", None, 22, part="handle")
+    hex_r = head_r / math.cos(math.pi / 6)
+    hex_prof = [(0, -head_t / 2), (hex_r - 0.006, -head_t / 2), (hex_r, -head_t / 2 + 0.006), (hex_r, head_t / 2 - 0.006), (hex_r - 0.006, head_t / 2), (0, head_t / 2)]
+    verts, faces = gen_revolve(hex_prof, 6)
     for s, tag in ((1, "L"), (-1, "R")):
         c = Vector((s * off, 0, 0))
-        hex_r = head_r / math.cos(math.pi / 6)
-        verts_prof = [(0, -head_t / 2), (hex_r - 0.006, -head_t / 2), (hex_r, -head_t / 2 + 0.006), (hex_r, head_t / 2 - 0.006), (hex_r - 0.006, head_t / 2), (0, head_t / 2)]
-        m.revolve(c, (s, 0, 0), verts_prof, "mat_rubber", None, 6)
+        # Turned 30° about the handle so a flat, not a corner, faces down: a dumbbell set on the floor rests on it.
+        m._emit(verts, faces, "mat_rubber", None, quat_from_to((0, 1, 0), (s, 0, 0)) @ rot_y(30), c)
         m.disc(c + Vector((s * (head_t / 2 + 0.002), 0, 0)), (1, 0, 0), 0.03, 0.004, "mat_chrome", None, 24)
         m.disc(c - Vector((s * (head_t / 2 + 0.003), 0, 0)), (1, 0, 0), 0.026, 0.006, "mat_chrome", None, 24)
         m.collider(f"head_{tag}", "cylinder", (head_r, head_t, 0), c, mat="mat_plate")
+        m.point(f"head_{tag}", c)
+        # The head's end face, for a palm pressed on it (palms on the heads of a dumbbell across the hips) or a
+        # pinch on a dumbbell standing on end: palm on the face, fingers and thumb down the flats.
+        end = Vector((s * (handle / 2 + head_t), 0, 0))
+        m.surface(f"end_{tag}", end, (s, 0, 0), (0, 1, 0))
+        grip_anchor(m, f"head_end_{tag}", c, (0, 0, 1), (-s, 0, 0), head_r, head_t, "pinch")
     m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), 0.016, handle, "bar")
+    # Two palms cupped under the +X head (the "diamond" of a two-handed overhead extension or pullover): heels of the
+    # hands either side of the handle, flat on the head's inner face, thumbs round the handle.
+    inner = handle / 2
+    for s, tag in ((1, "L"), (-1, "R")):
+        grip_anchor(m, f"cup_{tag}", (inner, 0, s * 0.045), (0, 1, 0), (1, 0, 0), 0.0, 0.07, "open")
+    m.surface("cup", (inner, 0, 0.05), (-1, 0, 0), (0, 0, 1))
     return m
 
 
 def prop_kettlebell():
-    m = Machine("prop-kettlebell", "Kettlebell", kind="prop", facing="Handle along X at the origin; bell hangs below (-Y).", notes="Modeled at 16 kg.")
+    m = Machine(
+        "prop-kettlebell",
+        "Kettlebell",
+        kind="prop",
+        facing="Handle along X at the origin; bell hangs below (-Y); horns at x = ±halfWidth.",
+        notes="Modeled at 16 kg cast iron: 0.20 m bell, 0.25 m tall, 33 mm handle, horns 0.13 m apart.",
+    )
     kg = 16
-    r = min(0.12, max(0.055, 0.055 + 0.0022 * kg))
-    post_h = 0.075
-    half_w = r * 1.4 / 2
-    cy = -post_h - r * 0.72
-    m.params.update({"kg": kg, "bellRadius": r, "bellCenterY": cy, "handleWidth": 2 * half_w})
+    # Cast-iron 16 kg bells measure 0.205–0.222 m across and 0.235–0.252 m tall with a 32–36 mm handle 0.13 m wide
+    # (g10 dossier, "Kettlebell dimensions"): the bell sits 0.15 m under the handle axis, leaving a 35 mm window.
+    r = 0.10
+    grip_r = 0.0165
+    half_w = 0.065
+    cy = -0.151
+    flat = 0.85
+    m.params.update({"kg": kg, "bellRadius": r, "bellCenterY": cy, "handleWidth": 2 * half_w, "handleRadius": grip_r, "baseY": cy - r * flat})
     prof = []
     for k in range(17):
         a = -math.pi / 2 + math.pi * k / 16
         rr = r * math.cos(a)
         y = r * math.sin(a)
         if k == 0:
-            rr, y = 0.0, -r * 0.88
-        elif y < -r * 0.88:
-            y = -r * 0.88
+            rr, y = 0.0, -r * flat
+        elif y < -r * flat:
+            y = -r * flat
         prof.append((max(rr, 0.0), y))
     prof[-1] = (0.0, r)
     m.revolve((0, cy, 0), (0, 1, 0), prof, "mat_plate", None, 36)
-    pts = [(-half_w, cy + r * 0.55, 0), (-half_w, -0.01, 0), (-half_w * 0.75, 0.0, 0), (half_w * 0.75, 0.0, 0), (half_w, -0.01, 0), (half_w, cy + r * 0.55, 0)]
-    m.sweep(pts, 0.016, "mat_grip", None, 18, fillet=0.03)
+    horn_foot = cy + math.sqrt(r * r - half_w * half_w) - 0.01
+    pts = [(-half_w, horn_foot, 0), (-half_w, -0.012, 0), (-half_w * 0.75, 0.0, 0), (half_w * 0.75, 0.0, 0), (half_w, -0.012, 0), (half_w, horn_foot, 0)]
+    m.sweep(pts, grip_r, "mat_grip", None, 18, fillet=0.03)
     m.collider("bell", "sphere", (r, 0, 0), (0, cy, 0), mat="mat_plate")
-    m.collider("handle", "cylinder", (0.016, 2 * half_w, 0), (0, 0, 0), mat="mat_grip")
-    m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), 0.016, 2 * half_w, "hook")
+    m.collider("handle", "cylinder", (grip_r, 2 * half_w, 0), (0, 0, 0), mat="mat_grip")
+    # The top handle: hanging from it (swings, rows, carries) the palm faces down onto it, the bell below.
+    m.handle("grip", (0, 0, 0), (1, 0, 0), (0, -1, 0), grip_r, 2 * half_w * 0.75, "hook")
+    # Horns: the side posts held palms facing each other for goblet holds, hammer curls, halos and bridges.
+    horn_len = -0.012 - horn_foot - 0.01
+    horn_c = (horn_foot + 0.01 - 0.012) / 2
+    for s, tag in ((1, "L"), (-1, "R")):
+        m.handle(f"horn_{tag}", (s * half_w, horn_c, 0), (0, 1, 0), (-s, 0, 0), grip_r, horn_len, "neutral")
+    # Rack and press: the hand pushed through the window, the handle diagonal across the palm from the index
+    # finger's base to the heel of the hand, the palm facing away from the bell, which rests on the forearm.
+    for s, tag in ((1, "L"), (-1, "R")):
+        grip_anchor(m, f"rack_{tag}", (0, 0, 0), (math.sqrt(0.5), 0, s * math.sqrt(0.5)), (0, 1, 0), grip_r, 2 * half_w * 0.75, "hook")
+    m.point("bell", (0, cy, 0))
+    m.surface("base", (0, cy - r * flat, 0), (0, -1, 0), (0, 0, 1))
     return m
 
 
@@ -252,6 +319,15 @@ def prop_medicine_ball():
     m.torus((0, 0, 0), (0, 1, 0), r, 0.004, "mat_accent", None, 48, 8)
     m.torus((0, 0, 0), (1, 0, 0), r, 0.004, "mat_accent", None, 48, 8)
     m.collider("ball", "sphere", (r, 0, 0), (0, 0, 0), mat="mat_rubber")
+    m.params["radius"] = r
+    # Held between two flat palms at its sides (slams, throws, chest passes).
+    for s, tag in ((1, "L"), (-1, "R")):
+        grip_anchor(m, f"palm_{tag}", (s * r, 0, 0), (0, 0, 1), (-s, 0, 0), 0.0, 0.1, "open")
+    # A platform under both hands (close-grip push-up): palms either side of the top, each tilted in about 25°.
+    top = math.sqrt(r * r - 0.06 * 0.06)
+    for s, tag in ((1, "L"), (-1, "R")):
+        m.surface(f"top_{tag}", (s * 0.06, top, 0), (s * 0.06, top, 0), (0, 0, 1))
+    m.surface("top", (0, r, 0), (0, 1, 0), (0, 0, 1))
     return m
 
 

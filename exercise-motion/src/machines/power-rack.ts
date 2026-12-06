@@ -4,14 +4,17 @@ import { defineMachine, HANDS, machineSpec, slideY, specParam } from "./core";
 export interface PowerRackState {
   /** Height of the J-hook cradle, where the racked bar's underside rests. */
   hookY: number;
-  /** Height of the safety arms' top surface. */
+  /** Height of the safety arms' top surface, 0.2–2.0 m (pin presses from the lockout need them above the head). */
   safetyY: number;
 }
 
 export const powerRackMachine = defineMachine<PowerRackState>({
   id: "power-rack",
   defaults: { hookY: 1.3, safetyY: 0.7 },
-  normalize: (s) => ({ hookY: clamp(s.hookY, 0.35, 1.85), safetyY: clamp(s.safetyY, 0.2, 1.5) }),
+  normalize: (s, spec) => ({
+    hookY: clamp(s.hookY, specParam(spec, "hookMin"), specParam(spec, "hookMax")),
+    safetyY: clamp(s.safetyY, 0.2, specParam(spec, "safetyMax")),
+  }),
   nodes(s, spec) {
     const dh = s.hookY - specParam(spec, "hookY");
     const ds = s.safetyY - specParam(spec, "safetyY");

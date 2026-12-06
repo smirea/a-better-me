@@ -87,6 +87,24 @@ def adjustable_bench():
     m.box((0, 0.34, 0.30), (0.04, 0.05, 0.04), "mat_chrome", node="seat", bevel=0.004)
     m.surface("seat", (0, top, 0.025), (0, 1, 0), (0, 0, 1), node="seat")
     m.pivot("seat", seat_pivot, (1, 0, 0), -20, 0, node="seat")
+
+    # Faces and edges the lifter uses besides the tops: the backrest's head end (the top edge a hand braces on with the
+    # back upright), its long sides (shoulder blades on a hip thrust, hands on bench dips, the bench turned across), its
+    # underside (the chest on a Scott curl over the upright back), and the seat's front and sides.
+    back_mid = -0.015 - back_len / 2
+    m.surface("back_head", (0, top - pad_t / 2, -0.015 - back_len), (0, 0, -1), (0, 1, 0), node="backrest")
+    # Placed under the frame's centre beam, so it snaps to the steel the chest meets rather than the pad above it.
+    m.surface("back_under", (0, 0.32, back_mid), (0, -1, 0), (0, 0, -1), node="backrest")
+    seat_mid = 0.025 + seat_len / 2
+    m.surface("seat_front", (0, top - pad_t / 2, 0.025 + seat_len), (0, 0, 1), (0, 1, 0), node="seat")
+    for s, tag in ((1, "L"), (-1, "R")):
+        m.surface(f"back_side_{tag}", (s * 0.145, top - pad_t / 2, back_mid), (s, 0, 0), (0, 0, -1), node="backrest")
+        m.surface(f"seat_side_{tag}", (s * 0.15, top - pad_t / 2, seat_mid), (s, 0, 0), (0, 0, 1), node="seat")
+    # Where the floor holds the frame up: the front foot bar (and what lifts it for a slight decline) and the rear one.
+    m.point("foot_front", (0, 0.0, 0.45))
+    m.point("foot_rear", (0, 0.0, -0.70))
+    m.point("tip_rear", (0, 0.0, -0.74))
+    m.params.update({"backLength": back_len, "seatLength": seat_len, "padWidth": 0.29})
     return m
 
 
@@ -158,7 +176,31 @@ def power_rack():
             m.tube((sxp, safety_y - 0.025, sz * (uz + t / 2 + 0.005)), (sxp, safety_y - 0.025, sz * (uz + t / 2 + 0.04)), 0.011, "mat_chrome", n, 12)
         m.collider(f"safety_{tag}", "box", (0.05, 0.05, 2 * uz - 0.08), (sxp, safety_y - 0.025, 0), node=n)
         m.hook(f"safety_{tag}", (sxp, safety_y, 0), node=n)
-        m.rail(f"safety_{tag}", (sxp, safety_y, 0), (0, 1, 0), 0.2 - safety_y, 1.5 - safety_y, node=n)
+        # Pin presses from the lockout need the arms above the head: 2.0 m stays under the 2.225 m top crossmembers.
+        m.rail(f"safety_{tag}", (sxp, safety_y, 0), (0, 1, 0), 0.2 - safety_y, 2.0 - safety_y, node=n)
+
+    # Band pegs: one off each upright's outer face and one off each side base rail at mid-depth, 0.10 m up, so a band
+    # from a peg runs straight up to a bar's sleeve outside the uprights.
+    peg_y, peg_len, out = 0.10, 0.10, ux + t / 2
+    for sx, tag in ((1, "L"), (-1, "R")):
+        for sz, fb in ((1, "F"), (-1, "B"), (0, "C")):
+            z = sz * uz
+            if sz == 0:
+                m.box((sx * (out + 0.02), 0.072 + 0.025, 0), (0.04, 0.05, 0.06), "mat_frame", bevel=0.004)
+                base = out + 0.04
+            else:
+                base = out
+            m.tube((sx * base, peg_y, z), (sx * (out + peg_len), peg_y, z), 0.0125, "mat_chrome", None, 14)
+            m.disc((sx * (out + peg_len + 0.004), peg_y, z), (1, 0, 0), 0.02, 0.008, "mat_accent", None, 18, chamfer=0.002)
+            m.point(f"bandPeg_{fb}_{tag}", (sx * (out + peg_len - 0.02), peg_y, z))
+    # Upright faces for a hand braced on the rack or a band girth-hitched round a post, origin at 1.2 m: the front
+    # posts' front faces, the rear posts' back faces, and every post's face toward the inside of the rack.
+    for sx, tag in ((1, "L"), (-1, "R")):
+        m.surface(f"post_front_{tag}", (sx * ux, 1.2, uz + t / 2), (0, 0, 1), (0, 1, 0))
+        m.surface(f"post_back_{tag}", (sx * ux, 1.2, -uz - t / 2), (0, 0, -1), (0, 1, 0))
+        for sz, fb in ((1, "front"), (-1, "back")):
+            m.surface(f"post_inner_{fb}_{tag}", (sx * (ux - t / 2), 1.2, sz * uz), (-sx, 0, 0), (0, 1, 0))
+    m.params.update({"safetyMax": 2.0, "hookMin": 0.35, "hookMax": 1.85, "bandPegY": peg_y})
     return m
 
 
@@ -171,8 +213,8 @@ def olympic_incline_bench():
     m = Machine(
         "olympic-incline-bench",
         "Olympic Incline Bench",
-        facing="Lifter sits facing +Z, back on the 45° pad rising toward -Z; bar racks behind the head.",
-        notes="Fixed 45° press station with head-height backrest, open floor for the feet, and two J-cradle heights.",
+        facing="Lifter sits facing +Z, back on the 45° pad rising toward -Z; bar racks over the face on cradles reaching forward from posts behind the head.",
+        notes="Fixed 45° press station with head-height backrest, open floor for the feet, cradles adjustable 1.15–1.60 m and spotter catch arms under the chest.",
     )
     seat_top = 0.50
     hinge = Vector((0, seat_top, -0.02))
@@ -205,29 +247,41 @@ def olympic_incline_bench():
     m.beam((0, 0.07, -0.62), under, 0.07, 0.06, up=(1, 0, 0))
     m.beam((0, 0.07, -0.16), hinge + up * 0.18 - nrm * (pad_t + 0.03), 0.07, 0.06, up=(1, 0, 0))
     m.beam((0, under.y - 0.01, under.z), hinge + up * 0.18 - nrm * (pad_t + 0.03), 0.05, 0.04, up=(1, 0, 0))
-    ux, uzp = 0.58, -0.17
+    # Uprights stand behind the head, clear of the press: a lifter sitting back on the pad has his shoulders near
+    # z -0.33 and touches the bar to his chest near z -0.22, so posts at z -0.62 leave the bar's whole path in front
+    # of them. The cradles reach forward over the face, where the locked-out bar is set down (g11b dossier).
+    ux, uzp, post_top = 0.58, -0.62, 1.72
+    hook_y, cradle_z = 1.45, -0.44
+    m.params.update({"hookY": hook_y, "hookMin": 1.15, "hookMax": 1.60, "hookLip": 0.02, "cradleZ": cradle_z})
     m.beam((-ux, 0.042, -0.80), (ux, 0.042, -0.80), 0.075, 0.06, part="base_rear")
     for sx, tag in ((1, "L"), (-1, "R")):
         A.floor_beam_z(m, sx * ux, -0.80, 0.10, w=0.075)
-        A.post(m, sx * ux, uzp, 0.072, 1.52, part=f"upright_{tag}")
-        m.beam((sx * ux, 0.10, -0.78), (sx * ux, 1.0, uzp - 0.04), 0.06, 0.06, up=(1, 0, 0))
-    m.beam((-ux, 1.46, uzp), (ux, 1.46, uzp), 0.06, 0.06)
+        A.post(m, sx * ux, uzp, 0.072, post_top, part=f"upright_{tag}")
+        m.beam((sx * ux, 0.10, -0.22), (sx * ux, 0.80, uzp + 0.04), 0.06, 0.06, up=(1, 0, 0))
+        for k in range(10):
+            m.box((sx * (ux - 0.0379), 1.16 + k * 0.05, uzp), (0.0012, 0.022, 0.022), "mat_rubber", bevel=0.0)
+    m.beam((-ux, post_top - 0.03, uzp), (ux, post_top - 0.03, uzp), 0.06, 0.06, part="top_cross")
 
-    # J-cradles: welded at two heights; node marks the primary (upper) rack position.
+    # Cradles on sliding brackets, cantilevered forward from the posts; the back lip stops the bar rolling off.
     for sx, tag in ((1, "L"), (-1, "R")):
-        for k, hy in enumerate((1.18, 1.36)):
-            primary = k == 1
-            n = f"jhook_{tag}" if primary else None
-            cz = uzp + 0.075
-            if primary:
-                m.node(n, (sx * ux, hy, cz))
-            m.box((sx * ux, hy - 0.012, uzp + 0.06), (0.06, 0.016, 0.10), "mat_frame", node=n, bevel=0.004)
-            m.box((sx * ux, hy - 0.002, uzp + 0.065), (0.056, 0.004, 0.08), "mat_rubber", node=n, bevel=0.001)
-            m.box((sx * ux, hy + 0.025, uzp + 0.112), (0.06, 0.065, 0.012), "mat_frame", node=n, bevel=0.004)
-            m.hook(f"{'jhook' if primary else 'lowhook'}_{tag}", (sx * ux, hy, cz), node=n)
-        # Spotter catch horns below the cradles.
-        m.box((sx * ux, 0.97, uzp + 0.16), (0.05, 0.05, 0.28), "mat_frame", bevel=0.006, part=f"catch_{tag}")
-        m.box((sx * ux, 0.997, uzp + 0.17), (0.046, 0.004, 0.24), "mat_rubber", bevel=0.001)
+        n = f"jhook_{tag}"
+        cradle = Vector((sx * ux, hook_y, cradle_z))
+        m.node(n, cradle)
+        m.box((sx * ux, hook_y + 0.02, uzp + 0.0435), (0.075, 0.14, 0.012), "mat_frame", node=n, bevel=0.003)
+        m.beam((sx * ux, hook_y - 0.03, uzp + 0.05), (sx * ux, hook_y - 0.03, cradle_z + 0.04), 0.05, 0.04, node=n)
+        m.box((sx * ux, hook_y - 0.012, cradle_z), (0.06, 0.016, 0.10), "mat_frame", node=n, bevel=0.004)
+        m.box((sx * ux, hook_y - 0.002, cradle_z), (0.056, 0.004, 0.082), "mat_rubber", node=n, bevel=0.001)
+        m.box((sx * ux, hook_y + 0.022, cradle_z - 0.056), (0.06, 0.06, 0.012), "mat_frame", node=n, bevel=0.004)
+        m.box((sx * ux, hook_y + 0.006, cradle_z + 0.056), (0.06, 0.028, 0.012), "mat_frame", node=n, bevel=0.004)
+        A.pop_pin(m, (sx * (ux + 0.0375), hook_y + 0.05, uzp), (sx, 0, 0), node=n, knob=0.012)
+        m.collider(f"jhook_{tag}", "box", (0.06, 0.03, 0.10), (sx * ux, hook_y - 0.015, cradle_z), node=n)
+        m.collider(f"jhook_lip_{tag}", "box", (0.06, 0.06, 0.012), (sx * ux, hook_y + 0.022, cradle_z - 0.056), node=n)
+        m.hook(f"jhook_{tag}", cradle, node=n)
+        m.rail(f"jhook_{tag}", cradle, (0, 1, 0), 1.15 - hook_y, 1.60 - hook_y, node=n)
+        # Spotter catch arms, 2–3 cm under the bar on the chest, reaching forward from the posts past the touch point.
+        m.beam((sx * ux, 0.95, uzp + 0.0375), (sx * ux, 0.95, -0.10), 0.05, 0.05, part=f"catch_{tag}")
+        m.box((sx * ux, 0.977, (uzp + 0.0375 - 0.10) / 2 + 0.03), (0.046, 0.004, 0.40), "mat_rubber", bevel=0.001)
+        m.hook(f"catch_{tag}", (sx * ux, 0.975, -0.22))
     return m
 
 
@@ -236,34 +290,37 @@ def olympic_incline_bench():
 # ---------------------------------------------------------------------------
 
 
-def _cable_column(m, x, z, f, tag, height=2.24, bind_exit_y=1.20, stack_side=1):
-    """One adjustable column. `f` is the Z direction the pulley faces; stack sits behind (-f)."""
+def _cable_column(m, x, z, f, tag, height=2.24, bind_exit_y=1.20, stack_side=1, node=None):
+    """One adjustable column. `f` is the Z direction the pulley faces; stack sits behind (-f). With `node`, the whole
+    column rides that node (columns that slide along the frame)."""
     sfx = f"_{tag}" if tag else ""
     post_w = 0.09
-    A.post(m, x, z, 0.072, height, post_w, post_w, part=f"column{sfx}")
-    m.box((x, (0.35 + height - 0.1) / 2, z + f * (post_w / 2 + 0.006)), (0.03, height - 0.45, 0.012), "mat_chrome", bevel=0.003)
+    if node:
+        m.node(node, (x, 0, z))
+    A.post(m, x, z, 0.072, height, post_w, post_w, part=f"column{sfx}", node=node)
+    m.box((x, (0.35 + height - 0.1) / 2, z + f * (post_w / 2 + 0.006)), (0.03, height - 0.45, 0.012), "mat_chrome", node=node, bevel=0.003)
     for k in range(22):
         y = 0.32 + k * 0.08
-        m.box((x + 0.03, y, z + f * (post_w / 2 + 0.0006)), (0.012, 0.012, 0.0012), "mat_rubber", bevel=0.0)
+        m.box((x + 0.03, y, z + f * (post_w / 2 + 0.0006)), (0.012, 0.012, 0.0012), "mat_rubber", node=node, bevel=0.0)
     stack_z = z - f * 0.30
-    A.floor_beam_z(m, x, z + f * 0.30, z - f * 0.48, w=0.08)
-    travel, stack_top = A.weight_stack(m, x, stack_z, f"stack{sfx}", plates=16, width=0.25, depth=0.11, base_y=0.13, guide_top=1.98)
+    A.floor_beam_z(m, x, z + f * 0.30, z - f * 0.48, w=0.08, node=node)
+    travel, stack_top = A.weight_stack(m, x, stack_z, f"stack{sfx}", plates=16, width=0.25, depth=0.11, base_y=0.13, guide_top=1.98, parent=node)
     for s in (1, -1):
-        A.post(m, x + s * 0.17, stack_z, 0.072, height, 0.05, 0.05)
-    m.box((x, height + 0.02, (z + stack_z) / 2 - f * 0.02), (0.40, 0.05, 0.50), "mat_frame", bevel=0.01)
-    m.collider(f"stack_guard{sfx}", "box", (0.40, height, 0.18), (x, height / 2, stack_z), collide=True)
+        A.post(m, x + s * 0.17, stack_z, 0.072, height, 0.05, 0.05, node=node)
+    m.box((x, height + 0.02, (z + stack_z) / 2 - f * 0.02), (0.40, 0.05, 0.50), "mat_frame", node=node, bevel=0.01)
+    m.collider(f"stack_guard{sfx}", "box", (0.40, height, 0.18), (x, height / 2, stack_z), node=node, collide=True)
     sheave_top = Vector((x, height - 0.05, z))
-    A.sheave(m, sheave_top, (1, 0, 0), 0.05)
+    A.sheave(m, sheave_top, (1, 0, 0), 0.05, node=node)
     # Static cable run: over the column sheave, back to a sheave above the stack, then down to the
     # selector rod. When the stack lifts, the lower end disappears into the rod.
-    A.sheave(m, (x, height - 0.05, stack_z), (1, 0, 0), 0.04)
-    m.tube((x, height - 0.005, z), (x, height - 0.005, stack_z), 0.004, "mat_cable", None, 8)
-    m.tube((x, height - 0.09, stack_z), (x, stack_top + 0.06, stack_z), 0.004, "mat_cable", None, 8)
+    A.sheave(m, (x, height - 0.05, stack_z), (1, 0, 0), 0.04, node=node)
+    m.tube((x, height - 0.005, z), (x, height - 0.005, stack_z), 0.004, "mat_cable", node, 8)
+    m.tube((x, height - 0.09, stack_z), (x, stack_top + 0.06, stack_z), 0.004, "mat_cable", node, 8)
 
     # Carriage slides on the column front; the pulley housing swivels on it about Y.
     car = Vector((x, bind_exit_y + 0.09, z + f * (post_w / 2 + 0.035)))
     cn = f"carriage{sfx}"
-    m.node(cn, car)
+    m.node(cn, car, parent=node)
     m.box(car + Vector((0, 0, -f * 0.03)), (0.13, 0.20, 0.13), "mat_frame", node=cn, bevel=0.012)
     m.box(car + Vector((0, 0.0, f * 0.037)), (0.11, 0.17, 0.008), "mat_accent", node=cn, bevel=0.003)
     A.pop_pin(m, car + Vector((stack_side * 0.065, 0.05, -f * 0.03)), (stack_side, 0, 0), node=cn)
@@ -296,28 +353,36 @@ def dual_adjustable_pulley():
         "dual-adjustable-pulley",
         "Dual Adjustable Pulley",
         facing="Lifter stands between the columns facing +Z; pulleys face +Z and swivel toward the handle.",
-        notes="One rig for crossovers, functional trainers, dual cable towers, and motorized dual cables.",
+        notes="One rig for crossovers, functional trainers, dual cable towers, and motorized dual cables. The columns slide along the top beam and base track from 1.60 m apart down to 0.50 m.",
     )
     hx = 0.80
     h = 2.24
     cols = {}
     for sx, tag in ((1, "L"), (-1, "R")):
-        cols[tag] = _cable_column(m, sx * hx, 0.0, 1, tag, h, stack_side=sx)
-    m.beam((-hx, h - 0.03, 0), (hx, h - 0.03, 0), 0.08, 0.08, part="top_beam")
-    m.beam((-hx, 0.042, -0.48), (hx, 0.042, -0.48), 0.08, 0.06, part="base_rear")
-    # Chin-up bar across the front of the top beam.
-    m.node("pullup_bar", (0, h - 0.12, 0.17))
+        cols[tag] = _cable_column(m, sx * hx, 0.0, 1, tag, h, stack_side=sx, node=f"column_{tag}")
+    # The columns hang from a top track and ride a base track, which run past the widest setting.
+    track = hx + 0.25
+    m.beam((-track, h + 0.085, -0.17), (track, h + 0.085, -0.17), 0.10, 0.08, part="top_beam")
     for sx in (1, -1):
-        m.box((sx * 0.55, h - 0.08, 0.09), (0.05, 0.08, 0.17), "mat_frame", node="pullup_bar", bevel=0.006)
-    m.tube((-0.62, h - 0.12, 0.17), (0.62, h - 0.12, 0.17), 0.016, "mat_chrome", "pullup_bar", 20, part="pullup_bar")
+        m.box((sx * (track - 0.02), (0.072 + h + 0.125) / 2, -0.17), (0.04, h + 0.125 - 0.072, 0.10), "mat_frame", bevel=0.006)
+        A.floor_beam_z(m, sx * (track - 0.02), -0.48, -0.12, w=0.06)
+    m.beam((-track, 0.042, -0.48), (track, 0.042, -0.48), 0.08, 0.06, part="base_rear")
+    # Chin-up bar hung forward of the top track, past the carriages' reach, so the columns slide under it.
+    bar_y, bar_z = h + 0.0, 0.29
+    m.node("pullup_bar", (0, bar_y, bar_z))
     for sx in (1, -1):
-        m.tube((sx * 0.10, h - 0.12, 0.17), (sx * 0.50, h - 0.12, 0.17), 0.0168, "mat_grip", "pullup_bar", 20)
-    m.handle("pullup", (0, h - 0.12, 0.17), (1, 0, 0), (0, 0, 1), 0.016, 1.0, "hang")
+        m.beam((sx * 0.55, h + 0.085, -0.12), (sx * 0.55, h + 0.085, bar_z), 0.05, 0.05, node="pullup_bar")
+        m.beam((sx * 0.55, h + 0.06, bar_z), (sx * 0.55, bar_y - 0.01, bar_z), 0.05, 0.05, node="pullup_bar")
+    m.tube((-0.62, bar_y, bar_z), (0.62, bar_y, bar_z), 0.016, "mat_chrome", "pullup_bar", 20, part="pullup_bar")
+    for sx in (1, -1):
+        m.tube((sx * 0.10, bar_y, bar_z), (sx * 0.50, bar_y, bar_z), 0.0168, "mat_grip", "pullup_bar", 20)
+    m.handle("pullup", (0, bar_y, bar_z), (1, 0, 0), (0, 0, 1), 0.016, 1.0, "hang")
     for tag, sx in (("L", 1), ("R", -1)):
         c = cols[tag]
         m.pulley(f"pulley_{tag}", c["exit"], c["exit_dir"], node=f"pulley_{tag}", stack=f"stack_{tag}", ratio=0.5, stack_travel=c["travel"])
         m.rail(f"carriage_{tag}", c["exit"], (0, 1, 0), c["min_exit"] - c["exit"].y, c["max_exit"] - c["exit"].y, node=f"carriage_{tag}")
-    m.params.update({"halfWidth": hx, "bindExitY": cols["L"]["exit"].y, "stackTravel": cols["L"]["travel"]})
+        m.rail(f"column_{tag}", (sx * hx, 0, 0), (sx, 0, 0), 0.25 - hx, 0.0, node=f"column_{tag}")
+    m.params.update({"halfWidth": hx, "minHalfWidth": 0.25, "bindExitY": cols["L"]["exit"].y, "stackTravel": cols["L"]["travel"]})
     return m
 
 
@@ -510,6 +575,10 @@ def smith_machine():
     m.collider("bar", "cylinder", (0.0145, 2 * (rx - 0.045), 0), (0, bar_y, 0), quat=None, mat="mat_chrome", node="carriage")
     m.handle("bar", (0, bar_y, 0), (1, 0, 0), (0, -1, 0), 0.0145, 2 * (rx - 0.045), "bar", node="carriage")
     m.rail("carriage", (0, bar_y, 0), (0, 1, 0), 0.25 - bar_y, 2.02 - bar_y, node="carriage")
+    # Plate horns: the sleeves outside the carriage blocks, for `hornPlates` to load.
+    for sx, tag in ((1, "L"), (-1, "R")):
+        m.point(f"horn_{tag}", (sx * (rx + 0.045 + 0.02), bar_y, 0), node="carriage")
+        m.point(f"hornTip_{tag}", (sx * (rx + 0.38), bar_y, 0), node="carriage")
 
     for sx, tag in ((1, "L"), (-1, "R")):
         n = f"safety_{tag}"
@@ -1104,19 +1173,41 @@ def plyo_box():
     m.surface("face_0.51", (0, hgt, 0), (0, 1, 0), (0, 0, 1))
     m.surface("face_0.61", (0, hgt / 2, -dep / 2), (0, 0, -1), (0, 1, 0))
     m.surface("face_0.76", (w / 2, hgt / 2, 0), (1, 0, 0), (0, 0, 1))
+    # The faces opposite the landing faces: the factory names whichever faces end up on top, in front, behind and to
+    # either side for the face it rests on.
+    m.surface("face_bottom", (0, 0.0, 0), (0, -1, 0), (0, 0, 1))
+    m.surface("face_front", (0, hgt / 2, dep / 2), (0, 0, 1), (0, 1, 0))
+    m.surface("face_right", (-w / 2, hgt / 2, 0), (-1, 0, 0), (0, 0, 1))
     return m
 
 
-def aerobic_step():
-    m = Machine("aerobic-step", "Aerobic Step", facing="Long axis along X; step up toward +Z or -Z.", notes="Fixed 0.15 m deck.")
-    top = 0.15
-    m.params["topY"] = top
+STEP_HEIGHTS = (0.10, 0.15, 0.20, 0.25, 0.30)
+
+
+def aerobic_step(top=0.15):
+    """A club step: a 0.10 m platform alone, or on 0.05 m riser blocks under each end up to 0.30 m."""
+    mid = "aerobic-step" if abs(top - 0.15) < 1e-6 else f"aerobic-step-{round(top * 100)}"
+    m = Machine(mid, f"Aerobic Step ({round(top * 100)} cm)", facing="Long axis along X; step up toward +Z or -Z.", notes="Club step: 0.92 × 0.38 m deck, 0.10 m platform plus 0.05 m risers.")
+    m.params.update({"topY": top, "heights": list(STEP_HEIGHTS), "deckDepth": 0.38, "deckWidth": 0.92})
+    plat = 0.10
+    risers = round((top - plat) / 0.05)
+    base = risers * 0.05
     m.box((0, top - 0.035, 0), (0.92, 0.05, 0.36), "mat_frame", bevel=0.02, segments=3, part="deck")
     m.box((0, top - 0.004, 0), (0.86, 0.008, 0.31), "mat_tread", bevel=0.004)
     for sx in (1, -1):
-        m.box((sx * 0.36, (top - 0.06) / 2, 0), (0.16, top - 0.06, 0.38), "mat_frame", bevel=0.012, segments=3)
-        m.box((sx * 0.36, 0.004, 0), (0.15, 0.008, 0.36), "mat_rubber", bevel=0.003)
+        m.box((sx * 0.36, base + (plat - 0.06) / 2, 0), (0.16, plat - 0.06, 0.38), "mat_frame", bevel=0.012, segments=3)
+        for k in range(risers):
+            m.box((sx * 0.36, k * 0.05 + 0.024, 0), (0.18, 0.048, 0.40), "mat_accent", bevel=0.01, segments=2)
+        if not risers:
+            m.box((sx * 0.36, 0.004, 0), (0.15, 0.008, 0.36), "mat_rubber", bevel=0.003)
+    if risers:
+        m.collider("risers", "box", (0.92, base, 0.40), (0, base / 2, 0), mat="mat_accent")
     m.surface("top", (0, top, 0), (0, 1, 0), (0, 0, 1))
+    # The deck's long edges, for a forefoot on the edge with the heel hanging off (calf and tibialis raises).
+    for sz, tag in ((1, "front"), (-1, "back")):
+        m.surface(f"edge_{tag}", (0, top, sz * 0.18), (0, 1, 0), (0, 0, -sz))
+    for sx, tag in ((1, "L"), (-1, "R")):
+        m.surface(f"end_{tag}", (sx * 0.46, top - 0.035, 0), (sx, 0, 0), (0, 1, 0))
     return m
 
 
@@ -1146,6 +1237,9 @@ def landmine():
     m.disc(pivot + Vector((0, 0, -0.30)), (0, 0, 1), 0.038, 0.012, "mat_rubber", "sleeve", 24)
     m.point("sleeve_mouth", pivot + Vector((0, 0, -0.30)), node="sleeve")
     m.collider("sleeve", "cylinder", (0.034, 0.28, 0), pivot + Vector((0, 0, -0.16)), quat=quat_from_to((1, 0, 0), (0, 0, -1)), node="sleeve")
+    # A bar slid in rests its end against the sleeve's stop, 3 cm out from the pivot, its axis down the sleeve.
+    m.point("bar_end", pivot + Vector((0, 0, -0.03)), node="sleeve")
+    m.params.update({"pivot": list(pivot), "barEndOffset": 0.03, "sleeveLength": 0.30})
     m.pivot("yaw", pivot, (0, 1, 0), -90, 90, node="yaw")
     m.pivot("sleeve", pivot, (1, 0, 0), -2, 70, node="sleeve")
     return m
@@ -1172,13 +1266,37 @@ def decline_bench():
     m.pad(hip + Vector((0, 0, 0.02)) + tu * 0.17 - tn * pad_t / 2, (0.30, pad_t, 0.34), rot=frame_quat(tu, tn), part="seat_pad")
     m.surface("seat", hip + Vector((0, 0, 0.02)), tn, tu)
     knee = hip + Vector((0, 0, 0.02)) + tu * 0.40
-    for k, off in enumerate((Vector((0, 0.06, 0.05)), Vector((0, -0.12, 0.15)))):
-        c = knee + off
+    m.params.update({"hipPoint": list(hip), "declineDeg": 20})
+    # roller_0 sits over the thighs just above the knees; roller_1 behind the calves just below them (the press
+    # station's shin hold), or, slid down and out on its telescoping post, over the front of the ankles (the catalog's
+    # sit-up and crunch hold).
+    def roller(c, k, node=None):
         for s in (1, -1):
-            m.revolve((s * 0.02, c.y, c.z), (s, 0, 0), [(0, 0), (0.05, 0.0), (0.056, 0.01), (0.056, 0.17), (0.05, 0.18), (0, 0.18)], "mat_pad", None, 24)
-        m.collider(f"roller_{k}", "capsule", (0.056, 0.30, 0), c, mat="mat_pad")
-    m.beam((0, 0.07, knee.z + 0.12), (0, knee.y + 0.06, knee.z + 0.05), 0.05, 0.05, up=(0, 0, 1))
-    m.beam((0, knee.y - 0.12, knee.z + 0.15), (0, knee.y - 0.12, knee.z + 0.10), 0.04, 0.04)
+            m.revolve((s * 0.02, c.y, c.z), (s, 0, 0), [(0, 0), (0.05, 0.0), (0.056, 0.01), (0.056, 0.17), (0.05, 0.18), (0, 0.18)], "mat_pad", node, 24)
+        m.tube((-0.02, c.y, c.z), (0.02, c.y, c.z), 0.03, "mat_chrome", node, 16)
+        m.collider(f"roller_{k}", "capsule", (0.056, 0.30, 0), c, mat="mat_pad", node=node)
+        m.surface(f"roller_{k}", c, (0, 1, 0), (0, 0, 1), node=node)
+
+    roller(knee + Vector((0, 0.06, 0.05)), 0)
+    post_a, post_b = Vector((0, 0.07, knee.z + 0.12)), Vector((0, knee.y + 0.06, knee.z + 0.05))
+    post_dir = (post_b - post_a).normalized()
+    m.beam(post_a, post_b, 0.05, 0.05, up=(0, 0, 1))
+    shin = knee + Vector((0, -0.12, 0.15))
+    on_post = post_a + post_dir * post_dir.dot(shin - post_a)
+    # The ankle setting: a knee bent about 90° over the seat's end puts the front of the ankle near (y 0.40, z 0.64).
+    ankle = Vector((0, 0.40, 0.64))
+    slide = (ankle.y - shin.y) / post_dir.y
+    out = ankle.z - (shin.z + post_dir.z * slide)
+    m.node("leg_slide", on_post)
+    m.box(on_post, (0.07, 0.09, 0.07), "mat_frame", node="leg_slide", bevel=0.006)
+    m.beam(on_post + Vector((0, 0, 0.03)), on_post + Vector((0, 0, 0.10)), 0.045, 0.045, node="leg_slide")
+    A.pop_pin(m, on_post + Vector((0.035, 0, 0)), (1, 0, 0), node="leg_slide", knob=0.012)
+    m.node("leg_roller", shin, parent="leg_slide")
+    m.beam(shin - Vector((0, 0, 0.12)), shin, 0.032, 0.032, node="leg_roller")
+    roller(shin, 1, node="leg_roller")
+    m.rail("leg_slide", on_post, post_dir, slide, 0.0, node="leg_slide")
+    m.rail("leg_roller", shin, (0, 0, 1), 0.0, out, node="leg_roller")
+    m.params.update({"legSlide": slide, "legOut": out})
     m.beam((0, 0.07, -0.78), hip + up * 0.80 - nrm * (pad_t + 0.03), 0.07, 0.06, up=(1, 0, 0))
     m.beam((0, 0.07, 0.05), hip - nrm * (pad_t + 0.03), 0.07, 0.07, up=(0, 0, 1), part="seat_post")
     m.beam(hip - nrm * (pad_t + 0.03), hip + up * 0.80 - nrm * (pad_t + 0.03), 0.06, 0.05, up=(1, 0, 0))
@@ -1195,11 +1313,16 @@ def decline_bench():
         hy = 1.12
         n = f"jhook_{tag}"
         m.node(n, (sx * ux, hy, uz + 0.075))
+        m.box((sx * ux, hy + 0.02, uz + 0.0435), (0.075, 0.14, 0.012), "mat_frame", node=n, bevel=0.003)
         m.box((sx * ux, hy - 0.012, uz + 0.06), (0.06, 0.016, 0.10), "mat_frame", node=n, bevel=0.004)
         m.box((sx * ux, hy - 0.002, uz + 0.065), (0.056, 0.004, 0.08), "mat_rubber", node=n, bevel=0.001)
         m.box((sx * ux, hy + 0.025, uz + 0.112), (0.06, 0.065, 0.012), "mat_frame", node=n, bevel=0.004)
+        m.collider(n, "box", (0.06, 0.03, 0.10), (sx * ux, hy - 0.015, uz + 0.06), node=n)
         m.hook(n, (sx * ux, hy, uz + 0.075), node=n)
+        # The catalog wants the cradle about 5 cm under the locked-out bar, which here is near 1.07 m (g11b dossier).
+        m.rail(n, (sx * ux, hy, uz + 0.075), (0, 1, 0), 0.90 - hy, 1.22 - hy, node=n)
     m.beam((-ux, 1.20, uz), (ux, 1.20, uz), 0.06, 0.06)
+    m.params.update({"hookY": 1.12, "hookMin": 0.90, "hookMax": 1.22})
     return m
 
 

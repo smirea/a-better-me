@@ -10,9 +10,9 @@ TUBE = 0.075
 PLATE_H = 0.042
 
 
-def floor_foot(m, x, z, w=0.09, d=0.09, h=0.012):
+def floor_foot(m, x, z, w=0.09, d=0.09, h=0.012, node=None):
     """Rubber leveling foot whose underside defines y = 0."""
-    m.box((x, h / 2, z), (w, h, d), "mat_rubber", bevel=0.003)
+    m.box((x, h / 2, z), (w, h, d), "mat_rubber", node=node, bevel=0.003)
 
 
 def floor_beam_x(m, x0, x1, z, h=0.06, w=0.075, feet=True):
@@ -22,11 +22,11 @@ def floor_beam_x(m, x0, x1, z, h=0.06, w=0.075, feet=True):
         floor_foot(m, x1, z)
 
 
-def floor_beam_z(m, x, z0, z1, h=0.06, w=0.075, feet=True):
-    m.beam((x, 0.012 + h / 2, z0), (x, 0.012 + h / 2, z1), w, h)
+def floor_beam_z(m, x, z0, z1, h=0.06, w=0.075, feet=True, node=None):
+    m.beam((x, 0.012 + h / 2, z0), (x, 0.012 + h / 2, z1), w, h, node=node)
     if feet:
-        floor_foot(m, x, z0)
-        floor_foot(m, x, z1)
+        floor_foot(m, x, z0, node=node)
+        floor_foot(m, x, z1, node=node)
 
 
 def post(m, x, z, y0, y1, w=TUBE, d=TUBE, part=None, node=None):
@@ -62,22 +62,23 @@ def sheave(m, center, axis, r=0.045, width=0.022, node=None):
     m.tube(c - a * (w + 0.01), c + a * (w + 0.01), 0.008, "mat_chrome", node, 12)
 
 
-def weight_stack(m, cx, cz, node, plates=15, width=0.27, depth=0.12, base_y=0.11, guide_top=1.78, guide_dx=None, part_prefix=None):
-    """Selectorized stack between two guide rods. Moving top block lives under `node`.
+def weight_stack(m, cx, cz, node, plates=15, width=0.27, depth=0.12, base_y=0.11, guide_top=1.78, guide_dx=None, part_prefix=None, parent=None):
+    """Selectorized stack between two guide rods. Moving top block lives under `node`; with `parent`, the guides and
+    the stack's node ride that node (a column that slides).
 
     Returns the stack's max upward travel before the top block hits the guide-rod cap.
     """
     gx = guide_dx if guide_dx is not None else width / 2 - 0.035
     # Guide rods and their top cap / bottom bumpers stay static.
     for s in (1, -1):
-        m.tube((cx + s * gx, base_y - 0.06, cz), (cx + s * gx, guide_top, cz), 0.0095, "mat_chrome", None, 14)
-        m.revolve((cx + s * gx, base_y - 0.01, cz), (0, 1, 0), [(0, -0.05), (0.025, -0.05), (0.025, 0.0), (0, 0.0)], "mat_rubber", None, 16)
-    m.box((cx, base_y - 0.065, cz), (width + 0.04, 0.02, depth + 0.02), "mat_frame", bevel=0.004)
-    m.box((cx, guide_top + 0.012, cz), (width + 0.04, 0.024, depth + 0.02), "mat_frame", bevel=0.004)
+        m.tube((cx + s * gx, base_y - 0.06, cz), (cx + s * gx, guide_top, cz), 0.0095, "mat_chrome", parent, 14)
+        m.revolve((cx + s * gx, base_y - 0.01, cz), (0, 1, 0), [(0, -0.05), (0.025, -0.05), (0.025, 0.0), (0, 0.0)], "mat_rubber", parent, 16)
+    m.box((cx, base_y - 0.065, cz), (width + 0.04, 0.02, depth + 0.02), "mat_frame", node=parent, bevel=0.004)
+    m.box((cx, guide_top + 0.012, cz), (width + 0.04, 0.024, depth + 0.02), "mat_frame", node=parent, bevel=0.004)
     # Plates: everything rides on the selector rod, so the full stack lifts with the node.
     top_y = base_y + plates * PLATE_H
     pivot = Vector((cx, top_y, cz))
-    m.node(node, pivot)
+    m.node(node, pivot, parent=parent)
     for i in range(plates):
         y0 = base_y + i * PLATE_H
         m.box((cx, y0 + PLATE_H / 2 - 0.001, cz), (width, PLATE_H - 0.003, depth), "mat_stack", node=node, bevel=0.004)
@@ -90,7 +91,7 @@ def weight_stack(m, cx, cz, node, plates=15, width=0.27, depth=0.12, base_y=0.11
     pin_y = base_y + (plates - 3) * PLATE_H + PLATE_H / 2
     pop_pin(m, (cx, pin_y, cz + depth / 2), (0, 0, 1), node)
     if part_prefix:
-        m.collider(f"{part_prefix}", "box", (width + 0.04, guide_top - base_y + 0.1, depth + 0.04), (cx, (guide_top + base_y) / 2, cz), mat="mat_stack", collide=False)
+        m.collider(f"{part_prefix}", "box", (width + 0.04, guide_top - base_y + 0.1, depth + 0.04), (cx, (guide_top + base_y) / 2, cz), mat="mat_stack", node=parent, collide=False)
     return guide_top - (top_y + 0.12), top_y
 
 
