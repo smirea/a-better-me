@@ -511,7 +511,7 @@ def foot_anchor():
         "Sit-Up Foot Anchor",
         facing="The insteps hook under the rollers from -Z; the base runs back under nothing the lifter touches (+Z).",
     )
-    ay, rr, rl = 0.165, 0.075, 0.16
+    ay, rr, rl = 0.15, 0.075, 0.16
     m.box((0, 0.006, 0.24), (0.42, 0.012, 0.28), "mat_frame", bevel=0.003)
     for sx in (1, -1):
         floor_foot(m, sx * 0.18, 0.36, 0.05, 0.05, 0.006)
