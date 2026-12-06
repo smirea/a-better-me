@@ -1,21 +1,20 @@
-import { inclineBenchPressMachine } from "../machines";
-import { POSTURE_HINTS } from "../postures";
-import { leverChestPress } from "./_lever-chest-press";
-const RECLINED = { ...POSTURE_HINTS.seated, "root.y": 0.54, "root.z": 0.08, "root.pitch": -50, "hip.flex": 42, "knee.flex": 80, "clavicle.prot": -12 };
+import { reclinedInclinePress } from "./_g17-reclined-incline-press";
 
-export const spec = leverChestPress({
+export const spec = reclinedInclinePress({
   id: "plate-loaded-machine-incline-bench-press",
   catalogId: "26a5c6f170d88029944ec98c4739da7f",
   name: "Plate-Loaded Machine Incline Bench Press",
-  defaultLoadKg: 50,
-  machine: inclineBenchPressMachine,
-  sign: -1,
-  posture: "reclined",
-  style: "overhand",
-  load: { plates: true },
-  forearm: "plumb",
-  hints: { body: RECLINED, start: { "shoulder.elev": 80, "shoulder.plane": 10, "shoulder.twist": 40, "elbow.flex": 100, "forearm.pron": 80 }, end: { "shoulder.elev": 125, "shoulder.plane": 35, "shoulder.twist": 0, "elbow.flex": 8, "forearm.pron": 80 } },
-  stance: { x: 0.2, heelZ: 0.5 },
-  pressCue: "Press the handles straight up until you have straightened your elbows, keeping your forearms vertical.",
-  lowerCue: "Lower the handles in a controlled manner until they are back at your chest.",
+  defaultLoadKg: 25,
+  loadUnit: "perSide",
+  machine: "plate",
+  grip: "overhand",
+  arms: "both",
+  band: "middleToUpper",
+  handleCue: "Adjust the machine’s seat to a height that situates the handles level with your middle-to-upper chest once you are seated.",
+  pressCue: "Press the handles upward until you have straightened your elbows.",
+  lowerCue: "Reverse the movement by lowering the handles in a controlled manner toward the starting position.",
+  forearmCue: "While motion simultaneously occurs at your shoulders and elbows, keep your elbows stacked under your wrists and the handles to maintain vertical forearms when viewed from the side.",
+  wristCue: "Hold the handles on top of the bases of your palms (AKA heels of your hands) with mostly straight wrists that allow for a comfortable and stable grip that you will maintain throughout your set.",
+  bladesCue: "Throughout your set, continue keeping your shoulder blades pulled back together, buttocks on the seat, back against the back pad, and feet planted on the ground.",
+  gripCue: { lo: 1.1, hi: 1.5, cue: "Placing your hands moderately outside shoulder width can work well for many people." },
 });

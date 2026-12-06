@@ -355,11 +355,13 @@ def _kneeling_leg_curl(plate):
 
     for sx in (1, -1):
         A.floor_beam_z(m, sx * 0.34, -0.55, 0.95, w=0.075)
-    for z in (-0.55, 0.218, 0.95):
+    # The middle crossbar sits behind the knee axle: under it, the working foot sweeps low as the shin passes vertical.
+    for z in (-0.55, -0.05, 0.95):
         m.beam((-0.34, 0.042, z), (0.34, 0.042, z), 0.07, 0.06)
-    kp = Vector((0.10, pad_top - 0.035, -0.17))
+    # The knee pad's inner edge stays clear of the roller and its axle as they sweep past it through the curl.
+    kp = Vector((0.11, pad_top - 0.035, -0.17))
     m.pad(kp, (0.22, 0.07, 0.52), part="knee_pad")
-    m.box((0.10, pad_top - 0.076, -0.17), (0.16, 0.012, 0.46), "mat_frame", bevel=0.002)
+    m.box((0.11, pad_top - 0.076, -0.17), (0.16, 0.012, 0.46), "mat_frame", bevel=0.002)
     m.beam((0.10, 0.07, -0.17), (0.10, pad_top - 0.082, -0.17), 0.07, 0.07, up=(0, 0, 1), part="knee_post")
     m.beam((0.10, 0.042, -0.17), (0.34, 0.042, -0.17), 0.07, 0.05)
     m.surface("knee_pad", (0.088, pad_top, 0.0), (0, 1, 0), (0, 0, -1))
@@ -389,7 +391,7 @@ def _kneeling_leg_curl(plate):
     m.beam(Vector((arm_x, k.y, k.z)), Vector((arm_x, k.y, k.z)) + t * 0.46 - f * 0.093, 0.05, 0.035, node="lever_arm", up=(1, 0, 0))
     r0 = k + t * 0.38 - f * 0.093
     m.node("roller", r0, parent="lever_arm")
-    m.tube((arm_x, r0.y, r0.z), (0.0, r0.y, r0.z), 0.016, "mat_chrome", "roller", 14)
+    m.tube((arm_x, r0.y, r0.z), (-0.012, r0.y, r0.z), 0.016, "mat_chrome", "roller", 14)
     rc = Vector((-0.088, r0.y, r0.z))
     _roller(m, "roller", rc, (1, 0, 0), 0.16, r=0.05, part="roller_pad", axle_ext=0.0)
     m.surface("roller", rc + f * 0.05, f, t, node="roller")
@@ -405,11 +407,15 @@ def _kneeling_leg_curl(plate):
     if plate:
         v = Vector((0, -0.5, -math.sqrt(0.75)))
         m.beam((arm_x, k.y, k.z), Vector((arm_x, k.y, k.z)) + v * 0.32, 0.05, 0.035, node="lever_arm", up=(1, 0, 0))
-        _horn(m, "lever_arm", Vector((arm_x - 0.025, k.y, k.z)) + v * 0.30, (-1, 0, 0), "R", length=0.22)
+        # The horn starts outside the lever post, so its plates swing clear of the post and the stop.
+        horn_x = post_x - 0.05
+        m.tube(Vector((arm_x - 0.025, k.y, k.z)) + v * 0.30, Vector((horn_x, k.y, k.z)) + v * 0.30, 0.025, "mat_chrome", "lever_arm", 16)
+        _horn(m, "lever_arm", Vector((horn_x, k.y, k.z)) + v * 0.30, (-1, 0, 0), "R", length=0.22)
     else:
         travel, _ = A.stack_tower(m, -0.62, 0.62, -1, "stack", height=1.40, plates=12, part="stack_tower")
         m.beam((-0.42, 0.042, 0.62), (-0.34, 0.042, 0.62), 0.07, 0.05)
-        _cable(m, [(hub_x, k.y + 0.09, k.z), (hub_x, 1.36, 0.40), (-0.62, 1.36, 0.62)])
+        # The cable leans out from the hub so it clears the right arm resting on its forearm pad.
+        _cable(m, [(hub_x, k.y + 0.09, k.z), (-0.44, 1.36, 0.40), (-0.62, 1.36, 0.62)])
         m.params.update({"stackTravel": travel, "stackPerRad": 0.09})
     m.params.update({
         "kneeAxis": list(k),

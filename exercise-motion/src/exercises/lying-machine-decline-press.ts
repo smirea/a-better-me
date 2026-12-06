@@ -1,19 +1,18 @@
-import { lyingDeclinePressMachine } from "../machines";
-import { LYING, LYING_LOCKOUT, LYING_STRETCH } from "./lying-pin-loaded-machine-chest-press";
-import { leverChestPress } from "./_lever-chest-press";
+import { lyingChestPress } from "./_g17-lying-chest-press";
 
-export const spec = leverChestPress({
+export const spec = lyingChestPress({
   id: "lying-machine-decline-press",
   catalogId: "2a45c6f170d880959fb9f6d6dde7671b",
   name: "Lying Machine Decline Press",
-  defaultLoadKg: 60,
-  machine: lyingDeclinePressMachine,
-  sign: -1,
+  defaultLoadKg: 30,
+  loadUnit: "perSide",
+  machine: "decline",
+  grip: "overhand",
+  arms: "both",
   posture: "decline",
-  style: "overhand",
-  load: { plates: true },
-  forearm: "plumb",
-  hints: { body: { ...LYING, "root.y": 0.76, "root.z": 0.22, "root.pitch": -98, "hip.flex": 46, "knee.flex": 95 }, start: LYING_STRETCH, end: LYING_LOCKOUT },
-  pressCue: "Press the handles up until you have straightened your elbows.",
-  lowerCue: "Lower the handles in a controlled manner until they are back at your lower chest.",
+  pressCue: "While keeping your elbows stacked under your wrists, press the handles upward until you have straightened your elbows.",
+  lowerCue: "Reverse the movement by lowering the handles in a controlled manner toward the starting position.",
+  forearmCue: "Firmly grasp the handles with your bent elbows stacked directly under the handles, resulting in your forearms being in a vertical position.",
+  wristCue: "Hold the handles on top of the bases of your palms (AKA heels of your hands) with mostly straight wrists that allow for a comfortable and stable grip that you will maintain throughout your set.",
+  bladesCue: "Throughout your set, continue keeping your shoulder blades pulled back together, back and buttocks snugly against the pad, and feet locked in place.",
 });
