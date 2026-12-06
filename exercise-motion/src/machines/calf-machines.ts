@@ -9,7 +9,8 @@ export interface CalfMachineState {
   padOffset: number;
 }
 
-const SHOULDERS = { girdle: 0.03, neck: 0.02, chest: 0.02, upperarm_L: 0.02, upperarm_R: 0.02 };
+/** The yoke rests on the traps and the tops of the deltoids, which the arm capsules stand in for. */
+const SHOULDERS = { girdle: 0.03, neck: 0.02, chest: 0.02, upperarm_L: 0.04, upperarm_R: 0.04 };
 const HIPS = { pelvis: 0.03, abdomen: 0.02 };
 
 const FOREARMS = { forearm_L: 0.03, forearm_R: 0.03, hand_L: 0.02, hand_R: 0.02 };

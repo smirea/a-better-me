@@ -88,7 +88,9 @@ def sissy_squat():
     pad_top = deck + SISSY_PAD_TOP
     # The post stops at the pad's highest setting: at the bottom of the rep the thighs pass over it.
     A.post(m, 0, post_z, deck, pad_top + 0.01, part="post")
-    face_z = -0.05
+    # With the shins vertical over the ankles, the fullest point of the drawn upper calf stands 11 cm behind the knee
+    # joint, 8.7 cm behind the ankle line.
+    face_z = -0.08
     pc = Vector((0, pad_top - 0.14, face_z - 0.025))
     m.node("calf_pad", (0, pad_top, post_z))
     m.pad(pc, (0.46, 0.28, 0.05), node="calf_pad", part="calf_pad")
@@ -432,16 +434,33 @@ def kneeling_leg_curl_plate():
 # ---------------------------------------------------------------------------
 
 CALF_BLOCK_TOP = 0.12
-CALF_YOKE_Y = 1.54
-CALF_YOKE_Z = -0.04
+CALF_YOKE_Y = 1.57
+CALF_YOKE_Z = 0.03
+
+
+# The skin over the traps inside x 0.11 rides the neck joint and gives like a skull, so the pads start outside it and
+# sit on the trap and deltoid skin, which tops out about 2 cm above `shoulderTop`.
+YOKE_PAD_X = 0.16
 
 
 def _yoke_pads(m, node, under_y, z):
     for sx, tag in SIDES:
-        c = Vector((sx * 0.14, under_y + 0.035, z))
-        m.pad(c, (0.11, 0.07, 0.26), node=node, part=f"yoke_pad_{tag}")
-        m.box((sx * 0.14, under_y + 0.076, z), (0.09, 0.012, 0.22), "mat_frame", node=node, bevel=0.002)
-        m.surface(f"yoke_{tag}", (sx * 0.14, under_y, z), (0, -1, 0), (0, 0, 1), node=node)
+        c = Vector((sx * YOKE_PAD_X, under_y + 0.035, z))
+        m.pad(c, (0.09, 0.07, 0.26), node=node, part=f"yoke_pad_{tag}")
+        m.box((sx * YOKE_PAD_X, under_y + 0.076, z), (0.07, 0.012, 0.22), "mat_frame", node=node, bevel=0.002)
+        m.surface(f"yoke_{tag}", (sx * YOKE_PAD_X, under_y, z), (0, -1, 0), (0, 0, 1), node=node)
+
+
+# Grips point forward from the yoke's ends at the height of the shoulder joints: a hand there holds them with the
+# forearm angled up and the thumb forward. Vertical grips beside the pads put the hands above the shoulders, where a
+# neutral grip runs the wrist and forearm to their stops.
+# The drop to each grip stands ahead of the hand, clear of the deltoid.
+def _yoke_grip(m, node, sx, tag, from_x, from_y, yu, yz):
+    gy, gx, front = yu - 0.08, sx * 0.27, yz + 0.18
+    m.tube((sx * from_x, from_y, yz), (gx, from_y, yz), 0.018, "mat_frame", node, 12)
+    m.tube((gx, from_y, yz), (gx, from_y, front), 0.018, "mat_frame", node, 12)
+    m.tube((gx, from_y, front), (gx, gy - 0.018, front), 0.018, "mat_frame", node, 12)
+    _grip(m, f"handle_{tag}", (gx, gy, yz + 0.03), (gx, gy, front - 0.01), (-sx, 0, 0), node=node)
 
 
 def _standing_calf(plate):
@@ -471,18 +490,18 @@ def _standing_calf(plate):
         _hub(m, "lever", axle, (1, 0, 0))
         for sx in (1, -1):
             m.beam((sx * 0.06, axle.y, tower_z - 0.15), (sx * 0.06, axle.y, axle.z), 0.025, 0.10)
-        m.beam(axle, (0, axle.y, 0.20), 0.06, 0.06, node="lever")
-        m.tube((0, yu - 0.15, 0.20), (0, yu + 0.42, 0.20), 0.034, "mat_frame", "lever", 16)
+        sz = yz + 0.23
+        m.beam(axle, (0, axle.y, sz), 0.06, 0.06, node="lever")
+        m.tube((0, yu - 0.15, sz), (0, yu + 0.42, sz), 0.034, "mat_frame", "lever", 16)
         m.node("yoke", (0, yu, yz), parent="lever")
-        m.tube((0, yu + 0.10, 0.20), (0, yu + 0.55, 0.20), 0.024, "mat_chrome", "yoke", 14)
-        A.pop_pin(m, (0, yu + 0.30, 0.234), (0, 0, 1), "lever")
+        m.tube((0, yu + 0.10, sz), (0, yu + 0.55, sz), 0.024, "mat_chrome", "yoke", 14)
+        A.pop_pin(m, (0, yu + 0.30, sz + 0.034), (0, 0, 1), "lever")
         _yoke_pads(m, "yoke", yu, yz)
         bar_y = yu + 0.10
         for sx, tag in SIDES:
-            m.tube((sx * 0.14, bar_y, yz - 0.11), (sx * 0.14, bar_y, 0.20), 0.02, "mat_frame", "yoke", 14)
-            m.tube((sx * 0.14, bar_y, 0.06), (sx * 0.27, bar_y, 0.06), 0.016, "mat_frame", "yoke", 12)
-            _grip(m, f"handle_{tag}", (sx * 0.27, yu - 0.02, 0.06), (sx * 0.27, yu + 0.12, 0.06), (-sx, 0, 0), node="yoke")
-        m.tube((-0.14, bar_y, 0.20), (0.14, bar_y, 0.20), 0.02, "mat_frame", "yoke", 14)
+            m.tube((sx * YOKE_PAD_X, bar_y, yz - 0.11), (sx * YOKE_PAD_X, bar_y, sz), 0.02, "mat_frame", "yoke", 14)
+            _yoke_grip(m, "yoke", sx, tag, YOKE_PAD_X, bar_y, yu, yz)
+        m.tube((-YOKE_PAD_X, bar_y, sz), (YOKE_PAD_X, bar_y, sz), 0.02, "mat_frame", "yoke", 14)
         m.pivot("lever", axle, (1, 0, 0), -5, 25, node="lever")
         m.rail("yoke", (0, yu, yz), (0, 1, 0), -0.20, 0.20, node="yoke")
         _cable(m, [(0, axle.y + 0.06, axle.z), (0, 2.05, axle.z + 0.08), (0, 2.05, tower_z)])
@@ -502,12 +521,11 @@ def _standing_calf(plate):
             m.tube((sx * 0.31, axle.y, axle.z), (sx * 0.42, axle.y, axle.z), 0.02, "mat_chrome", None, 14)
             m.beam(Vector((sx * 0.30, axle.y, axle.z)), Vector((sx * 0.30, axle.y, axle.z)) + dirv * 1.02, 0.045, 0.06, node="lever", up=(1, 0, 0))
             arm_at = lambda z: axle.y + (z - axle.z) * math.tan(rise)  # noqa: E731
-            m.beam((sx * 0.14, yu + 0.085, yz), (sx * 0.30, arm_at(yz), yz), 0.04, 0.03, node="lever")
-            hz = 0.06
-            _grip(m, f"handle_{tag}", (sx * 0.30, arm_at(hz) - 0.14, hz), (sx * 0.30, arm_at(hz) - 0.03, hz), (-sx, 0, 0), node="lever")
+            m.beam((sx * YOKE_PAD_X, yu + 0.085, yz), (sx * 0.30, arm_at(yz), yz), 0.04, 0.03, node="lever")
+            _yoke_grip(m, "lever", sx, tag, 0.30, arm_at(yz), yu, yz)
             horn_z = 0.40
             _horn(m, "lever", (sx * 0.32, arm_at(horn_z), horn_z), (sx, 0, 0), tag, length=0.25)
-        m.tube((-0.30, arm_at(-0.20), -0.20), (0.30, arm_at(-0.20), -0.20), 0.025, "mat_frame", "lever", 16)
+        m.tube((-0.30, arm_at(yz - 0.16), yz - 0.16), (0.30, arm_at(yz - 0.16), yz - 0.16), 0.025, "mat_frame", "lever", 16)
         _yoke_pads(m, "lever", yu, yz)
         m.tube((-0.36, axle.y, axle.z), (0.36, axle.y, axle.z), 0.022, "mat_chrome", None, 16)
         # The arms rest on rubber bumpers on an A-frame ahead of the lifter: bind is the bottom of the stretch.
@@ -645,7 +663,8 @@ def donkey_calf_plate():
 # ---------------------------------------------------------------------------
 
 SEATED_CALF_SEAT = 0.56
-SEATED_CALF_PAD_Y = 0.665
+# The drawn lifter's thigh skin stands 10 cm above the femur there, 0.72 at the stretch; the roller presses 1 cm in.
+SEATED_CALF_PAD_Y = 0.71
 SEATED_CALF_PAD_Z = -0.22
 
 
@@ -740,7 +759,9 @@ def tib_machine():
             A.floor_foot(m, x, z, 0.06, 0.06, 0.006)
     for sx in (1, -1):
         m.beam((sx * 0.42, 0.03, -0.20), (sx * 0.42, 0.03, 0.25), 0.05, 0.06)
-    m.tube((-0.43, ax.y, ax.z), (0.43, ax.y, ax.z), 0.016, "mat_chrome", None, 16)
+    # Stub shafts from the housings to the footplate's side plates: the ankles sit on the axis between them.
+    for sx in (1, -1):
+        m.tube((sx * 0.43, ax.y, ax.z), (sx * 0.22, ax.y, ax.z), 0.016, "mat_chrome", None, 16)
 
     m.node("footplate", ax)
     plate_top = 0.10
