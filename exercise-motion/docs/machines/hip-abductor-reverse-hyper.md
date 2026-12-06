@@ -48,7 +48,7 @@ Coordinates below are metres in the machine's bind pose: floor y = 0, the lifter
 | Option | Range | What it does |
 |---|---|---|
 | `openDeg` (`openDegL/R`) | −6..55 | Each arm's opening from bind; bind is the thighs straight ahead, knee centres 0.18 m apart. Knee centres are `2 × (0.088 + 0.436 sin θ)` apart: 20° → 0.47, 35° → 0.68, 45° → 0.79 |
-| `padDeg` | 0 or 180 | Knee pads face the outer knees (abduction) or, swivelled about their posts, the inner knees (adduction). At 180 the two adduction pads meet at about 3.5° of opening |
+| `padDeg` | 0 or 180 | Knee pads face the outer knees (abduction) or, swivelled about their posts, the inner knees (adduction). At 180 the two adduction pads (their brackets first) meet at about 7.4° of opening |
 | `startDeg` | arm range | Where the start selector stops the arms. The load starts as the arms leave it: opening for abduction, closing for adduction |
 | `reclineDeg` | 0..25 | Backrest recline beyond bind; bind 10° + 25° = the dossier's 35° |
 
