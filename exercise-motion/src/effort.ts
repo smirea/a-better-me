@@ -321,10 +321,10 @@ export function neutralPosture(
  * thing. A joint near the end of its range costs too, or least effort would hang every pose on its ligaments.
  * `motion` is a moment of a rep whose weight moves: each mass's acceleration there, which the muscles pay for too.
  */
-export function leastEffort(body: Body, setup: Setup, loadKg: number, motion?: { accel: Vector3[]; spin: Vector3[]; gone?: boolean[] }): Goal {
+export function leastEffort(body: Body, setup: Setup, loadKg: number, motion?: { accel: Vector3[]; spin: Vector3[] }): Goal {
   const solve = statics(body, setup, loadKg);
   return ({ q, frame, angles, push }) => {
-    const solved = solve(frame, angles, motion, { cocontract: false, gone: motion?.gone });
+    const solved = solve(frame, angles, motion, { cocontract: false });
     for (let i = 0; i < solved.levels.length; i++) push(EFFORT * solved.levels[i]);
     for (let i = 0; i < solved.shortfall.length; i++) push(EFFORT * SHORTFALL * solved.shortfall[i]);
     jointRanges(body, q, angles, (key, value, lo, hi) => {

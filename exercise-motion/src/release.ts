@@ -9,12 +9,6 @@ const within = (ranges: [number, number][], f: number) => ranges.some(([from, to
 export const isReleased = (sequence: Pick<Sequence, "released">, prop: string, f: number) =>
   sequence.released?.some((release) => release.prop === prop && within(release.frames, f)) ?? false;
 
-/** Which loads are out of the hands at frame `f`, by index into `Sequence.loads`; undefined when none ever is. */
-export function loadsGone(sequence: Pick<Sequence, "released" | "loads">, f: number): boolean[] | undefined {
-  if (!sequence.released?.length) return undefined;
-  return sequence.loads.map((_, i) => sequence.released!.some((release) => release.load === i && within(release.frames, f)));
-}
-
 /**
  * The path of a prop out of the hands, written over `states` in place for each range of `frames`: it leaves where the
  * hands let it go at the speed they moved it, falls under gravity until it reaches the height it rests at, and lies

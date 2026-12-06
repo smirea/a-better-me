@@ -5,8 +5,7 @@ import { solveBounded, type SparseColumn } from "./least-squares";
 import { leverForce } from "./lever-force";
 import { pullForce, stopFactor } from "./load-force";
 import { accelerations, movingAccelerations, smoothed } from "./dynamics";
-import { loadsGone } from "./release";
-import { airborne, contactsDown, movesItsWeight, scheduledContacts } from "./schedule";
+import { airborne, contactsDown, loadScales, movesItsWeight, scheduledContacts } from "./schedule";
 import { clamp, rotVecFromQuat, type Vec3 } from "./math";
 import {
   createActuators,
@@ -51,6 +50,13 @@ const LIFTED = 0.03;
 const BRACE_SLIDE = 0.06;
 /** The most one contact point pushes, in bodyweights. */
 const REACH = 4;
+/**
+ * What one hand on a fixed handle pulls or pushes sideways to steady a standing lifter, in newtons: about what a
+ * forearm holds without the arm working hard.
+ */
+const HOLD_FORCE = 80;
+/** How far inside the feet's outline a steadying hand brings the centre of pressure, in metres. */
+const STEADIED = 0.02;
 /** What a miss on whole-body balance costs against a miss on a joint's torque. Balance is physics, not a preference. */
 const BALANCE = 1e4;
 /** The lever, in metres, that puts balance of moments on the same scale as balance of forces. */
@@ -366,11 +372,12 @@ export function analyze(
   const demands: Record<string, number>[] = [];
   const power: number[] = [];
   const reactions: { anchor: string; force: Vec3 }[][] = [];
+  const scales = loadScales(sequence, frames, sequence.fps);
   for (let f = 0; f < frames; f++) {
     const solved = solve(kin.frames[f], kin.angles[f], { accel: accel[f], spin: spin[f] }, {
       down: contactsDown(own, sequence, f),
       airborne: airborne(sequence, f),
-      gone: loadsGone(sequence, f),
+      scale: scales?.[f],
     });
     activation.push(Float32Array.from(solved.activation));
     unmet.push(solved.unmet);
@@ -700,12 +707,12 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     frame: Frame,
     motion: { accel: Vector3[] } | undefined,
     down: boolean[] | undefined,
-    gone?: boolean[],
+    scale?: number[],
   ): FrameSupport | null => {
     if (!onTheFloor) return null;
     if (pushes.some((push) => push.railOnBar !== undefined))
       throw new Error("a bar on rails is balanced by what the rails push, which only the full solve finds");
-    forcesOn(frame, motion, false, gone);
+    forcesOn(frame, motion, false, scale);
     placeContacts(frame);
     const total = net.clone();
     const totalMoment = netMoment.clone();
@@ -718,17 +725,19 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   };
 
   /** The known forces on the body and their moments about the root (`net`, `netMoment`), and the torques they ask. */
-  const forcesOn = (frame: Frame, motion: { accel: Vector3[] } | undefined, airborneNow = false, gone?: boolean[]) => {
+  const forcesOn = (frame: Frame, motion: { accel: Vector3[] } | undefined, airborneNow = false, scale?: number[]) => {
     const root = frame.pos[0];
     known.fill(0);
     net.set(0, 0, 0);
     netMoment.set(0, 0, 0);
     carried.up = 0;
     carried.height = 0;
-    masses.forEach((mass, i) => {
+    masses.forEach((full, i) => {
       if (airborneNow) return;
       const load = sequence.loads[i - body.segments.length];
-      if (load && gone?.[i - body.segments.length]) {
+      const share = load ? (scale?.[i - body.segments.length] ?? 1) : 1;
+      const mass = full * share;
+      if (load && share === 0) {
         // A load out of the hands pulls on nothing; a bar's hands then share no force.
         const bar = load.with === undefined ? null : bars[i - body.segments.length];
         if (bar) bar.force.set(0, 0, 0);
@@ -831,7 +840,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     frame: Frame,
     angles: Angles,
     motion: { accel: Vector3[]; spin: Vector3[] } | undefined,
-    options: { cocontract?: boolean; down?: boolean[]; airborne?: boolean; gone?: boolean[] },
+    options: { cocontract?: boolean; down?: boolean[]; airborne?: boolean; scale?: number[] },
   ): Statics => {
     const root = frame.pos[0];
     for (const list of motions)
@@ -846,7 +855,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
           : 0;
       }
 
-    forcesOn(frame, motion, options.airborne, options.gone);
+    forcesOn(frame, motion, options.airborne, options.scale);
 
     SIDES.forEach((side, n) => {
       const s = sideSign(side);
@@ -1152,8 +1161,8 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         down?: boolean[];
         /** In the air, the lifter and what he carries fall together, so nothing outside pushes on any of it. */
         airborne?: boolean;
-        /** Which loads are out of the hands (`loadsGone`): a thrown ball pulls on nothing. */
-        gone?: boolean[];
+        /** How much of its share each load acts with (`loadScales`): none for a thrown ball, which pulls on nothing. */
+        scale?: number[];
       } = {},
     ): Statics => solveFrame(frame, angles, motion, options),
     { supportOf },
@@ -1198,10 +1207,14 @@ function balance(
   let front = -Infinity;
   let left = -Infinity;
   let right = Infinity;
+  let floor = 0;
+  let feet = 0;
   contacts.forEach((contact, c) => {
     if (contact.kind !== "rest" || down?.[c] === false) return;
     anchorPoints[c].forEach((at, slot) => {
       if (heights[c][slot] > (TOUCHING + LIFTED) / 2) return;
+      floor += at.y;
+      feet++;
       back = Math.min(back, at.z);
       front = Math.max(front, at.z);
       left = Math.max(left, at.x);
@@ -1209,6 +1222,45 @@ function balance(
     });
   });
   const base: [number, number, number, number] = [right - 0.02, left + 0.02, back - 0.02, front];
+  if (feet) steady(cop, base, up, contacts, anchorPoints, down, floor / feet);
   const margin = Math.min(cop[0] - base[0], base[1] - cop[0], cop[1] - base[2], base[3] - cop[1]);
   return { cop, margin, rail, base, shift: carried.up / up, lever: carried.height / up };
+}
+
+/**
+ * Moves `cop` in place by what the hands on fixed handles (`hold` contacts) can take: a hand pulling or pushing
+ * sideways at its height moves where the floor has to push by that force times the height over what the floor
+ * carries. Each hand gives at most `HOLD_FORCE`, and only as much as brings the centre of pressure `STEADIED` inside
+ * the base: a lifter on one foot steadies himself on a bolted handle, but hanging off one isn't standing.
+ */
+function steady(
+  cop: [number, number],
+  base: [number, number, number, number],
+  up: number,
+  contacts: Contact[],
+  anchorPoints: Vector3[][],
+  down: boolean[] | undefined,
+  floor: number,
+) {
+  let hands = 0;
+  let height = 0;
+  contacts.forEach((contact, c) => {
+    if (contact.kind !== "hold" || down?.[c] === false) return;
+    for (const at of anchorPoints[c]) {
+      hands++;
+      height += at.y;
+    }
+  });
+  if (!hands) return;
+  const lever = height / hands - floor;
+  if (lever <= 0) return;
+  const inside = (lo: number, hi: number, value: number) =>
+    hi - lo < 2 * STEADIED ? (lo + hi) / 2 : Math.min(hi - STEADIED, Math.max(lo + STEADIED, value));
+  const dx = inside(base[0], base[1], cop[0]) - cop[0];
+  const dz = inside(base[2], base[3], cop[1]) - cop[1];
+  const wanted = Math.hypot(dx, dz);
+  if (wanted === 0) return;
+  const reach = Math.min(1, (hands * HOLD_FORCE * lever) / up / wanted);
+  cop[0] += dx * reach;
+  cop[1] += dz * reach;
 }

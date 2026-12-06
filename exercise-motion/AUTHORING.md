@@ -302,6 +302,38 @@ waypoints: [
 
 From `alternating-dumbbell-biceps-curl.ts`.
 
+**Loads that change within the rep.** A load can act only while a touch is down (`touch` on the load), and loads that name one `pool` share what they carry between them in proportion to the share each acts with. A leg extension that kicks up on two shins and lowers on one puts half the stack on each shin and lets the one that stays on the pad take it all once the other leaves. A load comes on over `TRANSFER` (0.2 s) after its touch lands and goes off over as long before it lifts, so no muscle and no pose jumps at the boundary. The pose solve, the balance plan, the load analysis and the exported activations all read it frame by frame (`loadScales`, `src/schedule.ts`); a load out of the hands (`releases`) is the same thing at zero. A touch on something that moves, such as the pad on its lever, sets `riding: true`: its goals keep it on the pad, and it isn't pinned where it landed as a foot on the floor is.
+
+```ts
+touches: [{ name: "left shin on the pad", goals: restOnPad(body, machine, "ankle_pad", ctx.live, shinUnderPad("L")), contacts: [],
+            required: [{ label: "Left shin on the pad", anchor: "shinFront_L", part: "leg-extension.ankle_pad" }], riding: true }],
+loads: [
+  { ...padLoad(still, "ankle_pad", "extensionDeg", "ankleCuff_L", share), stop, pool: "pad", touch: "left shin on the pad" },
+  { ...padLoad(still, "ankle_pad", "extensionDeg", "ankleCuff_R", share), stop, pool: "pad" },
+],
+waypoints: [
+  { hints: bent, touching: ["left shin on the pad"], goals: knees(SIDES, START_KNEE), duration: 0.8, hold: 0.3, label: "Free leg back" },
+  { hints: straight, touching: ["left shin on the pad"], goals: knees(SIDES, TOP_KNEE), duration: 1.2, hold: 0.2, label: "Kick" },
+  { hints: { ...straight, "knee_L.flex": 110 }, touching: [], goals: [...knees(["R"], TOP_KNEE), ...tucked("L")], duration: 1, side: "R", label: "Free leg off" },
+  { hints: { ...bent, "knee_L.flex": 110 }, touching: [], goals: [...knees(["R"], START_KNEE), ...tucked("L")], duration: 3, side: "R", label: "Lower on one leg" },
+],
+```
+
+From `_g18-leg-extension.ts` (`eccentric`). The right shin carries 20 kg of a 40 kg stack while both push and 40 kg once the left has left the pad.
+
+**A lifted limb a key poses.** A foot or hand off its touch is posed by any key it passes in the air: that key's goals hold it, and its hints hold that limb's joints (a key on the ground takes its hints only as a place to start). On either side of such a key the limb keeps the place the key gave it in the pelvis's frame, so it moves with the body: it reaches that place at about 0.3 m/s after leaving its rest (in 0.3 s at least), keeps it until as long before it lands, and between two such keys goes from one to the other. With no key on the way it rises within 0.3 s, travels at its `lift`, and comes down in the last 0.3 s. To hold a free foot behind the working ankle through a three-second one-legged lowering, give the key at the bottom of the lowering the foot's place: the timeline holds it there from just after it leaves.
+
+```ts
+const oneFoot = { ...bottom, "knee_L.flex": 50, "hip_L.flex": 5, "ankle_L.dorsi": -10 };
+waypoints: [
+  { hints: bottom, touching: ["left foot on the plate"], goals: stretched(SIDES), duration: 0.6, hold: 0.4, label: "Free foot back" },
+  { hints: top, touching: ["left foot on the plate"], goals: raised(SIDES), duration: 1.5, hold: 0.2, label: "Raise" },
+  { hints: oneFoot, touching: [], goals: [...stretched(["R"]), angleWithin(body, "knee_L.flex", 40, 60, 60), footClear("L", 0.03)], duration: 3, hold: 0.3, side: "R", label: "Lower on one foot" },
+],
+```
+
+From `_g19-standing-calf.ts` (`eccentric`).
+
 ## Stepping, lifting a hand, touching down a knee
 
 A foot that steps, a hand that leaves the floor and comes back, a knee that taps down: each place it rests is a **touch**, and each waypoint lists the touches down at that key in `touching`. Between two keys a touch is down only if both keys list it.
@@ -309,9 +341,9 @@ A foot that steps, a hand that leaves the floor and comes back, a knee that taps
 - **A touch** has a `name`, the `goals` that hold it where it rests, the `contacts` it pushes with while down (balance solves their forces like any contact's), and the `required` points QA holds to the surface while it is down.
 - **One foot or hand, several touches.** Touches that share a required anchor are one limb to the schedule. A foot that rolls from flat onto its toes is never in the air, so list a point the two share, such as `toe_R`. A foot on its toes pushes with `footContact(side, { points: TOES_ONLY })`: the toes alone are a base a centimetre wide, which nothing can stand over.
 - **What always stays down** goes in `support.contacts` and `required` as usual. List only what never lifts; the touches add the rest.
-- **Stays.** A touch that stays down across keys is pinned where it landed, so it cannot slide between keys.
-- **In the air**, a touch's anchors travel from where they left to where they land. The whole foot or hand rises until its lowest point clears the higher rest by `lift` (6 cm unless given). The limb's joints may fold past both keys, and QA does not read that as a reversal. A touch marked `free` goes wherever the poses take it instead (hands that reach overhead between leaving the floor and coming back).
-- **Balance moves with the weight.** Any rep with touches is balanced dynamically ("Balance while the weight moves" below): each key stands over what is down at it, and the plan carries the weight from one base to the next while the limbs move. Land a step moving (`ease: "in"` into the landing, `"out"` from it), as a lifter does: a smooth ease stops the body at the key, and a body stopped over a foot that is only just down has to stand over it.
+- **Stays.** A touch that stays down across keys is pinned where it landed, so it cannot slide between keys. One on a moving part sets `riding` instead ("Loads that change within the rep" above).
+- **In the air**, a touch's anchors travel from where they left to where they land. The whole foot or hand rises within 0.3 s until its lowest point would clear the higher rest by `lift` halfway (6 cm unless given), travels at that height, and comes down in the last 0.3 s. A key it passes in the air poses it instead ("A lifted limb a key poses" above). The limb's joints may fold past both keys, and QA does not read that as a reversal. A touch marked `free` goes wherever the poses take it instead (hands that reach overhead between leaving the floor and coming back).
+- **Balance moves with the weight.** Any rep with touches that carry the lifter (touches with `contacts`) is balanced dynamically ("Balance while the weight moves" below): each key stands over what is down at it, and the plan carries the weight from one base to the next while the limbs move. Land a step moving (`ease: "in"` into the landing, `"out"` from it), as a lifter does: a smooth ease stops the body at the key, and a body stopped over a foot that is only just down has to stand over it.
 
 ```ts
 touches: [
@@ -330,13 +362,14 @@ From `dumbbell-step-up.ts`: the lead foot stays on the step, the rear foot steps
 
 ## Balance while the weight moves
 
-A rep with touches, a flight, `travel`, a `momentum` load or a release is balanced the way it moves: where the floor pushes is the centre of mass less what its acceleration takes (the zero-moment point), with every moving mass's pull in it, and it must stay 1 cm inside the base of whatever is down at that frame (`off-balance`). The solve plans this before it poses: it slides each knot across the floor as little and as slowly as keeps that point 3 cm inside the base and steady (`planBalance`, `src/dynamics.ts`), then poses each knot with its centre of mass there. The load analysis reads the same accelerations, so a step's push-off, a swing's pull and a landing show as forces. Reps that stand still are untouched.
+A rep with touches that carry the lifter, a flight, `travel`, a `momentum` load or a release is balanced the way it moves: where the floor pushes is the centre of mass less what its acceleration takes (the zero-moment point), with every moving mass's pull in it, and it must stay 1 cm inside the base of whatever is down at that frame (`off-balance`). The solve plans this before it poses: it slides each knot across the floor as little and as slowly as keeps that point 3 cm inside the base and steady (`planBalance`, `src/dynamics.ts`), then poses each knot with its centre of mass there. The load analysis reads the same accelerations, so a step's push-off, a swing's pull and a landing show as forces. Reps that stand still are untouched.
 
 What it asks of a spec:
 
 - **Give the weight somewhere to go.** The plan only moves the body across the floor; it can't make a base bigger. Each key must be one a lifter could pass through moving: a reverse lunge's rear foot lands behind a front foot the weight is still moving toward, not one it must already stand over.
 - **Land moving, push off moving.** `ease: "in"` into a key where a foot lands, `"out"` from it; a smooth ease stops dead at every key.
 - **Keep a double support.** Where the weight passes from one foot to the other, give a part with both down (a tenth of a second in a walk): the point where the floor pushes can't jump between feet.
+- **A hand on a fixed handle steadies**, in any standing rep. A `hold` contact in `support.contacts` (a bolted handle, a machine's frame) pulls or pushes sideways up to 80 N a hand, just enough to bring the centre of pressure 2 cm inside the feet, wherever balance is read: the plan, the analysis and `off-balance`. A lifter on one foot holding a multi-hip machine's frame needs no foot placed to the millimetre; one hanging off a handle still fails. A rep on rails (`support.rail`) is not read for balance at all, as before.
 - **Don't add balance goals.** `overMidfoot`, a centre of mass held over a foot, a lean added to stay on the feet: the plan does it. A cue's own range (a torso upright within 10°) is still a goal.
 
 ## Lunging with a step

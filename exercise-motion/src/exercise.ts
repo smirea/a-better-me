@@ -110,6 +110,17 @@ export interface LoadAttachment {
    * The force is what lifts him; the catalog logs it as assistance.
    */
   assist?: boolean;
+  /**
+   * The load acts only while this touch (`Built.touches`) is down: a leg extension's pad on the shin that lifts off it
+   * for a one-legged lowering. It comes on over `TRANSFER` seconds after the touch lands and goes off over as long
+   * before it lifts, so no muscle or pose jumps at the boundary (`loadScales`).
+   */
+  touch?: string;
+  /**
+   * Loads with the same pool share the sum of their shares among those acting: one stack on two shins is half on
+   * each, and all on the one left on the pad.
+   */
+  pool?: string;
 }
 
 /**
@@ -294,6 +305,11 @@ export interface Touch {
    * floor and reach overhead for a jump before they come back down.
    */
   free?: boolean;
+  /**
+   * It rests on something that moves, such as a machine's pad on its lever: its goals keep it there, and it isn't held
+   * where it landed as a foot on the floor is.
+   */
+  riding?: boolean;
 }
 
 /**
@@ -609,6 +625,10 @@ function priorWeights(
   return weights;
 }
 
+/** `loads` each acting with `scale` of its share (`loadScales`), as one pose of the rep feels them. */
+const scaledLoads = (loads: LoadAttachment[], scale: number[]) =>
+  loads.map((load, l) => (scale[l] === 1 ? load : { ...load, share: load.share * scale[l], ...(load.kg === undefined ? {} : { kg: load.kg * scale[l] }) }));
+
 const catmullRom = (p0: number, p1: number, p2: number, p3: number, t: number) =>
   0.5 *
   (2 * p1 +
@@ -643,6 +663,9 @@ function assertSpecInputs(spec: ExerciseSpec, built: Built, body: Body) {
     }
     if (!Number.isFinite(load.share) || load.share < 0) {
       throw new Error(`${spec.id}: invalid load share ${load.share} on ${load.anchor}.`);
+    }
+    if (load.touch !== undefined && !built.touches?.some((touch) => touch.name === load.touch)) {
+      throw new Error(`${spec.id}: the load on ${load.anchor} acts through unknown touch "${load.touch}".`);
     }
   }
   if (built.support.kind === "planted" && !built.support.contacts?.length && !built.touches?.length) {
@@ -760,8 +783,9 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   const seedOnly = new Float64Array(n + built.extras).fill(0.02);
   const laterality = built.laterality ?? spec.laterality ?? "bilateral";
   // A pose on a moving path (`motion`) is balanced by the timeline's plan, which sees the whole path, not here.
-  const poseGoalsFor = (setup: Setup, motion?: KnotMotion) =>
-    built.effort
+  const poseGoalsFor = (setup: Setup, motion?: KnotMotion, scale?: number[]) => {
+    if (scale) setup = { ...setup, loads: scaledLoads(setup.loads, scale) };
+    return built.effort
       ? [
           ...built.goals,
           ...cablesTaut(body, built.loads),
@@ -770,6 +794,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
           leastEffort(body, setup, spec.defaultLoadKg, motion),
         ]
       : built.goals;
+  };
   const everyPose = poseGoalsFor({ loads: built.loads, support: built.support });
   // Muscle effort has creases where a muscle switches on or a contact lets go, and a solve can stall on one. Starting
   // again from where it stalled gets it across, so an effort-posed solve repeats until it stops finding anything.
@@ -907,13 +932,13 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       movingObstacles,
       solveKey,
       settle,
-      poseGoals: (contacts, motion) => {
+      poseGoals: (contacts, motion, scale) => {
         if (contacts === null) return airborne;
-        if (motion) return poseGoalsFor({ loads: built.loads, support: contacts ? { ...built.support, contacts } : built.support }, motion);
-        if (contacts === undefined) return everyPose;
-        const key = JSON.stringify(contacts);
+        if (motion) return poseGoalsFor({ loads: built.loads, support: contacts ? { ...built.support, contacts } : built.support }, motion, scale);
+        if (contacts === undefined && !scale) return everyPose;
+        const key = JSON.stringify([contacts, scale]);
         let goals = contactSets.get(key);
-        if (!goals) contactSets.set(key, (goals = poseGoalsFor({ loads: built.loads, support: { ...built.support, contacts } })));
+        if (!goals) contactSets.set(key, (goals = poseGoalsFor({ loads: built.loads, support: contacts ? { ...built.support, contacts } : built.support }, undefined, scale)));
         return goals;
       },
       neutral: (keys, bilateral) => neutralPosture(body, { bilateral, staggered: built.support.stance === "staggered", ends: keys }),
