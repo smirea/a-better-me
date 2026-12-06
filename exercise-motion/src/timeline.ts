@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { anchorPoint, angles, centerOfMass, fk, interpolatePose, makePose, newFrame, type Body, type Frame, type PoseHints } from "./body";
 import type { Built, Contact, Ease, ExerciseSpec, Phase, ScheduledTouch, Touch } from "./exercise";
 import { lerp, minJerk } from "./math";
+import { limbOf } from "./schedule";
 import { solve, solvePath, type Goal, type Obstacle, type PathOptions, type SolveOptions } from "./solver";
 
 /** Gravity, in m/s², for the fall of a flight. */
@@ -20,8 +21,11 @@ const BLEND = 2;
 /** How many times the knots between keys are relaxed toward their neighbours at most. */
 const RELAXATIONS = 14;
 const SETTLED = 0.01;
-/** What a metre off its path through the air costs a lifted foot or hand. */
-const SWING = 60;
+/**
+ * What a metre off its path through the air costs a lifted foot or hand. At 60 a lunge's rear foot lagged 36 cm behind
+ * its path two-thirds through the step and was snapped down onto its landing in the last frames.
+ */
+const SWING = 300;
 /** What a metre off where it landed costs a foot or hand that stays down. */
 const STAY = 400;
 /** What a metre off its fall costs the centre of mass in flight: the fall is physics, not a preference. */
@@ -35,6 +39,8 @@ const FALL = 400;
 const BETWEEN = 100;
 const BETWEEN_MARGIN = 0.035;
 /** More angles than a body has, so a bound's residual count never changes. */
+/** How far past both its keys the pelvis may move across the floor in a part, in metres. */
+const ROOT_MARGIN = 0.01;
 const MAX_BOUNDED = 256;
 /** Below this elevation, in radians, a shoulder's plane says little and is not bounded. */
 const PLANE_DEFINED = 0.6;
@@ -218,14 +224,15 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     ]),
   );
   const anyDown = (names: string[], down: Set<string>) => names.some((name) => down.has(name));
-  // What carries the lifter at a key: the feet and hands that stay down both arriving and leaving, so a step's weight
-  // shifts onto the standing foot before the other lifts, or the key's own contacts where none does.
+  // What carries the lifter at a key: the feet and hands that stay down both arriving and leaving, and the spec's own
+  // contacts, so a step's weight shifts onto the standing foot before the other lifts. Where none of those is down, the
+  // key's own contacts.
   const arriving = (k: number) => (k === 0 ? (loopMode === "cycle" ? parts[partCount - 1] : null) : parts[k - 1]);
   const leaving = (k: number) => (k < partCount ? parts[k] : null);
   const baseAt = (k: number) => {
     const sides = [arriving(k), leaving(k)].filter((part): part is Part => part !== null);
     const shared = [...downAt[k]].filter((name) => sides.every((part) => anyDown(kin.get(name)!, part.down)));
-    return shared.length ? shared : [...downAt[k]];
+    return shared.length || built.support.contacts?.length ? shared : [...downAt[k]];
   };
   // A rep without touches keeps the spec's own contacts all through, as a two-key rep does.
   const contactsOf = (names: Iterable<string>) => {
@@ -345,6 +352,12 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     land: number;
     from: Vector3[];
     to: Vector3[];
+    /**
+     * How far the whole hand or foot rises off the straight line halfway through: enough that its lowest point clears
+     * the higher of the two rests by the touch's `lift`. Each point raised by its own rests lifted a heel that left
+     * from its toes 6 cm over where it started, 29 cm up, and hiked the hip to get it there.
+     */
+    raise: number;
   }
   const airs: Air[] = [];
   for (const touch of touches) {
@@ -363,19 +376,25 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       }
       if (landed < 0) throw new Error(`${spec.id}: touch "${touch.name}" lifts at waypoint ${parts[p].from} and never lands`);
       const leave = keyTime[parts[p].from];
-      let land = keyTime[landed];
+      // It lands when the part arrives at the key, before the pause there.
+      let land = keyTime[landed] - (arriving(landed)?.hold ?? 0);
       const wraps = land <= leave;
       if (wraps) land += loopTime;
-      const at = (pose: Float64Array) => anchorsOf(touch).map((anchor) => anchorPoint(body, fk(body, pose, scratch), anchor));
-      airs.push({
-        touch,
-        leave,
-        land,
-        from: at(keys[parts[p].from]),
-        to: at(wraps ? moved(keys[landed], 1) : keys[landed]),
-      });
+      const at = (pose: Float64Array) => anchorsOf(touch).map((anchor) => anchorPoint(body, fk(body, pose, scratch), anchor).clone());
+      const from = at(keys[parts[p].from]);
+      const to = at(wraps ? moved(keys[landed], 1) : keys[landed]);
+      const lowest = (points: Vector3[]) => Math.min(...points.map((point) => point.y));
+      const clear = Math.max(lowest(from), lowest(to)) + (touch.lift ?? LIFT);
+      const middle = lowest(from.map((point, i) => point.clone().lerp(to[i], 0.5)));
+      airs.push({ touch, leave, land, from, to, raise: Math.max(0, clear - middle) });
     }
   }
+  /** The touches in the air at time `t`. */
+  const airborneAt = (t: number) =>
+    airs.filter((air) => {
+      const time = t < air.leave ? t + loopTime : t;
+      return time > air.leave && time < air.land;
+    });
   /** Goals that carry each touch in the air along its path at time `t`. */
   const swingGoals = (t: number): Goal[] =>
     airs.flatMap((air) => {
@@ -383,12 +402,12 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       if (time <= air.leave || time >= air.land) return [];
       const u = (time - air.leave) / (air.land - air.leave);
       const along = minJerk(u);
-      const lift = air.touch.lift ?? LIFT;
       return anchorsOf(air.touch).map((anchor, i) => {
-        const a = air.from[i];
-        const b = air.to[i];
-        const target = new Vector3().lerpVectors(a, b, along);
-        target.y += (Math.max(a.y, b.y) + lift - target.y) * 4 * u * (1 - u);
+        const target = new Vector3().lerpVectors(air.from[i], air.to[i], along);
+        // One curve through the air, travelled at the part's pace: a rise timed apart from the travel left a step-down's
+        // foot 8 cm up with the travel done, and it dropped the rest in a fifth of the part, snapping the knee through
+        // 11° a frame. A parabola also landed at speed.
+        target.y += air.raise * 16 * along * along * (1 - along) * (1 - along);
         const { joint, local } = body.anchors[anchor];
         return ({ frame, push }) => {
           point.copy(local).applyQuaternion(frame.rot[joint]).add(frame.pos[joint]).sub(target);
@@ -447,32 +466,45 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
   ];
   // Bounded in the angles a joint is read in, not its rotation vector: a box on the vector's parts lets a shoulder
   // rise 8° past both ends while every part stays inside. The shoulder's derived angles, and its plane where the arm
-  // hangs, are ill-defined and left out. The bounds follow the keys as they relax (`bound`).
+  // hangs, are ill-defined and left out, and so is a limb that steps through the air, which folds past both its rests.
+  // The bounds follow the keys as they relax (`bound`).
+  const swinging = parts.map(
+    (part) =>
+      new Set(airborneAt(keyTime[part.from] + part.duration / 2).flatMap((air) => anchorsOf(air.touch).flatMap((anchor) => limbOf(body, anchor)))),
+  );
+  // The pelvis is bounded in where it is across the floor, which a step-down's doubled back 3.5 cm; its height is not,
+  // since a part may dip below both keys, and its turn is not, which bounded made a curl's obliques flicker.
+  const ROOT_AT = (q: ArrayLike<number>): Record<string, number> => ({ "root.x": q[0], "root.z": q[2] });
   const bounds = parts.map(() => ({ keys: [] as string[], lo: [] as number[], hi: [] as number[] }));
   const bound = (poses: Float64Array[]) =>
     parts.forEach((part, p) => {
-      const from = angles(body, poses[part.from]);
-      const to = angles(body, arrival(part, poses));
+      const start = poses[part.from];
+      const end = arrival(part, poses);
+      const from = { ...angles(body, start), ...ROOT_AT(start) };
+      const to = { ...angles(body, end), ...ROOT_AT(end) };
       const keys = Object.keys(from).filter(
         (key) =>
           !/^shoulder_[LR]\.(flex|abd)$/.test(key) &&
+          !swinging[p].has(key.split(".")[0]) &&
           !(key.endsWith(".plane") && Math.min(from[key.replace(".plane", ".elev")], to[key.replace(".plane", ".elev")]) < PLANE_DEFINED) &&
           Math.abs(from[key] - to[key]) < Math.PI,
       );
       bounds[p] = {
         keys,
-        lo: keys.map((key) => Math.min(from[key], to[key]) - BETWEEN_MARGIN),
-        hi: keys.map((key) => Math.max(from[key], to[key]) + BETWEEN_MARGIN),
+        lo: keys.map((key) => Math.min(from[key], to[key]) - (key in ROOT_AT(start) ? ROOT_MARGIN : BETWEEN_MARGIN)),
+        hi: keys.map((key) => Math.max(from[key], to[key]) + (key in ROOT_AT(start) ? ROOT_MARGIN : BETWEEN_MARGIN)),
       };
     });
   const between =
     (p: number): Goal =>
-    ({ angles: at, push }) => {
+    ({ q, angles: at, push }) => {
       const { keys, lo, hi } = bounds[p];
+      const root = ROOT_AT(q);
       // The same count of residuals whatever the bounds hold, as a goal must push.
       for (let j = 0; j < MAX_BOUNDED; j++) {
         const key = keys[j];
-        push(key === undefined ? 0 : BETWEEN * (at[key] < lo[j] ? at[key] - lo[j] : at[key] > hi[j] ? at[key] - hi[j] : 0));
+        const value = key === undefined ? 0 : (root[key] ?? at[key]);
+        push(key === undefined ? 0 : BETWEEN * (value < lo[j] ? value - lo[j] : value > hi[j] ? value - hi[j] : 0));
       }
     };
   /** Everything a knot between keys answers to, but for its pull toward its neighbours, with the task read off `ends`. */
@@ -489,8 +521,7 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
       ...swingGoals(t),
     ];
     if (part.flight) goals.push(fallGoal(part, t - keyTime[part.from]));
-    if (kit.effort && tasked[p] && !part.flight && !swingGoals(keyTime[part.from] + part.duration / 2).length)
-      goals.push(between(p));
+    if (kit.effort && tasked[p] && !part.flight) goals.push(between(p));
     if (tasked[p]) {
       const read = progressOf(part);
       const target = lerp(progressAt(part, ends[part.from]), progressAt(part, arrival(part, ends)), u);

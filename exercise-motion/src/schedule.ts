@@ -1,9 +1,17 @@
 import { Vector3 } from "three";
+import type { Body } from "./body";
 import type { Contact, RequiredContact, ScheduledTouch, Sequence } from "./exercise";
 
 type Scheduled = Pick<Sequence, "required" | "support"> & Partial<Pick<Sequence, "touches" | "flight" | "travel" | "poses">>;
 
 const within = (ranges: [number, number][] | undefined, f: number) => ranges?.some(([from, to]) => f >= from && f <= to) ?? false;
+
+/** The joints of the arm or leg an anchor is on, from its own joint up to the one that meets the trunk. */
+export function limbOf(body: Body, anchor: string): string[] {
+  const joints: string[] = [];
+  for (let j = body.anchors[anchor].joint; j > 0 && body.joints[j].side; j = body.joints[j].parent) joints.push(body.joints[j].name);
+  return joints;
+}
 
 /** Whether a scheduled touch is down at frame `f`. */
 export const isDown = (touch: ScheduledTouch, f: number) => within(touch.down, f);

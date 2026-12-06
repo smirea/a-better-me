@@ -4,7 +4,7 @@ import { compileParts, signedDistance } from "./equipment";
 import type { Kinematics, RuleWaiver, Sequence } from "./exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
 import { deg, quatFromRotVec } from "./math";
-import { requiredAt } from "./schedule";
+import { limbOf, requiredAt } from "./schedule";
 import { sceneReadings } from "./scene-quality";
 import type { Issue } from "./validate";
 
@@ -364,13 +364,42 @@ const trunkWorked = (rep: Rep) => rep.worked.has("lumbar.flex") || rep.hinted.ha
 /** The shoulder's elevation and plane are ill-defined where the arm hangs, and its other angles where it points along an axis. */
 const SHOULDER_DERIVED = /^shoulder_[LR]\.(flex|abd)$/;
 
+/**
+ * The joints of each limb that is off the ground at some frame of `from`..`to`: a leg stepping through or an arm
+ * reaching for its next hold folds and unfolds to clear the floor, which is no joint changing its mind. A limb is its
+ * touches' anchors' joints up to the trunk, and it is off the ground while none of its touches is down.
+ */
+function swingingJoints(body: Body, sequence: Sequence, from: number, to: number): Set<string> {
+  const limbs = new Map<string, { joints: Set<string>; touches: [number, number][][] }>();
+  for (const touch of sequence.touches ?? []) {
+    for (const contact of touch.required) {
+      const joints = limbOf(body, contact.anchor);
+      const top = joints.at(-1);
+      if (!top) continue;
+      const limb = limbs.get(top) ?? { joints: new Set<string>(), touches: [] };
+      joints.forEach((joint) => limb.joints.add(joint));
+      if (!limb.touches.includes(touch.down)) limb.touches.push(touch.down);
+      limbs.set(top, limb);
+    }
+  }
+  const out = new Set<string>();
+  for (const { joints, touches } of limbs.values())
+    for (let f = from; f <= to; f++)
+      if (!touches.some((down) => down.some(([a, b]) => f >= a && f <= b))) {
+        joints.forEach((joint) => out.add(joint));
+        break;
+      }
+  return out;
+}
+
 function motionShape(rep: Rep, out: Findings, limits: Limits) {
   const { body, kin, sequence } = rep;
   // A joint turning back inside a phase.
   for (const phase of rep.moving) {
     const frames = [phase.from, phase.to];
+    const swinging = swingingJoints(body, sequence, phase.from, phase.to);
     for (const [key, series] of rep.angle) {
-      if (SHOULDER_DERIVED.test(key)) continue;
+      if (SHOULDER_DERIVED.test(key) || swinging.has(key.split(".")[0])) continue;
       if (key.endsWith(".plane")) {
         const elev = rep.angle.get(key.replace(".plane", ".elev"))!;
         if (elev.slice(phase.from, phase.to + 1).some((value) => value < 35)) continue;
@@ -406,6 +435,7 @@ function motionShape(rep: Rep, out: Findings, limits: Limits) {
         ["upper arm", `shoulder_${side}`, `elbow_${side}`, body.index.thoracic],
         ["thigh", `hip_${side}`, `knee_${side}`, 0],
       ] as const) {
+        if (swinging.has(from)) continue;
         const dirs = Array.from({ length: phase.to - phase.from + 1 }, (_, i) => {
           const frame = kin.frames[phase.from + i];
           return local(frame, frameOf, frame.pos[body.index[to]].clone().sub(frame.pos[body.index[from]])).normalize();

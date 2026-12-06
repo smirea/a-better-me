@@ -152,9 +152,9 @@ export const spec = composeExercise({
       // A cycle: the part into waypoint 0 is the left arm's lowering, so waypoint 0 carries its timing.
       waypoints: [
         { hints: hang, goals: armDown(body, "L"), along: armDown(body, "R"), still: resting(body, "R"), duration: 1.8, hold: 0.2, progress: grip("L"), side: "L", label: "Left lower" },
-        { hints: curled("R"), goals: armUp(body, "R"), along: armDown(body, "L"), still: resting(body, "L"), duration: 1.3, hold: 0.3, progress: grip("R"), side: "R", label: "Right curl" },
+        { hints: curled("R"), goals: armUp(body, "R"), along: armDown(body, "L"), still: resting(body, "L"), duration: 1.5, hold: 0.3, progress: grip("R"), side: "R", label: "Right curl" },
         { hints: hang, goals: armDown(body, "R"), along: armDown(body, "L"), still: resting(body, "L"), duration: 1.8, hold: 0.2, progress: grip("R"), side: "R", label: "Right lower" },
-        { hints: curled("L"), goals: armUp(body, "L"), along: armDown(body, "R"), still: resting(body, "R"), duration: 1.3, hold: 0.3, progress: grip("L"), side: "L", label: "Left curl" },
+        { hints: curled("L"), goals: armUp(body, "L"), along: armDown(body, "R"), still: resting(body, "R"), duration: 1.5, hold: 0.3, progress: grip("L"), side: "L", label: "Left curl" },
       ],
       goals: [
         ...plantBothFeet(body, 0.12, -0.04, 0.12, 0, 400),
@@ -178,7 +178,9 @@ export const spec = composeExercise({
         lockAngle(body, "thoracic.flex", 0, 20),
         lockAngle(body, "neck.flex", 0, 8),
         // Upright and square while one arm works: the spine neither leans nor turns toward the curling side.
-        ...["lumbar", "thoracic", "neck"].flatMap((part) => [lockAngle(body, `${part}.bend`, 0, 20), lockAngle(body, `${part}.twist`, 0, 20)]),
+        // The spine's side bend is held firmer than its turn: 2° of sway toward each dumbbell as it moved switched the
+        // obliques on and off twice a part.
+        ...["lumbar", "thoracic", "neck"].flatMap((part) => [lockAngle(body, `${part}.bend`, 0, 80), lockAngle(body, `${part}.twist`, 0, 20)]),
         within(({ frame }) => frame.pos[body.index.hip_L].z - frame.pos[body.index.hip_R].z, -0.01, 0.01, 300),
         within(({ frame }) => frame.pos[body.index.shoulder_L].z - frame.pos[body.index.shoulder_R].z, -0.01, 0.01, 300),
       ],
