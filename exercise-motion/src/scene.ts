@@ -23,9 +23,11 @@ import type {
   RuleWaiver,
   Support,
   Tempo,
+  Touch,
   WaypointSpec,
 } from "./exercise";
 import type { Grasp, LiveProps } from "./grasp";
+import type { Vec3 } from "./math";
 import type { Goal, Obstacle } from "./solver";
 
 export interface SceneContext {
@@ -48,6 +50,10 @@ export interface SceneBodyPlan {
   hints: { start: PoseHints; end: PoseHints };
   waypoints?: WaypointSpec[];
   loopMode?: "cycle" | "pingpong";
+  /** Contacts that come and go between waypoints (see `Built.touches`). */
+  touches?: Touch[];
+  /** How far the lifter moves over one loop (see `Built.travel`). */
+  travel?: Vec3;
   isometric?: boolean;
   phaseLabels?: [string, string, string, string];
   extras?: number;
@@ -262,6 +268,8 @@ export function composeExercise(config: ComposeExerciseConfig): ExerciseSpec {
         hints: plan.hints,
         waypoints: plan.waypoints,
         loopMode: plan.loopMode,
+        touches: plan.touches,
+        travel: plan.travel,
         isometric: plan.isometric,
         phaseLabels: plan.phaseLabels,
         extras: plan.extras ?? 0,

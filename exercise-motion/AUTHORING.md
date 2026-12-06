@@ -206,7 +206,7 @@ An ankle strap on a cable is the cable case below: a `pulley` load at `ankle_L` 
 loads: grasps.map((g) => ({ ...leverLoad(g, share, pivots[g.side], 1, "press"), stop: restStop(machine, `handle_${g.side}`, `pressDeg${g.side}`) })),
 ```
 
-A waypoint's key poses are solved with effort and its goals, and the frames between are not: a grip can roll or slip mid-segment. Check the strip, not only the key frames.
+Every part of a waypoint rep is solved with effort like a two-key rep (see "A rep in several parts").
 
 **Two machines in one scene** (a bench between the posts of a cable crossover, a step in front of a column). `machines` returns an array (`[adjustableBenchMachine(), cableCrossoverMachine({ pos: [0, 0, 0.92] })]`), `setup` reads them from `ctx.machines` in that order, their parts are named `<id>.<part>`, and the scene throws when two use one id or when their colliders run more than 2 cm into each other ("bench and crossover run 3.0 cm into each other; move one machine"), so place them with offsets from the anchors, not by eye.
 
@@ -280,6 +280,89 @@ waivers: [{ rule: "asymmetric-path", reason: "The arms start crossed: \"Return t
 ```
 
 **The gate.** `gate()` in `src/validate.ts` turns the warnings the audits found to be defects every time into errors: `jerky`, `off-balance`, `self-collision`, `mesh-floor`, and `contact-slides` past 2.5 cm. `equipment-clip`, `mesh-clip`, `mesh-self`, `asymmetric` and `muscle-mismatch` stay warnings because they also fire on correct reps; judge each one in the render. `bun run motion` and `batch-qa.ts` both apply the gate, and `src/faults.ts` injects one fault per rule class to prove the validators still catch it.
+
+## A rep in several parts
+
+Alternating sides, a lift with stages, a step out and back: list the keys as `waypoints` and the rep plays them in order, looping from the last back to the first (`loopMode: "cycle"`, the default) or back the way it came (`"pingpong"`). Each part, the travel from one key to the next, is posed like a two-key rep: grown from the key before with least effort, relaxed toward its neighbours, and solved with the whole path at once, so in-between frames are as good as the keys.
+
+- **Key 1 is the peak.** Checks, renders and `bottom` read the rep's second key as its deepest or highest point. Order the keys so the loop starts one part before it.
+- **What each part holds.** A waypoint's `goals` hold at its key only. `along` holds through the part that arrives there and at both of its keys, such as the resting arm staying down. `still` holds a read at one value through that part, as `steady` does for the whole rep.
+- **Timing.** `duration` is the travel into the key and `hold` the pause at it. `ease` is `smooth` (from rest to rest), `linear`, `in` or `out`. In a cycle, waypoint 0 carries the timing of the last part, the one that returns to it.
+- **Which side works.** `side` poses that part as one-sided, and `progress` names what moves in it (that hand's height). Where the progress barely changes, the part follows the blend of its keys.
+- **Joints stay between their keys.** Mid-part, every joint is held within a couple of degrees of the range its two keys span. A joint that should go past both, such as a knee folding to clear a step, needs its own key. A lifted foot or hand on its path through the air is exempt.
+
+```ts
+waypoints: [
+  { hints: hang, goals: armDown(body, "L"), along: armDown(body, "R"), still: resting(body, "R"), duration: 1.8, hold: 0.2, progress: grip("L"), side: "L", label: "Left lower" },
+  { hints: curled("R"), goals: armUp(body, "R"), along: armDown(body, "L"), still: resting(body, "L"), duration: 1.3, hold: 0.3, progress: grip("R"), side: "R", label: "Right curl" },
+  { hints: hang, goals: armDown(body, "R"), along: armDown(body, "L"), still: resting(body, "L"), duration: 1.8, hold: 0.2, progress: grip("R"), side: "R", label: "Right lower" },
+  { hints: curled("L"), goals: armUp(body, "L"), along: armDown(body, "R"), still: resting(body, "R"), duration: 1.3, hold: 0.3, progress: grip("L"), side: "L", label: "Left curl" },
+],
+```
+
+From `alternating-dumbbell-biceps-curl.ts`.
+
+## Stepping, lifting a hand, touching down a knee
+
+A foot that steps, a hand that leaves the floor and comes back, a knee that taps down: each place it rests is a **touch**, and each waypoint lists the touches down at that key in `touching`. Between two keys a touch is down only if both keys list it.
+
+- **A touch** has a `name`, the `goals` that hold it where it rests, the `contacts` it pushes with while down (balance solves their forces like any contact's), and the `required` points QA holds to the surface while it is down.
+- **One foot or hand, several touches.** Touches that share a required anchor are one limb to the schedule. A foot that rolls from flat onto its toes is never in the air, so list a point the two share, such as `toe_R`.
+- **What always stays down** goes in `support.contacts` and `required` as usual. List only what never lifts; the touches add the rest.
+- **Stays.** A touch that stays down across keys is pinned where it landed, so it cannot slide between keys.
+- **In the air**, a touch's anchors travel from where they left to where they land. The whole foot or hand rises until its lowest point clears the higher rest by `lift` (6 cm unless given). The limb's joints may fold past both keys, and QA does not read that as a reversal.
+- **Balance follows the schedule.** A key where a foot or hand leaves or lands is balanced over what stays down through the parts on both sides of it, plus `support.contacts`, so the weight is over the standing foot before the other lifts. Keep steps over about 1.2 s for a whole leg, or the swing's own momentum moves the centre of pressure off the standing foot.
+- **Balance is static.** Every pose stands over its base, so a step works when the lifter can stand over the foot that stays down: a step-up, a step-down, a lateral step. A long stride (a lunge that steps, a walk, a carry) shifts the weight while it moves and can't be written yet (`docs/decisions/exercise-motion.md`, "Weight that moves while the feet change").
+
+```ts
+touches: [
+  { name: "right floor", goals: plantFootFlat(body, "R", 0, new Vector3(-0.1, 0, -0.34), 0, 300), contacts: [footContact("R")], required: sole("R", "Rear", { surfaceY: 0 }) },
+  { name: "right step", goals: plantFootFlat(body, "R", 0.1, new Vector3(-0.14, 0.1, 0), 0, 300), contacts: [footContact("R")], required: sole("R", "Rear", { surfaceY: 0.1 }), lift: 0.1 },
+],
+waypoints: [
+  { hints: below, touching: ["right floor"], goals: [angleWithin(body, "knee_R.flex", 0, 6, 60)], along: overLeadFoot, duration: 1.5, hold: 0.3, label: "Lower" },
+  { hints: onTop, touching: ["right step"], goals: [angleWithin(body, "knee_L.flex", 2, 6, 60)], along: overLeadFoot, duration: 1.3, hold: 0, label: "Step up" },
+],
+support: { kind: "standing", contacts: [footContact("L")], stance: "staggered" },
+required: sole("L", "Lead", { surfaceY: 0.1 }),
+```
+
+From `dumbbell-step-up.ts`: the lead foot stays on the step, the rear foot steps from the floor to the step and back, and both parts are in the air. `overLeadFoot` holds the centre of mass over the lead foot through both steps; without it least effort leaves the weight over the heel, and the swinging leg tips it off the back of the foot. A foot that only touches down (`hold: 0`) keeps the weight off it; a pause shares the weight onto it, and the muscles let go and take the load back. A dead stop (a bar set on the floor or a pin between reps) needs no touch: a load's `stop` already drops it to nothing at rest ("A weight resting on a stop" above).
+
+## Leaving the ground
+
+Mark the waypoint a jump lands on with `flight: true`. Between the key before it and this one nothing touches, every touch lands here, and the centre of mass follows the one free fall that joins the two keys in the part's `duration`; the part keeps one pace, so give it no `ease`. The key before a flight is the take-off, so pose it as the last instant on the floor, and give the flight the time the jump's height takes (0.45 s is about 25 cm).
+
+```ts
+waypoints: [
+  { hints: dip, touching: ["feet"], duration: 0.6, label: "Dip" },
+  { hints: takeOff, touching: ["feet"], duration: 0.25, ease: "in", label: "Drive" },
+  { hints: landing, touching: ["feet"], flight: true, duration: 0.45, label: "Jump" },
+],
+```
+
+## Moving across the floor
+
+A carry or a walk is authored on the floor, a cycle whose last key is its first moved forward by `travel`. The rep plays on the spot: the lifter stays in frame and the floor passes under the feet, and a planted foot stays planted as it goes by.
+
+```ts
+waypoints: [strike("R"), midstance("R"), strike("L"), midstance("L")],
+touches, // a flat foot and its toes for each side, so a heel rising is the foot rolling, not leaving
+travel: [0, 0, 2 * STEP],
+```
+
+From the draft `_drafts/dumbbell-farmers-carry.ts`, which exports correctly but doesn't pass: balance is static (see "Balance is static" above), and a natural walk crosses its weight while it moves.
+
+## A swung or thrown weight
+
+A load that swings (a kettlebell swing) or is thrown pulls the hands with its weight and with what it takes to speed it up and turn it round. Mark it `momentum: true`; every other load reads its inertia smoothed to about 1 Hz, which leaves a swing looking like a weight held still.
+
+```ts
+loads: [{ anchor: "grip_L", with: "grip_R", share: 1, grip: "hang", momentum: true }],
+tempo: { lower: 0.55, bottom: 0.04, raise: 0.55, top: 0.04 }, // a pendulum turns round at each end
+```
+
+From the draft `_drafts/kettlebell-swing.ts`, which doesn't pass yet: the solve balances the weight alone and QA its swing too, so the float tips off the feet. A release isn't modelled: a slam or throw keeps the weight in the hands.
 
 ## Goals, key goals and extras
 

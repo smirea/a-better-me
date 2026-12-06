@@ -34,6 +34,8 @@ import { lerp, minJerk, type Vec3 } from "./math";
 import type { QualityRule } from "./motion-quality";
 import { NEUTRAL_POSTURE } from "./postures";
 import { solve, solvePath, type Goal, type Obstacle } from "./solver";
+import { waypointRep } from "./timeline";
+import type { Setup } from "./biomech";
 
 export type Laterality = "bilateral" | "unilateral" | "alternating" | "asymmetrical";
 
@@ -85,6 +87,12 @@ export interface LoadAttachment {
   stop?: { origin: Vec3; normal: Vec3 };
   /** Kilograms this point carries whatever weight is logged: a hack squat's carriage, a lever's own weight. */
   kg?: number;
+  /**
+   * The weight swings or is thrown (a kettlebell swing, a slam), so what it pulls with is its weight plus what it
+   * takes to speed it up, slow it and turn it, at the pace it moves. Every free weight carries its inertia, but
+   * smoothed to about 1 Hz, which leaves a sub-second swing reading as a weight held still.
+   */
+  momentum?: boolean;
   /**
    * An elastic band toward `pulley` or `toward`, `rest` metres long slack: it pulls with `share` of the logged weight
    * stretched to `rated` (twice `rest` unless given, where bands are rated), more stretched further and nothing slack.
@@ -264,14 +272,69 @@ export interface Tempo {
   top: number;
 }
 
+/**
+ * Something the body rests on for part of a rep and lifts off for the rest: a foot that steps, a hand that leaves the
+ * floor, a knee that touches down. Waypoints name the touches down at each key (`WaypointSpec.touching`); between
+ * two keys a touch is down only if both keys have it, and in the air it travels from where it left to where it lands.
+ */
+export interface Touch {
+  /** Unique within the spec, and how the schedule and QA name it: "left foot", "right hand". */
+  name: string;
+  /** What holds it where it rests while it is down. */
+  goals: Goal[];
+  /** What it pushes with while it is down, solved by balance like any other contact. */
+  contacts: Contact[];
+  /** What QA holds to its surface while it is down. Its anchors are also the ones that follow the path through the air. */
+  required: RequiredContact[];
+  /** How far it clears the higher of where it leaves and where it lands, halfway through the air, in metres. */
+  lift?: number;
+}
+
+/**
+ * How a part of the rep moves in time between its two keys: `smooth` starts and stops at rest (minimum jerk),
+ * `linear` keeps one pace and stops at neither, `in` leaves from rest and arrives moving, `out` leaves moving and
+ * arrives at rest. A flight is always `linear`: the fall sets its pace.
+ */
+export type Ease = "smooth" | "linear" | "in" | "out";
+
 export interface WaypointSpec {
   hints: PoseHints;
+  /** Goals for this key pose alone. */
   goals?: Goal[];
+  /**
+   * Goals for every pose of the travel to this key, and the keys at both ends of it: what holds while this part of
+   * the rep moves, such as the resting arm of an alternating curl staying at its side.
+   */
+  along?: Goal[];
+  /**
+   * Quantities held at one value through the travel to this key, both keys included, as `Built.steady` holds them
+   * through the whole rep: the resting arm's turn while the other one curls.
+   */
+  still?: ((frame: Frame) => number)[];
   extras?: number[];
   /** Seconds to travel from the previous waypoint to this one (ignored for waypoint 0 unless cycling). */
   duration?: number;
   /** Seconds to pause at this waypoint. */
   hold?: number;
+  /** The names of the spec's `touches` that are down at this key; all of them unless given. */
+  touching?: string[];
+  /**
+   * The travel from the previous key to this one is a flight: nothing touches, every touch lands here, and the body's
+   * centre of mass falls freely between the two keys.
+   */
+  flight?: boolean;
+  /** How the travel from the previous key eases (`smooth` unless given). */
+  ease?: Ease;
+  /**
+   * What moves from the previous key to this one, as a quantity read off the pose (one hand's height in an
+   * alternating curl). The spec's `progress` unless given. Where it barely changes, the part follows the blend of
+   * its two keys instead.
+   */
+  progress?: (frame: Frame) => number;
+  /** The side that works in the travel to this key; that part is posed as one-sided. */
+  side?: Side;
+  /** The timeline's name for the travel to this key. */
+  label?: string;
 }
 
 /**
@@ -302,6 +365,14 @@ export interface Built {
   waypoints?: WaypointSpec[];
   /** For `waypoints`: `"cycle"` loops back from the last waypoint to waypoint 0; `"pingpong"` reverses. Default `"cycle"`. */
   loopMode?: "cycle" | "pingpong";
+  /** Contacts that come and go between waypoints (see `Touch`); needs `waypoints`. */
+  touches?: Touch[];
+  /**
+   * How far the lifter moves over one loop of a cycle, in metres, on the floor: a carry, a walk, a sled push. The
+   * waypoints are authored on the floor, the last one returning to the first moved by this much, and the rep plays in
+   * a frame that moves with him at a steady pace, so it loops on the spot with the floor passing under his feet.
+   */
+  travel?: Vec3;
   /** True for isometric holds (plank, dead hang, wall sit) where start and end pose coincide. */
   isometric?: boolean;
   /** Custom timeline phase names (defaults to Lower / Bottom / Lift / Top). */
@@ -412,6 +483,19 @@ export interface Sequence {
   support: Support;
   contacts: Record<string, Record<string, number>>;
   required: RequiredContact[];
+  /** Contacts that come and go (`Built.touches`), with the frames each is down, as inclusive ranges. */
+  touches?: ScheduledTouch[];
+  /** Frames in the air, as inclusive ranges: nothing touches and the lifter falls freely. */
+  flight?: [number, number][];
+  /** How far the lifter moves over one loop on the floor (`Built.travel`); the poses are in a frame moving with him. */
+  travel?: Vec3;
+}
+
+export interface ScheduledTouch {
+  name: string;
+  contacts: Contact[];
+  required: RequiredContact[];
+  down: [number, number][];
 }
 
 export interface Generated {
@@ -649,15 +733,17 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   const free = priorWeights(body, built.stiffness, built.extras, 0);
   const seedOnly = new Float64Array(n + built.extras).fill(0.02);
   const laterality = built.laterality ?? spec.laterality ?? "bilateral";
-  const everyPose = built.effort
-    ? [
-        ...built.goals,
-        ...cablesTaut(body, built.loads),
-        ...handsAlongLoads(body, built.loads),
-        ...overMidfoot(body, built, spec.defaultLoadKg),
-        leastEffort(body, built, spec.defaultLoadKg),
-      ]
-    : built.goals;
+  const poseGoalsFor = (setup: Setup) =>
+    built.effort
+      ? [
+          ...built.goals,
+          ...cablesTaut(body, built.loads),
+          ...handsAlongLoads(body, built.loads),
+          ...overMidfoot(body, setup, spec.defaultLoadKg),
+          leastEffort(body, setup, spec.defaultLoadKg),
+        ]
+      : built.goals;
+  const everyPose = poseGoalsFor({ loads: built.loads, support: built.support });
   // Muscle effort has creases where a muscle switches on or a contact lets go, and a solve can stall on one. Starting
   // again from where it stalled gets it across, so an effort-posed solve repeats until it stops finding anything.
   const settleFrom = (seed: Float64Array, options: Parameters<typeof solve>[2]) => {
@@ -693,6 +779,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     extraSeed = built.extraStart,
     label = "key",
     seed?: Float64Array,
+    pose: Goal[] = everyPose,
   ) => {
     const prior = withExtras(makePose(body, hints), extraSeed);
     // An effort-posed key takes its hints as a place to start and nothing more, and starts from several postures
@@ -716,7 +803,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     const solved = settle(
       seed ?? prior,
       {
-        goals: [...everyPose, ...goals],
+        goals: [...pose, ...goals],
         prior,
         priorWeights: built.effort ? seedOnly : free,
         selfPairs,
@@ -730,119 +817,93 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     return solved;
   };
 
+  // What the finished path holds at one value: each steady read, divided by how fast it moves with the joints near
+  // `probe`, and where each hand sits along a bar. Nothing else says where on a bar a hand goes, and least effort
+  // walked hands 5 to 8 cm along pushdown, curl and pulldown bars as the rep changed which spot was cheapest. A short
+  // handle has its place from the grasp (`holdGrasp`'s `at`); held as well, a chest press's hands slipped off their
+  // handles' axes instead.
+  /** Each read held steady, weighted by how fast it moves with the joints near `probe`. */
+  const steadyHeld = (probe: Float64Array, reads: ((frame: Frame) => number)[]) => {
+    const scratch = newFrame(body);
+    return reads.map((read) => {
+      // How fast the read moves with the joints, near the start of the rep.
+      const at = read(fk(body, probe, scratch));
+      let rate = 0;
+      for (let d = 0; d < n; d++) {
+        probe[d] += 1e-5;
+        rate += ((read(fk(body, probe, scratch)) - at) / 1e-5) ** 2;
+        probe[d] -= 1e-5;
+      }
+      return { read, weight: HELD / Math.max(Math.sqrt(rate), 1e-6) };
+    });
+  };
+  const heldQuantities = (probe: Float64Array) => {
+    const centre = new Vector3();
+    const gripsAlong = (built.grasps ?? []).filter((grasp) => grasp.handle.length >= SHORT_HANDLE).map((grasp) => (frame: Frame, q: Float64Array) => {
+      const handle = graspHandleAt(grasp, built.props, built.propState(frame, [...q.subarray(n)]));
+      return gripCenter(body, frame, grasp.side, grasp.grip, grasp.handle.radius, centre).sub(handle.pos).dot(handle.axis);
+    });
+    return [...steadyHeld(probe, built.steady ?? []), ...gripsAlong.map((read) => ({ read, weight: GRIP_HELD }))];
+  };
+
   let start: Float64Array;
   let end: Float64Array;
   let poses: Float64Array[];
   let s: number[];
   let phases: Phase[];
+  let schedule: Pick<Sequence, "touches" | "flight"> = {};
 
   if (built.waypoints && built.waypoints.length >= 2) {
-    const solved = built.waypoints.map((wp, idx) =>
-      solveKey(wp.hints, wp.goals ?? [], wp.extras ?? built.extraStart, `waypoint[${idx}]`),
-    );
-    start = solved[0];
-    end = solved[Math.min(1, solved.length - 1)];
-    const driven = priorWeights(body, built.stiffness, built.extras, 200);
-    const scratch = newFrame(body);
-    const grounded = anchorPoint(body, fk(body, start, scratch), built.ground);
-    const drift = new Vector3();
-
-    const loopMode = built.loopMode ?? "cycle";
-    const segPairs: { from: Float64Array; to: Float64Array; duration: number; hold: number; sFrom: number; sTo: number }[] = [];
-    const totalSegs = loopMode === "cycle" ? solved.length : solved.length - 1;
-    for (let k = 0; k < totalSegs; k++) {
-      const next = (k + 1) % solved.length;
-      const wp = built.waypoints[next];
-      segPairs.push({
-        from: solved[k],
-        to: solved[next],
-        duration: wp.duration ?? 1.2,
-        hold: wp.hold ?? 0.15,
-        sFrom: k / totalSegs,
-        sTo: (k + 1) / totalSegs,
-      });
+    const width = n + built.extras;
+    const bend = new Float64Array(width).fill(PATH_BEND);
+    bend.fill(0, n);
+    const anchored = new Float64Array(width).fill(PATH_ANCHOR);
+    anchored.fill(200, n);
+    const anchoredKey = Float64Array.from(anchored).fill(PATH_ANCHOR_KEY, 0, n);
+    for (const joint of body.joints) {
+      if (!NEUTRAL_JOINTS.has(joint.name.replace(/_[LR]$/, ""))) continue;
+      anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
     }
-    if (loopMode === "pingpong") {
-      for (let k = solved.length - 1; k > 0; k--) {
-        const wp = built.waypoints[k - 1];
-        segPairs.push({
-          from: solved[k],
-          to: solved[k - 1],
-          duration: wp.duration ?? 1.2,
-          hold: wp.hold ?? 0.15,
-          sFrom: k / (solved.length - 1),
-          sTo: (k - 1) / (solved.length - 1),
-        });
-      }
-    }
-
-    poses = [];
-    s = [];
-    phases = [];
-    const subSamples = 12;
-    const phaseNames: (keyof Tempo)[] = ["lower", "bottom", "raise", "top"];
-    for (let segIdx = 0; segIdx < segPairs.length; segIdx++) {
-      const seg = segPairs[segIdx];
-      const knots: Float64Array[] = [];
-      for (let i = 0; i <= subSamples; i++) {
-        // The ends are the waypoints themselves, solved with their own goals (an arm left resting on its stop, say),
-        // which solving them again with the shared goals alone would drop: the pose would jump at every waypoint.
-        if (i === 0 || i === subSamples) {
-          knots.push(i === 0 ? seg.from : seg.to);
-          continue;
-        }
-        const u = i / subSamples;
-        const prior = interpolatePose(body, seg.from, seg.to, u, new Float64Array(n + built.extras));
-        drift.subVectors(grounded, anchorPoint(body, fk(body, prior, scratch), built.ground));
-        prior[0] += drift.x;
-        prior[1] += drift.y;
-        prior[2] += drift.z;
-        knots.push(
-          solve(posed, prior, {
-            goals: built.goals,
-            prior,
-            priorWeights: driven,
-            selfPairs,
-            obstacles: built.obstacles,
-            movingObstacles,
-          }).q,
-        );
-      }
-      const moveFrames = Math.max(2, Math.round(seg.duration * FPS));
-      const startIdx = poses.length;
-      for (let f = 0; f < moveFrames; f++) {
-        const u = minJerk(f / moveFrames);
-        const x = u * subSamples;
-        const i = Math.min(Math.floor(x), subSamples - 1);
-        const t = x - i;
-        const p0 = knots[Math.max(i - 1, 0)];
-        const p1 = knots[i];
-        const p2 = knots[i + 1];
-        const p3 = knots[Math.min(i + 2, subSamples)];
-        poses.push(Float64Array.from(p1, (_, d) => catmullRom(p0[d], p1[d], p2[d], p3[d], t)));
-        s.push(lerp(seg.sFrom, seg.sTo, u));
-      }
-      phases.push({
-        name: phaseNames[segIdx % 4],
-        label: built.phaseLabels?.[segIdx % 4],
-        from: startIdx,
-        to: poses.length - 1,
-      });
-      const holdFrames = Math.round(seg.hold * FPS);
-      if (holdFrames > 0) {
-        const holdStart = poses.length;
-        const held = knots[subSamples];
-        for (let f = 0; f < holdFrames; f++) {
-          poses.push(Float64Array.from(held));
-          s.push(seg.sTo);
-        }
-        phases.push({
-          name: segIdx === 0 ? "bottom" : "top",
-          from: holdStart,
-          to: poses.length - 1,
-        });
-      }
-    }
+    const smooth = new Float64Array(width).fill(PATH_SMOOTHNESS);
+    smooth.fill(200, n);
+    const contactSets = new Map<string, Goal[]>();
+    const airborne = built.effort ? [...built.goals, ...cablesTaut(body, built.loads), ...handsAlongLoads(body, built.loads)] : built.goals;
+    const rep = waypointRep({
+      // The body with its grips: every solve the timeline makes keeps the drawn hand out of the body and the kit.
+      body: posed,
+      spec,
+      built,
+      n,
+      laterality,
+      selfPairs,
+      obstacles: built.obstacles,
+      movingObstacles,
+      solveKey,
+      settle,
+      poseGoals: (contacts) => {
+        if (contacts === undefined) return everyPose;
+        if (contacts === null) return airborne;
+        const key = JSON.stringify(contacts);
+        let goals = contactSets.get(key);
+        if (!goals) contactSets.set(key, (goals = poseGoalsFor({ loads: built.loads, support: { ...built.support, contacts } })));
+        return goals;
+      },
+      neutral: (keys, bilateral) => neutralPosture(body, { bilateral, staggered: built.support.stance === "staggered", ends: keys }),
+      held: heldQuantities,
+      steadyHeld,
+      driven: priorWeights(body, built.stiffness, built.extras, 200),
+      bend,
+      anchored,
+      anchoredKey,
+      smooth,
+      loose: Float64Array.from(smooth).fill(PATH_CONTINUITY, 0, n),
+      steady: built.steady ?? [],
+      steadyWeight: STEADY_WEIGHT,
+      taskWeight: TASK_WEIGHT,
+      effort: built.effort ?? false,
+    });
+    ({ poses, s, phases, start, end } = rep);
+    schedule = { ...(rep.touches ? { touches: rep.touches } : {}), ...(rep.flight ? { flight: rep.flight } : {}) };
   } else {
     start = solveKey(built.hints.start, built.keyGoals.start, built.extraStart, "start");
     end = built.isometric
@@ -969,15 +1030,6 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
       }
       const probe = Float64Array.from(samples[0]);
-      // Where each hand sits along a bar is held too. Nothing else says where on a bar a hand goes, and least effort
-      // walked hands 5 to 8 cm along pushdown, curl and pulldown bars as the rep changed which spot was cheapest. A
-      // short handle has its place from the grasp (`holdGrasp`'s `at`); held as well, a chest press's hands slipped
-      // off their handles' axes instead.
-      const centre = new Vector3();
-      const gripsAlong = (built.grasps ?? []).filter((grasp) => grasp.handle.length >= SHORT_HANDLE).map((grasp) => (frame: Frame, q: Float64Array) => {
-        const handle = graspHandleAt(grasp, built.props, built.propState(frame, [...q.subarray(n)]));
-        return gripCenter(body, frame, grasp.side, grasp.grip, grasp.handle.radius, centre).sub(handle.pos).dot(handle.axis);
-      });
       const pathSolved = solvePath(body, samples, {
         knots: samples.map((relaxed, k) => {
           const prior = Float64Array.from(relaxed);
@@ -992,20 +1044,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
           };
         }),
         smoothness: bend,
-        held: [
-          ...steady.map((read) => {
-            // How fast the read moves with the joints, near the start of the rep.
-            const at = read(fk(body, probe, scratch));
-            let rate = 0;
-            for (let d = 0; d < n; d++) {
-              probe[d] += 1e-5;
-              rate += ((read(fk(body, probe, scratch)) - at) / 1e-5) ** 2;
-              probe[d] -= 1e-5;
-            }
-            return { read, weight: HELD / Math.max(Math.sqrt(rate), 1e-6) };
-          }),
-          ...gripsAlong.map((read) => ({ read, weight: GRIP_HELD })),
-        ],
+        held: heldQuantities(probe),
         iterations: 80,
       });
       pathSolved.knots.forEach((pose, k) => {
@@ -1207,6 +1246,8 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     support: built.support,
     contacts: built.contacts,
     required: built.required,
+    ...schedule,
+    ...(built.travel ? { travel: built.travel } : {}),
   };
   return { body, built, sequence, keys: { start, end } };
 }
