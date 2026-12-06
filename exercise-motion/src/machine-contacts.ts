@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { anchorPoint, worldPoint, type Body, type Frame } from "./body";
-import type { LoadAttachment } from "./exercise";
-import type { PadSurface } from "./equipment";
+import type { Contact, LoadAttachment } from "./exercise";
+import type { PadSurface, PropState, TetherDef, TetherState } from "./equipment";
 import { carried, type LiveProps } from "./grasp";
 import { machineSpec, type MachineInstance } from "./machines/core";
 import type { Vec3 } from "./math";
@@ -355,6 +355,8 @@ function keyPoint<S extends object>(machine: MachineInstance<S>, key: string, st
  * toward its `rest`. A pad on a turning part pushes along its arc about the part's pivot, so the axle takes every
  * other push (a constant moment: a stack on a cam); a pad on a carriage pushes along its rail. On its stop it carries
  * nothing. `assist` marks a load that lifts the lifter (an assisted dip's knee pad), whose logged weight is help.
+ * `plates` puts the weight (and `kg`, the part's own) on a carriage itself rather than on a stack a cable lifts, so
+ * only its share along the rail resists.
  * Plates on a horn whose moment turns with the arm are `hornLoad`'s, with the anchor's load put on the pad.
  */
 export function padLoad<S extends object>(
@@ -363,7 +365,7 @@ export function padLoad<S extends object>(
   state: NumericKey<S>,
   anchor: string,
   share: number,
-  options: { assist?: boolean; kg?: number; stop?: boolean } = {},
+  options: { assist?: boolean; kg?: number; stop?: boolean; plates?: boolean } = {},
 ): LoadAttachment {
   const rest = restState(machine, state);
   const [lo, hi] = stateRange(machine, state);
@@ -381,6 +383,7 @@ export function padLoad<S extends object>(
     ...(options.stop === false ? {} : { stop: restStop(machine, pad, state) }),
   };
   if (moving.pivot) {
+    if (options.plates) throw new Error(`${machine.id}: plates on a turning arm are hornLoad's, whose moment turns with it`);
     const { origin, axis } = moving.pivot;
     const r = new Vector3().subVectors(out, new Vector3(...origin));
     const push = new Vector3(...axis).cross(r);
@@ -388,5 +391,66 @@ export function padLoad<S extends object>(
     return { ...base, lever: { pivot: origin, axis: [falls * axis[0], falls * axis[1], falls * axis[2]] } };
   }
   const direction = new Vector3().subVectors(atRest, out).normalize();
-  return { ...base, direction: [direction.x, direction.y, direction.z] };
+  if (!options.plates) return { ...base, direction: [direction.x, direction.y, direction.z] };
+  // Plates on the carriage itself resist with the part of their weight along the rail, as a leg press sled's do.
+  const along = Math.max(0, -direction.y);
+  if (along < 1e-3) throw new Error(`${machine.id}: "${pad}" runs level; plates on it resist with nothing but friction`);
+  return {
+    ...base,
+    share: share * along,
+    ...(options.kg ? { kg: options.kg * along } : {}),
+    direction: [direction.x, direction.y, direction.z],
+  };
+}
+
+/**
+ * How a pad on a moving part pushes the body besides its load: square to the way the part moves, which its rail or
+ * axle takes, and never along it, which only the load does. A lifter riding a carriage is held on it by the rails
+ * and pushes it up them with his legs; a seat that pushed straight up would carry him for free. On an arm the way it
+ * moves turns with it, and the contact takes it halfway through the part's travel.
+ */
+export function rideContact<S extends object>(
+  machine: MachineInstance<S>,
+  pad: string,
+  state: NumericKey<S>,
+  anchors: string[],
+): Contact {
+  const [lo, hi] = stateRange(machine, state);
+  const rest = restState(machine, state);
+  const away = Math.abs(rest - lo) > Math.abs(rest - hi) ? lo : hi;
+  // A contact's direction is one for the whole rep: a pad on an arm takes it where the arm is halfway out.
+  const mid = (rest + away) / 2;
+  const at = keyPoint(machine, pad, state, mid);
+  const moves = keyPoint(machine, pad, state, mid + (away - rest) * 0.02).sub(at).normalize();
+  const surface = padAt(machine, pad, state, mid);
+  const normal = new Vector3(...surface.normal);
+  normal.addScaledVector(moves, -normal.dot(moves));
+  if (normal.lengthSq() < 1e-6) throw new Error(`${machine.id}: "${pad}" faces the way it moves; only its load pushes on it`);
+  normal.normalize();
+  return { kind: "rest", anchors, normal: [normal.x, normal.y, normal.z], rail: [moves.x, moves.y, moves.z] };
+}
+
+/**
+ * The strap, chain or cable `strapOnLimb` keeps taut, drawn from the machine's point `point` as `drive` moves it to
+ * the body anchor it is clipped to, which QA holds it to.
+ */
+export function strapTether(
+  id: string,
+  body: Body,
+  machine: MachineInstance<object>,
+  point: string,
+  anchor: string,
+  kind: TetherDef["kind"] = "cable",
+): { def: TetherDef; state: (frame: Frame, extras: number[], propStates: PropState[]) => TetherState } {
+  const raw = machineSpec(machine.id).anchors.points?.[point];
+  if (!raw) throw new Error(`${machine.id}: no point "${point}"`);
+  if (!body.anchors[anchor]) throw new Error(`strapTether: unknown anchor "${anchor}"`);
+  const at = new Vector3();
+  return {
+    def: { id, kind, attach: { anchor } },
+    state: (frame, extras, propStates) => {
+      anchorPoint(body, frame, anchor, at);
+      return { points: [machine.atFrame(frame, extras, propStates).pointAt(raw.pos as Vec3, raw.node), [at.x, at.y, at.z]] };
+    },
+  };
 }

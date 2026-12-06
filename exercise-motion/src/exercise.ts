@@ -115,6 +115,11 @@ export interface Contact {
    * press sled). A fixed surface leaves it unset.
    */
   share?: number;
+  /**
+   * The surface rides a rail or an arm that moves this way (a hack squat's seat and back pad on their carriage): it
+   * takes no push along it, which only the part's load gives, so it grips only across it. `rideContact` sets it.
+   */
+  rail?: Vec3;
 }
 
 const SOLE_ANCHORS = ["heel", "ballIn", "ballOut", "forefoot", "toe"];
@@ -701,6 +706,12 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       const seg = segPairs[segIdx];
       const knots: Float64Array[] = [];
       for (let i = 0; i <= subSamples; i++) {
+        // The ends are the waypoints themselves, solved with their own goals (an arm left resting on its stop, say),
+        // which solving them again with the shared goals alone would drop: the pose would jump at every waypoint.
+        if (i === 0 || i === subSamples) {
+          knots.push(i === 0 ? seg.from : seg.to);
+          continue;
+        }
         const u = i / subSamples;
         const prior = interpolatePose(body, seg.from, seg.to, u, new Float64Array(n + built.extras));
         drift.subVectors(grounded, anchorPoint(body, fk(body, prior, scratch), built.ground));

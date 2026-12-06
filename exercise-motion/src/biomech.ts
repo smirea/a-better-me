@@ -479,6 +479,11 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       if (Math.abs(normal.x) > 0.9) across.set(0, 0, 1);
       across.addScaledVector(normal, -across.dot(normal)).normalize();
       const along = new Vector3().crossVectors(normal, across);
+      if (contact.rail) {
+        across.crossVectors(new Vector3(...contact.rail), normal).normalize();
+        for (const sign of [1, -1]) addPush(anchor, normal.clone().addScaledVector(across, sign * FRICTION), c, slot);
+        return;
+      }
       for (const tangent of [across, along])
         for (const sign of [1, -1])
           addPush(anchor, normal.clone().addScaledVector(tangent, sign * FRICTION), c, slot);
