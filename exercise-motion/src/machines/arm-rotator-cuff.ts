@@ -10,6 +10,12 @@ export interface RotatorCuffState {
   direction: "external" | "internal";
   /** Where the pin rests the arms (deg): across the belly for external rotation, turned out for internal. */
   restDeg: number;
+  /**
+   * Per arm: each arm has its own pin. Resting across the belly the two handles cross, so a one-arm set pins the idle
+   * arm turned out of the way.
+   */
+  restDegL?: number;
+  restDegR?: number;
   seatOffset: number;
 }
 
@@ -26,17 +32,19 @@ export const armRotatorCuffMachine = defineMachine<RotatorCuffState>({
     rotateDegR: clampLever(spec, "arm_R", s.rotateDegR ?? s.rotateDeg),
     direction: s.direction,
     restDeg: clampLever(spec, "arm_L", s.restDeg),
+    restDegL: clampLever(spec, "arm_L", s.restDegL ?? s.restDeg),
+    restDegR: clampLever(spec, "arm_R", s.restDegR ?? s.restDeg),
     seatOffset: seatTravel(spec, s.seatOffset),
   }),
   nodes: (s, spec) => {
     const l = s.rotateDegL ?? s.rotateDeg;
     const r = s.rotateDegR ?? s.rotateDeg;
-    const away = (a: number) => Math.max(0, s.direction === "external" ? s.restDeg - a : a - s.restDeg);
+    const away = (a: number, rest: number) => Math.max(0, s.direction === "external" ? rest - a : a - rest);
     return {
       arm_L: leverNode(spec, "arm_L", l),
       arm_R: leverNode(spec, "arm_R", r),
       seat: slideY(s.seatOffset),
-      stack: slideY(stackRise(spec, away(l) + away(r))),
+      stack: slideY(stackRise(spec, away(l, s.restDegL ?? s.restDeg) + away(r, s.restDegR ?? s.restDeg))),
     };
   },
   contacts: (p) => ({ [`${p}.arm_pad_`]: ARMS, [`${p}.back_pad`]: BACK_PAD, [`${p}.seat_pad`]: SEAT_PAD, [`${p}.grip_`]: HANDS }),
