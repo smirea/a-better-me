@@ -744,16 +744,18 @@ def vertical_leg_press():
     m.surface("head", (0, pad_y + 0.02, -0.88), (0, 1, 0), (0, 0, -1))
     for z in (-0.70, -0.05):
         m.beam((0, 0.07, z), (0, pad_y - 0.08, z), 0.08, 0.08, up=(0, 0, 1))
-    # Handles beside the hips.
+    # Handles beside the hips, their tops leaning 30° toward the head along the fist's oblique grip line.
+    ha = Vector((0, math.cos(rad(30)), -math.sin(rad(30))))
     for sx, tag in SIDES:
-        g = Vector((sx * 0.29, pad_y + 0.04, -0.06))
-        m.beam((sx * 0.18, pad_y - 0.06, -0.06), (sx * 0.29, pad_y - 0.06, -0.06), 0.04, 0.04)
-        m.beam((sx * 0.29, pad_y - 0.06, -0.06), g - Vector((0, 0.07, 0)), 0.035, 0.035, up=(0, 0, 1))
-        m.tube(g - Vector((0, 0.06, 0)), g + Vector((0, 0.06, 0)), 0.016, "mat_grip", None, 18, chamfer=0.003)
-        m.handle(f"handle_{tag}", g, (0, 1, 0), (-sx, 0, 0), 0.016, 0.12, "neutral")
+        g = Vector((sx * 0.29, pad_y + 0.08, 0.0))
+        lo = g - ha * 0.07
+        m.beam((sx * 0.18, pad_y - 0.06, lo.z), (sx * 0.29, pad_y - 0.06, lo.z), 0.04, 0.04)
+        m.beam((sx * 0.29, pad_y - 0.06, lo.z), lo - ha * 0.01, 0.035, 0.035, up=(0, 0, 1))
+        m.tube(lo, g + ha * 0.06, 0.016, "mat_grip", None, 18, chamfer=0.003)
+        m.handle(f"handle_{tag}", g, ha, (-sx, 0, 0), 0.016, 0.12, "neutral")
     # Rails and frame: two posts either side of the hips, behind and in front.
     plate_y = 0.92
-    plate_z = 0.08
+    plate_z = -0.05
     for sx, tag in SIDES:
         x = sx * 0.40
         m.tube((x, 0.10, plate_z), (x, 1.80, plate_z), 0.025, "mat_chrome", None, 20, part=f"rail_{tag}")
@@ -775,7 +777,9 @@ def vertical_leg_press():
     for sx, tag in SIDES:
         m.box((sx * 0.40, plate_y + 0.06, plate_z), (0.09, 0.16, 0.09), "mat_frame", node="sled", bevel=0.01)
         _horn(m, "sled", Vector((sx * 0.45, plate_y + 0.08, plate_z)), (sx, 0, 0), tag, 0.27)
-    m.footplate("sled", (0, plate_y, plate_z - 0.23), (0, -1, 0), (0, 0, 1), 0.62, 0.0, 0.46, node="sled")
+    # Supine with the legs raised, the toes point toward the head: the plate's along-direction runs to -Z from the edge
+    # over the hips.
+    m.footplate("sled", (0, plate_y, plate_z + 0.23), (0, -1, 0), (0, 0, -1), 0.62, 0.0, 0.46, node="sled")
     m.rail("sled", (0, plate_y, plate_z), (0, 1, 0), 0.0, 0.62, node="sled")
     m.params.update({"sledKg": 30})
     return m
