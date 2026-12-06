@@ -1,5 +1,5 @@
 import { clamp, deg, rad } from "../math";
-import { ARMS, BACK_PAD, defineMachine, HANDS, rotX, SEAT_PAD, slideY, specParam, type MachineSpec } from "./core";
+import { ARMS, BACK_PAD, defineMachine, HANDS, rotX, SEAT_PAD, slideY, specParam, THIGHS, type MachineSpec } from "./core";
 
 const seatTravel = (s: { seatOffset: number }, spec: MachineSpec) => {
   const seat = spec.anchors.rails!.seat;
@@ -42,29 +42,51 @@ export interface SeatedDipState {
   dipDegL?: number;
   dipDegR?: number;
   seatOffset: number;
+  /** Thigh roller height change from bind (m); bind leaves it 3 cm over the lifter's thighs at seat 0. */
+  thighPadOffset?: number;
 }
 
-/** Plate-loaded seated dip: see-saw arms on axles behind the seat, grips beside the torso, plate horns at the back. */
-export const seatedDipMachine = defineMachine<SeatedDipState>({
-  id: "seated-dip-machine",
-  defaults: { dipDeg: 0, seatOffset: 0 },
-  normalize: (s, spec) => {
-    const [lo, hi] = range(spec, "arm_L", 1);
-    return {
-      dipDeg: clamp(s.dipDeg, lo, hi),
-      dipDegL: clamp(s.dipDegL ?? s.dipDeg, lo, hi),
-      dipDegR: clamp(s.dipDegR ?? s.dipDeg, lo, hi),
-      seatOffset: seatTravel(s, spec),
-    };
-  },
-  nodes: (s) => ({
-    arm_L: rotX(rad(s.dipDegL ?? s.dipDeg)),
-    arm_R: rotX(rad(s.dipDegR ?? s.dipDeg)),
-    seat: slideY(s.seatOffset),
-  }),
-  contacts: (p) => ({ [`${p}.back_pad`]: BACK_PAD, [`${p}.seat_pad`]: SEAT_PAD, [`${p}.grip_`]: HANDS }),
-  cameraHint: { view: "Side" },
-});
+/** Stack lift per radian the pin-loaded dip's arms push down. */
+export const DIP_LIFT = 0.35;
+
+/**
+ * Seated dip: see-saw arms on axles behind the seat, narrow grips (`handle_*`, triceps) and wide ones (`wide_*`,
+ * chest) beside the torso, a thigh roller on its own rail. `seated-dip-machine` carries plate horns at the back,
+ * `pin-loaded-seated-dip` a stack.
+ */
+function seatedDip(id: string) {
+  return defineMachine<SeatedDipState>({
+    id,
+    defaults: { dipDeg: 0, seatOffset: 0, thighPadOffset: 0 },
+    normalize: (s, spec) => {
+      const [lo, hi] = range(spec, "arm_L", 1);
+      const pad = spec.anchors.rails!.thigh_pad;
+      return {
+        dipDeg: clamp(s.dipDeg, lo, hi),
+        dipDegL: clamp(s.dipDegL ?? s.dipDeg, lo, hi),
+        dipDegR: clamp(s.dipDegR ?? s.dipDeg, lo, hi),
+        seatOffset: seatTravel(s, spec),
+        thighPadOffset: clamp(s.thighPadOffset ?? 0, pad.minTravel, pad.maxTravel),
+      };
+    },
+    nodes: (s, spec) => {
+      const l = s.dipDegL ?? s.dipDeg;
+      const r = s.dipDegR ?? s.dipDeg;
+      return {
+        arm_L: rotX(rad(l)),
+        arm_R: rotX(rad(r)),
+        seat: slideY(s.seatOffset),
+        thigh_pad: slideY(s.thighPadOffset ?? 0),
+        ...(spec.nodes.stack ? { stack: slideY(clamp(DIP_LIFT * rad(Math.max(0, (l + r) / 2)), 0, specParam(spec, "stackTravel"))) } : {}),
+      };
+    },
+    contacts: (p) => ({ [`${p}.back_pad`]: BACK_PAD, [`${p}.seat_pad`]: SEAT_PAD, [`${p}.grip_`]: HANDS, [`${p}.thigh_pad_`]: THIGHS }),
+    cameraHint: { view: "Side" },
+  });
+}
+
+export const seatedDipMachine = seatedDip("seated-dip-machine");
+export const pinLoadedSeatedDipMachine = seatedDip("pin-loaded-seated-dip");
 
 export interface AbCrunchState {
   /** How far the handle and elbow-pad frame has turned forward from bind (deg). */

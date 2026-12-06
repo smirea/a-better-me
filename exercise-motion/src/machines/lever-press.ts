@@ -55,3 +55,9 @@ export const shoulderPressMachine = leverPress("shoulder-press-machine", 0.3);
 export const plateLoadedShoulderPressMachine = leverPress("plate-loaded-shoulder-press");
 /** Plate-loaded seated incline press: the arms come down from axles above and behind the head. */
 export const plateLoadedInclinePressMachine = leverPress("plate-loaded-incline-press");
+/** The pin-loaded shoulder press with overhand grips out to the sides, where the plate-loaded one has them. */
+export const shoulderPressMachineOverhand = leverPress("shoulder-press-machine-overhand", 0.3);
+/** The plate-loaded shoulder press with forward-pointing neutral grips, where the pin-loaded one has them. */
+export const plateLoadedShoulderPressNeutralMachine = leverPress("plate-loaded-shoulder-press-neutral");
+/** The seated incline press with a selector stack in place of the horns. */
+export const pinLoadedInclinePressMachine = leverPress("pin-loaded-incline-press", 0.3);
