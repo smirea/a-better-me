@@ -305,14 +305,16 @@
   "name": "Above-The-Knee Block Pull",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "pull-block"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Bumper plates"
+  "support": "Deadlift blocks"
  },
  {
   "id": "2335c6f170d880b2a5ecfddaa83b937c",
@@ -1081,7 +1083,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "plyo-box"
   ],
   "props": [
    "prop-barbell",
@@ -1089,7 +1092,7 @@
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Power rack and bumper plates"
+  "support": "Power rack and plyometric box"
  },
  {
   "id": "1a15c6f170d8804687dfef42a3ca8dd6",
@@ -1142,7 +1145,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "plyo-box"
   ],
   "props": [
    "prop-barbell",
@@ -1150,7 +1154,7 @@
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Power rack and bumper plates"
+  "support": "Power rack and plyometric box"
  },
  {
   "id": "1a15c6f170d88068bb6dc7b853803537",
@@ -1199,14 +1203,16 @@
   "name": "Barbell Deficit Romanian Deadlift",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "pull-block"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Weight plate"
+  "support": "Deadlift block"
  },
  {
   "id": "1a15c6f170d880169a4dd5ff44c08a34",
@@ -1274,7 +1280,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "aerobic-step"
   ],
   "props": [
    "prop-barbell",
@@ -1282,7 +1289,7 @@
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Power rack and bumper plate"
+  "support": "Power rack and aerobic step"
  },
  {
   "id": "2965c6f170d880f8b368e35f599819f7",
@@ -1452,11 +1459,10 @@
   "category": "bodyweight",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "deficit-plate"
   ],
-  "props": [
-   "prop-plates"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Bodyweight only",
   "support": "Barbell and weight plates"
@@ -1527,11 +1533,10 @@
   "category": "bodyweight",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "deficit-plate"
   ],
-  "props": [
-   "prop-plates"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Bodyweight only",
   "support": "Barbell and weight plates"
@@ -1542,7 +1547,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "adjustable-bench"
+   "adjustable-bench",
+   "aerobic-step"
   ],
   "props": [
    "prop-barbell",
@@ -1550,7 +1556,7 @@
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Flat bench and bumper plates"
+  "support": "Flat bench and aerobic steps"
  },
  {
   "id": "1a15c6f170d88061b074caacc5a76081",
@@ -2781,18 +2787,16 @@
   "id": "3005c6f170d8806bae7eff84cc27cbc9",
   "name": "Buffalo Bar Bench Press",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "adjustable-bench",
    "power-rack"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-buffalo-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Buffalo bar and weight plates",
   "support": "Flat bench press station"
  },
@@ -2800,17 +2804,15 @@
   "id": "39d5c6f170d8800a8bd9f4e2b33c56b8",
   "name": "Buffalo Bar Squat",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "power-rack"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-buffalo-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Buffalo bar and weight plates",
   "support": "Power rack"
  },
@@ -3435,18 +3437,16 @@
   "id": "3005c6f170d880b0855ce54eabed67d6",
   "name": "Cambered Bar Bench Press",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "adjustable-bench",
    "power-rack"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-cambered-bench-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Cambered bench press bar and weight plates",
   "support": "Flat bench press station"
  },
@@ -3454,17 +3454,15 @@
   "id": "39c5c6f170d88013ba68c2b0cb9bff45",
   "name": "Cambered Bar Good Morning",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "power-rack"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-cambered-squat-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Cambered squat bar and weight plates",
   "support": "Power rack"
  },
@@ -3472,36 +3470,32 @@
   "id": "3565c6f170d880f09ea0dc8605d13ebe",
   "name": "Cambered Bar Seal Row",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
-   "seal-row-bench"
+   "adjustable-bench",
+   "aerobic-step"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-cambered-bench-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar",
-   "seal-row-bench"
-  ],
+  "missing": [],
   "resistance": "Cambered bench press bar and weight plates",
-  "support": "Seal row bench"
+  "support": "Flat bench and aerobic steps"
  },
  {
   "id": "3005c6f170d880eeb433c795c4f8cc5d",
   "name": "Cambered Bar Squat",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "power-rack"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-cambered-squat-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Cambered squat bar and weight plates",
   "support": "Power rack"
  },
@@ -3906,14 +3900,16 @@
   "name": "Conventional Below-The-Knee Block Pull",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "pull-block"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Bumper plates"
+  "support": "Deadlift blocks"
  },
  {
   "id": "1a35c6f170d880f7a755cd3780a63371",
@@ -3934,14 +3930,16 @@
   "name": "Conventional Low Block Pull",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "pull-block"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Bumper plates"
+  "support": "Deadlift blocks"
  },
  {
   "id": "2aa5c6f170d880a08b6fc14959d2a8ad",
@@ -4275,7 +4273,9 @@
   "name": "Deficit Pendlay Row",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "deficit-plate"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
@@ -4289,7 +4289,9 @@
   "name": "Deficit Conventional Deadlift",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "deficit-plate"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
@@ -4318,10 +4320,10 @@
   "name": "Deficit Push-Up",
   "category": "bodyweight",
   "tier": 1,
-  "machines": [],
-  "props": [
-   "prop-plates"
+  "machines": [
+   "deficit-plate"
   ],
+  "props": [],
   "missing": [],
   "resistance": "Bodyweight only",
   "support": "Bumper plates"
@@ -5573,11 +5575,10 @@
   "category": "bodyweight",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "deficit-plate"
   ],
-  "props": [
-   "prop-plates"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Bodyweight only",
   "support": "Barbell and weight plates"
@@ -5616,15 +5617,13 @@
   "id": "3015c6f170d880ac961bd57278cf75fb",
   "name": "Farmer’s Handles Farmer’s Carry",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [],
   "props": [
-   "prop-specialty-bar",
+   "prop-farmer-handle",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Farmer’s handles and weight plates",
   "support": null
  },
@@ -6627,7 +6626,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "plyo-box"
   ],
   "props": [
    "prop-barbell",
@@ -6635,7 +6635,7 @@
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Power rack and bumper plates"
+  "support": "Power rack and plyometric box"
  },
  {
   "id": "1a35c6f170d880e09409ca60499f2367",
@@ -6644,7 +6644,7 @@
   "tier": 1,
   "machines": [],
   "props": [
-   "prop-trap-bar",
+   "prop-trap-bar-high",
    "prop-plates"
   ],
   "missing": [],
@@ -9043,15 +9043,13 @@
   "id": "39c5c6f170d88000b6c5d9f81b8c7830",
   "name": "Marrs Bar Good Morning",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [],
   "props": [
-   "prop-specialty-bar",
+   "prop-marrs-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Marrs bar and weight plates",
   "support": null
  },
@@ -9059,15 +9057,13 @@
   "id": "2fe5c6f170d8807b94aff54e638e898b",
   "name": "Marrs Bar Squat",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [],
   "props": [
-   "prop-specialty-bar",
+   "prop-marrs-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Marrs bar and weight plates",
   "support": null
  },
@@ -9818,11 +9814,10 @@
   "category": "bodyweight",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "deficit-plate"
   ],
-  "props": [
-   "prop-plates"
-  ],
+  "props": [],
   "missing": [],
   "resistance": "Bodyweight only",
   "support": "Barbell, power rack, and weight plates"
@@ -12309,7 +12304,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "plyo-box"
   ],
   "props": [
    "prop-safety-squat-bar",
@@ -12317,7 +12313,7 @@
   ],
   "missing": [],
   "resistance": "Safety squat bar and weight plates",
-  "support": "Power rack and bumper plates"
+  "support": "Power rack and plyometric box"
  },
  {
   "id": "1f35c6f170d880d59516f3a78b19b71d",
@@ -15637,11 +15633,11 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "adjustable-bench"
+   "adjustable-bench",
+   "deficit-plate"
   ],
   "props": [
-   "prop-dumbbell",
-   "prop-plates"
+   "prop-dumbbell"
   ],
   "missing": [],
   "resistance": "Dumbbells",
@@ -15776,14 +15772,15 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "smith-machine"
+   "smith-machine",
+   "pull-block"
   ],
   "props": [
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Smith machine and weight plates",
-  "support": "Weight plate"
+  "support": "Deadlift block"
  },
  {
   "id": "2a15c6f170d880a8b0b0f63c15a8ba94",
@@ -15791,7 +15788,8 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "smith-machine"
+   "smith-machine",
+   "deficit-plate"
   ],
   "props": [
    "prop-plates"
@@ -15806,14 +15804,15 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "smith-machine"
+   "smith-machine",
+   "aerobic-step"
   ],
   "props": [
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Smith machine and weight plates",
-  "support": "Bumper plate"
+  "support": "Aerobic step"
  },
  {
   "id": "2a25c6f170d88045971df805ad7a516c",
@@ -16724,14 +16723,15 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "smith-machine"
+   "smith-machine",
+   "aerobic-step"
   ],
   "props": [
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Smith machine and weight plates",
-  "support": "Bumper plate"
+  "support": "Calf raise block"
  },
  {
   "id": "1a15c6f170d8803e9441ef80d1af7fb3",
@@ -16761,14 +16761,15 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "smith-machine"
+   "smith-machine",
+   "aerobic-step"
   ],
   "props": [
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Smith machine and weight plates",
-  "support": "Bumper plate"
+  "support": "Calf raise block"
  },
  {
   "id": "1a15c6f170d8805d8817ca59f7b2682f",
@@ -17302,15 +17303,13 @@
   "id": "2ff5c6f170d880e39d3ffa1a195939df",
   "name": "Strict Log Press",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [],
   "props": [
-   "prop-specialty-bar",
+   "prop-log",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Strongman log and weight plates",
   "support": null
  },
@@ -17333,14 +17332,16 @@
   "name": "Sumo Below-The-Knee Block Pull",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "pull-block"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Bumper plates"
+  "support": "Deadlift blocks"
  },
  {
   "id": "1a35c6f170d8807aae84e2c6eb136395",
@@ -17361,14 +17362,16 @@
   "name": "Sumo Low Block Pull",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "pull-block"
+  ],
   "props": [
    "prop-barbell",
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Bumper plates"
+  "support": "Deadlift blocks"
  },
  {
   "id": "1a45c6f170d8807cae53dd7f488cd0f3",
@@ -17413,18 +17416,16 @@
   "id": "1a05c6f170d880c4bcd7dfd978df3ac9",
   "name": "Swiss Bar Bench Press",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "adjustable-bench",
    "power-rack"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-swiss-bar",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Swiss bar and weight plates",
   "support": "Flat bench press station"
  },
@@ -17701,14 +17702,16 @@
   "name": "Trap Bar Block Pull",
   "category": "freeWeights",
   "tier": 1,
-  "machines": [],
+  "machines": [
+   "pull-block"
+  ],
   "props": [
    "prop-trap-bar",
    "prop-plates"
   ],
   "missing": [],
   "resistance": "Trap bar and weight plates",
-  "support": "Bumper plates"
+  "support": "Deadlift blocks"
  },
  {
   "id": "1a15c6f170d880239675f7013b087a83",
@@ -17731,7 +17734,7 @@
   "tier": 1,
   "machines": [],
   "props": [
-   "prop-trap-bar",
+   "prop-open-trap-bar",
    "prop-plates"
   ],
   "missing": [],
@@ -17759,7 +17762,7 @@
   "tier": 1,
   "machines": [],
   "props": [
-   "prop-trap-bar",
+   "prop-open-trap-bar",
    "prop-plates"
   ],
   "missing": [],
@@ -17885,17 +17888,15 @@
   "id": "3015c6f170d8800e9031f437108c44ff",
   "name": "Ukranian Deadlift",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [
    "plyo-box"
   ],
   "props": [
-   "prop-specialty-bar",
+   "prop-t-bell",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "T-bell and weight plates",
   "support": "Plyometric boxes"
  },
@@ -17920,7 +17921,8 @@
   "category": "machines",
   "tier": 1,
   "machines": [
-   "smith-machine"
+   "smith-machine",
+   "deficit-plate"
   ],
   "props": [
    "prop-plates"
@@ -17990,7 +17992,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "adjustable-bench"
+   "adjustable-bench",
+   "aerobic-step"
   ],
   "props": [
    "prop-barbell",
@@ -17998,7 +18001,7 @@
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Flat bench and bumper plates"
+  "support": "Flat bench and aerobic steps"
  },
  {
   "id": "1a15c6f170d880b2a97ec3d948120f99",
@@ -18957,7 +18960,8 @@
   "category": "freeWeights",
   "tier": 1,
   "machines": [
-   "power-rack"
+   "power-rack",
+   "plyo-box"
   ],
   "props": [
    "prop-barbell",
@@ -18965,7 +18969,7 @@
   ],
   "missing": [],
   "resistance": "Barbell and weight plates",
-  "support": "Power rack and bumper plates"
+  "support": "Power rack and plyometric box"
  },
  {
   "id": "1f25c6f170d880a0ba4fdffba6fa4a97",
@@ -19104,15 +19108,13 @@
   "id": "3025c6f170d8808b9159e62adc205a93",
   "name": "Yoke Walk",
   "category": "freeWeights",
-  "tier": 2,
+  "tier": 1,
   "machines": [],
   "props": [
-   "prop-specialty-bar",
+   "prop-yoke",
    "prop-plates"
   ],
-  "missing": [
-   "prop-specialty-bar"
-  ],
+  "missing": [],
   "resistance": "Yoke and weight plates",
   "support": null
  },
