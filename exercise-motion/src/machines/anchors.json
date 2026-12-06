@@ -28914,7 +28914,7 @@
    ]
   },
   "tris": 9512,
-  "bytes": 268888,
+  "bytes": 268792,
   "materials": [
    "mat_accent",
    "mat_cable",
@@ -28978,7 +28978,7 @@
      0.52
     ],
     "pos": [
-     0.1,
+     0.11,
      0.415,
      -0.17
     ],
@@ -29389,7 +29389,7 @@
   "notes": "`lever_arm` turns about world X through the working knee; positive rotation curls the heel back toward the buttock. `roller` slides along the arm.",
   "bounds": {
    "min": [
-    -0.465,
+    -0.59,
     0.0,
     -0.595
    ],
@@ -29399,8 +29399,8 @@
     0.995
    ]
   },
-  "tris": 5732,
-  "bytes": 157084,
+  "tris": 5796,
+  "bytes": 159052,
   "materials": [
    "mat_accent",
    "mat_chrome",
@@ -29452,7 +29452,7 @@
      0.52
     ],
     "pos": [
-     0.1,
+     0.11,
      0.415,
      -0.17
     ],
@@ -29833,7 +29833,7 @@
    "points": {
     "horn_R": {
      "pos": [
-      -0.259,
+      -0.384,
       0.413413,
       -0.041808
      ],
@@ -29841,7 +29841,7 @@
     },
     "hornTip_R": {
      "pos": [
-      -0.465,
+      -0.59,
       0.413413,
       -0.041808
      ],
