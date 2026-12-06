@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, selfCollisionPairs, SIDES, type Body } from "./body";
+import { anchorPoint, fleshGive, selfCollisionPairs, SIDES, withGrips, type Body } from "./body";
 import type { Analysis } from "./biomech";
 import { compileParts, propParts, signedDistance, surfaceSamples, type Shape } from "./equipment";
 import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
@@ -12,6 +12,7 @@ import { floorShift, requiredAt } from "./schedule";
 import {
   capsulePenetration,
   capsulesInWorld,
+  floorPenetration,
   jointRanges,
   limitViolations,
   newCapsules,
@@ -72,6 +73,8 @@ const LIMITS = {
   /** Share of the rep a joint may sit pinned before it reads as a forced pose. */
   pinnedShare: 0.4,
   clip: 0.004,
+  /** How far skin may sink into the floor past what its flesh gives: where the mesh floor check calls it an error. */
+  floor: 0.015,
   contactGap: 0.012,
   /** How far a handle's axis may sit off the centre of the closed fingers before the hand visibly misses it. */
   gripOffAxis: 0.008,
@@ -165,7 +168,8 @@ const pretty = (id: string) =>
 const cm = (metres: number) => `${(metres * 100).toFixed(1)} cm`;
 
 /** Everything about the motion itself that a person wouldn't or couldn't do, whatever weight is on the bar. */
-export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics): Issue[] {
+export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematics): Issue[] {
+  const body = withGrips(relaxed, sequence.grips);
   const count = sequence.poses.length;
   const collector = new Collector(count);
   const pairs = selfCollisionPairs(body);
@@ -227,7 +231,8 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
     for (const shape of shapes) {
       for (const i of visible) {
         const collider = body.colliders[i];
-        const depth = obstaclePenetration(body, capsules, i, shape) - allowance(shape.part.id, collider);
+        if (collider.collides) continue;
+        const depth = obstaclePenetration(body, capsules, i, shape) - allowance(shape.part.id, collider) - collider.slack;
         if (depth <= LIMITS.clip) continue;
         collector.add(`clip:${collider.id}:${shape.part.id}`, f, depth, (worst) => ({
           code: "equipment-clip",
@@ -282,14 +287,15 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
       }
     }
 
-    for (const i of visible) {
-      const collider = body.colliders[i];
-      const low = Math.min(capsules.a[i].y - collider.ra, capsules.b[i].y - collider.rb);
-      if (low < -0.012) {
-        collector.add(`floor:${collider.id}`, f, -low, (worst) => ({
+    // The skin's lowest points, not the capsules: a capsule bounding a hand laid flat reaches under the floor its palm
+    // rests on.
+    for (const probe of body.probes) {
+      const low = -floorPenetration(frame, probe, Infinity, 0);
+      if (low < -fleshGive(probe.region) - LIMITS.floor) {
+        collector.add(`floor:${probe.region}`, f, -low, (worst) => ({
           code: "floor",
           severity: "error",
-          title: `${pretty(collider.id)} sinks into the floor`,
+          title: `${pretty(probe.region)} sinks into the floor`,
           detail: `${cm(worst)} below it`,
         }));
       }
@@ -356,9 +362,9 @@ export function validateMotion(body: Body, sequence: Sequence, kin: Kinematics):
           for (const i of visible) {
             const col = body.colliders[i];
             // The cable leaves the attachment right behind the hand, so only the hand itself may touch it.
-            if (col.id.startsWith("hand_")) continue;
+            if ((col.contactAs ?? col.id).startsWith("hand_")) continue;
             const hit = closestSegments(p0, p1, capsules.a[i], capsules.b[i]);
-            const colR = col.ra + (col.rb - col.ra) * hit.t;
+            const colR = col.ra + (col.rb - col.ra) * hit.t - col.slack;
             const pen = colR + tetherR - hit.distance;
             if (pen > 0.015) {
               collector.add(`cable:${tetherId}:${col.id}`, f, pen, (worst) => ({

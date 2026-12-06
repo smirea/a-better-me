@@ -4,7 +4,7 @@ import { NodeIO, type Document, type Node as GltfNode } from "@gltf-transform/co
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { MeshoptDecoder } from "meshoptimizer";
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
-import { anchorPoint, type Body } from "./body";
+import { anchorPoint, withGrips, type Body } from "./body";
 import type { GlbNodePose, GlbRef } from "./equipment";
 import type { Kinematics, Sequence } from "./exercise";
 import { normalizeSemanticMaterial } from "./skin";
@@ -490,7 +490,7 @@ function defaultGlbAllowance(
       declared = Math.max(declared, val);
     }
   }
-  const limb = (p: string) => colliderId.startsWith(p);
+  const limb = (p: string) => (contactAs ?? colliderId).startsWith(p);
   const feet = limb("foot_") || limb("toes_");
   // A padded surface gives about 3.5 cm; a handle or tread only skin-deep.
   const soft =
@@ -618,11 +618,12 @@ export interface GlbValidationOptions {
  * - required contact anchors floating far away from any GLB surface (e.g. backwards/offset machine)
  */
 export async function validateGlbMotion(
-  body: Body,
+  relaxed: Body,
   sequence: Sequence,
   kin: Kinematics,
   options: GlbValidationOptions = {},
 ): Promise<Issue[]> {
+  const body = withGrips(relaxed, sequence.grips);
   const scene = await loadSceneGlbs(sequence, options.modelDirs);
   if (scene.empty) return [];
   const issues: Issue[] = [...scene.missing];
@@ -673,6 +674,7 @@ export async function validateGlbMotion(
     // 1. Body capsule vs actual GLB mesh penetration.
     for (const i of visible) {
       const col = body.colliders[i];
+      if (col.collides) continue;
       const a = capsules.a[i];
       const b = capsules.b[i];
       for (let s = 0; s < CAPSULE_SAMPLES; s++) {
@@ -680,7 +682,7 @@ export async function validateGlbMotion(
         samplePt.lerpVectors(a, b, t);
         const radius = col.ra + (col.rb - col.ra) * t;
         for (const placed of allPlaced) {
-          const allow = defaultGlbAllowance(placed.prim.semantic, col.id, col.contactAs, sequence, placed.ownerId);
+          const allow = defaultGlbAllowance(placed.prim.semantic, col.id, col.contactAs, sequence, placed.ownerId) + col.slack;
           // Skip pads where resting is expected unless deep penetration occurs.
           const cutoff = radius - allow;
           if (cutoff <= 0.003) continue;
