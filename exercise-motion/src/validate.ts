@@ -59,7 +59,7 @@ export interface Issue {
  * Where the drawn mesh is measured, the rules on the solver's own stand-ins (its capsules, its floor probes, the
  * equipment's collider parts) are advice too: they name what the solver saw, and the mesh rule decides. Fitted to bound
  * the skin, the capsules overlap by more than the skin does in poses the contact calibration didn't sweep, and the
- * probes are the skin's extremes over every pose: on all 171 reps they flagged a limb through the trunk 55 times, 41
+ * probes are the skin's extremes over every pose: on all 171 reps they flagged a limb through the trunk 55 times, 45
  * of them where the drawn mesh passed, and a head 4.4 cm under the floor that the mesh showed resting on it.
  */
 const FAILING_WARNINGS = new Set<Issue["code"]>(["jerky", "off-balance", "mesh-floor"]);

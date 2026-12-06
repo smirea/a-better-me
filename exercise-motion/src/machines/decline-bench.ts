@@ -30,7 +30,8 @@ export const declineBenchMachine = defineMachine<DeclineBenchState>({
   },
   contacts: (p) => ({
     [`${p}.back_pad`]: BACK_PAD,
-    [`${p}.seat_pad`]: SEAT_PAD,
+    // The calves hang over the seat's front edge with the knees bent round it.
+    [`${p}.seat_pad`]: { ...SEAT_PAD, ...SHINS },
     [`${p}.roller_`]: { ...SHINS, ...THIGHS, foot_L: 0.02, foot_R: 0.02 },
   }),
   cameraHint: { view: "Side" },

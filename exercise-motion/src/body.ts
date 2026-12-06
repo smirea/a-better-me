@@ -225,15 +225,18 @@ export const PAD_GIVE = 0.025;
 export const equipmentGive = (region: string, padded: boolean) => fleshGive(region) + (padded ? PAD_GIVE : 0);
 
 /**
- * How deep the solver lets a capsule into a piece of equipment: what the machine or spec declares for it, or what a
- * pad's foam and the flesh on it give if that is more, plus how far the capsule reaches past the skin. Machine
- * allowances were written for capsules that sat inside the skin, and taken alone they kept the fitted ones further off
- * a pad than the mesh check asks, so a back pad pushed a pec deck's arms and a shrug's trunk off the path the mesh had
- * passed. Hard equipment gets no flesh give: the solver keeps the skin on its surface and the checks allow the give on
- * top (`clipAllowance`). Given that give, a log press's forearms took their path through the log.
+ * How deep the solver lets a capsule into a piece of equipment: what the machine or spec declares for it, raised to
+ * what the flesh and a pad's foam give when the part is one declared to rest on that pad, plus how far the capsule
+ * reaches past the skin. Machine allowances were written for capsules that sat inside the skin, and taken alone they
+ * kept the fitted ones further off a pad than the mesh check asks, so a back pad pushed a pec deck's arms and a shrug's
+ * trunk off the path the mesh had passed. A part nothing declares stays off: given the foam's give too, a chest-pad
+ * crunch's arms sank through the pad on its arm and crossed through the head. Hard equipment gets no flesh give: the solver
+ * keeps the skin on its surface and the checks allow the give on top (`clipAllowance`); given it, a log press's
+ * forearms took their path through the log.
  */
 export function equipmentAllowance(collider: Collider, declared: number | undefined, padded: boolean) {
-  return Math.max(declared ?? 0, padded ? equipmentGive(collider.region, true) : 0) + collider.slack;
+  if (declared === undefined) return collider.slack;
+  return Math.max(declared, padded ? equipmentGive(collider.region, true) : 0) + collider.slack;
 }
 
 /** How deep the capsule checks let a capsule into equipment: the solver's allowance, with the flesh's give on hard equipment. */
