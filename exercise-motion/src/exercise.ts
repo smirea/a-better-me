@@ -733,7 +733,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   const free = priorWeights(body, built.stiffness, built.extras, 0);
   const seedOnly = new Float64Array(n + built.extras).fill(0.02);
   const laterality = built.laterality ?? spec.laterality ?? "bilateral";
-  const wrists = straightWrists(body, built.grasps ?? [], grips);
+  const wrists = straightWrists(body, built.grasps ?? [], grips, { loadAnchors: built.loads.map((load) => load.anchor), posed: !built.effort });
   const poseGoalsFor = (setup: Setup) =>
     built.effort
       ? [
@@ -811,6 +811,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         selfPairs,
         obstacles: built.obstacles,
         movingObstacles,
+        posed: !built.effort,
         iterations: 150,
       },
       scattered,
@@ -869,7 +870,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
     const smooth = new Float64Array(width).fill(PATH_SMOOTHNESS);
     smooth.fill(200, n);
     const contactSets = new Map<string, Goal[]>();
-    const airborne = built.effort ? [...built.goals, ...cablesTaut(body, built.loads), ...handsAlongLoads(body, built.loads)] : built.goals;
+    const airborne = built.effort ? [...built.goals, ...wrists, ...cablesTaut(body, built.loads), ...handsAlongLoads(body, built.loads)] : [...built.goals, ...wrists];
     const rep = waypointRep({
       // The body with its grips: every solve the timeline makes keeps the drawn hand out of the body and the kit.
       body: posed,
@@ -1079,6 +1080,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         selfPairs,
         obstacles: built.obstacles,
         movingObstacles,
+        posed: true,
       }).q;
       assertFiniteArray(`${spec.id} sample[${i}]`, solved);
       samples.push(solved);

@@ -26,6 +26,8 @@ export interface GoalContext {
   q: Float64Array;
   frame: Frame;
   angles: Angles;
+  /** True during a hand-posed solve (no least-effort term, softer pad weights). */
+  posed?: boolean;
   push: (residual: number) => void;
 }
 
@@ -46,6 +48,8 @@ export interface SolveOptions {
   obstacles?: Obstacle[];
   /** Equipment that moves with the pose (carried weights, a driven sled or lever), placed for each candidate pose. */
   movingObstacles?: (frame: Frame, q: Float64Array) => Obstacle[];
+  /** True during a hand-posed solve (no least-effort term, softer pad weights). */
+  posed?: boolean;
   iterations?: number;
 }
 
@@ -218,6 +222,7 @@ export function residuals(body: Body, n: number, options: SolveOptions): (at: Fl
     q,
     frame,
     angles: anglesOut,
+    posed: options.posed,
     push: (value) => out.push(value),
   };
 
