@@ -3,7 +3,9 @@ import { MACHINES, SPECS } from "./core";
 
 export * from "./adjustable-bench";
 export * from "./aerobic-step";
+export * from "./assisted-nordic";
 export * from "./back-extension-bench";
+export * from "./calf-machines";
 export * from "./chest-press-machine";
 export * from "./core";
 export * from "./decline-bench";
@@ -13,6 +15,9 @@ export * from "./free-weights";
 export * from "./ghd";
 export * from "./landmine";
 export * from "./lat-pulldown";
+export * from "./leg-curl-calf-machines-props";
+export * from "./leg-curl-calf-range";
+export * from "./leg-curl-machines";
 export * from "./leg-extension";
 export * from "./leg-press-45";
 export * from "./lever-arms";
@@ -27,10 +32,12 @@ export * from "./seated-cable-row";
 export * from "./seated-leg-curl";
 export * from "./seated-leg-press";
 export * from "./single-cable-tower";
+export * from "./sissy-squat";
 export * from "./skins";
 export * from "./slant-board";
 export * from "./smith-machine";
 export * from "./t-bar-row";
+export * from "./tib-machine";
 
 for (const spec of Object.values(SPECS)) {
   if (spec.kind === "machine" && !MACHINES[spec.id]) throw new Error(`anchors.json has ${spec.id} but no factory`);
