@@ -49,7 +49,7 @@ export interface MachineSpec {
   parts: SpecPart[];
   anchors: {
     handles?: Record<string, Located & { pos: number[]; axis: number[]; palmNormal: number[]; radius: number; length: number; grip: string }>;
-    surfaces?: Record<string, Located & { origin: number[]; normal: number[]; up: number[] }>;
+    surfaces?: Record<string, Located & { origin: number[]; normal: number[]; up: number[]; radius?: number }>;
     footplates?: Record<string, { surface: string; width: number; minAlong: number; maxAlong: number }>;
     pulleys?: Record<string, { pos: number[]; exitDir: number[]; nodeName?: string; stackNode?: string; travelRatio: number; stackTravel: number }>;
     rails?: Record<string, { origin: number[]; dir: number[]; minTravel: number; maxTravel: number; nodeName?: string }>;
@@ -63,10 +63,31 @@ export const SPECS: Record<string, MachineSpec> = Object.fromEntries(
   (anchorsJson as unknown as MachineSpec[]).map((s) => [s.id, s]),
 );
 
+const read = new Set<string>();
+
+/**
+ * Runs `work` and returns it with the ids of the machines and props it read: what a cached pose rests on besides
+ * its sources, so rebuilding one machine re-poses only the reps that use it.
+ */
+export function specReads<T>(work: () => T): { value: T; reads: string[] } {
+  read.clear();
+  const value = work();
+  return { value, reads: [...read].sort() };
+}
+
 export function machineSpec(id: string): MachineSpec {
   const spec = SPECS[id];
   if (!spec) throw new Error(`Unknown canonical machine "${id}" (anchors.json is stale? rerun build_machines.py)`);
+  read.add(id);
   return spec;
+}
+
+/** A prop's spec when its GLB is one of the canonical ones. */
+export function canonicalSpec(glbId: string): MachineSpec | null {
+  const id = glbId.replace(/^machines\//, "");
+  if (!SPECS[id]) return null;
+  read.add(id);
+  return SPECS[id];
 }
 
 export const specParam = (spec: MachineSpec, key: string): number => {
@@ -107,6 +128,10 @@ export interface MachineInstance<S> extends CanonicalMachineInstance {
    * hand follows it every frame; hold it with `holdGrasp(body, grasp, ctx.live)`.
    */
   grasp(side: Side, key: string, grip?: HandGrip): Grasp;
+  /** The state in which the weight sits on its stop (the definition's `rest`). */
+  rest?: Partial<S>;
+  /** The pivot or rail that moves surface, handle or point `key` (on its node or a node it hangs from), or null. */
+  mover(key: string): { node: string; pivot?: PivotSpec; rail?: RailSpec } | null;
   /** The machine as `drive` sets it for one frame, for anchors that move: a swivelled pulley's outlet, a lever's handle. */
   atFrame(frame: Frame, extras: number[], propStates: PropState[]): MachineInstance<S>;
   /**
@@ -124,6 +149,8 @@ export interface MachineDefinition<S> {
   /** Rigid transform applied before placement (e.g. which face a plyo box rests on). */
   base?(state: S, spec: MachineSpec): Matrix4;
   contacts(prefix: string): Record<string, Record<string, number>>;
+  /** The state in which the weight sits on its stop: the stack on its pins, the arm on its stop, the carriage on its safety. */
+  rest?: Partial<S>;
   cameraHint?: CanonicalMachineInstance["cameraHint"];
   /** Last adjustments that depend on the state, e.g. which of several landing faces is on top. */
   finish?(instance: MachineInstance<S>, state: S): void;
@@ -155,13 +182,21 @@ function nodeMatrix(spec: MachineSpec, states: NodeStates, node: string | undefi
   return m;
 }
 
+/** Every canonical machine's default instance, keyed by id (also the GLB file name under `models/machines/`). */
+export const MACHINES: Record<string, () => MachineInstance<object>> = {};
+
 export function defineMachine<S extends object>(def: MachineDefinition<S>) {
   const spec = machineSpec(def.id);
   for (const node of Object.keys(def.nodes(def.defaults, spec))) {
     if (!spec.nodes[node]) throw new Error(`${def.id}: definition drives unknown node "${node}"`);
   }
 
-  return function build(options: Partial<S> & Placement & { drive?: Drive<S> } = {}): MachineInstance<S> {
+  if (MACHINES[def.id]) throw new Error(`${def.id}: defined twice`);
+  MACHINES[def.id] = () => build() as unknown as MachineInstance<object>;
+  return build;
+
+  function build(options: Partial<S> & Placement & { drive?: Drive<S> } = {}): MachineInstance<S> {
+    read.add(def.id);
     const { pos = [0, 0, 0], yawDeg = 0, idPrefix = def.id, drive, ...rest } = options as Partial<S> &
       Placement & { drive?: Drive<S> };
     const resolve = (partial: Partial<S>): S => {
@@ -259,6 +294,7 @@ export function defineMachine<S extends object>(def: MachineDefinition<S>) {
           normal: dir(s.normal, s.node),
           up: dir(s.up, s.node),
           left: dir([1, 0, 0], s.node),
+          ...(s.radius ? { radius: s.radius } : {}),
         };
       }
       const footplates: Record<string, FootplateSpec> = {};
@@ -391,13 +427,24 @@ export function defineMachine<S extends object>(def: MachineDefinition<S>) {
           };
         },
         pointAt: (p, node) => point(p, node),
+        ...(def.rest ? { rest: def.rest } : {}),
+        mover: (key) => {
+          let cur: string | null | undefined = a.surfaces?.[key]?.node ?? a.handles?.[key]?.node ?? a.points?.[key]?.node;
+          for (; cur; cur = spec.nodes[cur]?.parent) {
+            const pivot = Object.values(pivots).find((p) => p.nodeName === cur);
+            if (pivot) return { node: cur, pivot };
+            const rail = Object.values(rails).find((r) => r.nodeName === cur);
+            if (rail) return { node: cur, rail };
+          }
+          return null;
+        },
       };
       def.finish?.(instance, state);
       return instance;
     };
 
     return make(resolve(rest as Partial<S>));
-  };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +455,13 @@ export const rotX = (rad: number): NodeState => ({ rotOffset: [rad, 0, 0] });
 export const rotY = (rad: number): NodeState => ({ rotOffset: [0, rad, 0] });
 export const slideY = (dy: number): NodeState => ({ posOffset: [0, dy, 0] });
 export const slideAlong = (dir: number[], t: number): NodeState => ({ posOffset: [dir[0] * t, dir[1] * t, dir[2] * t] });
+
+/** A node turned `radians` about an axle of any direction through its pivot (machine space). */
+export function turnAbout(axis: number[], radians: number): NodeState {
+  const q = new Quaternion().setFromAxisAngle(new Vector3(axis[0], axis[1], axis[2]).normalize(), radians);
+  const e = new Euler().setFromQuaternion(q, "XYZ");
+  return { rotOffset: [e.x, e.y, e.z] };
+}
 
 /** Weight-stack lift for a cable paid out from `pulley` to `handle`, beyond `restLength`. */
 export function stackLift(pulley: PulleySpec, handle: Vec3, restLength: number, maxTravel: number): number {

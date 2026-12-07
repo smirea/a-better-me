@@ -237,7 +237,7 @@ export const spec = composeExercise({
           angleWithin(body, `wrist_${side}.dev`, -12, 12, 60),
           within(({ frame }) => armRaise(body, frame, side) / 57, 78 / 57, 96 / 57, 300),
           within(({ frame }) => palmDown(body, frame, side), 0.85, 1, 200),
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 0, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 0 }),
         ]),
         within(({ frame }) => torsoTilt(body, frame) / 57, 0, 5 / 57, 300),
         leftOverRight(body, 300),
@@ -276,6 +276,13 @@ export const spec = composeExercise({
         rest: REST_CABLE,
       })),
       support: { kind: "standing" },
+      waivers: [
+        {
+          rule: "asymmetric-path",
+          reason:
+            "The arms start crossed, one over the other: \"Return to being centered between the cables with your arms crossed in front of your torso\".",
+        },
+      ],
       required: SIDES.flatMap((side) =>
         (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
           label: `${side === "L" ? "Left" : "Right"} ${part}`,

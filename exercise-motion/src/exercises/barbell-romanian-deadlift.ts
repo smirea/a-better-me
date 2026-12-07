@@ -30,7 +30,7 @@ function barCentre(body: Body, frame: Frame, out = new Vector3()) {
 
 /**
  * The gap between the shaft and the nearest leg's skin, in metres: from the bar's axis to the thigh and shin
- * capsules, less the shaft's radius. Zero is the bar brushing the leg.
+ * capsules, less the shaft's radius, plus how far each capsule reaches past the skin. Zero is the bar brushing the leg.
  */
 function barGap(body: Body, frame: Frame): number {
   const a = anchorPoint(body, frame, "grip_L");
@@ -44,7 +44,7 @@ function barGap(body: Body, frame: Frame): number {
       worldPoint(frame, c.joint, c.a, p);
       worldPoint(frame, c.joint, c.b, q);
       const hit = closestSegments(a, b, p, q);
-      gap = Math.min(gap, hit.distance - (c.ra + (c.rb - c.ra) * hit.t) - BAR_RADIUS);
+      gap = Math.min(gap, hit.distance - (c.ra + (c.rb - c.ra) * hit.t) + c.slack - BAR_RADIUS);
     }
   }
   return gap;
@@ -276,7 +276,6 @@ export const spec = composeExercise({
             style: "overhand",
             weight: 80,
             align: 6,
-            wrist: 1,
           }),
           // Straight, not hung on the joint's stop, as on the Smith RDL.
           angleWithin(body, `elbow_${side}.flex`, 3, 8, 60),

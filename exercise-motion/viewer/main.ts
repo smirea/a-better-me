@@ -1133,6 +1133,8 @@ async function init() {
     mode?: (typeof MODES)[number];
     tab?: (typeof TABS)[number];
     focus?: "full" | "hands" | "handL" | "handR" | "feet";
+    /** Frames these body anchors instead of the whole scene, from `dir` (toward the camera) when given. */
+    lookAt?: { anchors: string[]; dir?: [number, number, number]; radius?: number };
     opening?: boolean;
   }) => {
     if (opts.id && opts.id !== state.exerciseId) await selectExerciseById(opts.id, true);
@@ -1200,6 +1202,22 @@ async function init() {
           for (const side of ["L", "R"] as const) instep.add(new Vector3(0, 1, 0.35).applyQuaternion(fr.rot[body.index[`ankle_${side}`]]));
           dir = instep.normalize().multiplyScalar(0.75).add(new Vector3(-0.6, 0.1, 0.25)).normalize();
         }
+        controls.target.copy(center);
+        camera.position.copy(center).addScaledVector(dir, dist);
+        controls.update();
+      }
+    }
+    if (opts.lookAt && activeExercise) {
+      const fr = kin.frames[Math.min(sequence.poses.length - 1, Math.max(0, Math.round(state.frame)))];
+      const box = new Box3();
+      for (const name of opts.lookAt.anchors) if (body.anchors[name]) box.expandByPoint(anchorPoint(body, fr, name));
+      if (!box.isEmpty()) {
+        const center = box.getCenter(new Vector3());
+        const radius = Math.max(opts.lookAt.radius ?? 0.25, box.getSize(new Vector3()).length() * 0.65);
+        const dist = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.15;
+        const dir = opts.lookAt.dir
+          ? new Vector3(...opts.lookAt.dir).normalize()
+          : camera.position.clone().sub(controls.target).normalize();
         controls.target.copy(center);
         camera.position.copy(center).addScaledVector(dir, dist);
         controls.update();

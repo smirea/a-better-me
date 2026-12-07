@@ -1,7 +1,9 @@
 import type { Body, Frame, PoseHints } from "./body";
 import type { CanonicalMachineInstance, HandGripConfig } from "./contracts";
+import { Vector3 } from "three";
 import {
   compileParts,
+  signedDistance,
   type GlbNodePose,
   type GlbRef,
   type Part,
@@ -18,11 +20,14 @@ import type {
   Laterality,
   LoadAttachment,
   RequiredContact,
+  RuleWaiver,
   Support,
   Tempo,
+  Touch,
   WaypointSpec,
 } from "./exercise";
 import type { Grasp, LiveProps } from "./grasp";
+import type { Vec3 } from "./math";
 import type { Goal, Obstacle } from "./solver";
 
 export interface SceneContext {
@@ -45,6 +50,10 @@ export interface SceneBodyPlan {
   hints: { start: PoseHints; end: PoseHints };
   waypoints?: WaypointSpec[];
   loopMode?: "cycle" | "pingpong";
+  /** Contacts that come and go between waypoints (see `Built.touches`). */
+  touches?: Touch[];
+  /** How far the lifter moves over one loop (see `Built.travel`). */
+  travel?: Vec3;
   isometric?: boolean;
   phaseLabels?: [string, string, string, string];
   extras?: number;
@@ -80,6 +89,8 @@ export interface SceneBodyPlan {
   /** Finger pose for free hands: `open`, `flat-floor` (palm on a surface), `relaxed` (default), `fist`. */
   grips?: HandGripConfig;
   cameraHint?: CameraHint;
+  /** Default posture and motion rules this exercise breaks on purpose (see `Built.waivers`). */
+  waivers?: RuleWaiver[];
 }
 
 export interface ComposeExerciseConfig {
@@ -113,6 +124,39 @@ function mergeContacts(
   return out;
 }
 
+/** How deep two machines' colliders may run into each other where they stand: a bench's feet on a rack's base. */
+const OVERLAP = 0.02;
+
+/**
+ * Two machines in one scene each keep their own ids and stand clear of each other: a bench inside a cable crossover
+ * or a power rack, placed with `pos` and `yawDeg`. Throws on a repeated id (give one an `idPrefix`) or on colliders
+ * that run more than `OVERLAP` into each other, sampled through the smaller of each pair.
+ */
+function checkPlacement(id: string, machines: CanonicalMachineInstance[]) {
+  const owners = machines.map((m) => m.equipment[0]?.owner ?? m.id);
+  const repeated = owners.find((owner, i) => owners.indexOf(owner) !== i);
+  if (repeated) throw new Error(`${id}: two machines share the id "${repeated}"; give one an idPrefix`);
+  const shapes = machines.map((m) => compileParts(m.equipment.filter((p) => p.collide)));
+  const at = new Vector3();
+  for (let a = 0; a < shapes.length; a++)
+    for (let b = a + 1; b < shapes.length; b++)
+      for (const one of shapes[a])
+        for (const other of shapes[b]) {
+          if (one.pos.distanceTo(other.pos) > one.bound + other.bound) continue;
+          const [small, large] = one.bound < other.bound ? [one, other] : [other, one];
+          const steps = 7;
+          for (let i = 0; i < steps ** 3; i++) {
+            const u = [i % steps, Math.floor(i / steps) % steps, Math.floor(i / steps ** 2)].map((k) => (2 * k) / (steps - 1) - 1);
+            at.set(u[0], u[1], u[2]).multiplyScalar(small.bound).add(small.pos);
+            const depth = Math.min(-signedDistance(small, at), -signedDistance(large, at));
+            if (depth > OVERLAP)
+              throw new Error(
+                `${id}: ${one.part.id} and ${other.part.id} run ${(depth * 100).toFixed(1)} cm into each other; move one machine`,
+              );
+          }
+        }
+}
+
 const DEFAULT_TEMPO: Tempo = { lower: 1.8, bottom: 0.3, raise: 1.5, top: 0.35 };
 
 /**
@@ -138,6 +182,7 @@ export function composeExercise(config: ComposeExerciseConfig): ExerciseSpec {
           ? rawMachines
           : [rawMachines];
 
+      if (machines.length > 1) checkPlacement(config.id, machines);
       const baseEquipment = machines.flatMap((m) => m.equipment);
       const baseContacts = mergeContacts(machines.map((m) => m.contacts));
       let assembled: LiveProps | null = null;
@@ -223,6 +268,8 @@ export function composeExercise(config: ComposeExerciseConfig): ExerciseSpec {
         hints: plan.hints,
         waypoints: plan.waypoints,
         loopMode: plan.loopMode,
+        touches: plan.touches,
+        travel: plan.travel,
         isometric: plan.isometric,
         phaseLabels: plan.phaseLabels,
         extras: plan.extras ?? 0,
@@ -254,6 +301,7 @@ export function composeExercise(config: ComposeExerciseConfig): ExerciseSpec {
         grasps: plan.grasps,
         grips: plan.grips,
         cameraHint: plan.cameraHint ?? machines[0]?.cameraHint,
+        ...(plan.waivers?.length ? { waivers: plan.waivers } : {}),
       };
     },
   };

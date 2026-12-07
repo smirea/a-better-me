@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { ExerciseSpec } from "../src/exercise";
+import type { Built, ExerciseSpec } from "../src/exercise";
 import { MEASURED } from "../src/measured";
+import type { QualityContext } from "../src/motion-quality";
 import type { Muscle } from "../src/muscles";
 
 export const MOTION_ROOT = join(import.meta.dir, "..");
@@ -65,6 +66,18 @@ export function listedMuscles(spec: Pick<ExerciseSpec, "id" | "catalogId">) {
     .filter(([, found]) => found.tier === "prime" || found.tier === "synergist")
     .map(([muscle]) => muscle as Muscle);
   return { primary: entry.primaryMuscles, secondary: [...new Set([...entry.secondaryMuscles, ...measured])] };
+}
+
+/** What the posture and motion rules read about an exercise besides its rep: the catalog's joint actions and cues. */
+export function qualityContext(spec: Pick<ExerciseSpec, "id" | "catalogId">, built: Built): QualityContext {
+  const entry = loadAppCatalog().find((exercise) => exercise.id === spec.catalogId);
+  if (!entry) throw new Error(`Catalog id ${spec.catalogId} is not in exercises.json`);
+  return {
+    actions: [...entry.primaryJointActions, ...entry.secondaryJointActions],
+    instructions: readInstructionMarkdown(spec.catalogId) ?? "",
+    hints: { ...built.hints, ...(built.waypoints ? { waypoints: built.waypoints.map((wp) => wp.hints) } : {}) },
+    waivers: built.waivers,
+  };
 }
 
 export function slugifyName(name: string): string {

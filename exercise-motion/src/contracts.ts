@@ -54,6 +54,12 @@ export const HAND_GRIPS = [
   "fist",
   "relaxed",
   "hang",
+  "rack",
+  "false",
+  "cup",
+  "ball",
+  "palm",
+  "fingers",
 ] as const;
 
 export type HandGrip = (typeof HAND_GRIPS)[number];

@@ -3,6 +3,9 @@ import { SIDES, sideSign, worldPoint, type Anchor, type Angles, type Body, type 
 import { footContact, type Contact, type Kinematics, type Sequence } from "./exercise";
 import { solveBounded, type SparseColumn } from "./least-squares";
 import { leverForce } from "./lever-force";
+import { pullForce, stopFactor } from "./load-force";
+import { accelerations, movingAccelerations, smoothed } from "./dynamics";
+import { airborne, contactsDown, loadScales, movesItsWeight, scheduledContacts } from "./schedule";
 import { clamp, rotVecFromQuat, type Vec3 } from "./math";
 import {
   createActuators,
@@ -21,7 +24,8 @@ const PASSIVE_SHOULDER_SUSPENSION = 0.4;
 const EFFORT = 0.01;
 /**
  * Motions that deep muscles this model leaves out and the joint itself largely hold (the hip's short rotators,
- * the spine's facets). Their torque counts for less, so a small twisting load can't max out a prime mover.
+ * the spine's facets). Their torque counts for less, so a small twisting load can't max out a prime mover, unless
+ * the exercise names the motion in `support.working`.
  */
 const SECONDARY_MOTION = /\.(rot|twist|dev|pron)$/;
 const SECONDARY_WEIGHT = 0.15;
@@ -42,8 +46,17 @@ const FRICTION = 0.8;
 /** A contact point this far off its surface, in metres, carries everything it could; `LIFTED` and beyond, nothing. */
 const TOUCHING = 0.01;
 const LIFTED = 0.03;
+/** How far a braced anchor can slide off the skin point it rests on before it stops carrying, in metres. */
+const BRACE_SLIDE = 0.06;
 /** The most one contact point pushes, in bodyweights. */
 const REACH = 4;
+/**
+ * What one hand on a fixed handle pulls or pushes sideways to steady a standing lifter, in newtons: about what a
+ * forearm holds without the arm working hard.
+ */
+const HOLD_FORCE = 80;
+/** How far inside the feet's outline a steadying hand brings the centre of pressure, in metres. */
+const STEADIED = 0.02;
 /** What a miss on whole-body balance costs against a miss on a joint's torque. Balance is physics, not a preference. */
 const BALANCE = 1e4;
 /** The lever, in metres, that puts balance of moments on the same scale as balance of forces. */
@@ -71,6 +84,15 @@ export interface FrameSupport {
   margin: number;
   /** Horizontal force the rails put on the bar, positive toward the front. */
   rail: number;
+  /** The outline the centre of pressure must stay inside to keep a margin: x low, x high, z low, z high. */
+  base: [number, number, number, number];
+  /**
+   * How the centre of pressure moves with the whole body: by `shift` metres for each metre it moves across the floor,
+   * and back by `lever` metres for each m/s² it accelerates across it (the height of what moves over what the floor
+   * carries).
+   */
+  shift: number;
+  lever: number;
 }
 
 export interface Analysis {
@@ -97,7 +119,7 @@ export interface Analysis {
 const ACTUATORS = createActuators();
 
 /** What the forces on a lifter depend on besides the pose: the loads carried and what holds the lifter up. */
-export type Setup = Pick<Sequence, "loads" | "support">;
+export type Setup = Pick<Sequence, "loads" | "support"> & Partial<Pick<Sequence, "touches" | "flight">>;
 
 /** One pose's forces, solved: how hard each muscle works and what every contact pushes with. */
 export interface Statics {
@@ -151,6 +173,13 @@ interface Push {
   apart: boolean;
   /** The limb a held weight rests against, which is pushed back as hard as it pushes: its joint, length and reach. */
   limb?: { joint: number; length: number; within: number };
+  /**
+   * A body part pressed on another's skin: an edge of the friction cone about the skin's normal (`edge` 0-3), or for a
+   * hold one of six fixed world directions (`edge` -1). The part it rests on is pushed back as hard.
+   */
+  brace?: { on: Anchor; edge: number };
+  /** Which edge of its surface's friction cone a surface push is, for a curved surface whose normal turns. */
+  edge?: number;
   /** One hand's push from a bar two hands share: which load, along which of the bar's own axes, and its balance rows. */
   held?: { load: number; axis: number; sign: number; row: number };
   /** The rails' push on a bar two hands share, which acts on the bar alone: the first row of its balance. */
@@ -172,10 +201,51 @@ interface Push {
   world: Vector3;
 }
 
-/** The contacts that hold the body up when a spec lists none: the feet when standing, the hands when hanging. */
+/** How many edges a surface contact's friction cone has: four, two when it rolls one way, one when it slips. */
+const surfaceEdges = (contact: Contact) => (contact.kind === "hold" ? 0 : contact.slip === "free" ? 1 : contact.slip ? 2 : 4);
+
+/** One edge of a surface's friction cone about `normal`: across and along the surface, each way, or across a roll. */
+function surfaceEdge(normal: Vector3, slip: Contact["slip"], edge: number, out: Vector3) {
+  out.copy(normal);
+  if (slip === "free") return out;
+  const tangent = new Vector3();
+  if (slip) {
+    tangent.set(slip[0], slip[1], slip[2]).cross(normal);
+    if (tangent.lengthSq() < 1e-8) throw new Error("a rolling contact's direction runs along its normal");
+  } else {
+    tangent.set(1, 0, 0);
+    if (Math.abs(normal.x) > 0.9) tangent.set(0, 0, 1);
+    tangent.addScaledVector(normal, -tangent.dot(normal)).normalize();
+    if (edge >= 2) tangent.crossVectors(normal, tangent);
+  }
+  return out.addScaledVector(tangent.normalize(), (edge % 2 ? -1 : 1) * FRICTION);
+}
+
+/** The outward normal of a curved contact surface at a point, and how far the point sits off the surface. */
+function curveNormal(curve: NonNullable<Contact["curve"]>, point: Vector3, out: Vector3) {
+  out.set(point.x - curve.center[0], point.y - curve.center[1], point.z - curve.center[2]);
+  if (curve.axis) {
+    const axis = new Vector3(...curve.axis).normalize();
+    out.addScaledVector(axis, -out.dot(axis));
+  }
+  const off = out.length() - curve.radius;
+  out.normalize();
+  return off;
+}
+
+/**
+ * What can push on the body: the spec's own contacts, or when it lists none the feet when standing and the hands
+ * when hanging, then each touch's that comes and goes (`Sequence.touches`), which push only while it is down. A rep
+ * with touches lists only what stays down all through in `support.contacts`.
+ */
 export function contactsOf(sequence: Setup): Contact[] {
+  return scheduledContacts(ownContacts(sequence), sequence);
+}
+
+function ownContacts(sequence: Setup): Contact[] {
   const { support } = sequence;
   if (support.contacts) return support.contacts;
+  if (sequence.touches?.length) return [];
   if (support.kind === "standing")
     return (support.feet?.length ? support.feet : SIDES).map((side) => footContact(side));
   if (support.kind === "hanging")
@@ -187,40 +257,6 @@ const carriesItself = (sequence: Setup) =>
   sequence.support.kind === "standing" ||
   sequence.support.kind === "hanging" ||
   sequence.support.kind === "planted";
-
-/** A running mean over the looping rep, a quarter of a second wide. */
-function smoothed(raw: Vector3[][], passes = 1): Vector3[][] {
-  const frames = raw.length;
-  const out = raw.map((row, f) =>
-    row.map((_, i) => {
-      const sum = new Vector3();
-      for (let k = -3; k <= 3; k++) sum.add(raw[(f + k + frames) % frames][i]);
-      return sum.divideScalar(7);
-    }),
-  );
-  return passes > 1 ? smoothed(out, passes - 1) : out;
-}
-
-function accelerations(points: Vector3[][], fps: number) {
-  const frames = points.length;
-  // The pose spline is only smooth to its first derivative, so its second difference jumps at every knot, a few
-  // frames apart. Left in, that noise moves a standing lifter's centre of pressure centimetres from frame to frame
-  // and the calves and shins flicker to hold it. Three passes of the running mean come to a zero-lag low-pass near
-  // 1 Hz, which keeps the accelerations of a rep that takes seconds and drops the knots.
-  return smoothed(
-    points.map((row, f) =>
-      row.map((point, i) => {
-        const before = points[(f - 1 + frames) % frames][i];
-        const after = points[(f + 1) % frames][i];
-        return new Vector3()
-          .addVectors(before, after)
-          .addScaledVector(point, -2)
-          .multiplyScalar(fps * fps);
-      }),
-    ),
-    3,
-  );
-}
 
 /** Each joint's angular velocity in the world, in rad/s, through the looping rep. */
 function spins(kin: Kinematics, fps: number) {
@@ -290,6 +326,10 @@ function motionsOf(body: Body, rows: Map<string, number>, isPassive: (name: stri
   return motions;
 }
 
+/** Where in a rep's accelerations each load that doesn't swing sits: after the body's masses (`movingAccelerations`). */
+export const heldLoads = (body: Body, loads: { momentum?: boolean }[]) =>
+  loads.flatMap((load, i) => (load.momentum ? [] : [body.segments.length + i]));
+
 /**
  * The torque every joint has to hold through the rep under a given weight, shared out among the muscle groups
  * that can produce it, with how far each muscle-tendon unit is lengthened.
@@ -314,9 +354,15 @@ export function analyze(
     ...body.segments.map((segment) => worldPoint(frame, segment.joint, segment.com)),
     ...anchors.map((anchor) => worldPoint(frame, anchor.joint, anchor.local)),
   ]);
-  const accel = accelerations(points, sequence.fps);
+  // A rep whose weight moves while the feet change, or whose load swings, is read at the pace it moves
+  // (`pathAcceleration`), as its balance was planned; a slow one smoothed to about 1 Hz.
+  const dynamic = movesItsWeight(sequence);
+  const accel = dynamic
+    ? movingAccelerations(points, sequence.fps, kin.frames.map((_, f) => airborne(sequence, f)), heldLoads(body, sequence.loads))
+    : accelerations(points, sequence.fps);
   const spin = spins(kin, sequence.fps);
   const solve = statics(body, sequence, loadKg);
+  const own = ownContacts(sequence).length;
 
   const activation: Float32Array[] = [];
   const stretch: Float32Array[] = [];
@@ -326,8 +372,13 @@ export function analyze(
   const demands: Record<string, number>[] = [];
   const power: number[] = [];
   const reactions: { anchor: string; force: Vec3 }[][] = [];
+  const scales = loadScales(sequence, frames, sequence.fps);
   for (let f = 0; f < frames; f++) {
-    const solved = solve(kin.frames[f], kin.angles[f], { accel: accel[f], spin: spin[f] });
+    const solved = solve(kin.frames[f], kin.angles[f], { accel: accel[f], spin: spin[f] }, {
+      down: contactsDown(own, sequence, f),
+      airborne: airborne(sequence, f),
+      scale: scales?.[f],
+    });
     activation.push(Float32Array.from(solved.activation));
     unmet.push(solved.unmet);
     demands.push(solved.demands);
@@ -374,9 +425,11 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     return chain;
   });
   const loadAnchors = sequence.loads.map((load) => body.anchors[load.anchor]);
+  for (const load of sequence.loads)
+    if (load.toward && !body.anchors[load.toward]) throw new Error(`load on ${load.anchor}: unknown toward anchor "${load.toward}"`);
   const masses = [
     ...body.segments.map((segment) => segment.mass),
-    ...sequence.loads.map((load) => load.share * loadKg),
+    ...sequence.loads.map((load) => load.share * loadKg + (load.kg ?? 0)),
   ];
   const locals = [
     ...body.segments.map((segment) => segment.com),
@@ -407,13 +460,27 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         const row = rowIndex.get(dof)!;
         rowScale[row] = Math.max(rowScale[row], Math.abs(entry.capacity));
       }
-  const secondary = rowNames.map((name) => SECONDARY_MOTION.test(name));
+  const working = new Set(sequence.support.working ?? []);
+  for (const name of working)
+    if (!rowNames.some((row) => SECONDARY_MOTION.test(row) && (row === name || row.replace(/_[LR]\./, ".") === name)))
+      throw new Error(`support.working: "${name}" is not a turning motion the load analysis discounts`);
+  const secondary = rowNames.map(
+    (name) => SECONDARY_MOTION.test(name) && !working.has(name) && !working.has(name.replace(/_[LR]\./, ".")),
+  );
   const motions = motionsOf(body, rowIndex, isPassive);
   const held = new Uint8Array(torqueRows);
   for (const list of motions) for (const motion of list) held[motion.row] = 1;
   for (const side of SIDES) held[rowIndex.get(`grip_${side}`)!] = 1;
 
   const contacts = contactsOf(sequence);
+  /**
+   * Whether the floor's push is read against the outline of what is down on it: always standing, and on hands and
+   * feet when the weight moves (a plyometric push-up), where everything down rests flat on the floor. A planted pose
+   * that holds still, or leans on a bench or a pad, balances by its contact forces alone.
+   */
+  const onTheFloor =
+    sequence.support.kind === "standing" ||
+    (sequence.support.kind === "planted" && movesItsWeight(sequence) && contacts.every((c) => c.kind === "rest" && !c.normal && !c.curve));
   const free = carriesItself(sequence);
   const balanceRow = torqueRows;
   let rowCount = torqueRows + (free ? 6 : 0);
@@ -472,15 +539,9 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         return;
       }
       // A surface pushes along its normal and grips by friction, so its push stays inside a cone about the normal:
-      // any mix of these four edges of that cone.
-      const normal = normals[c];
-      const across = new Vector3(1, 0, 0);
-      if (Math.abs(normal.x) > 0.9) across.set(0, 0, 1);
-      across.addScaledVector(normal, -across.dot(normal)).normalize();
-      const along = new Vector3().crossVectors(normal, across);
-      for (const tangent of [across, along])
-        for (const sign of [1, -1])
-          addPush(anchor, normal.clone().addScaledVector(tangent, sign * FRICTION), c, slot);
+      // any mix of the edges of that cone. A curved surface turns its normal with the anchor, so those are per frame.
+      for (let edge = 0; edge < surfaceEdges(contact); edge++)
+        pushes[addPush(anchor, surfaceEdge(normals[c], contact.slip, edge, new Vector3()), c, slot)].edge = edge;
     });
   });
   // Rails under a bar in two hands push on the bar, which passes to each hand only what its own balance leaves.
@@ -505,6 +566,17 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         for (const sign of [1, -1])
           pushes[addPush(anchor, new Vector3(), -1, 0, false, grip)].held = { load: i, axis, sign, row: barRow[i] };
   });
+  for (const brace of sequence.support.braces ?? []) {
+    const on = body.anchors[brace.on];
+    if (!body.anchors[brace.anchor]) throw new Error(`brace: unknown anchor "${brace.anchor}"`);
+    if (!on?.normal) throw new Error(`brace ${brace.anchor} on ${brace.on}: "${brace.on}" is not a skin anchor with a normal`);
+    if (brace.kind === "hold") {
+      for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]])
+        pushes[addPush(brace.anchor, new Vector3(x, y, z), -1, 0, false, PRESS_GRIP)].brace = { on, edge: -1 };
+    } else {
+      for (let edge = 0; edge < 4; edge++) pushes[addPush(brace.anchor, new Vector3(), -1, 0)].brace = { on, edge };
+    }
+  }
   for (const [a, b] of sequence.support.bars ?? []) {
     addPush(a, new Vector3(), -1, 0, false, 0, b);
     addPush(a, new Vector3(), -1, 0, false, 0, b, true);
@@ -562,6 +634,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
     const ends = [push.point.joint];
     if (push.counter) ends.push(push.counter.joint);
     if (push.limb) ends.push(push.limb.joint);
+    if (push.brace) ends.push(push.brace.on.joint);
     for (const end of ends)
       push.turns.push(
         ancestors[end].flatMap((j) =>
@@ -616,36 +689,60 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
   const point = new Vector3();
   const far = new Vector3();
   const direction = new Vector3();
+  const braceNormal = new Vector3();
+  const braceAcross = new Vector3();
+  const partner = new Vector3();
+  const pulley = new Vector3();
   // What each hand carries, in bodyweights: the most its grip can add along a bar, or a limb can push back on a
   // weight resting against it, is a share of that.
   const barLoad = (sequence.loads.reduce((sum, load) => sum + load.share, 0) * loadKg * G) / weight / 2;
   const heights = contacts.map((contact) => new Float64Array(contact.anchors.length));
   const anchorPoints = contacts.map((contact) => contact.anchors.map(() => new Vector3()));
 
-  return (
-    frame: Frame,
-    angles: Angles,
-    motion?: { accel: Vector3[]; spin: Vector3[] },
-    options: { cocontract?: boolean } = {},
-  ): Statics => {
-    const root = frame.pos[0];
-    for (const list of motions)
-      for (const turned of list) {
-        axes[turned.row].copy(turned.local).applyQuaternion(frame.rot[turned.frame]);
-        if (turned.shaft !== undefined) {
-          arm.set(0, 1, 0).applyQuaternion(frame.rot[turned.shaft]);
-          axes[turned.row].addScaledVector(arm, -axes[turned.row].dot(arm));
-        }
-        rate[turned.row] = motion
-          ? arm.subVectors(motion.spin[turned.joint], motion.spin[turned.reference]).dot(axes[turned.row])
-          : 0;
-      }
+  /** What the floor carries of the weights that fall and speed up with the body: m(g + a) summed, and m·height summed. */
+  const carried = { up: 0, height: 0 };
 
+  /** Where the floor has to push to balance a standing lifter in this pose, without solving the muscles. */
+  const supportOf = (
+    frame: Frame,
+    motion: { accel: Vector3[] } | undefined,
+    down: boolean[] | undefined,
+    scale?: number[],
+  ): FrameSupport | null => {
+    if (!onTheFloor) return null;
+    if (pushes.some((push) => push.railOnBar !== undefined))
+      throw new Error("a bar on rails is balanced by what the rails push, which only the full solve finds");
+    forcesOn(frame, motion, false, scale);
+    placeContacts(frame);
+    const total = net.clone();
+    const totalMoment = netMoment.clone();
+    bars.forEach((bar, i) => {
+      if (sequence.loads[i].with === undefined) return;
+      total.add(bar.force);
+      totalMoment.add(moment.crossVectors(arm.subVectors(bar.eye, frame.pos[0]), bar.force));
+    });
+    return balance(total, totalMoment, frame.pos[0], contacts, anchorPoints, heights, 0, down, carried);
+  };
+
+  /** The known forces on the body and their moments about the root (`net`, `netMoment`), and the torques they ask. */
+  const forcesOn = (frame: Frame, motion: { accel: Vector3[] } | undefined, airborneNow = false, scale?: number[]) => {
+    const root = frame.pos[0];
     known.fill(0);
     net.set(0, 0, 0);
     netMoment.set(0, 0, 0);
-    masses.forEach((mass, i) => {
+    carried.up = 0;
+    carried.height = 0;
+    masses.forEach((full, i) => {
+      if (airborneNow) return;
       const load = sequence.loads[i - body.segments.length];
+      const share = load ? (scale?.[i - body.segments.length] ?? 1) : 1;
+      const mass = full * share;
+      if (load && share === 0) {
+        // A load out of the hands pulls on nothing; a bar's hands then share no force.
+        const bar = load.with === undefined ? null : bars[i - body.segments.length];
+        if (bar) bar.force.set(0, 0, 0);
+        return;
+      }
       const moving = motion?.accel[i] ?? still;
       worldPoint(frame, joints[i], locals[i], at);
       const bar = load?.with === undefined ? null : bars[i - body.segments.length];
@@ -677,6 +774,18 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       } else {
         force.set(-moving.x, -G - moving.y, -moving.z).multiplyScalar(mass);
       }
+      if (load?.toward) {
+        const other = body.anchors[load.toward];
+        pullForce(load, at, worldPoint(frame, other.joint, other.local, partner), mass, G, force);
+      } else if (load?.band && load.pulley) {
+        pullForce(load, at, pulley.set(load.pulley[0], load.pulley[1], load.pulley[2]), mass, G, force);
+      }
+      const stopped = load?.stop ? stopFactor(load.stop, at) : 1;
+      if (load?.stop) force.multiplyScalar(stopped);
+      if (!load || (!load.pulley && !load.lever && !load.direction && !load.toward)) {
+        carried.up += stopped * mass * (G + moving.y);
+        carried.height += stopped * mass * at.y;
+      }
       if (bar) {
         // The hands carry it, each with whatever push along and across the bar balances it. Across is measured
         // from the load's own line, so a bar hanging from its hands is held by one push per hand.
@@ -694,11 +803,59 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       }
       net.add(force);
       netMoment.add(moment.crossVectors(arm.subVectors(at, root), force));
+      if (load?.toward) {
+        // Both ends are on the body: the band pulls its other end back as hard, so the pair moves no weight.
+        for (const j of ancestors[body.anchors[load.toward].joint]) {
+          moment.crossVectors(arm.subVectors(partner, frame.pos[j]), force);
+          for (const motion of motions[j]) known[motion.row] += motion.gain * moment.dot(axes[motion.row]);
+        }
+        net.sub(force);
+        netMoment.sub(moment.crossVectors(arm.subVectors(partner, root), force));
+      }
       if (!load || load.grip === "rest") return;
       const side = load.anchor.endsWith("_L") ? "L" : load.anchor.endsWith("_R") ? "R" : null;
       if (side)
         known[rowIndex.get(`grip_${side}`)!] += (load.grip === "hang" ? 1 : PRESS_GRIP) * force.length();
+      const held = load.toward && /^(?:grip|press)_([LR])$/.exec(load.toward)?.[1];
+      if (held) known[rowIndex.get(`grip_${held}`)!] += (load.grip === "hang" ? 1 : PRESS_GRIP) * force.length();
     });
+  };
+
+  /** Each contact's anchors in the world and how far each sits off the contact's lowest point. */
+  const placeContacts = (frame: Frame) =>
+    contacts.forEach((contact, c) => {
+      let lowest = Infinity;
+      contact.anchors.forEach((name, slot) => {
+        const anchor = body.anchors[name];
+        worldPoint(frame, anchor.joint, anchor.local, anchorPoints[c][slot]);
+        heights[c][slot] = contact.curve
+          ? curveNormal(contact.curve, anchorPoints[c][slot], far)
+          : anchorPoints[c][slot].dot(normals[c]);
+        lowest = Math.min(lowest, heights[c][slot]);
+      });
+      for (let slot = 0; slot < contact.anchors.length; slot++) heights[c][slot] -= lowest;
+    });
+
+  const solveFrame = (
+    frame: Frame,
+    angles: Angles,
+    motion: { accel: Vector3[]; spin: Vector3[] } | undefined,
+    options: { cocontract?: boolean; down?: boolean[]; airborne?: boolean; scale?: number[] },
+  ): Statics => {
+    const root = frame.pos[0];
+    for (const list of motions)
+      for (const turned of list) {
+        axes[turned.row].copy(turned.local).applyQuaternion(frame.rot[turned.frame]);
+        if (turned.shaft !== undefined) {
+          arm.set(0, 1, 0).applyQuaternion(frame.rot[turned.shaft]);
+          axes[turned.row].addScaledVector(arm, -axes[turned.row].dot(arm));
+        }
+        rate[turned.row] = motion
+          ? arm.subVectors(motion.spin[turned.joint], motion.spin[turned.reference]).dot(axes[turned.row])
+          : 0;
+      }
+
+    forcesOn(frame, motion, options.airborne, options.scale);
 
     SIDES.forEach((side, n) => {
       const s = sideSign(side);
@@ -737,16 +894,7 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       });
     });
 
-    contacts.forEach((contact, c) => {
-      let lowest = Infinity;
-      contact.anchors.forEach((name, slot) => {
-        const anchor = body.anchors[name];
-        worldPoint(frame, anchor.joint, anchor.local, anchorPoints[c][slot]);
-        heights[c][slot] = anchorPoints[c][slot].dot(normals[c]);
-        lowest = Math.min(lowest, heights[c][slot]);
-      });
-      for (let slot = 0; slot < contact.anchors.length; slot++) heights[c][slot] -= lowest;
-    });
+    placeContacts(frame);
     for (const push of pushes) {
       const { rows, values } = columns[push.column];
       if (push.railOnBar !== undefined) {
@@ -766,6 +914,23 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         if (push.apart) direction.negate();
       } else if (push.held) {
         direction.copy(bars[push.held.load].axes[push.held.axis]).multiplyScalar(push.held.sign);
+      } else if (push.brace) {
+        const { on, edge } = push.brace;
+        braceNormal.copy(on.normal!).applyQuaternion(frame.rot[on.joint]);
+        worldPoint(frame, on.joint, on.local, far);
+        arm.subVectors(point, far);
+        const gap = arm.dot(braceNormal);
+        const slid = arm.addScaledVector(braceNormal, -gap).length();
+        touching =
+          clamp((LIFTED - gap) / (LIFTED - TOUCHING), 0, 1) * clamp((BRACE_SLIDE - slid) / (BRACE_SLIDE / 2), 0, 1);
+        if (edge < 0) direction.copy(push.direction);
+        else {
+          braceAcross.set(1, 0, 0);
+          if (Math.abs(braceNormal.x) > 0.9) braceAcross.set(0, 0, 1);
+          braceAcross.addScaledVector(braceNormal, -braceAcross.dot(braceNormal)).normalize();
+          if (edge >= 2) braceAcross.cross(braceNormal);
+          direction.copy(braceNormal).addScaledVector(braceAcross, (edge % 2 ? -1 : 1) * FRICTION);
+        }
       } else if (push.limb) {
         // Square to the limb, from its axis out to the hand, and only while the hand is alongside it and close.
         const { joint, length, within } = push.limb;
@@ -778,6 +943,10 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         touching =
           clamp((within + LIFTED - off) / (LIFTED - TOUCHING), 0, 1) *
           clamp(1 + Math.min(along, length - along) / LIFTED, 0, 1);
+      } else if (push.contact >= 0 && contacts[push.contact].curve) {
+        const contact = contacts[push.contact];
+        curveNormal(contact.curve!, point, braceNormal);
+        surfaceEdge(braceNormal, contact.slip, push.edge!, direction);
       } else {
         direction.copy(push.direction);
         if (push.local) direction.applyQuaternion(frame.rot[push.point.joint]);
@@ -795,6 +964,11 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       let e = push.width;
       if (push.counter) {
         hi[push.column] = FRICTION * barLoad;
+        continue;
+      }
+      if (push.brace) {
+        if (e < rows.length) values[e++] = -push.grip * direction.length();
+        hi[push.column] = REACH * touching;
         continue;
       }
       if (push.limb) {
@@ -836,9 +1010,11 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       }
       const contact = contacts[push.contact];
       hi[push.column] =
-        contact.kind === "hold"
-          ? REACH
-          : REACH * clamp((LIFTED - heights[push.contact][push.slot]) / (LIFTED - TOUCHING), 0, 1);
+        options.down?.[push.contact] === false
+          ? 0
+          : contact.kind === "hold"
+            ? REACH
+            : REACH * clamp((LIFTED - heights[push.contact][push.slot]) / (LIFTED - TOUCHING), 0, 1);
     }
 
     stops.forEach((stop, s) => {
@@ -941,13 +1117,13 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         total.add(far);
         totalMoment.add(moment.crossVectors(arm.subVectors(bars[0].eye, root), far));
       }
-      if (push.contact < 0 && !push.counter && !push.limb && !push.held) rail += push.world.z * x[push.column];
+      if (push.contact < 0 && !push.counter && !push.limb && !push.held && !push.brace) rail += push.world.z * x[push.column];
       else
         pushed.set(
           push.anchor,
           (pushed.get(push.anchor) ?? new Vector3()).addScaledVector(push.world, x[push.column]),
         );
-      if (push.counter || push.limb)
+      if (push.counter || push.limb || push.brace)
         pushed.set(
           `${push.anchor} across`,
           (pushed.get(`${push.anchor} across`) ?? new Vector3()).addScaledVector(push.world, -x[push.column]),
@@ -968,11 +1144,29 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
       power: demand.reduce((sum, torque, row) => sum + torque * rate[row], 0),
       reactions: [...pushed].map(([anchor, total]) => ({ anchor, force: [total.x, total.y, total.z] as Vec3 })),
       support:
-        sequence.support.kind === "standing"
-          ? balance(total, totalMoment, root, contacts, anchorPoints, heights, rail)
+        onTheFloor && !options.airborne
+          ? balance(total, totalMoment, root, contacts, anchorPoints, heights, rail, options.down, carried)
           : null,
     };
   };
+
+  return Object.assign(
+    (
+      frame: Frame,
+      angles: Angles,
+      motion?: { accel: Vector3[]; spin: Vector3[] },
+      options: {
+        cocontract?: boolean;
+        /** Which contacts are down (`contactsDown`); all of them unless given. */
+        down?: boolean[];
+        /** In the air, the lifter and what he carries fall together, so nothing outside pushes on any of it. */
+        airborne?: boolean;
+        /** How much of its share each load acts with (`loadScales`): none for a thrown ball, which pulls on nothing. */
+        scale?: number[];
+      } = {},
+    ): Statics => solveFrame(frame, angles, motion, options),
+    { supportOf },
+  );
 }
 
 /** First-order activation dynamics over the looping rep, so effort ramps the way a muscle can, not frame to frame. */
@@ -1003,6 +1197,8 @@ function balance(
   anchorPoints: Vector3[][],
   heights: Float64Array[],
   rail: number,
+  down: boolean[] | undefined,
+  carried: { up: number; height: number },
 ): FrameSupport {
   const up = Math.max(1, -net.y);
   const about = new Vector3().crossVectors(root, net).add(netMoment);
@@ -1011,16 +1207,60 @@ function balance(
   let front = -Infinity;
   let left = -Infinity;
   let right = Infinity;
+  let floor = 0;
+  let feet = 0;
   contacts.forEach((contact, c) => {
-    if (contact.kind !== "rest") return;
+    if (contact.kind !== "rest" || down?.[c] === false) return;
     anchorPoints[c].forEach((at, slot) => {
       if (heights[c][slot] > (TOUCHING + LIFTED) / 2) return;
+      floor += at.y;
+      feet++;
       back = Math.min(back, at.z);
       front = Math.max(front, at.z);
       left = Math.max(left, at.x);
       right = Math.min(right, at.x);
     });
   });
-  const margin = Math.min(cop[1] - (back - 0.02), front - cop[1], left + 0.02 - cop[0], cop[0] - (right - 0.02));
-  return { cop, margin, rail };
+  const base: [number, number, number, number] = [right - 0.02, left + 0.02, back - 0.02, front];
+  if (feet) steady(cop, base, up, contacts, anchorPoints, down, floor / feet);
+  const margin = Math.min(cop[0] - base[0], base[1] - cop[0], cop[1] - base[2], base[3] - cop[1]);
+  return { cop, margin, rail, base, shift: carried.up / up, lever: carried.height / up };
+}
+
+/**
+ * Moves `cop` in place by what the hands on fixed handles (`hold` contacts) can take: a hand pulling or pushing
+ * sideways at its height moves where the floor has to push by that force times the height over what the floor
+ * carries. Each hand gives at most `HOLD_FORCE`, and only as much as brings the centre of pressure `STEADIED` inside
+ * the base: a lifter on one foot steadies himself on a bolted handle, but hanging off one isn't standing.
+ */
+function steady(
+  cop: [number, number],
+  base: [number, number, number, number],
+  up: number,
+  contacts: Contact[],
+  anchorPoints: Vector3[][],
+  down: boolean[] | undefined,
+  floor: number,
+) {
+  let hands = 0;
+  let height = 0;
+  contacts.forEach((contact, c) => {
+    if (contact.kind !== "hold" || down?.[c] === false) return;
+    for (const at of anchorPoints[c]) {
+      hands++;
+      height += at.y;
+    }
+  });
+  if (!hands) return;
+  const lever = height / hands - floor;
+  if (lever <= 0) return;
+  const inside = (lo: number, hi: number, value: number) =>
+    hi - lo < 2 * STEADIED ? (lo + hi) / 2 : Math.min(hi - STEADIED, Math.max(lo + STEADIED, value));
+  const dx = inside(base[0], base[1], cop[0]) - cop[0];
+  const dz = inside(base[2], base[3], cop[1]) - cop[1];
+  const wanted = Math.hypot(dx, dz);
+  if (wanted === 0) return;
+  const reach = Math.min(1, (hands * HOLD_FORCE * lever) / up / wanted);
+  cop[0] += dx * reach;
+  cop[1] += dz * reach;
 }

@@ -53,7 +53,15 @@ function refreshProps(sequence: Sequence, body: Body, built: Built) {
 }
 
 const X = new Vector3(1, 0, 0);
+const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
+
+/** Progress through the named phase at a frame, 0 to 1, or null outside it. */
+function inPhase(sequence: Sequence, name: string, f: number) {
+  const phase = sequence.phases.find((candidate) => candidate.name === name);
+  if (!phase || f < phase.from || f > phase.to) return null;
+  return (f - phase.from) / Math.max(1, phase.to - phase.from);
+}
 
 export const FAULTS: Fault[] = [
   {
@@ -185,5 +193,74 @@ export const FAULTS: Fault[] = [
     what: "The same rep with more weight than the modelled lifter can press.",
     expect: ["overload"],
     loadKg: 200,
+  },
+  // The motion and posture rules (`motion-quality.ts`), each on a rep the audits call clean, so the rule has nothing
+  // else to fire on.
+  {
+    id: "fly-shrug",
+    exercise: "pec-deck-fly",
+    label: "Shoulders shrugged",
+    what: "Both collarbones ride 20° higher than the arms put them, all rep.",
+    expect: ["shrug"],
+    apply: (sequence, body) => {
+      for (const pose of sequence.poses) {
+        pose[dof(body, "clavicle_L", 1)] += rad(20);
+        pose[dof(body, "clavicle_R", 1)] += rad(20);
+      }
+    },
+  },
+  {
+    id: "fly-elbow-wobble",
+    exercise: "horizontal-cable-fly",
+    label: "Elbows bend and straighten mid-fly",
+    what: "Both elbows bend a further 15° halfway through the lowering and straighten again before its end.",
+    expect: ["reversal"],
+    apply: (sequence, body) => {
+      sequence.poses.forEach((pose, f) => {
+        const t = inPhase(sequence, "lower", f);
+        if (t === null) return;
+        pose[dof(body, "elbow_L")] -= rad(15 * Math.sin(Math.PI * t));
+        pose[dof(body, "elbow_R")] -= rad(15 * Math.sin(Math.PI * t));
+      });
+    },
+  },
+  {
+    id: "calf-raise-twitch",
+    exercise: "standing-dumbbell-calf-raise",
+    label: "Elbows twitch for one frame",
+    what: "Halfway up, both elbows bend 4° for a single frame and snap back.",
+    expect: ["spike", "jerky"],
+    apply: (sequence, body) => {
+      const phase = sequence.phases.find((candidate) => candidate.name === "lower")!;
+      const pose = sequence.poses[(phase.from + phase.to) >> 1];
+      pose[dof(body, "elbow_L")] -= rad(4);
+      pose[dof(body, "elbow_R")] -= rad(4);
+    },
+  },
+  {
+    id: "calf-raise-dumbbells-in-floor",
+    exercise: "standing-dumbbell-calf-raise",
+    label: "Dumbbells sink into the floor",
+    what: "The dumbbells drop out of the hands to the floor, handles at floor height, so their plates sink into it.",
+    expect: ["prop-floor"],
+    apply: (sequence) => sequence.propStates.forEach((states) => states.forEach((state) => (state.pos[1] = 0))),
+  },
+  {
+    id: "leg-press-head-turned",
+    exercise: "45-deg-leg-press",
+    label: "Head turned aside",
+    what: "The head turns 20° to one side for the whole set.",
+    expect: ["neck-off"],
+    apply: (sequence, body) => {
+      for (const pose of sequence.poses) rotateBall(body, pose, "neck", Y, 20);
+    },
+  },
+  {
+    id: "bench-hands-slide",
+    exercise: "barbell-bench-press",
+    label: "Hands slide along the bar",
+    what: "The bar shifts 4 cm sideways under the hands as it comes down, so both grips slide along it.",
+    expect: ["grip-slide"],
+    apply: (sequence) => sequence.propStates.forEach((states, f) => (states[0].pos[0] += 0.04 * sequence.s[f])),
   },
 ];

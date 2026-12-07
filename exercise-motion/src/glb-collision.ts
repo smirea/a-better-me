@@ -4,12 +4,13 @@ import { NodeIO, type Document, type Node as GltfNode } from "@gltf-transform/co
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { MeshoptDecoder } from "meshoptimizer";
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
-import { anchorPoint, type Body } from "./body";
+import { anchorPoint, withGrips, type Body } from "./body";
 import type { GlbNodePose, GlbRef } from "./equipment";
 import type { Kinematics, Sequence } from "./exercise";
 import { normalizeSemanticMaterial } from "./skin";
-import { capsulesInWorld, newCapsules } from "./solver";
+import { pointTriangleDistSq } from "./tri-bvh";
 import type { Issue } from "./validate";
+import { requiredAt } from "./schedule";
 
 interface BvhNode {
   minX: number;
@@ -24,7 +25,7 @@ interface BvhNode {
   count: number;
 }
 
-interface PrimitiveMesh {
+export interface PrimitiveMesh {
   materialName: string;
   semantic: string | null;
   /** Interleaved triangle vertices: 9 floats per triangle `[ax,ay,az, bx,by,bz, cx,cy,cz]`. */
@@ -280,85 +281,6 @@ export async function loadParsedGlb(filePath: string): Promise<ParsedGlb> {
   return parsed;
 }
 
-/** Squared distance from point P to triangle ABC (Ericson, Real-Time Collision Detection). */
-function pointTriangleDistSq(
-  px: number,
-  py: number,
-  pz: number,
-  ax: number,
-  ay: number,
-  az: number,
-  bx: number,
-  by: number,
-  bz: number,
-  cx: number,
-  cy: number,
-  cz: number,
-): number {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const abz = bz - az;
-  const acx = cx - ax;
-  const acy = cy - ay;
-  const acz = cz - az;
-  const apx = px - ax;
-  const apy = py - ay;
-  const apz = pz - az;
-
-  const d1 = abx * apx + aby * apy + abz * apz;
-  const d2 = acx * apx + acy * apy + acz * apz;
-  if (d1 <= 0 && d2 <= 0) return apx * apx + apy * apy + apz * apz;
-
-  const bpx = px - bx;
-  const bpy = py - by;
-  const bpz = pz - bz;
-  const d3 = abx * bpx + aby * bpy + abz * bpz;
-  const d4 = acx * bpx + acy * bpy + acz * bpz;
-  if (d3 >= 0 && d4 <= d3) return bpx * bpx + bpy * bpy + bpz * bpz;
-
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-    const v = d1 / (d1 - d3);
-    const dx = px - (ax + v * abx);
-    const dy = py - (ay + v * aby);
-    const dz = pz - (az + v * abz);
-    return dx * dx + dy * dy + dz * dz;
-  }
-
-  const cpx = px - cx;
-  const cpy = py - cy;
-  const cpz = pz - cz;
-  const d5 = abx * cpx + aby * cpy + abz * cpz;
-  const d6 = acx * cpx + acy * cpy + acz * cpz;
-  if (d6 >= 0 && d5 <= d6) return cpx * cpx + cpy * cpy + cpz * cpz;
-
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-    const w = d2 / (d2 - d6);
-    const dx = px - (ax + w * acx);
-    const dy = py - (ay + w * acy);
-    const dz = pz - (az + w * acz);
-    return dx * dx + dy * dy + dz * dz;
-  }
-
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
-    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
-    const dx = px - (bx + w * (cx - bx));
-    const dy = py - (by + w * (cy - by));
-    const dz = pz - (bz + w * (cz - bz));
-    return dx * dx + dy * dy + dz * dz;
-  }
-
-  const denom = 1 / (va + vb + vc);
-  const v = vb * denom;
-  const w = vc * denom;
-  const dx = px - (ax + abx * v + acx * w);
-  const dy = py - (ay + aby * v + acy * w);
-  const dz = pz - (az + abz * v + acz * w);
-  return dx * dx + dy * dy + dz * dz;
-}
-
 function pointAabbDistSq(px: number, py: number, pz: number, n: BvhNode): number {
   const dx = px < n.minX ? n.minX - px : px > n.maxX ? px - n.maxX : 0;
   const dy = py < n.minY ? n.minY - py : py > n.maxY ? py - n.maxY : 0;
@@ -411,7 +333,7 @@ function bvhPointDistSq(prim: PrimitiveMesh, px: number, py: number, pz: number,
   return best;
 }
 
-interface PlacedPrimitive {
+export interface PlacedPrimitive {
   ownerId: string;
   nodeName: string;
   prim: PrimitiveMesh;
@@ -546,41 +468,100 @@ function worldPointDistToPlaced(placed: PlacedPrimitive, p: Vector3, cutoff: num
   return Math.sqrt(localDistSq) * placed.minScale;
 }
 
-/**
- * How far a body capsule may press into a GLB mesh before it reads as a clip: an allowance the exercise declared for
- * that machine, or else skin and upholstery compression for the surfaces a body rests on. Never more than a capsule's
- * own radius, so every pair is still tested.
- */
-function defaultGlbAllowance(
-  semantic: string | null,
-  colliderId: string,
-  contactAs: string | undefined,
-  sequence: Sequence,
-  ownerId: string,
-): number {
-  const ownerBase = ownerId.replace(/^machines\//, "");
-  let declared = 0;
-  for (const [prefix, allowed] of Object.entries(sequence.contacts)) {
-    const val = allowed[colliderId] ?? (contactAs ? allowed[contactAs] : undefined);
-    if (val === undefined) continue;
-    if (ownerId === prefix || ownerId.startsWith(prefix) || prefix === ownerBase || prefix.startsWith(`${ownerBase}.`) || ownerBase.startsWith(prefix)) {
-      declared = Math.max(declared, val);
+export interface SceneGlbs {
+  /** True when the sequence draws no GLB at all. */
+  empty: boolean;
+  /** One issue per model the sequence names that isn't on disk. */
+  missing: Issue[];
+  /** Every mesh where frame `f` puts it: the machines' nodes as driven, and each prop where it is carried. */
+  placedAt(f: number): { statics: PlacedPrimitive[]; props: PlacedPrimitive[] };
+}
+
+/** Loads the machines and props a sequence draws, which both mesh validators place frame by frame. */
+export async function loadSceneGlbs(sequence: Sequence, extraDirs: string[] = []): Promise<SceneGlbs> {
+  const glbRefs: GlbRef[] = sequence.glb ?? [];
+  const glbPropIndices = sequence.props.map((p, idx) => (p.kind === "glb" ? idx : -1)).filter((idx) => idx >= 0);
+  const missing: Issue[] = [];
+  const everyFrame: [number, number][] = [[0, Math.max(0, sequence.poses.length - 1)]];
+
+  const loadedStatic: { ref: GlbRef; index: number; parsed: ParsedGlb }[] = [];
+  for (const [index, ref] of glbRefs.entries()) {
+    const path = resolveGlbPath(ref.id, extraDirs);
+    if (!path) {
+      missing.push({
+        code: "glb-clip",
+        severity: "error",
+        title: `Missing GLB model "${ref.id}"`,
+        detail: `Could not locate ${ref.id}.glb under exercise-motion/models or dist/gym/models`,
+        frames: everyFrame,
+      });
+      continue;
     }
+    loadedStatic.push({ ref, index, parsed: await loadParsedGlb(path) });
   }
-  const limb = (p: string) => colliderId.startsWith(p);
-  const feet = limb("foot_") || limb("toes_");
-  // A padded surface gives about 3.5 cm; a handle or tread only skin-deep.
-  const soft =
-    semantic === "mat_pad"
-      ? 0.035
-      : (semantic === "mat_grip" || semantic === "mat_chrome") && limb("hand_")
-        ? 0.008
-        : (semantic === "mat_grip" || semantic === "mat_chrome") && limb("forearm_")
-          ? 0.006
-          : (semantic === "mat_tread" || semantic === "mat_rubber" || semantic === "mat_wood" || semantic === "mat_grip") && feet
-            ? 0.008
-            : 0;
-  return Math.max(declared, soft);
+
+  const loadedProps: { propIdx: number; id: string; parsed: ParsedGlb }[] = [];
+  for (const propIdx of glbPropIndices) {
+    const prop = sequence.props[propIdx];
+    if (prop.kind !== "glb") continue;
+    const path = resolveGlbPath(prop.glbId, extraDirs);
+    if (!path) {
+      missing.push({
+        code: "glb-clip",
+        severity: "error",
+        title: `Missing prop GLB "${prop.glbId}"`,
+        detail: `Could not locate ${prop.glbId}.glb for prop "${prop.id}"`,
+        frames: everyFrame,
+      });
+      continue;
+    }
+    loadedProps.push({ propIdx, id: prop.id, parsed: await loadParsedGlb(path) });
+  }
+
+  const staticRootMat = (ref: GlbRef) =>
+    new Matrix4().compose(
+      new Vector3(...ref.pos),
+      ref.quat ? new Quaternion(...ref.quat) : new Quaternion(),
+      new Vector3(ref.scale ?? 1, ref.scale ?? 1, ref.scale ?? 1),
+    );
+  // Machines nothing drives sit in one place for the whole rep.
+  const cachedStatics: PlacedPrimitive[] | null = sequence.glbStates?.length
+    ? null
+    : loadedStatic.flatMap(({ ref, parsed }) =>
+        collectPlacedPrimitives(ref.id, parsed, computeNodeWorlds(parsed, staticRootMat(ref))),
+      );
+
+  return {
+    empty: glbRefs.length === 0 && glbPropIndices.length === 0,
+    missing,
+    placedAt(f) {
+      const statics =
+        cachedStatics ??
+        loadedStatic.flatMap(({ ref, index, parsed }) =>
+          collectPlacedPrimitives(
+            ref.id,
+            parsed,
+            computeNodeWorlds(parsed, staticRootMat(ref), sequence.glbStates?.[f]?.[index]),
+          ),
+        );
+      const props = loadedProps.flatMap(({ propIdx, id, parsed }) => {
+        const prop = sequence.props[propIdx];
+        const st = sequence.propStates[f][propIdx];
+        const propMat = new Matrix4().compose(new Vector3(...st.pos), new Quaternion(...st.quat), new Vector3(1, 1, 1));
+        if (prop.kind === "glb") {
+          propMat.multiply(
+            new Matrix4().compose(
+              prop.offset ? new Vector3(...prop.offset) : new Vector3(),
+              prop.quat ? new Quaternion(...prop.quat) : new Quaternion(),
+              new Vector3(prop.scale ?? 1, prop.scale ?? 1, prop.scale ?? 1),
+            ),
+          );
+        }
+        return collectPlacedPrimitives(id, parsed, computeNodeWorlds(parsed, propMat));
+      });
+      return { statics, props };
+    },
+  };
 }
 
 export interface GlbValidationOptions {
@@ -594,59 +575,20 @@ export interface GlbValidationOptions {
  * Validates a baked `Sequence` directly against its ACTUAL loaded 3D GLB meshes (static machines,
  * animated GLB nodes, and moving GLB props). Catches bugs invisible to parametric-box QA:
  * - missing GLB files
- * - body capsules clipping into actual GLB frame/shroud/footrest steel meshes
  * - cables/tethers slicing through solid GLB frame columns or weight shrouds
  * - required contact anchors floating far away from any GLB surface (e.g. backwards/offset machine)
  */
 export async function validateGlbMotion(
-  body: Body,
+  relaxed: Body,
   sequence: Sequence,
   kin: Kinematics,
   options: GlbValidationOptions = {},
 ): Promise<Issue[]> {
+  const body = withGrips(relaxed, sequence.grips);
+  const scene = await loadSceneGlbs(sequence, options.modelDirs);
+  if (scene.empty) return [];
+  const issues: Issue[] = [...scene.missing];
   const glbRefs: GlbRef[] = sequence.glb ?? [];
-  const glbPropIndices = sequence.props
-    .map((p, idx) => (p.kind === "glb" ? idx : -1))
-    .filter((idx) => idx >= 0);
-
-  if (glbRefs.length === 0 && glbPropIndices.length === 0) return [];
-
-  const issues: Issue[] = [];
-  const extraDirs = options.modelDirs ?? [];
-
-  const loadedStatic: { ref: GlbRef; parsed: ParsedGlb }[] = [];
-  for (const ref of glbRefs) {
-    const path = resolveGlbPath(ref.id, extraDirs);
-    if (!path) {
-      issues.push({
-        code: "glb-clip",
-        severity: "error",
-        title: `Missing GLB model "${ref.id}"`,
-        detail: `Could not locate ${ref.id}.glb under exercise-motion/models or dist/gym/models`,
-        frames: [[0, sequence.poses.length - 1]],
-      });
-      continue;
-    }
-    loadedStatic.push({ ref, parsed: await loadParsedGlb(path) });
-  }
-
-  const loadedProps: { propIdx: number; id: string; parsed: ParsedGlb }[] = [];
-  for (const propIdx of glbPropIndices) {
-    const prop = sequence.props[propIdx];
-    if (prop.kind !== "glb") continue;
-    const path = resolveGlbPath(prop.glbId, extraDirs);
-    if (!path) {
-      issues.push({
-        code: "glb-clip",
-        severity: "error",
-        title: `Missing prop GLB "${prop.glbId}"`,
-        detail: `Could not locate ${prop.glbId}.glb for prop "${prop.id}"`,
-        frames: [[0, sequence.poses.length - 1]],
-      });
-      continue;
-    }
-    loadedProps.push({ propIdx, id: prop.id, parsed: await loadParsedGlb(path) });
-  }
 
   const count = sequence.poses.length;
   if (count === 0) return issues;
@@ -658,112 +600,16 @@ export async function validateGlbMotion(
   for (let f = 0; f < count; f += stride) frameSet.add(f);
   const sampleFrames = [...frameSet].sort((a, b) => a - b);
 
-  // Precompute static GLB placements when there are no per-frame glbStates.
-  const hasGlbStates = Boolean(sequence.glbStates?.length);
-  const staticRootMat = (ref: GlbRef) =>
-    new Matrix4().compose(
-      new Vector3(...ref.pos),
-      ref.quat ? new Quaternion(...ref.quat) : new Quaternion(),
-      new Vector3(ref.scale ?? 1, ref.scale ?? 1, ref.scale ?? 1),
-    );
-  const cachedStaticPlaced: PlacedPrimitive[] | null = hasGlbStates
-    ? null
-    : loadedStatic.flatMap(({ ref, parsed }) =>
-        collectPlacedPrimitives(ref.id, parsed, computeNodeWorlds(parsed, staticRootMat(ref))),
-      );
-
-  const visible = body.colliders
-    .map((c, i) => (c.visible ? i : -1))
-    .filter((i) => i >= 0);
-  const capsules = newCapsules(body);
-  const samplePt = new Vector3();
-
-  const clipWorst = new Map<string, { depth: number; frames: number[]; detail: string; title: string }>();
   const contactMismatchWorst = new Map<string, { gap: number; frames: number[]; label: string }>();
   const cableClipWorst = new Map<string, { frames: number[]; label: string }>();
 
-  const recordClip = (key: string, f: number, depth: number, title: string, detail: string) => {
-    const cur = clipWorst.get(key);
-    if (!cur) clipWorst.set(key, { depth, frames: [f], title, detail });
-    else {
-      cur.frames.push(f);
-      if (depth > cur.depth) {
-        cur.depth = depth;
-        cur.detail = detail;
-      }
-    }
-  };
-
   const hideStaticEquipment = glbRefs.some((r) => r.hideEquipment);
-  const CAPSULE_SAMPLES = 5;
 
   for (const f of sampleFrames) {
     const frame = kin.frames[f];
-    capsulesInWorld(body, frame, capsules);
+    const { statics: frameStaticPlaced, props: framePropPlaced } = scene.placedAt(f);
 
-    const frameStaticPlaced =
-      cachedStaticPlaced ??
-      loadedStatic.flatMap(({ ref, parsed }, gIdx) =>
-        collectPlacedPrimitives(
-          ref.id,
-          parsed,
-          computeNodeWorlds(parsed, staticRootMat(ref), sequence.glbStates?.[f]?.[gIdx]),
-        ),
-      );
-
-    const framePropPlaced = loadedProps.flatMap(({ propIdx, id, parsed }) => {
-      const prop = sequence.props[propIdx];
-      const st = sequence.propStates[f][propIdx];
-      const propMat = new Matrix4().compose(
-        new Vector3(...st.pos),
-        new Quaternion(...st.quat),
-        new Vector3(1, 1, 1),
-      );
-      if (prop.kind === "glb") {
-        const localMat = new Matrix4().compose(
-          prop.offset ? new Vector3(...prop.offset) : new Vector3(),
-          prop.quat ? new Quaternion(...prop.quat) : new Quaternion(),
-          new Vector3(prop.scale ?? 1, prop.scale ?? 1, prop.scale ?? 1),
-        );
-        propMat.multiply(localMat);
-      }
-      return collectPlacedPrimitives(id, parsed, computeNodeWorlds(parsed, propMat));
-    });
-
-    const allPlaced = [...frameStaticPlaced, ...framePropPlaced];
-
-    // 1. Body capsule vs actual GLB mesh penetration.
-    for (const i of visible) {
-      const col = body.colliders[i];
-      const a = capsules.a[i];
-      const b = capsules.b[i];
-      for (let s = 0; s < CAPSULE_SAMPLES; s++) {
-        const t = s / (CAPSULE_SAMPLES - 1);
-        samplePt.lerpVectors(a, b, t);
-        const radius = col.ra + (col.rb - col.ra) * t;
-        for (const placed of allPlaced) {
-          const allow = defaultGlbAllowance(placed.prim.semantic, col.id, col.contactAs, sequence, placed.ownerId);
-          // Skip pads where resting is expected unless deep penetration occurs.
-          const cutoff = radius - allow;
-          if (cutoff <= 0.003) continue;
-          const dist = worldPointDistToPlaced(placed, samplePt, cutoff);
-          if (!Number.isFinite(dist)) continue;
-          const depth = cutoff - dist;
-          if (depth > 0.015) {
-            const target = placed.prim.semantic ?? placed.nodeName ?? placed.ownerId;
-            recordClip(
-              `glb:${col.id}:${placed.ownerId}:${target}`,
-              f,
-              depth,
-              `${col.id} clips GLB ${placed.ownerId} (${target})`,
-              `${(depth * 100).toFixed(1)} cm into actual 3D GLB geometry`,
-            );
-          }
-        }
-      }
-    }
-
-    // 2. Cable/tether vs hard GLB frame/shroud clipping.
+    // Cable/tether vs hard GLB frame/shroud clipping. A body pressed into a GLB is `mesh-clip`'s, measured on the drawn skin.
     const tethers = sequence.tetherStates?.[f];
     if (tethers?.length) {
       const segPt = new Vector3();
@@ -799,9 +645,9 @@ export async function validateGlbMotion(
       }
     }
 
-    // 3. Required contact grounding against actual GLB surfaces (catches backwards/offset GLBs).
+    // Required contact grounding against actual GLB surfaces (catches backwards/offset GLBs).
     if (hideStaticEquipment || framePropPlaced.length > 0) {
-      for (const req of sequence.required) {
+      for (const { contact: req } of requiredAt(sequence, f)) {
         if (req.surfaceY !== undefined) continue;
         let candidates: PlacedPrimitive[] = [];
         if (req.part && hideStaticEquipment) {
@@ -844,15 +690,6 @@ export async function validateGlbMotion(
     return sorted.map((n) => [n, n]);
   };
 
-  for (const entry of clipWorst.values()) {
-    issues.push({
-      code: "glb-clip",
-      severity: entry.depth > 0.03 ? "error" : "warning",
-      title: entry.title,
-      detail: entry.detail,
-      frames: toSpans(entry.frames),
-    });
-  }
   for (const entry of cableClipWorst.values()) {
     issues.push({
       code: "cable-clip",

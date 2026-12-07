@@ -4,6 +4,12 @@ import { clamp, type Vec3 } from "../math";
 import { defineMachine, HANDS, machineSpec, rotY, slideY, specParam, stackLift, swivelYaw, type MachineInstance } from "./core";
 
 export interface DualAdjustablePulleyState {
+  /**
+   * Half the distance between the pulleys (dual adjustable pulley only): its columns slide from 0.80 (1.60 m apart)
+   * in to 0.25, for pulleys near shoulder width (dual cable triceps press 0.25–0.30, shoulder press 0.45, a
+   * dual-cable bar's 0.51).
+   */
+  halfWidth?: number;
   /** Cable exit height on both columns (m). */
   pulleyY: number;
   pulleyYL?: number;
@@ -33,11 +39,14 @@ const rig = (id: "dual-adjustable-pulley" | "cable-crossover") => defineMachine<
       ...(s.pulleyYR === undefined ? {} : { pulleyYR: y(s.pulleyYR) }),
       stackL: clamp(s.stackL, 0, travel),
       stackR: clamp(s.stackR, 0, travel),
+      ...(spec.nodes.column_L ? { halfWidth: clamp(s.halfWidth ?? specParam(spec, "halfWidth"), specParam(spec, "minHalfWidth"), specParam(spec, "halfWidth")) } : {}),
     };
   },
   nodes(s, spec) {
     const bind = specParam(spec, "bindExitY");
+    const narrow = spec.nodes.column_L ? (s.halfWidth ?? specParam(spec, "halfWidth")) - specParam(spec, "halfWidth") : 0;
     return {
+      ...(spec.nodes.column_L ? { column_L: { posOffset: [narrow, 0, 0] }, column_R: { posOffset: [-narrow, 0, 0] } } : {}),
       carriage_L: slideY((s.pulleyYL ?? s.pulleyY) - bind),
       carriage_R: slideY((s.pulleyYR ?? s.pulleyY) - bind),
       pulley_L: rotY(s.swivelL),

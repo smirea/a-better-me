@@ -474,12 +474,14 @@ class Machine:
             **({"node": node} if node else {}),
         }
 
-    def surface(self, name, origin, normal, up, node=None):
+    def surface(self, name, origin, normal, up, node=None, radius=None):
+        """A face the body touches. A roller passes its `radius`; its axis runs across the face, square to `up` and `normal`."""
         self.anchors["surfaces"][name] = {
             "origin": vec_list(origin),
             "normal": vec_list(v(normal).normalized()),
             "up": vec_list(v(up).normalized()),
             **({"node": node} if node else {}),
+            **({"radius": r6(radius)} if radius else {}),
         }
 
     def footplate(self, name, origin, normal, up, width, min_along, max_along, node=None):

@@ -183,7 +183,7 @@ export const spec = composeExercise({
       },
       goals: [
         ...SIDES.flatMap((side) => [
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 200, align: 6, wrist: 1 }),
+          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { at: side === "L" ? GRIP : -GRIP, style: "overhand", weight: 200, align: 6 }),
           angleWithin(body, `elbow_${side}.flex`, 0, 10, 60),
           // Knees march straight up toward the chest rather than splaying apart.
           angleWithin(body, `hip_${side}.abd`, -2, 12, 40),
@@ -206,9 +206,9 @@ export const spec = composeExercise({
           ...SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, 35, 60, 40)),
         ],
         // "Whenever you feel like you cannot bring your knees any closer toward your chest": the knees past the hips,
-        // the lower back rounded.
+        // the lower back rounded. Past 110° the thighs fold into the belly's mesh deeper than its surfaces give.
         end: [
-          ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, 105, 125, 40)),
+          ...SIDES.map((side) => angleWithin(body, `hip_${side}.flex`, 105, 110, 40)),
           angleWithin(body, "lumbar.flex", 20, 40, 40),
           // A knee raise, not a leg raise: the knees fold as they come up.
           ...SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, 90, 130, 40)),

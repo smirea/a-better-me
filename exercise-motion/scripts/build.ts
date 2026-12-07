@@ -5,15 +5,19 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { analyze } from "../src/biomech";
+import { createBody } from "../src/body";
 import { groupsOf } from "../src/catalog";
 import { generate, kinematics, type ExerciseSpec } from "../src/exercise";
 import { EXERCISES } from "../src/exercises";
 import { FAULTS } from "../src/faults";
 import { resolveGlbPath, validateGlbMotion } from "../src/glb-collision";
+import { validateSkinMotion } from "../src/skin-collision";
 import { MUSCLES, type Muscle } from "../src/muscles";
-import { runChecks, validateLoad, validateMotion } from "../src/validate";
-import { listedMuscles, loadAppCatalog, MOTION_ROOT, REPO_ROOT } from "./catalog-io";
-import { cachePathFor, poseSlot, writeCache } from "./motion-cache";
+import { validateQuality } from "../src/motion-quality";
+import { gate, runChecks, validateLoad, validateMotion } from "../src/validate";
+import { listedMuscles, loadAppCatalog, MOTION_ROOT, qualityContext, REPO_ROOT } from "./catalog-io";
+import { specReads } from "../src/machines/core";
+import { hasBuild, poseSlot, readBuild, readPose, writeBuild, writePose, type PosedRep } from "./motion-cache";
 
 const dist = join(MOTION_ROOT, "dist");
 const libraryDir = join(dist, "library");
@@ -45,10 +49,7 @@ if (singleId && specsToBuild.length === 0) {
 // An effort-posed exercise takes tens of seconds on one core, so every uncached exercise past the first gets its own
 // process, as many at once as there are cores to spare, and the build below reads them all from the cache.
 const queue = specsToBuild
-  .filter((spec) => {
-    const cp = cachePathFor(spec);
-    return noCache || !cp || !existsSync(cp);
-  })
+  .filter((spec) => noCache || !hasBuild(spec))
   .map((spec) => spec.id);
 const workers = Math.min(queue.length, Math.max(1, availableParallelism() - 1));
 const prebuilt = queue.length > 1 && workers > 1;
@@ -147,10 +148,8 @@ for (const spec of specsToBuild) {
   if (!entry)
     throw new Error(`${spec.name}: catalog id ${spec.catalogId} is not in exercises.json`);
 
-  const cachePath = cachePathFor(spec);
-
-  if ((!noCache || prebuilt) && cachePath && existsSync(cachePath)) {
-    const cached = JSON.parse(readFileSync(cachePath, "utf8")) as Built;
+  const cached = !noCache || prebuilt ? readBuild<Built>(spec) : null;
+  if (cached) {
     cacheHits++;
     if (reported(cached)) report.push(...cached.report);
     totalMotionIssues += cached.motionIssues;
@@ -163,23 +162,34 @@ for (const spec of specsToBuild) {
     continue;
   }
 
-  const release = await poseSlot();
-  const started = performance.now();
-  const { body, built, sequence } = (() => {
+  const posed = noCache ? null : readPose(spec);
+  const body = createBody();
+  const built = spec.build(body);
+  let sequence: PosedRep["sequence"];
+  let seconds: number;
+  if (posed) ({ sequence, seconds } = posed);
+  else {
+    const release = await poseSlot();
+    const started = performance.now();
+    let reads: string[];
     try {
-      return generate(spec);
+      ({ value: { sequence }, reads } = specReads(() => generate(spec)));
     } finally {
       release();
     }
-  })();
-  const seconds = (performance.now() - started) / 1000;
+    seconds = (performance.now() - started) / 1000;
+    writePose(spec, { sequence, seconds }, reads);
+  }
   const kin = kinematics(body, sequence);
   const analysis = analyze(body, sequence, kin);
-  const issues = [
+  const quality = qualityContext(spec, built);
+  const issues = gate([
     ...validateMotion(body, sequence, kin),
     ...(await validateGlbMotion(body, sequence, kin)),
-  ];
-  const loadIssues = validateLoad(sequence, analysis, listedMuscles(spec));
+    ...(await validateSkinMotion(body, sequence, kin)),
+    ...(await validateQuality(body, sequence, kin, quality)),
+  ]);
+  const loadIssues = gate(validateLoad(sequence, analysis, listedMuscles(spec)));
   const checks = runChecks(body, built, sequence, kin);
   const stretched = groupsOf(entry.selection?.stretchedMuscles ?? []);
 
@@ -209,7 +219,8 @@ for (const spec of specsToBuild) {
     stretched: stretched.length,
   };
 
-  const faults = FAULTS.filter((fault) => fault.exercise === spec.id).map((fault) => {
+  const faults = [];
+  for (const fault of FAULTS.filter((fault) => fault.exercise === spec.id)) {
     const broken = structuredClone(sequence);
     fault.apply?.(broken, body, built);
     if (fault.loadKg) broken.loadKg = fault.loadKg;
@@ -217,6 +228,7 @@ for (const spec of specsToBuild) {
     const brokenIssues = [
       ...validateMotion(body, broken, brokenKin),
       ...validateLoad(broken, analyze(body, broken, brokenKin)),
+      ...(await validateQuality(body, broken, brokenKin, quality)),
     ];
     const brokenChecks = runChecks(body, built, broken, brokenKin);
     const raised = [
@@ -226,7 +238,7 @@ for (const spec of specsToBuild) {
       ]),
     ];
     const caught = fault.expect.filter((code) => raised.includes(code));
-    return {
+    faults.push({
       id: fault.id,
       label: fault.label,
       what: fault.what,
@@ -235,8 +247,8 @@ for (const spec of specsToBuild) {
       raised,
       sequence: broken,
       checks: brokenChecks,
-    };
-  });
+    });
+  }
 
   const libraryImages = entry.images
     .filter((name) => existsSync(join(REPO_ROOT, `app-ios/Assets/ExerciseImages/${name}.webp`)))
@@ -301,7 +313,7 @@ for (const spec of specsToBuild) {
     report: section,
     flagged: issues.length > 0 || loadIssues.length > 0 || checks.some((c) => !c.pass),
   };
-  if (cachePath) writeCache(cachePath, result);
+  writeBuild(spec, result);
   builtItems.push({ spec, data: itemData, summary });
   if (reported(result)) report.push(...section);
 }

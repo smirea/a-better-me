@@ -1,8 +1,12 @@
 import { Matrix4, Vector3 } from "three";
 import {
+  anchorPoint,
   angles,
   BALL_LIMITS,
+  equipmentAllowance,
   fk,
+  fleshGive,
+  hipLine,
   newFrame,
   selfCollisionPairs,
   shoulderElevationLimit,
@@ -11,6 +15,7 @@ import {
   type Angles,
   type Body,
   type Frame,
+  type Probe,
   type Side,
 } from "./body";
 import { signedDistance, type Shape } from "./equipment";
@@ -23,6 +28,8 @@ export interface GoalContext {
   q: Float64Array;
   frame: Frame;
   angles: Angles;
+  /** True during a hand-posed solve (no least-effort term, softer pad weights). */
+  posed?: boolean;
   push: (residual: number) => void;
 }
 
@@ -43,6 +50,8 @@ export interface SolveOptions {
   obstacles?: Obstacle[];
   /** Equipment that moves with the pose (carried weights, a driven sled or lever), placed for each candidate pose. */
   movingObstacles?: (frame: Frame, q: Float64Array) => Obstacle[];
+  /** True during a hand-posed solve (no least-effort term, softer pad weights). */
+  posed?: boolean;
   iterations?: number;
 }
 
@@ -55,6 +64,7 @@ export interface Solution {
 const LIMIT_WEIGHT = 25;
 const COLLISION_WEIGHT = 40;
 const COLLISION_MARGIN = 0.004;
+const FLOOR_MARGIN = 0.002;
 const SAMPLES = 5;
 
 const over = (value: number, lo: number, hi: number) =>
@@ -121,12 +131,55 @@ export function capsulesInWorld(body: Body, frame: Frame, out: CapsuleWorld) {
   return out;
 }
 
-/** How far two of the body's capsules overlap, positive when they intersect. */
+const onI = new Vector3();
+const onJ = new Vector3();
+const along = new Vector3();
+
+/** Where along the segment from `a` to `b` lies closest to `point`, from 0 to 1. */
+function closestAlong(point: Vector3, a: Vector3, b: Vector3) {
+  along.subVectors(b, a);
+  const length = along.lengthSq();
+  return length < 1e-12 ? 0 : Math.min(1, Math.max(0, onI.subVectors(point, a).dot(along) / length));
+}
+
+/** Two capsules whose thickest ends couldn't overlap by more than this aren't measured past their closest points. */
+const FAR_APART = -0.05;
+
+/**
+ * How far two of the body's capsules overlap, positive when they intersect: the most their radii, tapered along them,
+ * reach past the distance between two points of their axes. Where the axes come closest is only one candidate: two
+ * thighs side by side, nearly parallel and thickest at the hip, read 4.2 cm deep at 2° of adduction and 0.8 cm at 2.5°
+ * measured there, because the closest points jumped to the knees. Each end of either axis, against the nearest point
+ * of the other, covers the thick ends.
+ */
 export function capsulePenetration(body: Body, capsules: CapsuleWorld, i: number, j: number) {
-  const hit = closestSegments(capsules.a[i], capsules.b[i], capsules.a[j], capsules.b[j]);
+  const ai = capsules.a[i];
+  const bi = capsules.b[i];
+  const aj = capsules.a[j];
+  const bj = capsules.b[j];
   const ci = body.colliders[i];
   const cj = body.colliders[j];
-  return ci.ra + (ci.rb - ci.ra) * hit.s + cj.ra + (cj.rb - cj.ra) * hit.t - hit.distance;
+  const hit = closestSegments(ai, bi, aj, bj);
+  const closest = ci.ra + (ci.rb - ci.ra) * hit.s + cj.ra + (cj.rb - cj.ra) * hit.t - hit.distance;
+  const reach = Math.max(ci.ra, ci.rb) + Math.max(cj.ra, cj.rb) - hit.distance;
+  if (reach < FAR_APART || reach - closest < 1e-6) return closest;
+  let worst = closest;
+  for (let end = 0; end < 4; end++) {
+    const onFirst = end < 2;
+    const at = end % 2;
+    const point = onFirst ? (at ? bi : ai) : at ? bj : aj;
+    const u = onFirst ? closestAlong(point, aj, bj) : closestAlong(point, ai, bi);
+    const s = onFirst ? at : u;
+    const t = onFirst ? u : at;
+    const depth =
+      ci.ra +
+      (ci.rb - ci.ra) * s +
+      cj.ra +
+      (cj.rb - cj.ra) * t -
+      onI.lerpVectors(ai, bi, s).distanceTo(onJ.lerpVectors(aj, bj, t));
+    if (depth > worst) worst = depth;
+  }
+  return worst;
 }
 
 const sample = new Vector3();
@@ -138,14 +191,18 @@ const mid = new Vector3();
  * forearm folded into the belly at the end of a close-grip row. Where the pose has to give, this makes it give.
  */
 export function keepApart(body: Body, pairs: [string, string][], weight = 300): Goal {
-  const tolerance = new Map(selfCollisionPairs(body).map(([i, j, t]) => [`${i}:${j}`, t]));
-  const indexed = pairs.map(([a, b]) => {
-    const i = body.colliderIndex[a];
-    const j = body.colliderIndex[b];
-    if (i === undefined || j === undefined) throw new Error(`keepApart: unknown collider ${i === undefined ? a : b}`);
-    const allowed = tolerance.get(`${i}:${j}`) ?? tolerance.get(`${j}:${i}`);
-    if (allowed === undefined) throw new Error(`keepApart: ${a} and ${b} are not a self-collision pair`);
-    return [i, j, allowed] as const;
+  const all = selfCollisionPairs(body);
+  // A part is its capsule and those that stand in for it: the chest is the pecs and the back as well, and an upper
+  // arm is held off the ribs by its shaft.
+  const part = (id: string) => {
+    if (body.colliderIndex[id] === undefined) throw new Error(`keepApart: unknown collider ${id}`);
+    return new Set(body.colliders.flatMap((c, i) => (c.id === id || c.contactAs === id ? [i] : [])));
+  };
+  const indexed = pairs.flatMap(([a, b]) => {
+    const [as, bs] = [part(a), part(b)];
+    const found = all.filter(([i, j]) => (as.has(i) && bs.has(j)) || (as.has(j) && bs.has(i)));
+    if (!found.length) throw new Error(`keepApart: ${a} and ${b} are not a self-collision pair`);
+    return found;
   });
   const capsules = newCapsules(body);
   return ({ frame, push }) => {
@@ -175,50 +232,93 @@ export function obstaclePenetration(body: Body, capsules: CapsuleWorld, i: numbe
 }
 
 /**
+ * How far below the floor the lowest of a skin probe's points sits, past what its flesh gives, positive when it is
+ * under: the drawn body is held above y = 0 by the same allowance the mesh floor check measures against.
+ */
+export function floorPenetration(frame: Frame, probe: Probe, reach: number, give: number) {
+  const p = frame.pos[probe.joint];
+  if (p.y - reach > -give) return -1;
+  const { x, y, z, w } = frame.rot[probe.joint];
+  const rx = 2 * (x * y + w * z);
+  const ry = 1 - 2 * (x * x + z * z);
+  const rz = 2 * (y * z - w * x);
+  let lowest = Infinity;
+  for (const point of probe.points) lowest = Math.min(lowest, rx * point.x + ry * point.y + rz * point.z);
+  return -(p.y + lowest) - give;
+}
+
+/**
+ * The residuals `solve` minimises for a pose of `n` unknowns: the goals, the pull toward the prior, the joint limits and
+ * the collisions.
+ */
+export function residuals(body: Body, n: number, options: SolveOptions): (at: Float64Array) => number[] {
+  const frame = newFrame(body);
+  const q = new Float64Array(n);
+  const capsules = newCapsules(body);
+  const anglesOut: Angles = {};
+  const floor = body.probes.map((probe) => ({
+    probe,
+    reach: Math.max(...probe.points.map((point) => point.length())),
+    give: fleshGive(probe.region) - FLOOR_MARGIN,
+  }));
+  let out: number[] = [];
+  const context: GoalContext = {
+    body,
+    q,
+    frame,
+    angles: anglesOut,
+    posed: options.posed,
+    push: (value) => out.push(value),
+  };
+
+  const evaluate = (at: Float64Array) => {
+    out = [];
+    context.q = at;
+    fk(body, at, frame);
+    angles(body, at, anglesOut);
+    for (const goal of options.goals) goal(context);
+    for (let i = 0; i < n; i++)
+      out.push(options.priorWeights[i] * (at[i] - options.prior[i]));
+    limitViolations(body, at, anglesOut, (_, excess) => out.push(LIMIT_WEIGHT * excess));
+    capsulesInWorld(body, frame, capsules);
+    for (const [i, j, tolerance] of options.selfPairs) {
+      const depth = capsulePenetration(body, capsules, i, j) - tolerance + COLLISION_MARGIN;
+      out.push(COLLISION_WEIGHT * Math.max(0, depth));
+    }
+    const moving = options.movingObstacles?.(frame, at) ?? [];
+    for (const obstacle of moving.length ? [...(options.obstacles ?? []), ...moving] : (options.obstacles ?? [])) {
+      for (let i = 0; i < body.colliders.length; i++) {
+        const collider = body.colliders[i];
+        if (collider.collides) {
+          out.push(0);
+          continue;
+        }
+        const allowed = equipmentAllowance(
+          collider,
+          obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined),
+          obstacle.shape.part.material === "pad",
+        );
+        const depth =
+          obstaclePenetration(body, capsules, i, obstacle.shape) - allowed + COLLISION_MARGIN;
+        out.push(COLLISION_WEIGHT * Math.max(0, depth));
+      }
+    }
+    for (const { probe, reach, give } of floor)
+      out.push(COLLISION_WEIGHT * Math.max(0, floorPenetration(frame, probe, reach, give)));
+    return out;
+  };
+
+  return evaluate;
+}
+
+/**
  * Finds the pose nearest the prior that meets the goals, stays inside every joint's range of motion, and keeps
  * the body out of itself and the equipment, by Levenberg-Marquardt over a finite-difference Jacobian.
  */
 export function solve(body: Body, start: ArrayLike<number>, options: SolveOptions): Solution {
   const n = start.length;
   const q = Float64Array.from(start);
-  const frame = newFrame(body);
-  const capsules = newCapsules(body);
-  const anglesOut: Angles = {};
-  let residuals: number[] = [];
-  const context: GoalContext = {
-    body,
-    q,
-    frame,
-    angles: anglesOut,
-    push: (value) => residuals.push(value),
-  };
-
-  const evaluate = (at: Float64Array) => {
-    residuals = [];
-    context.q = at;
-    fk(body, at, frame);
-    angles(body, at, anglesOut);
-    for (const goal of options.goals) goal(context);
-    for (let i = 0; i < n; i++)
-      residuals.push(options.priorWeights[i] * (at[i] - options.prior[i]));
-    limitViolations(body, at, anglesOut, (_, excess) => residuals.push(LIMIT_WEIGHT * excess));
-    capsulesInWorld(body, frame, capsules);
-    for (const [i, j, tolerance] of options.selfPairs) {
-      const depth = capsulePenetration(body, capsules, i, j) - tolerance + COLLISION_MARGIN;
-      residuals.push(COLLISION_WEIGHT * Math.max(0, depth));
-    }
-    const moving = options.movingObstacles?.(frame, at) ?? [];
-    for (const obstacle of moving.length ? [...(options.obstacles ?? []), ...moving] : (options.obstacles ?? [])) {
-      for (let i = 0; i < body.colliders.length; i++) {
-        const collider = body.colliders[i];
-        const allowed = obstacle.allow[collider.id] ?? (collider.contactAs ? obstacle.allow[collider.contactAs] : undefined) ?? 0;
-        const depth =
-          obstaclePenetration(body, capsules, i, obstacle.shape) - allowed + COLLISION_MARGIN;
-        residuals.push(COLLISION_WEIGHT * Math.max(0, depth));
-      }
-    }
-    return residuals;
-  };
+  const evaluate = residuals(body, n, options);
 
   const sumSquares = (r: number[]) => {
     let sum = 0;
@@ -284,6 +384,354 @@ export function solve(body: Body, start: ArrayLike<number>, options: SolveOption
     if (!improved || largest < 1e-6) break;
   }
   return { q, cost, iterations: iteration };
+}
+
+export interface PathOptions {
+  /** Each knot's own solve: its goals, prior and colliders. */
+  knots: SolveOptions[];
+  /** What a unit of bend in the path at a knot costs, per unknown: the second difference with its neighbours. */
+  smoothness: ArrayLike<number>;
+  /**
+   * Quantities read off every knot and held at one value, which the solve chooses with the poses: what a lifter
+   * keeps steady through a rep, or where a hand sits along its handle. `weight` is per unit of the read. `knots`
+   * holds it only through those knots, such as one part of a rep of several.
+   */
+  held?: { read: (frame: Frame, q: Float64Array) => number; weight: number; knots?: number[] }[];
+  /** How each knot's readings may move to the next knot's: on one way, or as little as they can. */
+  course?: PathCourse;
+  iterations?: number;
+}
+
+/**
+ * Readings of a pose (joint angles, the pelvis's turn and place) and the way each may travel along the path. A
+ * reading with a direction pays for every step against it; one without pays for every step. Either cost grows with
+ * the distance, not its square, so a slow drift of a degree a knot costs as much as a jump of twelve, and the
+ * cheapest path has none.
+ */
+export interface PathCourse {
+  count: number;
+  read: (q: Float64Array, out: Float64Array) => void;
+  /**
+   * Per step from a knot to the next, then per reading: +1 or -1 for the way it travels through that part of the rep,
+   * 0 to hold it.
+   */
+  direction: ArrayLike<number>[];
+  /** Per step, then per reading: what a unit of travel the wrong way costs, as the square root. Zero leaves it alone. */
+  weight: ArrayLike<number>[];
+  /**
+   * Per step, then per reading: how far a step may go on its way before the rest of it costs as travel the wrong way
+   * does, so a reading spreads its motion along the path rather than making it all in a few knots. Zero leaves it free.
+   */
+  pace?: ArrayLike<number>[];
+  /** Readings that wrap a full turn, so a step across ±π is the short way round. */
+  wraps?: ArrayLike<boolean>;
+}
+
+/** Below this step, in the readings' units, the cost of travel rounds off to a square so the solve stays smooth. */
+const COURSE_ROUNDING = 0.015;
+
+/** The residual of one step of a reading and its slope: the square root of a rounded absolute value of the wrong-way part. */
+function courseStep(direction: number, weight: number, step: number, allowance = 0): [number, number] {
+  const wrong = (direction ? -direction * step : Math.abs(step)) - allowance;
+  if (wrong <= 0) return [0, 0];
+  const root = Math.sqrt(wrong * wrong + COURSE_ROUNDING * COURSE_ROUNDING);
+  const rounded = root - COURSE_ROUNDING;
+  if (rounded < 1e-14) return [0, 0];
+  const residual = weight * Math.sqrt(rounded);
+  // d residual / d wrong, then d wrong / d step.
+  const slope = ((weight * (wrong / root)) / (2 * Math.sqrt(rounded))) * (direction ? -direction : Math.sign(step));
+  return [residual, slope];
+}
+
+function courseDelta(course: PathCourse, j: number, from: number, to: number) {
+  const step = to - from;
+  return course.wraps?.[j] ? step - 2 * Math.PI * Math.round(step / (2 * Math.PI)) : step;
+}
+
+/** The residuals of one step of reading `j` and their slopes with the step: the way it may go, and its pace. */
+function courseTerms(course: PathCourse, k: number, j: number, step: number): [number, number][] {
+  const weight = course.weight[k][j];
+  if (!weight) return [];
+  const terms = [courseStep(course.direction[k][j], weight, step)];
+  const pace = course.pace?.[k][j];
+  if (pace) terms.push(courseStep(-course.direction[k][j], weight, step, pace));
+  return terms;
+}
+
+/**
+ * Adds the course's Gauss-Newton terms to the normal equations of a path solve: each step's residual meets the two
+ * knots either side of it, through the readings' slopes with the joints, taken by finite differences.
+ */
+function addCourse(
+  course: PathCourse,
+  knots: Float64Array[],
+  width: number,
+  size: number,
+  A: Float64Array,
+  g: Float64Array,
+) {
+  const m = course.count;
+  const probe = new Float64Array(width);
+  const shifted = new Float64Array(m);
+  const readings = knots.map((knot) => {
+    const out = new Float64Array(m);
+    course.read(knot, out);
+    return out;
+  });
+  // Each reading moves with a few joints only, so its slopes are kept as the joints it moves with and how fast.
+  const slopes = knots.map((knot, k) => {
+    const J = new Float64Array(m * width);
+    probe.set(knot);
+    for (let d = 0; d < width; d++) {
+      probe[d] += 1e-6;
+      course.read(probe, shifted);
+      probe[d] = knot[d];
+      for (let j = 0; j < m; j++) J[j * width + d] = courseDelta(course, j, readings[k][j], shifted[j]) / 1e-6;
+    }
+    return Array.from({ length: m }, (_, j) => {
+      const joints: number[] = [];
+      for (let d = 0; d < width; d++) if (J[j * width + d]) joints.push(d);
+      return { joints, rates: joints.map((d) => J[j * width + d]) };
+    });
+  });
+  for (let k = 0; k + 1 < knots.length; k++) {
+    const [a, b] = [k * width, (k + 1) * width];
+    for (let j = 0; j < m; j++)
+      for (const [r, slope] of courseTerms(course, k, j, courseDelta(course, j, readings[k][j], readings[k + 1][j]))) {
+        if (!slope) continue;
+        const from = slopes[k][j];
+        const to = slopes[k + 1][j];
+        // The residual's gradient is -slope along the knot before and +slope along the knot after.
+        const sides = [
+          { base: a, joints: from.joints, rates: from.rates.map((rate) => -slope * rate) },
+          { base: b, joints: to.joints, rates: to.rates.map((rate) => slope * rate) },
+        ];
+        for (const side of sides) side.joints.forEach((d, i) => (g[side.base + d] += side.rates[i] * r));
+        for (const row of sides)
+          for (const col of sides) {
+            if (col.base > row.base) continue;
+            row.joints.forEach((p, i) => {
+              col.joints.forEach((q, n) => {
+                if (col.base === row.base && q > p) return;
+                A[(row.base + p) * size + col.base + q] += row.rates[i] * col.rates[n];
+              });
+            });
+          }
+      }
+  }
+}
+
+/** The course's cost over a path of readings, one row per knot. */
+function courseCost(course: PathCourse, readings: Float64Array[]) {
+  let cost = 0;
+  for (let k = 0; k + 1 < readings.length; k++)
+    for (let j = 0; j < course.count; j++)
+      for (const [r] of courseTerms(course, k, j, courseDelta(course, j, readings[k][j], readings[k + 1][j]))) cost += r * r;
+  return cost;
+}
+
+export interface PathSolution {
+  knots: Float64Array[];
+  held: number[];
+  cost: number;
+  iterations: number;
+}
+
+/**
+ * Cholesky of a symmetric positive definite matrix in place, touching only each row's envelope: row `i` is zero left
+ * of `first[i]`, and the factor keeps that shape. Solves `A x = b` in `b`. False when `A` is not positive definite.
+ */
+function solveEnvelope(A: Float64Array, b: Float64Array, first: Int32Array, n: number) {
+  for (let i = 0; i < n; i++) {
+    const row = i * n;
+    for (let j = first[i]; j <= i; j++) {
+      const other = j * n;
+      let sum = A[row + j];
+      for (let k = Math.max(first[i], first[j]); k < j; k++) sum -= A[row + k] * A[other + k];
+      if (i === j) {
+        if (!(sum > 0)) return false;
+        A[row + i] = Math.sqrt(sum);
+      } else A[row + j] = sum / A[other + j];
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const row = i * n;
+    let sum = b[i];
+    for (let k = first[i]; k < i; k++) sum -= A[row + k] * b[k];
+    b[i] = sum / A[row + i];
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let sum = b[i];
+    for (let k = i + 1; k < n; k++) if (first[k] <= i) sum -= A[k * n + i] * b[k];
+    b[i] = sum / A[i * n + i];
+  }
+  return true;
+}
+
+/**
+ * Solves every knot of a path at once: each knot's own goals, a cost on the path bending at each knot, and the held
+ * quantities equal at every knot. Solved one knot at a time, two neighbours can settle in different basins of the
+ * same cost, and the rep jumps between them; together, a knot can only leave its neighbours' basin if the whole
+ * path is cheaper for it. Levenberg-Marquardt over finite differences, as `solve`, with the normal equations kept
+ * banded: a knot only meets the two either side of it, and the held values, which meet every knot, go last.
+ */
+export function solvePath(body: Body, start: Float64Array[], options: PathOptions): PathSolution {
+  const count = start.length;
+  const width = start[0].length;
+  const held = options.held ?? [];
+  const holds = held.map((h) => (h.knots ? new Set(h.knots) : null));
+  const holdsAt = (i: number, k: number) => holds[i]?.has(k) ?? true;
+  const size = count * width + held.length;
+  const evaluators = options.knots.map((knot) => residuals(body, width, knot));
+  const frame = newFrame(body);
+  const x = new Float64Array(size);
+  start.forEach((knot, k) => x.set(knot, k * width));
+  held.forEach((h, i) => {
+    let sum = 0;
+    let knots = 0;
+    start.forEach((knot, k) => {
+      if (!holdsAt(i, k)) return;
+      sum += h.read(fk(body, knot, frame), knot);
+      knots++;
+    });
+    x[count * width + i] = sum / knots;
+  });
+  const smooth = Float64Array.from(options.smoothness);
+  const course = options.course;
+  const readCourse = (knot: Float64Array) => {
+    const out = new Float64Array(course!.count);
+    course!.read(knot, out);
+    return out;
+  };
+  const first = new Int32Array(size);
+  for (let k = 0; k < count; k++) first.fill(Math.max(0, k - 2) * width, k * width, (k + 1) * width);
+
+  const knotOf = (at: Float64Array, k: number) => at.subarray(k * width, (k + 1) * width);
+  const heldRow = (at: Float64Array, knot: Float64Array, i: number) =>
+    held[i].weight * (held[i].read(fk(body, knot, frame), knot) - at[count * width + i]);
+  const total = (at: Float64Array, own: number[][]) => {
+    let cost = 0;
+    for (const r of own) for (const v of r) cost += v * v;
+    for (let k = 0; k < count; k++) {
+      const knot = knotOf(at, k);
+      for (let i = 0; i < held.length; i++) if (holdsAt(i, k)) cost += heldRow(at, knot, i) ** 2;
+    }
+    for (let k = 1; k < count - 1; k++) {
+      for (let d = 0; d < width; d++) {
+        if (!smooth[d]) continue;
+        const bend = smooth[d] * (at[(k - 1) * width + d] - 2 * at[k * width + d] + at[(k + 1) * width + d]);
+        cost += bend * bend;
+      }
+    }
+    if (course) cost += courseCost(course, Array.from({ length: count }, (_, k) => readCourse(knotOf(at, k))));
+    return cost;
+  };
+
+  let own = evaluators.map((evaluate, k) => [...evaluate(knotOf(x, k))]);
+  let cost = total(x, own);
+  let lambda = 1e-2;
+  const step = 1e-6;
+  const trial = new Float64Array(size);
+  const probe = new Float64Array(width);
+  const gradient = new Float64Array(width);
+  const maxIterations = options.iterations ?? 60;
+  let iteration = 0;
+  for (; iteration < maxIterations; iteration++) {
+    const A = new Float64Array(size * size);
+    const g = new Float64Array(size);
+    for (let k = 0; k < count; k++) {
+      const knot = knotOf(x, k);
+      const r = own[k];
+      const m = r.length;
+      const J = new Float64Array(m * width);
+      for (let j = 0; j < width; j++) {
+        probe.set(knot);
+        probe[j] += step;
+        const rj = evaluators[k](probe);
+        for (let i = 0; i < m; i++) J[i * width + j] = (rj[i] - r[i]) / step;
+      }
+      const base = k * width;
+      for (let i = 0; i < m; i++) {
+        const row = i * width;
+        for (let a = 0; a < width; a++) {
+          const ja = J[row + a];
+          if (ja === 0) continue;
+          g[base + a] += ja * r[i];
+          const out = (base + a) * size + base;
+          for (let b = 0; b <= a; b++) A[out + b] += ja * J[row + b];
+        }
+      }
+      for (let i = 0; i < held.length; i++) {
+        if (!holdsAt(i, k)) continue;
+        const value = heldRow(x, knot, i);
+        for (let j = 0; j < width; j++) {
+          probe.set(knot);
+          probe[j] += step;
+          gradient[j] = (held[i].weight * (held[i].read(fk(body, probe, frame), probe) - x[count * width + i]) - value) / step;
+        }
+        const h = count * width + i;
+        const w = -held[i].weight;
+        for (let a = 0; a < width; a++) {
+          const ga = gradient[a];
+          if (ga === 0) continue;
+          g[base + a] += ga * value;
+          A[h * size + base + a] += w * ga;
+          const out = (base + a) * size + base;
+          for (let b = 0; b <= a; b++) A[out + b] += ga * gradient[b];
+        }
+        g[h] += w * value;
+        A[h * size + h] += w * w;
+      }
+    }
+    const weights = [1, -2, 1];
+    for (let k = 1; k < count - 1; k++) {
+      for (let d = 0; d < width; d++) {
+        if (!smooth[d]) continue;
+        const at = [(k - 1) * width + d, k * width + d, (k + 1) * width + d];
+        const bend = smooth[d] * (x[at[0]] - 2 * x[at[1]] + x[at[2]]);
+        for (let a = 0; a < 3; a++) {
+          const ca = smooth[d] * weights[a];
+          g[at[a]] += ca * bend;
+          for (let b = 0; b < 3; b++) if (at[b] <= at[a]) A[at[a] * size + at[b]] += ca * smooth[d] * weights[b];
+        }
+      }
+    }
+    if (course) addCourse(course, Array.from({ length: count }, (_, k) => knotOf(x, k)), width, size, A, g);
+
+    let improved = false;
+    let largest = 0;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const M = Float64Array.from(A);
+      const delta = Float64Array.from(g, (value) => -value);
+      for (let a = 0; a < size; a++) M[a * size + a] += lambda * (A[a * size + a] + 1e-6);
+      if (!solveEnvelope(M, delta, first, size)) {
+        lambda *= 10;
+        continue;
+      }
+      for (let a = 0; a < size; a++) trial[a] = x[a] + delta[a];
+      const next = evaluators.map((evaluate, k) => [...evaluate(knotOf(trial, k))]);
+      const nextCost = total(trial, next);
+      if (nextCost < cost) {
+        largest = 0;
+        for (let a = 0; a < size; a++) largest = Math.max(largest, Math.abs(delta[a]));
+        x.set(trial);
+        const gain = cost - nextCost;
+        own = next;
+        cost = nextCost;
+        lambda = Math.max(lambda / 3, 1e-7);
+        improved = gain > 1e-9 * (1 + cost);
+        break;
+      }
+      lambda *= 4;
+    }
+    if (!improved || largest < 1e-6) break;
+  }
+  return {
+    knots: Array.from({ length: count }, (_, k) => Float64Array.from(knotOf(x, k))),
+    held: held.map((_, i) => x[count * width + i]),
+    cost,
+    iterations: iteration,
+  };
 }
 
 const point = new Vector3();
@@ -544,7 +992,85 @@ export function braceHandOnSurface(
       // The cross term is blind to fingers pointing straight back; this one isn't.
       push(weight * 0.15 * (1 - along.normalize().dot(ahead)));
     },
+    // A palm steadying against an upright carries little, so the arm meets it from below or above rather than square
+    // on, which would cock the wrist back 80° or more. A palm the body rests on bends the wrist as the push-up asks.
+    ({ angles: a, push }) => {
+      const upright = Math.abs(frame.normal.y) < 0.7;
+      push(upright ? BRACE_STEEP * beyond(a[`wrist_${side}.flex`], BRACED_WRIST_FREE.flex) : 0);
+      push(upright ? BRACE_STEEP * beyond(a[`wrist_${side}.dev`], BRACED_WRIST_FREE.dev) : 0);
+    },
   ];
+}
+
+/** How far a palm braced on an upright bends the wrist before it costs, in degrees: inside QA's 45° and 30° for a hand that only braces. */
+const BRACED_WRIST_FREE = { flex: 38, dev: 22 };
+const BRACE_STEEP = 20;
+const beyond = (value: number, free: number) => Math.sign(value) * Math.max(0, Math.abs(value) - rad(free));
+
+/**
+ * A hand flat on a surface wherever it lands: the heel of the hand, the palm and the knuckle pads on it, the palm
+ * facing into it, and the fingers along `fingers` when given. For postures that place the body by its contacts.
+ */
+export function palmFlatOn(body: Body, side: Side, surface: Surface, fingers?: Vector3, weight = 40, sink = 0.002): Goal[] {
+  const frame = surfaceFrame(surface);
+  const j = body.index[`wrist_${side}`];
+  const s = sideSign(side);
+  const facing = new Vector3();
+  const along = new Vector3();
+  const ahead = fingers?.clone().addScaledVector(frame.normal, -fingers.dot(frame.normal)).normalize();
+  return [
+    ...["palmHeel", "palm", "knuckles"].map((name) => restOnPlane(body, `${name}_${side}`, frame.origin, frame.normal, weight, sink)),
+    ({ frame: pose, push }) => {
+      facing.set(-s, 0, 0).applyQuaternion(pose.rot[j]);
+      push(weight * 0.25 * (facing.dot(frame.normal) + 1));
+      if (!ahead) return;
+      along.set(0, -1, 0).applyQuaternion(pose.rot[j]);
+      along.addScaledVector(frame.normal, -along.dot(frame.normal)).normalize();
+      push(weight * 0.15 * (1 - along.dot(ahead)));
+    },
+  ];
+}
+
+/** A foot flat on a surface wherever it lands: heel, both sides of the ball and the toe pads on it. */
+export function footFlatOn(body: Body, side: Side, surface: Surface, weight = 40, sink = 0): Goal[] {
+  const frame = surfaceFrame(surface);
+  return ["heel", "ballIn", "ballOut", "toe"].map((name) => restOnPlane(body, `${name}_${side}`, frame.origin, frame.normal, weight, sink));
+}
+
+/**
+ * Stands a foot on its heel alone, toes up off the surface (a heel walk, a heel-down hamstring bridge): the heel pad
+ * at `heel`, the rest of the sole kept above the surface, the foot turned out by `yaw`.
+ */
+export function plantHeel(body: Body, side: Side, surface: Surface, heel: Vector3, yaw = 0, weight = 40): Goal[] {
+  const frame = surfaceFrame(surface);
+  const at = onSurface(frame, heel);
+  const s = sideSign(side);
+  const forward = frame.forward.clone().applyAxisAngle(frame.normal, s * yaw);
+  const a = new Vector3();
+  const b = new Vector3();
+  return [
+    pin(body, `heel_${side}`, () => at, weight),
+    ...["ballIn", "ballOut", "toe"].map((name) => aboveSurface(body, `${name}_${side}`, frame, weight)),
+    ({ frame: pose, push }) => {
+      anchorPoint(body, pose, `toe_${side}`, a).sub(anchorPoint(body, pose, `heel_${side}`, b));
+      a.addScaledVector(frame.normal, -a.dot(frame.normal)).normalize();
+      push(weight * 0.2 * a.cross(forward).dot(frame.normal));
+    },
+  ];
+}
+
+/**
+ * Holds an anchor on a ball's surface (a stability ball under the hips, the feet or the back), pressed `sink` in.
+ * Pair it with a contact that has `curve: { center, radius }`.
+ */
+export function restOnBall(body: Body, anchor: string, center: Vector3, radius: number, weight = 40, sink = 0.01): Goal {
+  const a = body.anchors[anchor];
+  if (!a) throw new Error(`restOnBall: unknown anchor "${anchor}"`);
+  const p = new Vector3();
+  return ({ frame, push }) => {
+    worldPoint(frame, a.joint, a.local, p);
+    push(weight * (p.distanceTo(center) - radius + sink));
+  };
 }
 
 /** `braceHandOnSurface` on a horizontal floor at the height of `pos`. */
@@ -571,6 +1097,70 @@ export function restOnPlane(
     worldPoint(frame, joint, local, p);
     const dist = p.sub(origin).dot(n) + sink;
     push(weight * dist);
+  };
+}
+
+/**
+ * Presses a body anchor on another part's skin anchor: the anchor sits `press` metres into the skin along its normal,
+ * at the skin point (offset by `at` in the skin's joint frame), or anywhere on the skin's tangent plane when `slide`.
+ * Pair it with a `Brace` in `support.braces` so the load analysis lets the two parts push on each other.
+ */
+export function touch(
+  body: Body,
+  anchor: string,
+  on: string,
+  options: { press?: number; weight?: number; slide?: boolean; at?: Vector3 } = {},
+): Goal {
+  const a = body.anchors[anchor];
+  const b = body.anchors[on];
+  if (!a) throw new Error(`touch: unknown anchor "${anchor}"`);
+  if (!b?.normal) throw new Error(`touch ${anchor}: "${on}" is not a skin anchor with a normal`);
+  const { press = 0, weight = 40, slide = false } = options;
+  const local = options.at ? b.local.clone().add(options.at) : b.local;
+  const p = new Vector3();
+  const t = new Vector3();
+  const n = new Vector3();
+  return ({ frame, push }) => {
+    worldPoint(frame, a.joint, a.local, p);
+    worldPoint(frame, b.joint, local, t);
+    n.copy(b.normal!).applyQuaternion(frame.rot[b.joint]);
+    p.sub(t);
+    const gap = p.dot(n);
+    push(weight * (gap + press));
+    if (slide) return;
+    p.addScaledVector(n, -gap);
+    push(weight * 0.6 * p.x);
+    push(weight * 0.6 * p.y);
+    push(weight * 0.6 * p.z);
+  };
+}
+
+/**
+ * Turns a palm to face into another part's skin at a skin anchor, as a hand laid on the body does, with the fingers
+ * along `fingers` (in the skin's joint frame) when given: along a limb's length, a flat hand lies on its curve.
+ */
+export function palmFacing(body: Body, side: Side, on: string, weight = 10, fingers?: Vector3): Goal {
+  const b = body.anchors[on];
+  if (!b?.normal) throw new Error(`palmFacing ${side}: "${on}" is not a skin anchor with a normal`);
+  const j = body.index[`wrist_${side}`];
+  const s = sideSign(side);
+  const n = new Vector3();
+  const palm = new Vector3();
+  const want = new Vector3();
+  const along = new Vector3();
+  return ({ frame, push }) => {
+    n.copy(b.normal!).applyQuaternion(frame.rot[b.joint]);
+    palm.set(-s, 0, 0).applyQuaternion(frame.rot[j]);
+    push(weight * (palm.x + n.x));
+    push(weight * (palm.y + n.y));
+    push(weight * (palm.z + n.z));
+    if (!fingers) return;
+    want.copy(fingers).applyQuaternion(frame.rot[b.joint]);
+    want.addScaledVector(n, -want.dot(n)).normalize();
+    along.set(0, -1, 0).applyQuaternion(frame.rot[j]);
+    push(weight * (along.x - want.x));
+    push(weight * (along.y - want.y));
+    push(weight * (along.z - want.z));
   };
 }
 
@@ -720,7 +1310,7 @@ const LEG_JOINTS = /^(hip|knee|ankle|toes)_/;
 export function mirrored(body: Body, weight: number, options: { legs?: boolean } = {}): Goal {
   const { legs = true } = options;
   const pairs: [number, number, number][] = [];
-  const zero: number[] = [0, 4, 5];
+  const zero: number[] = [0];
   for (const joint of body.joints) {
     if (joint.side === null && joint.kind === "ball")
       zero.push(joint.dofStart + 1, joint.dofStart + 2);
@@ -740,5 +1330,18 @@ export function mirrored(body: Body, weight: number, options: { legs?: boolean }
   return ({ q, push }) => {
     for (const [left, right, sign] of pairs) push(weight * (q[left] - sign * q[right]));
     for (const index of zero) push(weight * q[index]);
+    squareHips(weight, q, push);
   };
+}
+
+const hips = new Vector3();
+/**
+ * Lays the hip line along the room's left-right axis, either way round, so a lifter turned to face the other way is as
+ * square as one facing forward and the pelvis pitches freely: read off its rotation vector's components instead, a
+ * half turn about the vertical was the farthest a pose could be from square.
+ */
+export function squareHips(weight: number, q: ArrayLike<number>, push: (r: number) => void) {
+  hipLine(q, hips);
+  push(weight * hips.y);
+  push(weight * hips.z);
 }

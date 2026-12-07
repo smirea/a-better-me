@@ -262,7 +262,7 @@ export const spec = composeExercise({
         angleWithin(body, "hip_R.flex", 0, 8, 60),
         angleWithin(body, "knee_L.flex", 2, 10, 60),
         angleWithin(body, "knee_R.flex", 2, 10, 60),
-        ...holdGrasp(body, gR, ctx.live, { style: "neutral", weight: 90, align: 16, wrist: 1 }),
+        ...holdGrasp(body, gR, ctx.live, { style: "neutral", weight: 90, align: 16 }),
         restHandBesideThigh(body, 200),
         lockAngle(body, "elbow_L.flex", 10, 20),
         lockAngle(body, "wrist_L.flex", 0, 10),
