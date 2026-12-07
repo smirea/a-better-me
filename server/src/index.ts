@@ -102,7 +102,11 @@ const server = Bun.serve<Socket>({
     }),
   websocket: {
     open(ws) {
-      if (!ws.data) return void ws.subscribe("live");
+      if (!ws.data) {
+        ws.subscribe("live");
+        ws.send(JSON.stringify({ head: space.head(), space: space.space() }));
+        return;
+      }
       ws.data.ramble = serveLiveRamble(
         { send: (text) => ws.send(text), close: (code, reason) => ws.close(code, reason) },
         ws.data.setup,
