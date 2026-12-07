@@ -43,7 +43,7 @@ export function writeVersion(): Manifest {
 }
 
 /** R2 takes any Cloudflare API token as S3 credentials: the token's id and the sha256 of its value. */
-async function bucket(): Promise<Bun.S3Client> {
+export async function bucket(): Promise<Bun.S3Client> {
   const values =
     process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN
       ? process.env

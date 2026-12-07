@@ -73,7 +73,7 @@ input {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  max-width: 340px;
+  max-width: 240px;
 }
 .setting-select {
   display: inline-flex;
@@ -265,6 +265,34 @@ summary:focus-visible {
 .segmented.small button {
   padding: 5px 10px;
   font-size: 13px;
+}
+.segmented button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.source-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.source-meta {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.source-switch-btn {
+  margin-top: 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 13px;
+}
+.source-switch-btn:hover {
+  background: var(--raised);
 }
 
 .load {
