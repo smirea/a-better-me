@@ -31,6 +31,10 @@
             </button>
           </div>
           <div class="stage-title" id="stage-title" hidden></div>
+          <div class="source-control" id="source-control" hidden>
+            <div class="segmented small" id="source" role="tablist" aria-label="Animation source"></div>
+            <span class="source-meta" id="source-meta"></span>
+          </div>
           <label class="setting-select" aria-label="Setting">
             <span>Setting</span>
             <select id="setting"></select>
@@ -39,7 +43,7 @@
             <span>Skin</span>
             <select id="skin"></select>
           </label>
-          <label class="load">
+          <label class="load" id="load-control">
             <span id="load-label">Weight</span>
             <input id="load" type="range" min="0" max="200" step="2.5" />
             <output id="load-value"></output>

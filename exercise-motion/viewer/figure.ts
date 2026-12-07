@@ -747,6 +747,9 @@ export class Figure {
   private readonly skin: SkinPose;
   private readonly mesh: Mesh;
   private readonly colors = [BODY, ...Array.from({ length: MUSCLES.length * 2 }, () => PLATE.clone())];
+  private readonly bakedParentQ = new Quaternion();
+  private readonly bakedFingerQ = new Quaternion();
+  private readonly bakedMoved = new Vector3();
 
   constructor(body: Body) {
     const asset = readAsset();
@@ -850,6 +853,62 @@ export class Figure {
 
   pose(frame: Frame) {
     this.skin.pose(frame);
+  }
+
+  /** Applies pre-baked skin transforms (from an exported `.bin` rep), composing wrist-relative fingers as Metal does. */
+  poseBaked(
+    rotations: Float32Array,
+    translations: Float32Array,
+    rigJoints: number,
+    fingers: readonly { parent: number; rotation: Quaternion; translation: Vector3 }[],
+    i: number,
+    j: number,
+    t: number,
+  ) {
+    const outRot = this.skin.rotation;
+    const outPos = this.skin.translation;
+    if (rigJoints + fingers.length !== outRot.length) {
+      throw new Error(`Baked rep has ${rigJoints + fingers.length} joints, figure expects ${outRot.length}`);
+    }
+    for (let joint = 0; joint < rigJoints; joint++) {
+      const ra = (i * rigJoints + joint) * 4;
+      const rb = (j * rigJoints + joint) * 4;
+      let bx = rotations[rb], by = rotations[rb + 1], bz = rotations[rb + 2], bw = rotations[rb + 3];
+      const ax = rotations[ra], ay = rotations[ra + 1], az = rotations[ra + 2], aw = rotations[ra + 3];
+      if (ax * bx + ay * by + az * bz + aw * bw < 0) {
+        bx = -bx;
+        by = -by;
+        bz = -bz;
+        bw = -bw;
+      }
+      const rx = ax + (bx - ax) * t;
+      const ry = ay + (by - ay) * t;
+      const rz = az + (bz - az) * t;
+      const rw = aw + (bw - aw) * t;
+      const len = Math.hypot(rx, ry, rz, rw) || 1;
+      outRot[joint].set(rx / len, ry / len, rz / len, rw / len);
+
+      const pa = (i * rigJoints + joint) * 3;
+      const pb = (j * rigJoints + joint) * 3;
+      outPos[joint].set(
+        translations[pa] + (translations[pb] - translations[pa]) * t,
+        translations[pa + 1] + (translations[pb + 1] - translations[pa + 1]) * t,
+        translations[pa + 2] + (translations[pb + 2] - translations[pa + 2]) * t,
+      );
+    }
+    const parentQ = this.bakedParentQ;
+    const fingerQ = this.bakedFingerQ;
+    const moved = this.bakedMoved;
+    for (let f = 0; f < fingers.length; f++) {
+      const finger = fingers[f];
+      const pr = outRot[finger.parent];
+      const pt = outPos[finger.parent];
+      parentQ.set(pr.x, pr.y, pr.z, pr.w);
+      fingerQ.copy(parentQ).multiply(finger.rotation);
+      outRot[rigJoints + f].set(fingerQ.x, fingerQ.y, fingerQ.z, fingerQ.w);
+      moved.copy(finger.translation).applyQuaternion(parentQ).add(pt);
+      outPos[rigJoints + f].copy(moved);
+    }
   }
 
   bounds() {

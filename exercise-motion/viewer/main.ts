@@ -2,7 +2,9 @@ import {
   Box3,
   Color,
   CylinderGeometry,
+  DoubleSide,
   Euler,
+  FrontSide,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -25,6 +27,16 @@ import { MUSCLE_NAMES, MUSCLES, TENDON_STRAIN_AT_PEAK, TENDONS, type Muscle } fr
 import { applySkinToObject3D, DEFAULT_SKIN_ID, getSkin, MACHINE_SKINS } from "../src/skin";
 import { validateLoad, validateMotion, type Issue } from "../src/validate";
 import { Figure, preloadFigureAssets } from "./figure";
+import {
+  buildBakedMeshGroup,
+  decodeBakedEquipment,
+  decodeBakedRep,
+  type BakedInstance,
+  type BakedMeshData,
+  type BakedPoseTrack,
+  type BakedRep,
+  type BakedTether,
+} from "./baked";
 import {
   CAMERA,
   ENGAGE_STOPS,
@@ -79,12 +91,32 @@ interface CatalogSummary {
   movementPattern?: string;
   primaryMuscles: Muscle[];
   secondaryMuscles: Muscle[];
+  stretchedMuscles?: Muscle[];
   equipmentLabel?: string;
+  images?: string[];
   issueCount?: number;
   checksPass?: number;
   checksTotal?: number;
   /** Changes whenever the exercise's built data does. */
   revision?: string;
+}
+
+type MotionSource = "local" | "r2";
+
+interface SourceInfo {
+  available: boolean;
+  updatedAt: number | null;
+  version: string | null;
+  repCount: number;
+  dirty?: boolean;
+  building?: boolean;
+  error?: string | null;
+}
+
+interface SourcesPayload {
+  defaultSource: MotionSource;
+  local: SourceInfo;
+  r2: SourceInfo;
 }
 
 interface EmbeddedPayload {
@@ -117,6 +149,9 @@ const isLibraryMode =
 
 let libraryIndex: CatalogSummary[] = [];
 const loadedCache = new Map<string, ExerciseData>();
+const bakedRepCache = new Map<string, BakedRep>();
+const bakedMeshCache = new Map<string, Promise<BakedMeshData>>();
+let sourcesInfo: SourcesPayload | null = null;
 const glbLoader = new GLTFLoader();
 glbLoader.setMeshoptDecoder(MeshoptDecoder);
 
@@ -133,8 +168,12 @@ const PHASE_NAMES = { lower: "Lower", bottom: "Bottom", raise: "Lift", top: "Top
 const clean = params.get("clean") === "1";
 const initialSetting = (params.get("setting") as SettingId | null) ?? "studio-light";
 const initialSkin = params.get("skin") ?? DEFAULT_SKIN_ID;
+const initialSourceParam = params.get("source");
+const explicitSource: MotionSource | null =
+  initialSourceParam === "local" || initialSourceParam === "r2" ? initialSourceParam : null;
 
 const state = {
+  source: (explicitSource ?? "local") as MotionSource,
   exerciseId: params.get("id") ?? "",
   exerciseIndex: Number(params.get("ex") ?? 0),
   fault: params.has("fault") ? Number(params.get("fault")) : -1,
@@ -150,6 +189,7 @@ const state = {
 };
 
 let activeExercise: ExerciseData | null = null;
+let activeBaked: { rep: BakedRep; meta: CatalogSummary } | null = null;
 let body: Body;
 let sequence: Sequence;
 let kin: Kinematics;
@@ -158,6 +198,7 @@ let engagement = new Float32Array(0);
 let hardest = 1;
 let issues: Issue[] = [];
 let figure: Figure;
+let selectGen = 0;
 
 const canvas = $<HTMLCanvasElement>("canvas");
 const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -188,11 +229,39 @@ const MATERIALS = Object.fromEntries(
 const equipment = new Group();
 const glbSlot = new Group();
 const props = new Group();
+const bakedSlot = new Group();
 const tethersGroup = new Group();
 const figureSlot = new Group();
-scene.add(equipment, glbSlot, props, tethersGroup, figureSlot);
+scene.add(equipment, glbSlot, props, bakedSlot, tethersGroup, figureSlot);
 
 const UNIT_CYL = new CylinderGeometry(1, 1, 1, TETHER_SIDES);
+const bakedMaterials = new Map<string, MeshStandardMaterial>();
+
+function bakedMaterialLook(slot: string) {
+  const skin = getSkin(state.skin);
+  return (
+    skin.materials[slot as keyof typeof skin.materials] ??
+    (slot === "cable" ? skin.materials.mat_cable : undefined) ??
+    PART_MATERIALS[slot as Material] ??
+    PART_MATERIALS.steel
+  );
+}
+
+function bakedMaterialForSlot(slot: string, doubleSided: boolean): MeshStandardMaterial {
+  const key = `${slot}:${doubleSided ? 1 : 0}`;
+  let mat = bakedMaterials.get(key);
+  if (!mat) {
+    const look = bakedMaterialLook(slot);
+    mat = new MeshStandardMaterial({
+      color: look.color,
+      roughness: look.roughness,
+      metalness: look.metalness,
+      side: doubleSided ? DoubleSide : FrontSide,
+    });
+    bakedMaterials.set(key, mat);
+  }
+  return mat;
+}
 
 function partMesh(part: Part) {
   const mesh = new Mesh(partGeometry(part), MATERIALS[part.material] ?? MATERIALS.steel);
@@ -210,6 +279,13 @@ function applyActiveSkin() {
   MATERIALS.cable.color.set(cable.color);
   MATERIALS.cable.roughness = cable.roughness;
   MATERIALS.cable.metalness = cable.metalness;
+  for (const [key, mat] of bakedMaterials) {
+    const slot = key.slice(0, key.lastIndexOf(":"));
+    const look = bakedMaterialLook(slot);
+    mat.color.set(look.color);
+    mat.roughness = look.roughness;
+    mat.metalness = look.metalness;
+  }
 }
 
 let propLoadGen = 0;
@@ -428,14 +504,25 @@ function updateGlbNodes(i: number, j: number, frac: number) {
   }
 }
 
+function currentLying(): boolean {
+  return activeBaked ? activeBaked.rep.camera.lying : sequence.support.kind === "lying";
+}
+
+function currentFrameCount(): number {
+  return activeBaked ? activeBaked.rep.frames : sequence.poses.length;
+}
+
 function setView(view: (typeof VIEWS)[number]) {
   state.view = view;
-  const lying = sequence.support.kind === "lying";
+  const lying = currentLying();
   const underside = lying && view === "Back";
   controls.maxPolarAngle = underside ? Math.PI - 0.02 : Math.PI / 2 - 0.02;
   stageEnv.setUnderside(underside);
   equipment.visible = !underside;
   glbSlot.visible = !underside;
+  for (const inst of bakedInstances) {
+    inst.root.visible = !(underside && inst.data.equipment);
+  }
   const offset = new Vector3(...VIEW_OFFSETS[view][lying ? "lying" : "upright"]);
   controls.target.copy(fit.center);
   camera.position.copy(fit.center).addScaledVector(offset.normalize(), fitDistance());
@@ -445,6 +532,18 @@ function setView(view: (typeof VIEWS)[number]) {
 
 /** The camera the spec opens on, which is what the app's inline player shows. */
 function showOpening() {
+  if (activeBaked) {
+    const cam = activeBaked.rep.camera;
+    const namedView = VIEWS.find((v) => v === cam.view) ?? "Angle";
+    setView(namedView);
+    if (!cam.direction) return;
+    camera.position
+      .copy(fit.center)
+      .addScaledVector(new Vector3(...cam.direction), fitDistance() / (cam.zoom ?? 1));
+    controls.update();
+    select("views", "");
+    return;
+  }
   const lying = sequence.support.kind === "lying";
   const opening = openingCamera(sequence.cameraHint, lying);
   setView(sequence.cameraHint?.view ?? "Angle");
@@ -499,6 +598,13 @@ function current() {
 }
 
 function applyLoadedExercise(resetLoad: boolean) {
+  activeBaked = null;
+  bakedLoadGen++;
+  bakedSlot.clear();
+  bakedInstances = [];
+  bakedTetherPools = [];
+  $("load-control").hidden = false;
+
   const { exercise, fault } = current();
   sequence = fault?.sequence ?? exercise.sequence;
   if (!body || body.height !== sequence.lifter.height) {
@@ -550,10 +656,181 @@ function applyLoadedExercise(resetLoad: boolean) {
   });
 }
 
+let bakedLoadGen = 0;
+let bakedInstances: { root: Group; nodeGroups: Group[]; data: BakedInstance }[] = [];
+let bakedTetherPools: { meshes: Mesh[]; data: BakedTether }[] = [];
+
+function fetchBakedEquipment(asset: string, version: string): Promise<BakedMeshData> {
+  const key = `${version}:${asset}`;
+  let hit = bakedMeshCache.get(key);
+  if (!hit) {
+    hit = fetch(`/r2/file/ExerciseMotion/equipment/${asset}.bin`)
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`Could not load R2 equipment "${asset}" (${resp.status})`);
+        return resp.arrayBuffer();
+      })
+      .then(decodeBakedEquipment)
+      .catch((err) => {
+        bakedMeshCache.delete(key);
+        throw err;
+      });
+    bakedMeshCache.set(key, hit);
+  }
+  return hit;
+}
+
+async function fetchBakedRep(meta: CatalogSummary): Promise<BakedRep> {
+  const version = meta.revision ?? sourcesInfo?.r2.version ?? "r2";
+  const key = `${version}:${meta.catalogId}`;
+  const hit = bakedRepCache.get(key);
+  if (hit) return hit;
+  const resp = await fetch(`/r2/file/ExerciseMotion/reps/${meta.catalogId}.bin`);
+  if (!resp.ok) throw new Error(`Could not load R2 rep "${meta.name}" (${resp.status})`);
+  const rep = await decodeBakedRep(await resp.arrayBuffer());
+  bakedRepCache.set(key, rep);
+  return rep;
+}
+
+function applyBakedPoseTrack(target: Object3D, poses: BakedPoseTrack, i: number, j: number, t: number) {
+  const pa = i * 3;
+  const pb = j * 3;
+  target.position.set(
+    poses.positions[pa] + (poses.positions[pb] - poses.positions[pa]) * t,
+    poses.positions[pa + 1] + (poses.positions[pb + 1] - poses.positions[pa + 1]) * t,
+    poses.positions[pa + 2] + (poses.positions[pb + 2] - poses.positions[pa + 2]) * t,
+  );
+  const ra = i * 4;
+  const rb = j * 4;
+  qa.set(poses.rotations[ra], poses.rotations[ra + 1], poses.rotations[ra + 2], poses.rotations[ra + 3]);
+  qb.set(poses.rotations[rb], poses.rotations[rb + 1], poses.rotations[rb + 2], poses.rotations[rb + 3]);
+  target.quaternion.copy(qa).slerp(qb, t);
+}
+
+function updateBakedScene(i: number, j: number, t: number) {
+  for (const inst of bakedInstances) {
+    applyBakedPoseTrack(inst.root, inst.data.root, i, j, t);
+    for (const node of inst.data.nodes) {
+      const group = inst.nodeGroups[node.node];
+      if (group) applyBakedPoseTrack(group, node.poses, i, j, t);
+    }
+  }
+  for (const pool of bakedTetherPools) {
+    const pts = pool.data.points;
+    const vals = pool.data.values;
+    for (let s = 0; s < pool.meshes.length; s++) {
+      const mesh = pool.meshes[s];
+      const a0 = (i * pts + s) * 3;
+      const b0 = (j * pts + s) * 3;
+      const a1 = (i * pts + s + 1) * 3;
+      const b1 = (j * pts + s + 1) * 3;
+      ta.set(
+        vals[a0] + (vals[b0] - vals[a0]) * t,
+        vals[a0 + 1] + (vals[b0 + 1] - vals[a0 + 1]) * t,
+        vals[a0 + 2] + (vals[b0 + 2] - vals[a0 + 2]) * t,
+      );
+      tb.set(
+        vals[a1] + (vals[b1] - vals[a1]) * t,
+        vals[a1 + 1] + (vals[b1 + 1] - vals[a1 + 1]) * t,
+        vals[a1 + 2] + (vals[b1 + 2] - vals[a1 + 2]) * t,
+      );
+      tDir.subVectors(tb, ta);
+      const len = tDir.length();
+      if (len < 1e-4) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+      mesh.position.addVectors(ta, tb).multiplyScalar(0.5);
+      mesh.scale.set(pool.data.radius, len, pool.data.radius);
+      mesh.quaternion.setFromUnitVectors(UP_Y, tDir.divideScalar(len));
+    }
+  }
+}
+
+function applyBakedExercise(rep: BakedRep, meta: CatalogSummary) {
+  const gen = ++bakedLoadGen;
+  activeExercise = null;
+  activeBaked = { rep, meta };
+  propLoadGen++;
+  glbLoadGen++;
+  equipment.clear();
+  glbSlot.clear();
+  props.clear();
+  tethersGroup.clear();
+  bakedSlot.clear();
+  tetherPools = [];
+  glbNodeMaps = [];
+  bakedInstances = [];
+  bakedTetherPools = [];
+
+  if (!body) {
+    body = createBody();
+    figure = new Figure(body);
+    figureSlot.clear();
+    figureSlot.add(figure.group);
+  }
+  engagement = new Float32Array(rep.plates);
+  state.frame = Math.min(state.frame, Math.max(0, rep.frames - 1));
+  $("load-control").hidden = true;
+  $("variant-note").hidden = true;
+  $<HTMLInputElement>("scrub").max = String(Math.max(0, rep.frames - 1));
+  $("phases").innerHTML = "";
+  $("flags").innerHTML = "";
+  if (isLibraryMode) {
+    $("picker-name").textContent = meta.name || rep.name;
+    $("picker-count").textContent = `${libraryIndex.length} exercises`;
+    $("stage-title").textContent = meta.name || rep.name;
+  }
+
+  fit.center.set(...rep.camera.center);
+  fit.radius = rep.camera.radius;
+  if (VIEWS.some((view) => view === params.get("view"))) setView(state.view);
+  else showOpening();
+
+  for (const tether of rep.tethers) {
+    const mat = bakedMaterialForSlot(tether.material, true);
+    const meshes: Mesh[] = [];
+    for (let s = 0; s < Math.max(0, tether.points - 1); s++) {
+      const m = new Mesh(UNIT_CYL, mat);
+      tethersGroup.add(m);
+      meshes.push(m);
+    }
+    bakedTetherPools.push({ meshes, data: tether });
+  }
+
+  (window as unknown as Record<string, unknown>).__MOTION_READY__ = false;
+  const version = meta.revision ?? sourcesInfo?.r2.version ?? "r2";
+  const meshPromises = rep.instances.map(async (inst) => {
+    const meshData =
+      inst.asset !== undefined
+        ? await fetchBakedEquipment(inst.asset, version)
+        : inst.inline !== undefined
+          ? rep.inline[inst.inline]
+          : null;
+    if (!meshData || gen !== bakedLoadGen) return;
+    const built = buildBakedMeshGroup(meshData, bakedMaterialForSlot);
+    built.root.scale.setScalar(inst.scale);
+    const underside = currentLying() && state.view === "Back";
+    built.root.visible = !(underside && inst.equipment);
+    bakedSlot.add(built.root);
+    bakedInstances.push({ root: built.root, nodeGroups: built.nodeGroups, data: inst });
+  });
+
+  renderPanel();
+  void Promise.all(meshPromises).then(() => {
+    if (gen !== bakedLoadGen) return;
+    const count = Math.max(1, rep.frames);
+    const i = Math.floor(state.frame) % count;
+    const j = (i + 1) % count;
+    updateBakedScene(i, j, state.frame - Math.floor(state.frame));
+    (window as unknown as Record<string, unknown>).__MOTION_READY__ = true;
+  });
+}
+
 async function fetchExercise(id: string): Promise<ExerciseData> {
   const hit = loadedCache.get(id);
   if (hit) return hit;
-  const resp = await fetch(`./sequences/${id}.json`);
+  const resp = await fetch(`./sequences/${id}.json`, { cache: "no-store" });
   if (!resp.ok) throw new Error(`Could not load exercise "${id}" (${resp.status})`);
   const parsed = (await resp.json()) as ExerciseData;
   loadedCache.set(id, parsed);
@@ -561,14 +838,28 @@ async function fetchExercise(id: string): Promise<ExerciseData> {
 }
 
 async function selectExerciseById(id: string, resetLoad = true, preserveFrame = false) {
+  const gen = ++selectGen;
+  (window as unknown as Record<string, unknown>).__MOTION_READY__ = false;
   state.exerciseId = id;
   if (!preserveFrame) {
     state.fault = -1;
     state.frame = 0;
   }
-  activeExercise = isLibraryMode
+  if (isLibraryMode && state.source === "r2") {
+    const meta = libraryIndex.find((e) => e.id === id) ?? libraryIndex[0];
+    if (!meta) return;
+    state.exerciseId = meta.id;
+    const rep = await fetchBakedRep(meta);
+    if (gen !== selectGen) return;
+    applyBakedExercise(rep, meta);
+    renderDrawerList();
+    return;
+  }
+  const loaded = isLibraryMode
     ? await fetchExercise(id)
     : (embedded.exercises!.find((e) => e.sequence.id === id) ?? embedded.exercises![0]);
+  if (gen !== selectGen) return;
+  activeExercise = loaded;
   if (!isLibraryMode && embedded.exercises) {
     const idx = embedded.exercises.findIndex((e) => e.sequence.id === activeExercise!.sequence.id);
     if (idx >= 0) {
@@ -643,7 +934,7 @@ function scrubOn(panel: HTMLElement) {
       state.playing = false;
       state.frame = Math.round(
         Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) *
-          (sequence.poses.length - 1),
+          Math.max(1, currentFrameCount() - 1),
       );
       renderPlay();
     };
@@ -773,20 +1064,152 @@ function renderReview(panel: HTMLElement) {
   refresh = () => {};
 }
 
+function formatRelativeTime(ms: number | null): string {
+  if (!ms) return "unknown time";
+  const diffSec = Math.round((Date.now() - ms) / 1000);
+  if (Math.abs(diffSec) < 45) return "just now";
+  const absMin = Math.round(Math.abs(diffSec) / 60);
+  if (absMin < 60) return diffSec >= 0 ? `${absMin}m ago` : `in ${absMin}m`;
+  const absHr = Math.round(absMin / 60);
+  if (absHr < 48) return diffSec >= 0 ? `${absHr}h ago` : `in ${absHr}h`;
+  const absDay = Math.round(absHr / 24);
+  return diffSec >= 0 ? `${absDay}d ago` : `in ${absDay}d`;
+}
+
+function renderBakedMuscles(panel: HTMLElement) {
+  const { rep, meta } = activeBaked!;
+  const rows = MUSCLES.map((muscle, m) => {
+    const series: number[] = [];
+    let peak = 0;
+    for (let f = 0; f < rep.frames; f++) {
+      const base = f * rep.plates + m * 2;
+      const v = Math.max(rep.engagement[base] ?? 0, rep.engagement[base + 1] ?? 0);
+      series.push(v);
+      if (v > peak) peak = v;
+    }
+    return { muscle, m, peak, series };
+  })
+    .filter((row) => row.peak >= 0.02)
+    .toSorted((a, b) => b.peak - a.peak);
+  const tag = (muscle: Muscle) =>
+    meta.primaryMuscles.includes(muscle)
+      ? "primary"
+      : meta.secondaryMuscles.includes(muscle)
+        ? "secondary"
+        : "";
+  panel.innerHTML = `
+		<p class="note">Pre-baked engagement from R2 (normalized to the hardest-working muscle in this rep, matching the iPhone player). Switch to Local for live load scaling and raw strength shares. Drag a trace to scrub.</p>
+		<div class="cols head"><span>Muscle</span><span>Through the rep</span><span>Now</span><span>Peak</span></div>
+		${rows.map((row) => `<div class="row cols" data-m="${row.m}"><div class="name"><b>${MUSCLE_NAMES[row.muscle]}</b><small>${tag(row.muscle)}</small></div>${sparkline(row.series, "var(--engage)")}<span class="num now"></span><span class="num dim">${pct(row.peak)}%</span></div>`).join("")}
+		<p class="note">${MUSCLES.length - rows.length} other groups stay under 2%.</p>`;
+  const cells = rows.map((row) => {
+    const element = panel.querySelector<HTMLElement>(`[data-m="${row.m}"]`)!;
+    return {
+      row,
+      now: element.querySelector<HTMLElement>(".now")!,
+      head: element.querySelector<SVGLineElement>(".head")!,
+    };
+  });
+  refresh = (frame) => {
+    const x = String((frame / Math.max(1, rep.frames - 1)) * 96);
+    for (const { row, now, head } of cells) {
+      now.textContent = `${pct(row.series[frame] ?? 0)}%`;
+      head.setAttribute("x1", x);
+      head.setAttribute("x2", x);
+    }
+  };
+  scrubOn(panel);
+}
+
+function renderBakedStretch(panel: HTMLElement) {
+  const { rep } = activeBaked!;
+  const rows = MUSCLES.map((muscle, m) => {
+    const stretch: number[] = [];
+    let peak = 0;
+    for (let f = 0; f < rep.frames; f++) {
+      const base = f * rep.plates + m * 2;
+      const v = Math.max(rep.stretch[base] ?? 0, rep.stretch[base + 1] ?? 0);
+      stretch.push(v);
+      if (v > peak) peak = v;
+    }
+    return { muscle, m, peak, stretch };
+  })
+    .filter((row) => row.peak >= 0.1)
+    .toSorted((a, b) => b.peak - a.peak);
+  panel.innerHTML = `
+		<p class="note">Pre-baked stretch from R2. Baked app reps store engagement and stretch per frame; switch to Local for live tendon load estimates.</p>
+		<div class="cols head"><span>Tendon</span><span>Stretch</span><span>Now</span><span>Peak</span></div>
+		${rows.map((row) => `<div class="row cols" data-m="${row.m}"><div class="name"><b>${TENDONS[row.muscle]}</b><small>${MUSCLE_NAMES[row.muscle]}</small></div><div class="pair"><div class="meter"><i class="stretch" style="background:var(--stretch)"></i></div></div><span class="num now s"></span><span class="num dim">${pct(row.peak)}%</span></div>`).join("")}`;
+  const cells = rows.map((row) => {
+    const element = panel.querySelector<HTMLElement>(`[data-m="${row.m}"]`)!;
+    return {
+      row,
+      stretch: element.querySelector<HTMLElement>(".stretch")!,
+      s: element.querySelector<HTMLElement>(".s")!,
+    };
+  });
+  refresh = (frame) => {
+    for (const { row, stretch, s } of cells) {
+      const val = row.stretch[frame] ?? 0;
+      stretch.style.width = `${Math.min(100, val * 100)}%`;
+      s.textContent = `${pct(val)}%`;
+    }
+  };
+}
+
+function renderBakedInfo(panel: HTMLElement) {
+  const { rep, meta } = activeBaked!;
+  const r2Info = sourcesInfo?.r2;
+  const localInfo = sourcesInfo?.local;
+  const names = (muscles: Muscle[]) =>
+    muscles.map((muscle) => MUSCLE_NAMES[muscle].toLowerCase()).join(", ");
+  const equipmentNames = rep.instances
+    .map((inst) => inst.asset ?? "inline parts")
+    .join(", ");
+  const framesHtml = meta.images?.length
+    ? `<div class="frames">${meta.images.map((src, i) => `<figure><img src="${src}" alt="" /><figcaption>Reference frame ${i + 1}</figcaption></figure>`).join("")}</div>`
+    : "";
+  panel.innerHTML = `
+		<h3>R2 baked asset</h3>
+		<p class="note">Playing the exact binary rep and equipment meshes served to the iPhone app from Cloudflare R2.</p>
+		<div class="stat"><span>Asset version<small>${r2Info?.updatedAt ? new Date(r2Info.updatedAt).toLocaleString() : "unknown"}</small></span><span>${r2Info?.version ?? "—"}</span></div>
+		<div class="stat"><span>Local checkout<small>${localInfo?.updatedAt ? new Date(localInfo.updatedAt).toLocaleString() : "unknown"}${localInfo?.dirty ? " · uncommitted edits" : ""}</small></span><span>${localInfo?.version ?? "—"}</span></div>
+		<div class="stat"><span>Playback</span><span>${rep.frames} frames · ${rep.fps} fps</span></div>
+		<div class="stat"><span>Camera<small>${rep.camera.lying ? "lying" : "upright"}${rep.camera.direction ? " · custom opening" : ""}</small></span><span>${rep.camera.view}</span></div>
+		${equipmentNames ? `<div class="stat"><span>Equipment meshes<small>${equipmentNames}</small></span><span>${rep.instances.length}</span></div>` : ""}
+		${rep.tethers.length ? `<div class="stat"><span>Cables / bands</span><span>${rep.tethers.length}</span></div>` : ""}
+		<h3>App catalog muscles</h3>
+		${meta.primaryMuscles.length ? `<div class="stat"><span>Primary<small>${names(meta.primaryMuscles)}</small></span><span>${meta.primaryMuscles.length}</span></div>` : ""}
+		${meta.secondaryMuscles.length ? `<div class="stat"><span>Secondary<small>${names(meta.secondaryMuscles)}</small></span><span>${meta.secondaryMuscles.length}</span></div>` : ""}
+		${framesHtml}
+		${localInfo?.available ? `<button type="button" class="source-switch-btn" id="switch-to-local">Switch to Local for QA flags &amp; weight slider</button>` : ""}`;
+  panel.querySelector<HTMLButtonElement>("#switch-to-local")?.addEventListener("click", () => {
+    void switchSource("local");
+  });
+  refresh = () => {};
+}
+
 function renderPanel() {
   const panel = $("panel");
-  if (state.tab === "Muscles") renderMuscles(panel);
-  else if (state.tab === "Tendons") renderTendons(panel);
-  else renderReview(panel);
-  const total = sequence.poses.length;
-  $("flags").innerHTML = current()
-    .issues.flatMap((issue) =>
-      issue.frames.map(
-        ([from, to]) =>
-          `<i style="left:${(from / total) * 100}%;width:${((to - from + 1) / total) * 100}%;background:var(--${issue.severity === "error" ? "bad" : "warn"})"></i>`,
-      ),
-    )
-    .join("");
+  if (activeBaked) {
+    if (state.tab === "Muscles") renderBakedMuscles(panel);
+    else if (state.tab === "Tendons") renderBakedStretch(panel);
+    else renderBakedInfo(panel);
+    $("flags").innerHTML = "";
+  } else if (activeExercise) {
+    if (state.tab === "Muscles") renderMuscles(panel);
+    else if (state.tab === "Tendons") renderTendons(panel);
+    else renderReview(panel);
+    const total = sequence.poses.length;
+    $("flags").innerHTML = current()
+      .issues.flatMap((issue) =>
+        issue.frames.map(
+          ([from, to]) =>
+            `<i style="left:${(from / total) * 100}%;width:${((to - from + 1) / total) * 100}%;background:var(--${issue.severity === "error" ? "bad" : "warn"})"></i>`,
+        ),
+      )
+      .join("");
+  }
   $("legend").innerHTML =
     state.mode === "Engagement"
       ? `<span>At rest</span><i style="background:linear-gradient(90deg,${ENGAGE_STOPS.join(",")})"></i><span>Hardest this rep</span>`
@@ -851,47 +1274,72 @@ const stage = { width: 0, height: 0 };
 let lastTime = performance.now();
 
 function draw(now: number) {
-  if (!activeExercise) {
+  if (!activeExercise && !activeBaked) {
     requestAnimationFrame(draw);
     return;
   }
   const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
-  const count = sequence.poses.length;
-  if (state.playing) state.frame = (state.frame + dt * sequence.fps * state.speed) % count;
-  const i = Math.floor(state.frame) % count;
-  const j = (i + 1) % count;
-  const t = state.frame - Math.floor(state.frame);
-  if (pose.value.length !== body.dofCount) pose.value = new Float64Array(body.dofCount);
-  for (let d = 0; d < body.dofCount; d++)
-    pose.value[d] = sequence.poses[i][d] + (sequence.poses[j][d] - sequence.poses[i][d]) * t;
-  frameA.value ??= newFrame(body);
-  figure.pose(fk(body, pose.value, frameA.value));
-  const shown = Math.round(state.frame) % count;
-  // Blended between frames like the pose, so slow playback fades instead of stepping.
-  const rows = state.mode === "Engagement" ? analysis.activation : analysis.stretch;
-  const scale = state.mode === "Engagement" ? hardest : 1;
-  for (let k = 0; k < engagement.length; k++) {
-    const a = rows[i][k];
-    engagement[k] = (a + (rows[j][k] - a) * t) / scale;
-  }
-  figure.tint(engagement, state.mode === "Engagement" ? ENGAGE : STRETCH);
-  props.children.forEach((group, p) => {
-    const a = sequence.propStates[i][p];
-    const b = sequence.propStates[j][p];
-    group.position.set(
-      a.pos[0] + (b.pos[0] - a.pos[0]) * t,
-      a.pos[1] + (b.pos[1] - a.pos[1]) * t,
-      a.pos[2] + (b.pos[2] - a.pos[2]) * t,
-    );
-    group.quaternion.copy(qa.set(...a.quat)).slerp(qb.set(...b.quat), t);
-  });
-  updateTethers(i, j, t);
-  updateGlbNodes(i, j, t);
-  if (shown !== lastShown) {
-    lastShown = shown;
-    $<HTMLInputElement>("scrub").value = String(shown);
-    refresh(shown);
+  if (activeBaked) {
+    const rep = activeBaked.rep;
+    const count = rep.frames;
+    if (state.playing) state.frame = (state.frame + dt * rep.fps * state.speed) % count;
+    const i = Math.floor(state.frame) % count;
+    const j = (i + 1) % count;
+    const t = state.frame - Math.floor(state.frame);
+    figure.poseBaked(rep.rotations, rep.translations, rep.joints, rep.fingers, i, j, t);
+    const track = state.mode === "Engagement" ? rep.engagement : rep.stretch;
+    const baseI = i * rep.plates;
+    const baseJ = j * rep.plates;
+    for (let k = 0; k < engagement.length; k++) {
+      const a = track[baseI + k];
+      engagement[k] = a + (track[baseJ + k] - a) * t;
+    }
+    figure.tint(engagement, state.mode === "Engagement" ? ENGAGE : STRETCH);
+    updateBakedScene(i, j, t);
+    const shown = Math.round(state.frame) % count;
+    if (shown !== lastShown) {
+      lastShown = shown;
+      $<HTMLInputElement>("scrub").value = String(shown);
+      refresh(shown);
+    }
+  } else if (activeExercise) {
+    const count = sequence.poses.length;
+    if (state.playing) state.frame = (state.frame + dt * sequence.fps * state.speed) % count;
+    const i = Math.floor(state.frame) % count;
+    const j = (i + 1) % count;
+    const t = state.frame - Math.floor(state.frame);
+    if (pose.value.length !== body.dofCount) pose.value = new Float64Array(body.dofCount);
+    for (let d = 0; d < body.dofCount; d++)
+      pose.value[d] = sequence.poses[i][d] + (sequence.poses[j][d] - sequence.poses[i][d]) * t;
+    frameA.value ??= newFrame(body);
+    figure.pose(fk(body, pose.value, frameA.value));
+    const shown = Math.round(state.frame) % count;
+    // Blended between frames like the pose, so slow playback fades instead of stepping.
+    const rows = state.mode === "Engagement" ? analysis.activation : analysis.stretch;
+    const scale = state.mode === "Engagement" ? hardest : 1;
+    for (let k = 0; k < engagement.length; k++) {
+      const a = rows[i][k];
+      engagement[k] = (a + (rows[j][k] - a) * t) / scale;
+    }
+    figure.tint(engagement, state.mode === "Engagement" ? ENGAGE : STRETCH);
+    props.children.forEach((group, p) => {
+      const a = sequence.propStates[i][p];
+      const b = sequence.propStates[j][p];
+      group.position.set(
+        a.pos[0] + (b.pos[0] - a.pos[0]) * t,
+        a.pos[1] + (b.pos[1] - a.pos[1]) * t,
+        a.pos[2] + (b.pos[2] - a.pos[2]) * t,
+      );
+      group.quaternion.copy(qa.set(...a.quat)).slerp(qb.set(...b.quat), t);
+    });
+    updateTethers(i, j, t);
+    updateGlbNodes(i, j, t);
+    if (shown !== lastShown) {
+      lastShown = shown;
+      $<HTMLInputElement>("scrub").value = String(shown);
+      refresh(shown);
+    }
   }
   const { clientWidth, clientHeight } = canvas.parentElement!;
   if (clientWidth !== stage.width || clientHeight !== stage.height) {
@@ -909,6 +1357,124 @@ function draw(now: number) {
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(draw);
+}
+
+const sigOf = (list: CatalogSummary[]) => list.map((e) => `${e.id}:${e.revision}`).join("|");
+let lastLocalSig = "";
+const lastLocalRevisions = new Map<string, string | undefined>();
+
+function syncLocalRevisions(next: CatalogSummary[]): Map<string, string | undefined> {
+  const prev = new Map(lastLocalRevisions);
+  const nextIds = new Set<string>();
+  for (const item of next) {
+    nextIds.add(item.id);
+    if (prev.get(item.id) !== item.revision) {
+      loadedCache.delete(item.id);
+    }
+  }
+  for (const id of loadedCache.keys()) {
+    if (!nextIds.has(id)) loadedCache.delete(id);
+  }
+  lastLocalRevisions.clear();
+  for (const item of next) lastLocalRevisions.set(item.id, item.revision);
+  lastLocalSig = sigOf(next);
+  return prev;
+}
+
+async function fetchSources(refreshR2 = false): Promise<SourcesPayload | null> {
+  try {
+    const resp = await fetch(refreshR2 ? "./sources.json?refresh=1" : "./sources.json", {
+      cache: "no-store",
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as SourcesPayload;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchCatalogForSource(source: MotionSource): Promise<CatalogSummary[]> {
+  const url = source === "r2" ? "/r2/catalog.json" : "./catalog.json";
+  const resp = await fetch(url, { cache: "no-store" });
+  if (!resp.ok) throw new Error(`Failed to fetch ${url} (${resp.status})`);
+  return ((await resp.json()) as CatalogSummary[]).toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+function updateCategoryFilter() {
+  const sel = $<HTMLSelectElement>("filter-category");
+  const prev = sel.value;
+  const categories = [...new Set(libraryIndex.map((e) => e.category))].sort();
+  sel.innerHTML =
+    `<option value="">All categories</option>` +
+    categories.map((c) => `<option value="${c}">${c}</option>`).join("");
+  if (categories.includes(prev)) sel.value = prev;
+}
+
+function renderSourceControl() {
+  const wrap = $("source-control");
+  if (!sourcesInfo) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  const info = sourcesInfo;
+  segmented(
+    "source",
+    ["local", "r2"] as const,
+    state.source,
+    (src) => (src === "r2" ? "R2" : "Local"),
+    (src) => {
+      if (src !== state.source) void switchSource(src);
+    },
+  );
+  const r2Btn = $("source").querySelector<HTMLButtonElement>('button[data-value="r2"]');
+  if (r2Btn) {
+    r2Btn.disabled = !info.r2.available;
+    if (!info.r2.available) r2Btn.title = info.r2.error ?? "R2 unavailable";
+  }
+  const active = state.source === "r2" ? info.r2 : info.local;
+  const isNewer = info.r2.available && state.source === info.defaultSource;
+  const parts: string[] = [];
+  if (state.source === "local" && active.building) parts.push("building…");
+  else if (state.source === "local" && active.dirty) parts.push("dirty");
+  if (active.updatedAt) parts.push(formatRelativeTime(active.updatedAt));
+  if (isNewer) parts.push("newer");
+  const metaEl = $("source-meta");
+  metaEl.textContent = parts.join(" · ");
+  const fmtFull = (label: string, s: SourceInfo) =>
+    s.available
+      ? `${label}: ${s.version ?? "—"} (${s.repCount} reps, ${s.updatedAt ? new Date(s.updatedAt).toLocaleString() : "unknown"}${s.dirty ? ", dirty" : ""})`
+      : `${label}: unavailable (${s.error ?? "unknown"})`;
+  wrap.title = `${fmtFull("R2", info.r2)}\n${fmtFull("Local", info.local)}`;
+}
+
+async function switchSource(nextSource: MotionSource) {
+  if (nextSource === "r2" && sourcesInfo && !sourcesInfo.r2.available) return;
+  (window as unknown as Record<string, unknown>).__MOTION_READY__ = false;
+  state.source = nextSource;
+  renderSourceControl();
+  const prevId = state.exerciseId;
+  libraryIndex = await fetchCatalogForSource(nextSource);
+  if (nextSource === "local") syncLocalRevisions(libraryIndex);
+  updateCategoryFilter();
+  const target = libraryIndex.find((e) => e.id === prevId) ?? libraryIndex[0];
+  if (target) {
+    await selectExerciseById(target.id, true, false);
+    renderDrawerList(true);
+  } else {
+    activeExercise = null;
+    activeBaked = null;
+    state.exerciseId = "";
+    $("picker-name").textContent = "No exercises yet";
+    $("picker-count").textContent = "0 exercises";
+    $("stage-title").textContent = "No exercises available";
+    $("panel").innerHTML = `<p class="note">${
+      nextSource === "local" && sourcesInfo?.local.building
+        ? "Building local exercises in the background… They will load automatically as soon as the build finishes."
+        : `No exercises found in ${nextSource === "r2" ? "R2" : "local build"}.`
+    }</p>`;
+    renderDrawerList(false);
+  }
 }
 
 async function init() {
@@ -952,23 +1518,29 @@ async function init() {
       for (const item of list) loadedCache.set(item.sequence.id, item);
       libraryIndex = [...embedded.catalog].toSorted((a, b) => a.name.localeCompare(b.name));
     } else {
-      const resp = await fetch("./catalog.json", { cache: "no-store" });
-      if (!resp.ok) throw new Error(`Failed to fetch catalog.json (${resp.status})`);
-      libraryIndex = ((await resp.json()) as CatalogSummary[]).toSorted((a, b) =>
-        a.name.localeCompare(b.name),
-      );
-      const sigOf = (list: CatalogSummary[]) =>
-        list.map((e) => `${e.id}:${e.revision}`).join("|");
-      let lastSig = sigOf(libraryIndex);
+      sourcesInfo = await fetchSources(false);
+      if (sourcesInfo) {
+        if (explicitSource === "r2" && !sourcesInfo.r2.available) {
+          state.source = "local";
+        } else {
+          state.source = explicitSource ?? sourcesInfo.defaultSource;
+        }
+        renderSourceControl();
+      }
+      libraryIndex = await fetchCatalogForSource(state.source);
+      if (state.source === "local") syncLocalRevisions(libraryIndex);
       const appVersion = async () =>
         ((await (await fetch("./version.json", { cache: "no-store" })).json()) as { app: string }).app;
       const loadedApp = await appVersion().catch(() => null);
+      let pollTicks = 0;
       setInterval(async () => {
         try {
+          pollTicks++;
           // A rebuilt viewer (new skins, rendering, materials) needs a reload, not just new exercise data.
           if (loadedApp && (await appVersion()) !== loadedApp) {
             // The page reads its state from the hash, so put the current one there to come back to the same spot.
             const keep = new URLSearchParams({
+              source: state.source,
               id: state.exerciseId,
               view: state.view,
               skin: state.skin,
@@ -984,23 +1556,32 @@ async function init() {
             location.reload();
             return;
           }
+          if (sourcesInfo && pollTicks % 5 === 0) {
+            const refreshed = await fetchSources(pollTicks % 20 === 0);
+            if (refreshed) {
+              const prevR2Version = sourcesInfo.r2.version;
+              sourcesInfo = refreshed;
+              renderSourceControl();
+              if (state.source === "r2" && refreshed.r2.available && refreshed.r2.version !== prevR2Version) {
+                bakedRepCache.clear();
+                bakedMeshCache.clear();
+                await switchSource("r2");
+                return;
+              }
+            }
+          }
+          if (state.source !== "local") return;
           const r = await fetch("./catalog.json", { cache: "no-store" });
           if (!r.ok) return;
           const next = ((await r.json()) as CatalogSummary[]).toSorted((a, b) =>
             a.name.localeCompare(b.name),
           );
           const nextSig = sigOf(next);
-          if (nextSig === lastSig) return;
-          const prevMap = new Map(libraryIndex.map((e) => [e.id, e.revision]));
-          lastSig = nextSig;
+          if (nextSig === lastLocalSig) return;
+          const prevMap = syncLocalRevisions(next);
           libraryIndex = next;
           const listEl = $("drawer-list");
           const prevScroll = listEl.scrollTop;
-          for (const item of next) {
-            if (prevMap.get(item.id) !== item.revision) {
-              loadedCache.delete(item.id);
-            }
-          }
           renderDrawerList(false);
           listEl.scrollTop = prevScroll;
           const activeMeta = libraryIndex.find((e) => e.id === state.exerciseId);
@@ -1022,10 +1603,7 @@ async function init() {
       }, 3000);
     }
 
-    const categories = [...new Set(libraryIndex.map((e) => e.category))].sort();
-    $<HTMLSelectElement>("filter-category").innerHTML =
-      `<option value="">All categories</option>` +
-      categories.map((c) => `<option value="${c}">${c}</option>`).join("");
+    updateCategoryFilter();
     $<HTMLSelectElement>("filter-muscle").innerHTML =
       `<option value="">All muscles</option>` +
       MUSCLES.map((m) => `<option value="${m}">${MUSCLE_NAMES[m]}</option>`).join("");
@@ -1094,6 +1672,7 @@ async function init() {
     renderPlay();
   });
   $<HTMLInputElement>("load").addEventListener("input", (event) => {
+    if (!activeExercise) return;
     state.loadKg = Number((event.target as HTMLInputElement).value);
     buildProps();
     reanalyze();
@@ -1125,6 +1704,7 @@ async function init() {
 
   // Programmatic hook for headless multi-view, close-up & skin screenshot verification.
   (window as unknown as Record<string, unknown>).__MOTION_SET__ = async (opts: {
+    source?: MotionSource;
     id?: string;
     frame?: number;
     view?: (typeof VIEWS)[number];
@@ -1137,6 +1717,9 @@ async function init() {
     lookAt?: { anchors: string[]; dir?: [number, number, number]; radius?: number };
     opening?: boolean;
   }) => {
+    if (opts.source && opts.source !== state.source && isLibraryMode && sourcesInfo) {
+      await switchSource(opts.source);
+    }
     if (opts.id && opts.id !== state.exerciseId) await selectExerciseById(opts.id, true);
     if (opts.setting) {
       settingSelect.value = opts.setting;

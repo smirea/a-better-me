@@ -28,6 +28,54 @@ const args = process.argv.slice(2);
 const noCache = args.includes("--no-cache");
 const cacheOnly = args.includes("--cache-only");
 const libraryOnly = args.includes("--library-only");
+const viewerOnly = args.includes("--viewer-only");
+
+async function writeLibraryShell() {
+  const bundle = await Bun.build({
+    entrypoints: [join(MOTION_ROOT, "viewer/main.ts")],
+    minify: true,
+    target: "browser",
+  });
+  if (!bundle.success) throw new AggregateError(bundle.logs, "Viewer bundle failed");
+  const script = (await bundle.outputs[0].text()).replaceAll("</script", "<\\/script");
+  const css = (name: string) => Bun.file(join(MOTION_ROOT, `viewer/${name}.css`)).text();
+  const template = await Bun.file(join(MOTION_ROOT, "viewer/index.html")).text();
+  const fill = (page: string, slot: string, value: string) => {
+    if (!page.includes(slot)) throw new Error(`viewer/index.html has no ${slot} slot`);
+    return page.replace(slot, () => value);
+  };
+  writeFileSync(join(libraryDir, "lifter.bin"), readFileSync(join(MOTION_ROOT, "viewer/assets/lifter.bin")));
+  writeFileSync(join(libraryDir, "muscle-map.png"), readFileSync(join(MOTION_ROOT, "viewer/assets/muscle-map.png")));
+  const libHtml = fill(
+    fill(
+      fill(
+        fill(
+          fill(template, "/*STYLE*/", (await css("style")) + (await css("page"))),
+          "__DATA__",
+          JSON.stringify({ mode: "library" }),
+        ),
+        "__LIFTER__",
+        "",
+      ),
+      "__MUSCLE_MAP__",
+      "",
+    ),
+    "/*SCRIPT*/",
+    script,
+  );
+  writeFileSync(join(libraryDir, "index.html"), libHtml);
+  // The open viewer polls this and reloads itself when the app (not just the exercise list) was rebuilt.
+  writeFileSync(
+    join(libraryDir, "version.json"),
+    JSON.stringify({ app: createHash("sha256").update(libHtml).digest("hex").slice(0, 12) }),
+  );
+  return { script, css, template, fill };
+}
+
+if (viewerOnly) {
+  await writeLibraryShell();
+  process.exit(0);
+}
 const singleIdx = args.indexOf("--single");
 const singleId = singleIdx >= 0 ? args[singleIdx + 1] : null;
 const onlyIds = cacheOnly
@@ -322,51 +370,12 @@ if (cacheOnly) {
   process.exit(0);
 }
 
-const bundle = await Bun.build({
-  entrypoints: [join(MOTION_ROOT, "viewer/main.ts")],
-  minify: true,
-  target: "browser",
-});
-if (!bundle.success) throw new AggregateError(bundle.logs, "Viewer bundle failed");
-const script = (await bundle.outputs[0].text()).replaceAll("</script", "<\\/script");
-const css = (name: string) => Bun.file(join(MOTION_ROOT, `viewer/${name}.css`)).text();
-const template = await Bun.file(join(MOTION_ROOT, "viewer/index.html")).text();
-const fill = (page: string, slot: string, value: string) => {
-  if (!page.includes(slot)) throw new Error(`viewer/index.html has no ${slot} slot`);
-  return page.replace(slot, () => value);
-};
-
 // 1. Write scalable library app under dist/library/ (loads catalog.json + lazy-loads sequences/<id>.json)
 writeFileSync(
   join(libraryDir, "catalog.json"),
   JSON.stringify(builtItems.map(withRevision)),
 );
-writeFileSync(join(libraryDir, "lifter.bin"), readFileSync(join(MOTION_ROOT, "viewer/assets/lifter.bin")));
-writeFileSync(join(libraryDir, "muscle-map.png"), readFileSync(join(MOTION_ROOT, "viewer/assets/muscle-map.png")));
-
-const libHtml = fill(
-  fill(
-    fill(
-      fill(
-        fill(template, "/*STYLE*/", (await css("style")) + (await css("page"))),
-        "__DATA__",
-        JSON.stringify({ mode: "library" }),
-      ),
-      "__LIFTER__",
-      "",
-    ),
-    "__MUSCLE_MAP__",
-    "",
-  ),
-  "/*SCRIPT*/",
-  script,
-);
-writeFileSync(join(libraryDir, "index.html"), libHtml);
-// The open viewer polls this and reloads itself when the app (not just the exercise list) was rebuilt.
-writeFileSync(
-  join(libraryDir, "version.json"),
-  JSON.stringify({ app: createHash("sha256").update(libHtml).digest("hex").slice(0, 12) }),
-);
+const { script, css, template, fill } = await writeLibraryShell();
 
 if (libraryOnly) {
   console.log(
