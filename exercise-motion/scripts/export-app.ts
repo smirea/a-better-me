@@ -49,7 +49,7 @@ const args = process.argv.slice(2);
 const outFlag = args.indexOf("--out");
 if (outFlag >= 0 && !args[outFlag + 1]) throw new Error("--out needs a folder");
 const OUT = outFlag >= 0 ? resolve(args[outFlag + 1]) : APP_OUT;
-const slugs = args.filter((_, i) => i !== outFlag && i !== outFlag + 1);
+const slugs = outFlag >= 0 ? args.filter((_, i) => i !== outFlag && i !== outFlag + 1) : args;
 if (slugs.length && OUT === APP_OUT) throw new Error("export a subset of the exercises only into another folder (--out): the app plays the whole catalog");
 const ASSETS = join(MOTION_ROOT, "viewer/assets");
 /** Every material a vertex can name: the skinned GLB slots, then the fixed ones parametric parts use. */

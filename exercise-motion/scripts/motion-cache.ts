@@ -46,11 +46,13 @@ const engineFiles = readdirSync(SRC)
   .sort();
 /** The engine every pose runs through. The machines and helpers a spec uses are added per spec, by what it imports. */
 const POSE_CORE = digest(engineFiles.filter((f) => !AFTER_POSING.has(f)).map((f) => fileHash(join(SRC, f))));
-/** What turns a posed rep into a build: the checks, the build script, and the lifter's skin the mesh checks read. */
+/** What turns a posed rep into a build: the checks, the build script, the camera framing, and the lifter's skin. */
 const CHECK_CORE = digest([
   ...engineFiles.filter((f) => AFTER_POSING.has(f)).map((f) => fileHash(join(SRC, f))),
   ...["build.ts", "catalog-io.ts", "motion-cache.ts"].map((f) => fileHash(join(import.meta.dir, f))),
-  ...["viewer/figure.ts", "viewer/lifter-asset.ts", "viewer/assets/lifter.bin"].map((f) => fileHash(join(MOTION_ROOT, f))),
+  ...["viewer/figure.ts", "viewer/lifter-asset.ts", "viewer/look.ts", "viewer/assets/lifter.bin"].map((f) =>
+    fileHash(join(MOTION_ROOT, f)),
+  ),
 ]);
 
 interface ModuleScan {
