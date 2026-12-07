@@ -830,7 +830,7 @@ function applyBakedExercise(rep: BakedRep, meta: CatalogSummary) {
 async function fetchExercise(id: string): Promise<ExerciseData> {
   const hit = loadedCache.get(id);
   if (hit) return hit;
-  const resp = await fetch(`./sequences/${id}.json`);
+  const resp = await fetch(`./sequences/${id}.json`, { cache: "no-store" });
   if (!resp.ok) throw new Error(`Could not load exercise "${id}" (${resp.status})`);
   const parsed = (await resp.json()) as ExerciseData;
   loadedCache.set(id, parsed);
@@ -1361,6 +1361,25 @@ function draw(now: number) {
 
 const sigOf = (list: CatalogSummary[]) => list.map((e) => `${e.id}:${e.revision}`).join("|");
 let lastLocalSig = "";
+const lastLocalRevisions = new Map<string, string | undefined>();
+
+function syncLocalRevisions(next: CatalogSummary[]): Map<string, string | undefined> {
+  const prev = new Map(lastLocalRevisions);
+  const nextIds = new Set<string>();
+  for (const item of next) {
+    nextIds.add(item.id);
+    if (prev.get(item.id) !== item.revision) {
+      loadedCache.delete(item.id);
+    }
+  }
+  for (const id of loadedCache.keys()) {
+    if (!nextIds.has(id)) loadedCache.delete(id);
+  }
+  lastLocalRevisions.clear();
+  for (const item of next) lastLocalRevisions.set(item.id, item.revision);
+  lastLocalSig = sigOf(next);
+  return prev;
+}
 
 async function fetchSources(refreshR2 = false): Promise<SourcesPayload | null> {
   try {
@@ -1436,7 +1455,7 @@ async function switchSource(nextSource: MotionSource) {
   renderSourceControl();
   const prevId = state.exerciseId;
   libraryIndex = await fetchCatalogForSource(nextSource);
-  if (nextSource === "local") lastLocalSig = sigOf(libraryIndex);
+  if (nextSource === "local") syncLocalRevisions(libraryIndex);
   updateCategoryFilter();
   const target = libraryIndex.find((e) => e.id === prevId) ?? libraryIndex[0];
   if (target) {
@@ -1509,7 +1528,7 @@ async function init() {
         renderSourceControl();
       }
       libraryIndex = await fetchCatalogForSource(state.source);
-      if (state.source === "local") lastLocalSig = sigOf(libraryIndex);
+      if (state.source === "local") syncLocalRevisions(libraryIndex);
       const appVersion = async () =>
         ((await (await fetch("./version.json", { cache: "no-store" })).json()) as { app: string }).app;
       const loadedApp = await appVersion().catch(() => null);
@@ -1559,16 +1578,10 @@ async function init() {
           );
           const nextSig = sigOf(next);
           if (nextSig === lastLocalSig) return;
-          const prevMap = new Map(libraryIndex.map((e) => [e.id, e.revision]));
-          lastLocalSig = nextSig;
+          const prevMap = syncLocalRevisions(next);
           libraryIndex = next;
           const listEl = $("drawer-list");
           const prevScroll = listEl.scrollTop;
-          for (const item of next) {
-            if (prevMap.get(item.id) !== item.revision) {
-              loadedCache.delete(item.id);
-            }
-          }
           renderDrawerList(false);
           listEl.scrollTop = prevScroll;
           const activeMeta = libraryIndex.find((e) => e.id === state.exerciseId);
