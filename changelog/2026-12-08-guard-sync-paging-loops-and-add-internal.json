@@ -1,0 +1,5 @@
+{
+	"title": "Guard sync paging loops and add /internal/quota-reset",
+	"description": "Reject invalid sync paging cursors before SQLite reads and wire authenticated DO quota reset on the Worker.",
+	"internal": true
+}
