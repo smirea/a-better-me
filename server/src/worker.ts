@@ -7,8 +7,10 @@ import type {
 } from "@cloudflare/workers-types";
 import * as Sentry from "@sentry/cloudflare";
 import {
+  authorizeQuotaControl,
   createQuotaGate,
   isQuotaExceededError,
+  QUOTA_RESET_PATH,
   QUOTA_TRIP_PATH,
   QUOTA_TRIPPED_HEADER,
   quotaTrippedResponse,
@@ -75,7 +77,7 @@ class OwnerSpace extends SpaceObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
-    if (request.method === "POST" && pathname === QUOTA_TRIP_PATH) {
+    if (request.method === "POST" && (pathname === QUOTA_TRIP_PATH || pathname === QUOTA_RESET_PATH)) {
       return super.fetch(request);
     }
     if (pathname === "/ramble-live") return this.rambleLive();
@@ -223,9 +225,14 @@ async function fetch(request: Request, env: Env): Promise<Response> {
     // Before routing, so a misconfigured deploy fails every request and logs the missing setting.
     const config = configOf(env);
     const { pathname } = new URL(request.url);
-    if (request.method === "POST" && pathname === QUOTA_TRIP_PATH) {
+    if (request.method === "POST" && (pathname === QUOTA_TRIP_PATH || pathname === QUOTA_RESET_PATH)) {
+      const denied = authorizeQuotaControl(request, config.quotaTripSecret);
+      if (denied) return denied;
       const res = await owner(env).fetch(request);
-      if (res.ok) quotaGate.trip(utcDay(Date.now()));
+      if (res.ok) {
+        if (pathname === QUOTA_TRIP_PATH) quotaGate.trip(utcDay(Date.now()));
+        else quotaGate.clear();
+      }
       return res;
     }
     return await handle(request, {
