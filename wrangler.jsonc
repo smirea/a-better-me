@@ -3,8 +3,9 @@
   "name": "a-better-me",
   "main": "server/src/worker.ts",
   "compatibility_date": "2026-10-01",
-  // `@sentry/cloudflare` keeps each request's scope in AsyncLocalStorage.
-  "compatibility_flags": ["nodejs_als"],
+  // `sync-engine/cloudflare` compresses sync answers with `node:zlib`, and `@sentry/cloudflare` keeps each request's
+  // scope in AsyncLocalStorage.
+  "compatibility_flags": ["nodejs_compat", "nodejs_als"],
   "routes": [{ "pattern": "a-better-me.stf.lol", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
