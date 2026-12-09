@@ -14,6 +14,7 @@
     <key>com.apple.security.application-groups</key>
     <array>
         <string>group.com.stefan.a-better-me</string>
+        <string>group.com.stefan.shared</string>
     </array>
 </dict>
 </plist>
