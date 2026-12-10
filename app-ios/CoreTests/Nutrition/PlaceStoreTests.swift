@@ -16,7 +16,7 @@ struct PlaceStoreTests {
         try store.readBlocking { try FoodEntry.order(Column("minute")).fetchAll($0) }
     }
 
-    @Test func aPlaceItemLogsLinkedAtItsPlaceSoEditingTheItemRewritesThoseEntriesButNotACopy() async throws {
+    @Test func aPlaceItemLogsLinkedAtItsPlaceSoEditingTheItemRewritesThoseEntriesKeepingTheAmountEatenButNotACopy() async throws {
         let place = Place(name: "Taquería")
         store.savePlace(place)
         var taco = Food(name: "Taco", nutrition: FoodNutrition(nutrients: [.energy: 200], measures: [Measure(name: "taco", quantity: 1, servings: 1)]))
@@ -31,6 +31,7 @@ struct PlaceStoreTests {
         var edited = taco
         edited.name = "Al Pastor Taco"
         edited.nutrition.nutrients[.energy] = 250
+        edited.nutrition.measures = [Measure(name: "piece", quantity: 1, servings: 1)]
         store.correctFood(edited)
         try await store.write { _ in }.value
 
@@ -38,6 +39,7 @@ struct PlaceStoreTests {
         #expect(linked.placeID == place.id)
         #expect(linked.linkedID == taco.id)
         #expect(linked.food.name == "Al Pastor Taco")
+        #expect(linked.serving == Serving(measure: edited.nutrition.measures[0], quantity: 2))
         #expect(linked.portion.amounts[.energy] == 500)
         #expect(unlinked.placeID == place.id)
         #expect(unlinked.linkedID == nil)

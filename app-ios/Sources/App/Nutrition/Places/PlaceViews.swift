@@ -98,12 +98,14 @@ func visitTitle(_ visit: PlaceVisit) -> String {
 /// Picks where a food was eaten, or which place's menu an item is on.
 struct PlacePicker: View {
     @Binding var selection: UUID?
-    @Observe(Place.all) private var places
+    @Observe(Place.byID) private var places
 
     var body: some View {
+        let options = places.values.filter { !$0.isArchived || $0.id == selection }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         Picker(selection: $selection) {
             Text("None").tag(UUID?.none)
-            ForEach(places) { Text($0.name).tag(UUID?.some($0.id)) }
+            ForEach(options) { Text($0.name).tag(UUID?.some($0.id)) }
         } label: {
             Label("Place", systemImage: "mappin.and.ellipse")
         }

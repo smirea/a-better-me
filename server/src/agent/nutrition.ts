@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { nutrientID, SETTINGS_ID } from "../../../shared/db/schema";
 import { ApiError } from "../http";
-import type { Db, RowOf } from "./db";
+import { stableJson, type Db, type RowOf } from "./db";
 import * as M from "./models";
 import { countedKcal, planOn } from "./engine";
 import {
@@ -184,8 +184,9 @@ const SIZES: Record<string, { size: number; volume: boolean }> = {
   cup: { size: 236.5882365, volume: true },
 };
 
-/** `Serving.fitted(to:)`: the same quantity in the new nutrition's measure of that name, else its default measure. */
-function fitted(serving: Serving, nutrition: Nutrition): Serving {
+/** `Serving.kept(in:)`: the same quantity in the new nutrition's measure of that name, else as many base servings of its
+ * default measure, so a linked entry keeps what was eaten when its item drops or renames a measure. */
+function kept(serving: Serving, nutrition: Nutrition): Serving {
   const named = nutrition.measures.find((measure) => measure.name === serving.measure.name);
   if (named) return { measure: named, quantity: serving.quantity };
   const unit = SIZES[serving.measure.name];
@@ -193,14 +194,17 @@ function fitted(serving: Serving, nutrition: Nutrition): Serving {
   if (unit && base)
     return { measure: { name: serving.measure.name, quantity: 1, servings: unit.size / base }, quantity: serving.quantity };
   const [first] = nutrition.measures;
-  return { measure: first!, quantity: first!.quantity };
+  const servings = (serving.measure.servings * serving.quantity) / serving.measure.quantity;
+  return { measure: first!, quantity: (servings * first!.quantity) / first!.servings };
 }
 
 /** Rewrites every entry that follows `id` to `food`, as `LocalStore.relink` does. `updated_at` stays, as the app's
  * snapshot updates leave it, so the history's order doesn't move. */
-export function relinked(db: Db, id: string, food: Snapshot) {
+export function relinked(db: Db, id: string, before: Snapshot, food: Snapshot) {
+  // An edit of what no snapshot holds (archiving, notes, steps, its place) rewrites nothing.
+  if (stableJson(before) === stableJson(food)) return [];
   return db.all("food_entries", "linked_id = ?", [id]).map((row) =>
-    db.patch("food_entries", row.id, { food, serving: fitted(row.serving as Serving, food.nutrition) }),
+    db.patch("food_entries", row.id, { food, serving: kept(row.serving as Serving, food.nutrition) }),
   );
 }
 
@@ -307,7 +311,7 @@ function linkTo(db: Db, linked: boolean, food: Snapshot, serving: Serving) {
   const foodRow = id && !recipeRow ? db.get("foods", id) : undefined;
   const current = recipeRow ? recipeSnapshot(recipeRow) : foodRow?.source === "custom" ? foodSnapshot(foodRow) : undefined;
   if (!current) throw new ApiError(422, "Only an entry of a stored recipe or custom food can be linked");
-  return { linkedId: id!, alterations: null, food: current, serving: fitted(serving, current.nutrition) };
+  return { linkedId: id!, alterations: null, food: current, serving: kept(serving, current.nutrition) };
 }
 
 export const nutritionRoutes: Route[] = [
@@ -389,7 +393,7 @@ export const nutritionRoutes: Route[] = [
       const next = { ...current, ...body, updatedAt: now };
       db.commit(
         db.patch("foods", current.id, { ...body, updatedAt: now }),
-        ...relinked(db, current.id, foodSnapshot(next)),
+        ...relinked(db, current.id, foodSnapshot(current), foodSnapshot(next)),
       );
       return db.find("foods", current.id, "food");
     },
@@ -474,7 +478,7 @@ export const nutritionRoutes: Route[] = [
       const values = { ...body, ...(ingredients && { ingredients }), updatedAt: now };
       db.commit(
         db.patch("recipes", current.id, values),
-        ...relinked(db, current.id, recipeSnapshot({ ...current, ...values })),
+        ...relinked(db, current.id, recipeSnapshot(current), recipeSnapshot({ ...current, ...values })),
       );
       return recipe(db.find("recipes", current.id, "recipe"));
     },

@@ -64,9 +64,21 @@ const HOT_QUERIES: QueryCheck[] = [
     mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_place_day/i],
   },
   {
-    name: "every place's visits",
-    sql: "SELECT * FROM food_entries WHERE place_id IS NOT NULL",
-    mustInclude: [/USING INDEX idx_food_entries_place_day/i],
+    name: "every place's visit days",
+    sql: "SELECT place_id AS id, day FROM food_entries WHERE place_id IS NOT NULL ORDER BY place_id, day",
+    mustInclude: [/USING COVERING INDEX idx_food_entries_place_day/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "every place's menu food count",
+    sql: "SELECT place_id AS id, COUNT(*) AS n FROM foods WHERE place_id IS NOT NULL AND archived = 0 GROUP BY place_id",
+    mustInclude: [/USING INDEX idx_foods_place/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "every place's menu recipe count",
+    sql: "SELECT place_id AS id, COUNT(*) AS n FROM recipes WHERE place_id IS NOT NULL AND archived = 0 GROUP BY place_id",
+    mustInclude: [/USING INDEX idx_recipes_place/i],
     forbid: [/\bUSE TEMP B-TREE\b/i],
   },
   {

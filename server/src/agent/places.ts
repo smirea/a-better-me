@@ -6,26 +6,32 @@ import { fresh, page, paged, route, type Route } from "./route";
 
 const VISITS = 20;
 
-/** Each place's visits: the days it has entries on, and the last of them. */
-function visitCounts(db: Db) {
-  const rows = db.all("food_entries", "place_id IS NOT NULL");
-  const counts = new Map<string, { days: Set<string>; last: string }>();
-  for (const row of rows) {
-    const found = counts.get(row.placeId!) ?? { days: new Set(), last: row.day };
-    found.days.add(row.day);
-    if (row.day > found.last) found.last = row.day;
-    counts.set(row.placeId!, found);
-  }
-  return counts;
-}
+type Stats = { itemCount: number; visitCount: number; lastVisit: string | null };
 
-function summary(db: Db, place: RowOf<"places">, visits = visitCounts(db).get(place.id)) {
-  return {
-    ...place,
-    itemCount: db.count("foods", "place_id = ?", [place.id]) + db.count("recipes", "place_id = ?", [place.id]),
-    visitCount: visits?.days.size ?? 0,
-    lastVisit: visits?.last ?? null,
+/** Every place's menu size, visit days, and last visit, in three reads however many places there are. */
+function stats(db: Db) {
+  const all = new Map<string, Stats>();
+  const of = (id: unknown) => {
+    const key = String(id);
+    const found = all.get(key) ?? { itemCount: 0, visitCount: 0, lastVisit: null };
+    all.set(key, found);
+    return found;
   };
+  // Two columns of the partial covering index, in its order: SQLite's own COUNT(DISTINCT) or GROUP BY needs a temp
+  // B-tree, and each place's days arrive sorted, so a new day is one unlike the one before it.
+  for (const row of db.select("SELECT place_id AS id, day FROM food_entries WHERE place_id IS NOT NULL ORDER BY place_id, day")) {
+    const found = of(row.id);
+    if (found.lastVisit !== row.day) found.visitCount += 1;
+    found.lastVisit = String(row.day);
+  }
+  for (const table of ["foods", "recipes"]) {
+    for (const row of db.select(
+      `SELECT place_id AS id, COUNT(*) AS n FROM ${table} WHERE place_id IS NOT NULL AND archived = 0 GROUP BY place_id`,
+    )) {
+      of(row.id).itemCount += Number(row.n);
+    }
+  }
+  return all;
 }
 
 /** The menu, most logged first, and the last visits, each the entries of one day and meal section. */
@@ -54,11 +60,16 @@ function detail(db: Db, place: RowOf<"places">) {
   ]
     .map((item) => ({ ...item, timesLogged: logged.get(item.id) ?? 0 }))
     .toSorted((a, b) => b.timesLogged - a.timesLogged || a.name.localeCompare(b.name));
-  const visits = Map.groupBy(entries, (row) => `${row.day}/${row.section ?? ""}`);
+  const visits = [...Map.groupBy(entries, (row) => `${row.day}/${row.section ?? ""}`).values()].toSorted(
+    (a, b) => b[0]!.day.localeCompare(a[0]!.day) || b[0]!.minute - a[0]!.minute,
+  );
   return {
-    ...summary(db, place),
+    ...place,
+    itemCount: items.length,
+    visitCount: new Set(entries.map((row) => row.day)).size,
+    lastVisit: entries[0]?.day ?? null,
     items,
-    visits: [...visits.values()].slice(0, VISITS).map((rows) => ({
+    visits: visits.slice(0, VISITS).map((rows) => ({
       day: rows[0]!.day,
       section: rows[0]!.section,
       entries: rows.map(entry),
@@ -80,13 +91,13 @@ export const placeRoutes: Route[] = [
     }),
     response: paged(M.PlaceSummary),
     run({ db, query }) {
-      const counts = visitCounts(db);
+      const counts = stats(db);
       const q = query.q?.toLowerCase();
       const rows = db
         .all("places")
         .filter((row) => !q || row.name.toLowerCase().includes(q))
         .filter((row) => query.archived === undefined || row.archived === query.archived)
-        .map((row) => summary(db, row, counts.get(row.id)))
+        .map((row) => ({ ...row, itemCount: 0, visitCount: 0, lastVisit: null, ...counts.get(row.id) }))
         .toSorted((a, b) => (b.lastVisit ?? "").localeCompare(a.lastVisit ?? "") || a.name.localeCompare(b.name));
       return { total: rows.length, items: rows.slice(query.offset, query.offset + query.limit) };
     },

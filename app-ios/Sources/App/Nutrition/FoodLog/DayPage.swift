@@ -11,7 +11,7 @@ struct DayPage: View {
     @Observe(AppSettings.current) private var settings
     @Observe private var entries: [FoodEntry]
     @Observe private var recipeIngredients: [UUID: RecipeTileIngredients]
-    @Observe(Place.all) private var places
+    @Observe(Place.byID) private var places
     /// One width for every hour pill, so "8 AM" and "12 PM" line up; it scales with the text.
     @ScaledMetric private var hourPillWidth: CGFloat = 60
     /// Section pills share one width, which fits "Breakfast" with little padding.
@@ -70,7 +70,7 @@ struct DayPage: View {
                                 switch item {
                                 case let .entry(row): entryRow(row, column: column)
                                 case let .place(visit):
-                                    PlaceVisitHeader(visit: visit, place: places.first { $0.id == visit.place }, showsTotals: visit.rows.count < group.rows.count)
+                                    PlaceVisitHeader(visit: visit, place: places[visit.place], showsTotals: visit.rows.count < group.rows.count)
                                         .padding(.leading, column.tileInset)
                                     ForEach(visit.rows) { row in entryRow(row, column: column, indent: PlaceVisitHeader.indent) }
                                 }

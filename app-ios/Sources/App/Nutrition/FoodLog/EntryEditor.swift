@@ -16,6 +16,8 @@ struct EntryEditor: View {
     private var owner = OwnerTargets()
     /// A logged recipe's recipe as it is now, which lists the ingredients, as Explode reads them; nil once deleted.
     @Observe private var recipe: Recipe?
+    /// A logged custom food as it is now; nil once deleted, when there is nothing left to follow.
+    @Observe private var customFood: Food?
     @State private var serving: Serving
     @State private var quantity: String
     @State private var time: Date
@@ -47,6 +49,8 @@ struct EntryEditor: View {
         // An altered recipe lists its own alterations (`FoodLog.ingredients`), under its recipe's sections.
         let recipeID = entry.food.source == .recipe ? entry.food.foodID.flatMap(UUID.init(uuidString:)) : nil
         _recipe = Observe(recipeID.map(Recipe.one) ?? DatabaseQuery(nil) { _ in nil })
+        let foodID = entry.food.source == .custom ? entry.food.foodID : nil
+        _customFood = Observe(foodID.map(Food.one) ?? DatabaseQuery(nil) { _ in nil })
     }
 
     private var amounts: NutrientAmounts { food.amounts(serving) }
@@ -194,7 +198,7 @@ struct EntryEditor: View {
     /// Where it was eaten, and whether it follows its recipe or custom food: an entry of an altered recipe holds its own
     /// nutrition, so it follows nothing.
     private var placeSection: some View {
-        let linkable = entry.alterations == nil && entry.food.foodID != nil && [.recipe, .custom].contains(entry.food.source)
+        let linkable = entry.alterations == nil && (recipe != nil || customFood != nil)
         return ThemedSection {
             PlacePicker(selection: $placeID)
             if linkable {
@@ -250,6 +254,8 @@ struct EntryEditor: View {
                 var copy = entry.copy(day: CalendarDay(time), minute: minute, section: section)
                 copy.food = named
                 copy.serving = serving
+                copy.placeID = placeID
+                if !linked { copy.linkedID = nil }
                 store.log([copy])
                 dismiss()
             }

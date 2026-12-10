@@ -28,6 +28,15 @@ struct Serving: Hashable, Codable, Sendable {
         let base = nutrition.measures[0]
         return Serving(measure: base, quantity: base.quantity)
     }
+
+    /// The same amount in `nutrition`: this quantity of its measure of this name, else as many base servings of its
+    /// default measure. A linked entry is history, so its item dropping or renaming a measure must not reset what was
+    /// eaten to one serving, as `fitted` does for what is only offered to log again.
+    func kept(in nutrition: FoodNutrition) -> Serving {
+        if let same = nutrition.allMeasures.first(where: { $0.name == measure.name }) { return Serving(measure: same, quantity: quantity) }
+        let base = nutrition.measures[0]
+        return Serving(measure: base, quantity: servings * base.quantity / base.servings)
+    }
 }
 
 /// A food's nutrition: sparse amounts per base serving and the measures it can be logged in, the first the default.

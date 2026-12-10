@@ -85,10 +85,10 @@ struct PlacePage: Hashable, Sendable {
 }
 
 extension Place {
-    /// Every place not archived, by name, for pickers and the Food Log's place headers.
-    static let all = DatabaseQuery([Place]()) { db in
-        try Place.filter(Column("archived") == false).fetchAll(db)
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    /// Every place, archived ones too, by id: an old visit still names its place, and a picker still shows the one
+    /// an item or entry is at.
+    static let byID = DatabaseQuery([UUID: Place]()) { db in
+        Dictionary(try Place.fetchAll(db).map { ($0.id, $0) }) { first, _ in first }
     }
 
     /// The library's places, the most recently visited first and never-visited ones last by name.

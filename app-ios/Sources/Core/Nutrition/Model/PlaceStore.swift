@@ -64,7 +64,7 @@ extension LocalStore {
                 guard let item = try Self.linkable(entry.food, in: db) else { return }
                 changed.linkedID = item.key
                 changed.food = try Self.withFoodIcon(item.snapshot, in: db)
-                changed.serving = entry.serving.fitted(to: item.snapshot.nutrition)
+                changed.serving = entry.serving.kept(in: item.snapshot.nutrition)
                 changed.alterations = nil
             } else {
                 changed.linkedID = nil
@@ -87,12 +87,15 @@ extension LocalStore {
         }
     }
 
-    /// A freshly logged entry of a place's menu item is eaten at the place and follows the item.
+    /// A freshly logged entry of a place's menu item is eaten at the place and follows the item, as the item is now:
+    /// a favorite or an old visit logged again may hold an older snapshot.
     nonisolated static func placed(_ entry: FoodEntry, in db: Database) throws -> FoodEntry {
         guard entry.alterations == nil, entry.linkedID == nil, let item = try linkable(entry.food, in: db), let place = item.placeID else { return entry }
         var placed = entry
         placed.linkedID = item.key
         placed.placeID = entry.placeID ?? place
+        placed.food = try withFoodIcon(item.snapshot, in: db)
+        placed.serving = entry.serving.kept(in: item.snapshot.nutrition)
         return placed
     }
 
@@ -104,7 +107,7 @@ extension LocalStore {
         for entry in try FoodEntry.filter(Column("linked_id") == key).fetchAll(db) {
             var changed = entry
             changed.food = food
-            changed.serving = entry.serving.fitted(to: food.nutrition)
+            changed.serving = entry.serving.kept(in: food.nutrition)
             try changed.updateChanges(db, from: entry)
         }
     }
