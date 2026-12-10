@@ -114,7 +114,7 @@ describe("food database", () => {
     });
   });
 
-  test("search keeps Open Food Facts order and drops products the app could not log", async () => {
+  test("search lists the matching Starbucks menu items, then Open Food Facts in its order without products the app could not log", async () => {
     stub(() =>
       Response.json({
         hits: [
@@ -132,7 +132,12 @@ describe("food database", () => {
     );
     const response = await call("/food-database/search?q=greek%20yogurt&limit=3");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([
+    const foods = await response.json();
+    expect(foods.map((food: { name: string }) => food.name)).toEqual([
+      "Ellenos Strawberry Shortcake Greek Yogurt",
+      "Nonfat Greek Yogurt",
+    ]);
+    expect(foods[1]).toEqual(
       {
         id: "off-0894700010137",
         source: "open_food_facts",
@@ -148,7 +153,14 @@ describe("food database", () => {
           ],
         },
       },
-    ]);
+    );
+  });
+
+  test("search answers the Starbucks menu items alone when Open Food Facts fails", async () => {
+    stub(() => new Response("down", { status: 503 }));
+    const response = await call("/food-database/search?q=chicken%20bacon%20pocket&limit=5");
+    expect(response.status).toBe(200);
+    expect((await response.json()).map((food: { name: string }) => food.name)).toEqual(["Chicken Bacon Protein Pocket"]);
   });
 
   test("a label serving in spoons adds one spoon's measure, and a product without energy answers without it", async () => {

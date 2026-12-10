@@ -6,6 +6,7 @@ import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
 import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
 import { readSupplementLabel, SupplementLabel, SupplementLabelRequest } from "./supplementLabel";
 import { BrandedFood, lookupBarcode, searchProducts } from "./openFoodFacts";
+import { searchStarbucks } from "./starbucks";
 
 /**
  * Branded foods for the app's food search, proxied from Open Food Facts so the phone holds no third-party client and
@@ -36,10 +37,19 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     tag: "Food database",
     summary: "Search branded foods by name",
     description:
-      "Open Food Facts products matching `q`, in its relevance order, each name and brand once, without the ones that have no energy or whose 0 kcal is a small serving's label rounded down.",
+      "Starbucks' US menu items matching `q` (one food per item and size, from the menu the server bundles), then Open Food Facts products in its relevance order, each name and brand once, without the ones that have no energy or whose 0 kcal is a small serving's label rounded down. When Open Food Facts fails, the menu items alone answer, else 502.",
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 50) }),
     response: z.array(BrandedFood),
-    run: ({ query }) => searchProducts(query.q, query.limit),
+    async run({ query }) {
+      const menu = searchStarbucks(query.q, query.limit);
+      if (menu.length === query.limit) return menu;
+      try {
+        return [...menu, ...(await searchProducts(query.q, query.limit - menu.length))];
+      } catch (error) {
+        if (menu.length) return menu;
+        throw error;
+      }
+    },
   }),
   route({
     method: "POST",
