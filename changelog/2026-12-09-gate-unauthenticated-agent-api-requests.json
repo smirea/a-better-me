@@ -1,0 +1,5 @@
+{
+	"title": "Gate unauthenticated agent API requests at the Worker edge",
+	"description": "Reject missing or non-abm_ bearer tokens and serve unauthenticated GET /api instructions before waking the Space Durable Object.",
+	"internal": true
+}

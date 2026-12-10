@@ -1,5 +1,6 @@
 import { REJECTED_HEADER, withBearer, type SyncResponse } from "sync-engine/core";
 import { IMAGES_PATH } from "../../shared/images";
+import { gateAgentRequest } from "./agent/auth";
 import { isOwner } from "./auth";
 import type { Config } from "./config";
 import { FEEDBACK_ROUTE, feedbackAnswer, fileFeedbackIssue } from "./feedback";
@@ -23,7 +24,8 @@ export type Report = {
  * `engine` is the sync engine behind `POST /api/sync` and `GET /api/live`, reached only after the owner check: the
  * Worker forwards to its Durable Object, the Bun server runs a space in-process. `Upgraded` is what a host answers
  * once it has taken over the socket (Bun returns nothing after `server.upgrade`); the Worker always has a Response.
- * `agent` is every other `/api` route, run where the space lives, which checks its own tokens (`agent/index.ts`).
+ * `agent` is every other `/api` route, run where the space lives, reached only after the stateless edge gate sees
+ * either the owner token or an `abm_*` bot token (`agent/auth.ts`).
  */
 export type App<Upgraded = never> = {
   config: Config;
@@ -93,6 +95,8 @@ export async function handle<Upgraded = never>(
   if (route !== "POST /api/sync" && route !== "GET /api/live") {
     if (url.pathname !== "/api" && !url.pathname.startsWith("/api/"))
       return error(404, "Not found");
+    const early = await gateAgentRequest(request, app.config.ownerToken);
+    if (early) return early;
     return reportFailure(route, await app.agent(request), app.report);
   }
   if (!(await isOwner(withBearer(request), app.config.ownerToken))) return unauthorized(request);

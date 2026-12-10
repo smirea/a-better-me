@@ -2,6 +2,12 @@ import { bearerToken, type Space, type SqlDriver } from "sync-engine/core";
 import { z } from "zod";
 import { isOwner, sha256Hex } from "../auth";
 import { ApiError, drain, errorResponse as error } from "../http";
+import {
+  AGENT_TOKEN_PREFIX,
+  agentPath,
+  agentUnauthorized,
+  unauthenticatedAgentRoot,
+} from "./auth";
 import { openDb, type Db } from "./db";
 import * as M from "./models";
 import { openApi } from "./openapi";
@@ -22,7 +28,6 @@ type AgentHost = {
   clock?: () => Date;
 };
 
-const TOKEN_PREFIX = "abm_";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Actor = { kind: "owner" } | { kind: "bot"; id: string; name: string };
@@ -31,17 +36,11 @@ async function authenticate(request: Request, db: Db, ownerToken: string): Promi
   const token = bearerToken(request);
   if (!token) return null;
   if (await isOwner(request, ownerToken)) return { kind: "owner" };
-  if (!token.startsWith(TOKEN_PREFIX)) return null;
+  if (!token.startsWith(AGENT_TOKEN_PREFIX) || token.length <= AGENT_TOKEN_PREFIX.length)
+    return null;
   const row = db.all("api_tokens", "token_hash = ?", [await sha256Hex(token)])[0];
   return row ? { kind: "bot", id: row.id, name: row.name } : null;
 }
-
-const howToAuthenticate = (base: string) =>
-  [
-    "A Better Me is a personal workout and nutrition tracker. This API reads and manages its workouts, programs, exercises, gyms, food log, foods, recipes, nutrition strategy, settings, and body metrics.",
-    "Every route but this one needs a bot token. The owner creates one in the iOS app under Settings > API Tokens; it starts with `abm_` and is shown once.",
-    `Send it on every request as the header \`Authorization: Bearer abm_...\`, then GET ${base} again: the answer holds the full guide, the current state, and the OpenAPI document.`,
-  ].join("\n\n");
 
 const guide = (base: string) => `# A Better Me agent API
 
@@ -129,24 +128,14 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
 async function answer(request: Request, host: AgentHost, routes: Route[]): Promise<Response> {
   const url = new URL(request.url);
   const base = `${url.origin}/api`;
-  const path = url.pathname.replace(/^\/api/, "").replace(/\/+$/, "");
+  const path = agentPath(url.pathname);
   const db = openDb(host.space, host.driver);
 
   const actor = await authenticate(request, db, host.ownerToken);
   if (!actor && request.method === "GET" && path === "") {
-    return Response.json({
-      name: "A Better Me",
-      authenticated: false,
-      instructions: howToAuthenticate(base),
-    });
+    return unauthenticatedAgentRoot(url.origin);
   }
-  if (!actor) {
-    await drain(request);
-    return Response.json(
-      { ok: false, error: "Missing, wrong, or revoked token" },
-      { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
-    );
-  }
+  if (!actor) return agentUnauthorized(request);
   if (request.method === "GET" && path === "/openapi.json")
     return Response.json(openApi(routes, base, guide(base)));
   if (request.method === "GET" && path === "") {
