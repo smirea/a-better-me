@@ -20,6 +20,18 @@ export const BODY_SOURCES = ["manual", "healthkit"] as const;
 /** Where a food snapshot came from. Only the first three are rows of `foods`; recipes and quick adds are snapshots. */
 const FOOD_SOURCES = ["custom", "usda", "open_food_facts", "recipe", "quick_add"] as const;
 export const FOOD_ROW_SOURCES = ["custom", "usda", "open_food_facts"] as const;
+export const PLACE_KINDS = [
+  "restaurant",
+  "cafe",
+  "fast_food",
+  "food_truck",
+  "market",
+  "bakery",
+  "bar",
+  "cafeteria",
+  "home",
+  "other",
+] as const;
 export const DAY_STATUSES = ["none", "complete", "partial", "fasted"] as const;
 export const SUPPLEMENT_TIMINGS = ["morning", "afternoon", "evening"] as const;
 export const SUPPLEMENT_DOSE_STATUSES = ["taken", "skipped", "planned"] as const;
@@ -208,6 +220,8 @@ export const foods = sqliteTable("foods", {
   ingredients: text("ingredients"),
   /** The picture id (`docs/decisions/images.md`) of the package photo that stands in for the food's icon. */
   image: text("image"),
+  /** The place whose menu item this is. A place's items list on its page, not in the library's Foods. */
+  placeId: text("place_id"),
 });
 
 export const recipes = sqliteTable("recipes", {
@@ -239,6 +253,29 @@ export const recipes = sqliteTable("recipes", {
   archived: bool("archived").notNull().default(false),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** The place whose menu item this is. A place's items list on its page, not in the library's Recipes. */
+  placeId: text("place_id"),
+});
+
+/**
+ * Somewhere food is bought or eaten away from home: a restaurant, a café, a food truck, a market stall. Its menu items
+ * are the foods and recipes naming it, and its visits are the entries naming it.
+ */
+export const places = sqliteTable("places", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  kind: text("kind", { enum: PLACE_KINDS }),
+  /** A food icon's name or an emoji, drawn when the place has no logo picture. */
+  icon: text("icon"),
+  /** The picture id (`docs/decisions/images.md`) of the place's logo. */
+  image: text("image"),
+  mapsUrl: text("maps_url"),
+  /** Its website, or the page its published nutrition is on. */
+  url: text("url"),
+  notes: text("notes").notNull().default(""),
+  archived: bool("archived").notNull().default(false),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
 });
 
 /**
@@ -265,6 +302,13 @@ export const foodEntries = sqliteTable("food_entries", {
   alterations: json("alterations"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** Where it was eaten. Any entry can name a place, a menu item's or not, and the place's visits are these entries. */
+  placeId: text("place_id"),
+  /**
+   * The custom food or recipe this entry follows, or null for a copy. Saving that food or recipe rewrites `food` here
+   * (`docs/decisions/nutrition.md`, "Linked entries"), so a corrected menu item corrects every visit it was eaten on.
+   */
+  linkedId: text("linked_id"),
 });
 
 /** A saved snapshot of a food at a chosen serving. Several may come from one food. */
@@ -632,6 +676,7 @@ export const SYNCED_TABLES = {
   health_sleeps: healthSleeps,
   garmin_days: garminDays,
   garmin_activities: garminActivities,
+  places,
 } as const;
 
 export type SyncedTable = keyof typeof SYNCED_TABLES;
@@ -803,6 +848,7 @@ export const schema = defineSchema({
       name: z.string().min(1),
       nutrition: foodNutrition,
       image: z.string().min(1),
+      placeId: z.string().min(1),
     },
     recipes: {
       name: z.string().min(1),
@@ -813,6 +859,7 @@ export const schema = defineSchema({
       steps: z.array(z.string()),
       prepMinutes: count,
       cookMinutes: count,
+      placeId: z.string().min(1),
     },
     food_entries: {
       day,
@@ -821,6 +868,15 @@ export const schema = defineSchema({
       serving,
       section: z.string().min(1),
       alterations: z.array(ingredientAlteration).min(1),
+      placeId: z.string().min(1),
+      linkedId: z.string().min(1),
+    },
+    places: {
+      name: z.string().min(1),
+      kind: z.enum(PLACE_KINDS),
+      image: z.string().min(1),
+      mapsUrl: z.url(),
+      url: z.url(),
     },
     food_favorites: {
       food: foodSnapshot,

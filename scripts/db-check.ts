@@ -52,6 +52,36 @@ const HOT_QUERIES: QueryCheck[] = [
     forbid: [/\bUSE TEMP B-TREE\b/i],
   },
   {
+    name: "entries linked to a food or recipe",
+    sql: "SELECT * FROM food_entries WHERE linked_id = ?",
+    params: ["5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"],
+    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_linked/i],
+  },
+  {
+    name: "a place's visits",
+    sql: "SELECT * FROM food_entries WHERE place_id = ?",
+    params: ["5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"],
+    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_place_day/i],
+  },
+  {
+    name: "every place's visits",
+    sql: "SELECT * FROM food_entries WHERE place_id IS NOT NULL",
+    mustInclude: [/USING INDEX idx_food_entries_place_day/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "a place's menu foods",
+    sql: "SELECT * FROM foods WHERE place_id = ?",
+    params: ["5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"],
+    mustInclude: [/SEARCH foods USING INDEX idx_foods_place/i],
+  },
+  {
+    name: "a place's menu recipes",
+    sql: "SELECT * FROM recipes WHERE place_id = ?",
+    params: ["5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"],
+    mustInclude: [/SEARCH recipes USING INDEX idx_recipes_place/i],
+  },
+  {
     name: "food entries for single day",
     sql: "SELECT * FROM food_entries WHERE day = ?",
     params: ["2026-12-06"],

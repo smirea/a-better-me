@@ -9,6 +9,7 @@ import {
   FOOD_ROW_SOURCES,
   GOAL_KINDS,
   NUTRIENT_GOAL_MODES,
+  PLACE_KINDS,
   PLAN_KINDS,
   PROGRAM_STYLES,
   PROTEIN_LEVELS,
@@ -697,7 +698,12 @@ export const FoodNutrition = foodNutrition.meta({
 export const FoodSnapshot = foodSnapshot.meta({
   id: "FoodSnapshot",
   description:
-    "A food as logged. Editing or deleting the food later never changes it. `foodID` is provenance only.",
+    "A food as logged. Editing or deleting the food later never changes it, unless the entry is linked (`linkedId`) to the custom food or recipe it came from.",
+});
+
+const placeRef = ref.nullable().meta({
+  description:
+    "The place (`GET /places`) whose menu item this is. A place's items list on its page in the app, not in the library's Foods or Recipes.",
 });
 
 export const Food = z
@@ -716,6 +722,7 @@ export const Food = z
     }),
     nutrition: FoodNutrition,
     archived: z.boolean(),
+    placeId: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -745,6 +752,7 @@ const foodFields = {
     .meta({ description: "The ingredients statement as the package prints it." }),
   nutrition: FoodNutrition,
   archived: z.boolean(),
+  placeId: placeRef,
 };
 export const FoodCreate = z
   .object({
@@ -761,6 +769,7 @@ export const FoodCreate = z
     icon: foodFields.icon.default(null),
     ingredients: foodFields.ingredients.default(null),
     archived: foodFields.archived.default(false),
+    placeId: foodFields.placeId.default(null),
   })
   .meta({ id: "FoodCreate" });
 export const FoodPatch = z.object(foodFields).partial().meta({ id: "FoodPatch" });
@@ -833,6 +842,7 @@ export const Recipe = z
     link: z.string().nullable(),
     notes: z.string(),
     archived: z.boolean(),
+    placeId: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
     nutrition: FoodNutrition.meta({
@@ -858,6 +868,7 @@ const recipeFields = {
   link: z.string().nullable(),
   notes: z.string(),
   archived: z.boolean(),
+  placeId: placeRef,
 };
 export const RecipeCreate = z
   .object({
@@ -874,6 +885,7 @@ export const RecipeCreate = z
     link: recipeFields.link.default(null),
     notes: recipeFields.notes.default(""),
     archived: recipeFields.archived.default(false),
+    placeId: recipeFields.placeId.default(null),
   })
   .meta({ id: "RecipeCreate" });
 export const RecipePatch = z
@@ -900,6 +912,11 @@ export const FoodEntry = z
       description:
         "A logged recipe eaten with changes: its ingredients at one serving with what changed, was removed, or was added. `food` keeps the recipe's name and id with the altered nutrition. Null when eaten as the recipe made it. Swapping `food` clears it.",
     }),
+    placeId: z.string().nullable().meta({ description: "The place it was eaten at." }),
+    linkedId: z.string().nullable().meta({
+      description:
+        "The custom food or recipe this entry follows: editing that food or recipe rewrites `food` here, keeping the serving. Null for a copy, which never changes.",
+    }),
     amounts: NutrientAmounts.meta({
       description: "What was eaten: the snapshot's nutrients scaled by the serving.",
     }),
@@ -910,23 +927,137 @@ export const FoodEntry = z
     id: "FoodEntry",
     description: "One logged food at a minute of a day, in a meal section.",
   });
+const entryPlace = ref.nullable().optional().meta({
+  description:
+    "The place it was eaten at. Omitted, the place of the menu item given by `foodId` or `recipeId`, if it has one.",
+});
+const entryLinked = z.boolean().optional().meta({
+  description:
+    "Follow the food or recipe given by `foodId` or `recipeId`, so editing it later rewrites this entry. Omitted, a place's menu item is followed and everything else is copied.",
+});
 export const FoodEntryCreate = z
   .object({
     id: createdId.optional(),
     day,
     minute: minute.default(720),
     section: entrySection,
+    placeId: entryPlace,
+    linked: entryLinked,
     ...portionFields,
   })
   .refine(...onePortion)
   .meta({ id: "FoodEntryCreate" });
 export const FoodEntryPatch = z
-  .object({ day, minute, food: FoodSnapshot, serving: Serving, section: entrySection })
+  .object({
+    day,
+    minute,
+    food: FoodSnapshot,
+    serving: Serving,
+    section: entrySection,
+    placeId: ref.nullable(),
+    linked: z.boolean().meta({
+      description:
+        "`true` follows the custom food or recipe `food.foodID` names, taking its current snapshot; `false` keeps the snapshot as a copy.",
+    }),
+  })
   .partial()
   .meta({
     id: "FoodEntryPatch",
     description:
-      "A new `minute` without a `section` moves the entry to the section that minute falls in.",
+      "A new `minute` without a `section` moves the entry to the section that minute falls in. A new `food` unlinks the entry unless `linked` is sent too.",
+  });
+
+export const Place = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.enum(PLACE_KINDS).nullable(),
+    icon: z.string().nullable().meta({ description: "A food icon name or an emoji, drawn without a logo." }),
+    image: z.string().nullable().meta({
+      description: "The id of the logo picture. Bot tokens cannot read pictures.",
+    }),
+    mapsUrl: z.string().nullable().meta({ description: "Its Google Maps link." }),
+    url: z.string().nullable().meta({ description: "Its website, or the page its published nutrition is on." }),
+    notes: z.string(),
+    archived: z.boolean(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .meta({
+    id: "Place",
+    description:
+      "Somewhere food is bought or eaten away from home: a restaurant, café, food truck, market stall. Its menu items are the custom foods and recipes with its `placeId`; its visits are the entries with its `placeId`.",
+  });
+const placeFields = {
+  name: z.string().trim().min(1),
+  kind: z.enum(PLACE_KINDS).nullable(),
+  icon: z.string().nullable(),
+  mapsUrl: z.url().nullable(),
+  url: z.url().nullable(),
+  notes: z.string(),
+  archived: z.boolean(),
+};
+export const PlaceCreate = z
+  .object({
+    id: createdId.optional(),
+    ...placeFields,
+    kind: placeFields.kind.default(null),
+    icon: placeFields.icon.default(null),
+    mapsUrl: placeFields.mapsUrl.default(null),
+    url: placeFields.url.default(null),
+    notes: placeFields.notes.default(""),
+    archived: placeFields.archived.default(false),
+  })
+  .meta({ id: "PlaceCreate" });
+export const PlacePatch = z.object(placeFields).partial().meta({ id: "PlacePatch" });
+export const PlaceSummary = Place.extend({
+  itemCount: z.int().meta({ description: "Menu items: its custom foods and recipes." }),
+  visitCount: z.int().meta({ description: "Days with an entry eaten there." }),
+  lastVisit: day.nullable(),
+}).meta({ id: "PlaceSummary" });
+export const PlaceItem = z
+  .object({
+    kind: z.enum(["food", "recipe"]),
+    id: z.string(),
+    name: z.string(),
+    nutrition: FoodNutrition,
+    timesLogged: z.int(),
+  })
+  .meta({ id: "PlaceItem", description: "A menu item: log it with `foodId` or `recipeId` by its kind." });
+export const PlaceDetail = PlaceSummary.extend({
+  items: z.array(PlaceItem).meta({ description: "Its menu, most logged first." }),
+  visits: z
+    .array(
+      z.object({
+        day,
+        section: z.string().nullable(),
+        entries: z.array(FoodEntry),
+        totals: NutrientAmounts,
+      }),
+    )
+    .meta({ description: "The last 20 visits, newest first: its entries grouped by day and meal section." }),
+}).meta({ id: "PlaceDetail" });
+export const PlaceVisitCreate = z
+  .object({
+    day,
+    minute: minute.default(720),
+    section: entrySection,
+    items: z
+      .array(
+        z
+          .object({
+            id: createdId.optional(),
+            ...portionFields,
+            linked: entryLinked,
+          })
+          .refine(...onePortion),
+      )
+      .min(1),
+  })
+  .meta({
+    id: "PlaceVisitCreate",
+    description:
+      "One order at a place, logged at once: each item a menu item by `foodId` or `recipeId` (followed, so correcting the item later corrects this visit) or a one-off `food` snapshot.",
   });
 
 export const FoodFavorite = z

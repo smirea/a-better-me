@@ -102,7 +102,7 @@ const SNAPSHOT_COLUMNS = {
 } as const;
 
 /**
- * The picture ids the dumped tables list, for the sweep: supplements' pictures, foods', and every food snapshot's
+ * The picture ids the dumped tables list, for the sweep: supplements' pictures, foods', places' logos, and every food snapshot's
  * `image`, however deep. A table that should list them and is missing is a bug, not an empty set.
  */
 export function listedImages(tables: Record<string, unknown[]>): Set<string> {
@@ -113,6 +113,7 @@ export function listedImages(tables: Record<string, unknown[]>): Set<string> {
   };
   const listed = new Set(rows("supplements").flatMap((row) => JSON.parse(String(row.images)) as string[]));
   for (const row of rows("foods")) if (typeof row.image === "string") listed.add(row.image);
+  for (const row of rows("places")) if (typeof row.image === "string") listed.add(row.image);
   const collect = (value: unknown): void => {
     if (Array.isArray(value)) return value.forEach(collect);
     if (!value || typeof value !== "object") return;

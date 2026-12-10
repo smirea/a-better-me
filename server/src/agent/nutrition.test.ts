@@ -529,3 +529,35 @@ describe("nutrition agent API", () => {
     expect((await log({ minute: 60 })).section).toBe("dinner");
   });
 });
+
+describe("places and linked entries", () => {
+  test("a visit follows its place's menu items, so editing one rewrites those entries and leaves copies alone", async () => {
+    const place = await ok("POST", "/places", { name: "El Submarino", kind: "restaurant" });
+    const taco = await ok("POST", "/recipes", {
+      name: "Taco Costra",
+      placeId: place.id,
+      ingredients: [{ food: { ...oats, source: "custom" }, serving: { measure: oats.nutrition.measures[0], quantity: 1 } }],
+    });
+    const [visit] = await ok("POST", `/places/${place.id}/visits`, {
+      day: "2026-12-07",
+      minute: 1170,
+      items: [{ recipeId: taco.id, serving: { measure: { name: "serving", quantity: 1, servings: 1 }, quantity: 0.5 } }],
+    });
+    expect(visit).toMatchObject({ placeId: place.id, linkedId: taco.id });
+    const copy = await ok("POST", "/food-entries", { day: "2026-12-07", recipeId: taco.id, linked: false });
+    expect(copy.linkedId).toBeNull();
+    expect(copy.placeId).toBe(place.id);
+
+    await ok("PATCH", `/recipes/${taco.id}`, { servings: 2, name: "Taco Costra (ribeye)" });
+
+    const followed = await ok("GET", `/food-entries/${visit.id}`);
+    expect(followed.food.name).toBe("Taco Costra (ribeye)");
+    expect(followed.serving.quantity).toBe(0.5);
+    expect(round(followed.amounts).k).toBe(round({ k: (380 * 0.8) / 2 / 2 }).k);
+    const copied = await ok("GET", `/food-entries/${copy.id}`);
+    expect(copied.food.name).toBe("Taco Costra");
+
+    expect((await ok("GET", `/places/${place.id}`)).items).toMatchObject([{ id: taco.id, timesLogged: 2 }]);
+    expect((await status("POST", "/food-entries", { day: "2026-12-07", food: { ...oats, source: "custom" }, linked: true })).status).toBe(400);
+  });
+});

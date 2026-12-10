@@ -10,6 +10,7 @@ import { logDays, nutritionRoutes } from "./nutrition";
 import { programDetail, programRoutes } from "./programs";
 import type { Route } from "./route";
 import { settingsRoutes } from "./settings";
+import { placeRoutes } from "./places";
 import { supplementRoutes } from "./supplements";
 import { workoutRoutes } from "./workouts";
 import { foodRoutes } from "../food/routes";
@@ -24,6 +25,7 @@ export const agentRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
   ...settingsRoutes,
   ...bodyRoutes,
   ...nutritionRoutes,
+  ...placeRoutes,
   ...supplementRoutes,
   ...insightRoutes,
   ...foodRoutes(keys),

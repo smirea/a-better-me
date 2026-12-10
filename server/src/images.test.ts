@@ -47,16 +47,19 @@ test("a picture is deleted only once no row has listed it for two days, and one 
   expect(await stored()).toEqual([ID]);
 });
 
-test("the sweep keeps the pictures supplements, foods, and the log's food snapshots list, and refuses a dump without one of them", () => {
+test("the sweep keeps the pictures supplements, foods, places, and the log's food snapshots list, and refuses a dump without one of them", () => {
   const THIRD = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9";
+  const LOGO = "6f7a8b9c-0d1e-4f2a-b3c4-d5e6f7a8b9c0";
   const snapshot = (image?: string) => ({ name: "Swerve", source: "custom", nutrition: {}, ...(image && { image }) });
   const dump = {
     supplements: [{ images: `["${ID}"]` }, { images: "[]" }],
     foods: [{ image: OTHER }, { image: null }],
+    places: [{ image: LOGO }, { image: null }],
     food_entries: [{ food: JSON.stringify(snapshot(THIRD)), alterations: null }],
     food_favorites: [{ food: JSON.stringify(snapshot()), alterations: null }],
     recipes: [{ ingredients: JSON.stringify([{ id: "a", food: snapshot(OTHER) }]) }],
   };
-  expect(listedImages(dump)).toEqual(new Set([ID, OTHER, THIRD]));
+  expect(listedImages(dump)).toEqual(new Set([ID, OTHER, THIRD, LOGO]));
   expect(() => listedImages({ ...dump, foods: undefined } as never)).toThrow();
+  expect(() => listedImages({ ...dump, places: undefined } as never)).toThrow();
 });
