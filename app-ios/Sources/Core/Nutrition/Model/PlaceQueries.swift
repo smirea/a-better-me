@@ -91,6 +91,11 @@ extension Place {
         Dictionary(try Place.fetchAll(db).map { ($0.id, $0) }) { first, _ in first }
     }
 
+    /// Every place, archived ones too, by name, sorted here off the main thread for the pickers.
+    static let byName = DatabaseQuery([Place]()) { db in
+        try Place.fetchAll(db).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     /// The library's places, the most recently visited first and never-visited ones last by name.
     static let listings = DatabaseQuery([PlaceListing]()) { db in
         let places = try Place.filter(Column("archived") == false).fetchAll(db)

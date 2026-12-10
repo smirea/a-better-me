@@ -152,11 +152,11 @@ struct EntryEditor: View {
             FoodEditor(updating: update) { corrected in
                 let snapshot = corrected.snapshot
                 food = snapshot
-                serving = serving.fitted(to: snapshot.nutrition)
+                serving = serving.kept(in: snapshot.nutrition)
                 quantity = NumberText.plain(serving.quantity)
                 store.edit(FoodEntry.self, id: entry.id) {
                     $0.food = snapshot
-                    $0.serving = $0.serving.fitted(to: snapshot.nutrition)
+                    $0.serving = $0.serving.kept(in: snapshot.nutrition)
                 }
             }
         }
@@ -257,6 +257,7 @@ struct EntryEditor: View {
                 copy.placeID = placeID
                 if !linked { copy.linkedID = nil }
                 store.log([copy])
+                if linked && copy.linkedID == nil { store.setLinked(true, entry: copy.id) }
                 dismiss()
             }
             switch food.source {
