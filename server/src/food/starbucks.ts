@@ -10,12 +10,18 @@ const words = (text: string) =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
-const SIZES = ["short", "tall", "grande", "venti", "trenta", "single", "double", "triple", "quad"];
+/** The size suffixes `scripts/starbucks-menu.ts` adds to an item sold in several, smallest first. */
+const SIZES = ["kids", "short", "tall", "grande", "venti", "trenta", "single", "double", "triple", "quad"];
 
 const indexed = (menu as BrandedFood[]).map((food) => {
-  const [item = food.name, size = ""] = food.name.split(/, (?=[^,]+$)/);
-  return { food, words: words(`${food.name} ${food.brand ?? ""}`), item, size: SIZES.indexOf(size.toLowerCase()) };
+  // Only a size suffix is split off: "Bacon, Gouda & Egg Sandwich" is one item, sold in one size.
+  const suffix = /^(.*), ([^,]+)$/.exec(food.name);
+  const size = suffix ? SIZES.indexOf(suffix[2]!.toLowerCase()) : -1;
+  return { food, words: words(`${food.name} ${food.brand ?? ""}`), item: size >= 0 ? suffix![1]! : food.name, size };
 });
+
+/** Whether the query names the chain, which lets the menu fill every result. */
+export const namesStarbucks = (query: string) => words(query).some((word) => "starbucks".startsWith(word) && word.length >= 5);
 
 /**
  * The menu items (`scripts/starbucks-menu.ts`) whose name or brand has every query word, or a word it starts, with

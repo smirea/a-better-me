@@ -6,7 +6,7 @@ import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
 import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
 import { readSupplementLabel, SupplementLabel, SupplementLabelRequest } from "./supplementLabel";
 import { BrandedFood, lookupBarcode, searchProducts } from "./openFoodFacts";
-import { searchStarbucks } from "./starbucks";
+import { namesStarbucks, searchStarbucks } from "./starbucks";
 
 /**
  * Branded foods for the app's food search, proxied from Open Food Facts so the phone holds no third-party client and
@@ -42,13 +42,19 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     response: z.array(BrandedFood),
     async run({ query }) {
       const menu = searchStarbucks(query.q, query.limit);
-      if (menu.length === query.limit) return menu;
+      if (namesStarbucks(query.q) && menu.length === query.limit) return menu;
+      let products: BrandedFood[];
       try {
-        return [...menu, ...(await searchProducts(query.q, query.limit - menu.length))];
+        products = await searchProducts(query.q, query.limit);
       } catch (error) {
         if (menu.length) return menu;
         throw error;
       }
+      // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names
+      // Starbucks, the menu takes half and Open Food Facts the rest, and either fills what the other leaves.
+      const share = namesStarbucks(query.q) ? query.limit : Math.ceil(query.limit / 2);
+      const shown = Math.min(menu.length, Math.max(share, query.limit - products.length));
+      return [...menu.slice(0, shown), ...products].slice(0, query.limit);
     },
   }),
   route({
