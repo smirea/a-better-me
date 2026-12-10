@@ -1,0 +1,237 @@
+#!/usr/bin/env bun
+/**
+ * Imports Starbucks' US menu as custom foods branded "Starbucks", one per item and size:
+ *
+ *     env-manager run --env prod -- scripts/import-starbucks.ts [--dry-run]
+ *
+ * It reads the menu and each item's nutrition from starbucks.com's ordering API, one item every ten seconds because the
+ * site blocks an address that asks faster, caching each under `.cache/starbucks/` so a rerun reads only new items;
+ * delete the folder to read them all again. A full first read takes about 45 minutes.
+ * Foods go through `POST /api/foods` on `API_URL` with `OWNER_TOKEN`, under ids hashed from the item and size, and a food
+ * the server already holds is left as it is, so a second run adds only new items and never overwrites an edit made in
+ * the app. Why a menu is custom foods: docs/decisions/nutrition.md, "A restaurant's menu is custom foods".
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { hashedId } from "./lib";
+
+const BRAND = "Starbucks";
+const SITE = "https://www.starbucks.com/apiproxy/v1/ordering";
+const CACHE = join(import.meta.dir, "../.cache/starbucks");
+const ML_PER_FL_OZ = 29.5735295625;
+/** starbucks.com refuses a plain fetch without a browser's user agent. */
+const HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+  Accept: "application/json",
+};
+
+/** Label facts by Starbucks' id, as registry ids in the registry's units (both g and mg match). */
+const NUTRIENTS: Record<string, string> = {
+  totalFat: "f",
+  saturatedFat: "606",
+  transFat: "693",
+  cholesterol: "601",
+  sodium: "307",
+  totalCarbs: "c",
+  dietaryFiber: "291",
+  sugars: "269",
+  protein: "p",
+  caffeine: "262",
+};
+
+type Fact = { id: string; value: number | null; unitOfMeasure: string; subfacts?: Fact[] };
+type Ingredient = { name: string; children: Ingredient[] };
+type Size = {
+  sizeCode: string;
+  nutrition?: {
+    servingSize?: { displayValue: string };
+    calories?: { displayValue: number | string | null };
+    additionalFacts?: Fact[];
+  };
+  ingredients?: Ingredient[];
+};
+export type Product = {
+  name: string;
+  productNumber: number;
+  formCode: string;
+  productType: string;
+  sizes: Size[];
+};
+type MenuCategory = { products?: { uri: string }[]; children?: MenuCategory[] };
+
+export type FoodCreate = {
+  id: string;
+  source: "custom";
+  name: string;
+  brand: string;
+  ingredients: string | null;
+  nutrition: {
+    nutrients: Record<string, number>;
+    baseGrams?: number;
+    baseMilliliters?: number;
+    measures: { name: string; quantity: number; servings: number }[];
+  };
+};
+
+const clean = (name: string) =>
+  name
+    .replace(/[®™]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const statement = (items: Ingredient[]): string =>
+  items
+    .map((item) => {
+      const name = item.name.trim().replace(/\.$/, "");
+      return item.children.length ? `${name} (${statement(item.children)})` : name;
+    })
+    .join(", ");
+
+function nutrients(size: Size): Record<string, number> | undefined {
+  const calories = Number(size.nutrition?.calories?.displayValue);
+  if (size.nutrition?.calories?.displayValue == null || !Number.isFinite(calories)) return undefined;
+  const amounts: Record<string, number> = { k: calories };
+  const add = (fact: Fact) => {
+    const id = NUTRIENTS[fact.id];
+    if (id && typeof fact.value === "number") amounts[id] = fact.value;
+    fact.subfacts?.forEach(add);
+  };
+  size.nutrition?.additionalFacts?.forEach(add);
+  return amounts;
+}
+
+/**
+ * A beverage size is its own food ("Caffè Latte, Grande"), because Starbucks' sizes do not scale: a Grande latte is
+ * 190 kcal, not the 200 a Tall's 150 scaled to 16 fl oz would be. The size names the food's one measure, and its
+ * printed volume or weight unlocks mL and g. A size Starbucks lists without nutrition is left out.
+ */
+export function foodsOf(product: Product): FoodCreate[] {
+  const sizes = product.sizes.flatMap((size) => {
+    const amounts = nutrients(size);
+    return amounts ? [{ size, amounts }] : [];
+  });
+  return sizes.map(({ size, amounts }) => {
+    const serving = size.nutrition?.servingSize?.displayValue.trim() ?? "";
+    const counted = /^(\d+)\s+(.+)$/.exec(size.sizeCode);
+    const measure = counted
+      ? { name: counted[2]!.toLowerCase(), quantity: Number(counted[1]), servings: 1 }
+      : { name: size.sizeCode, quantity: 1, servings: 1 };
+    const flOz = /^([\d.]+)\s*fl oz$/i.exec(serving);
+    const grams = /^([\d.]+)\s*g$/i.exec(serving);
+    const name = clean(product.name);
+    return {
+      id: hashedId("starbucks", product.productNumber, product.formCode, size.sizeCode),
+      source: "custom",
+      name: sizes.length > 1 ? `${name}, ${size.sizeCode}` : name,
+      brand: BRAND,
+      ingredients: size.ingredients?.length ? statement(size.ingredients) : null,
+      nutrition: {
+        nutrients: amounts,
+        ...(flOz && { baseMilliliters: Math.round(Number(flOz[1]) * ML_PER_FL_OZ * 10) / 10 }),
+        ...(grams && { baseGrams: Number(grams[1]) }),
+        measures: [measure],
+      },
+    };
+  });
+}
+
+/**
+ * A cached answer, else the site's. A refusal blocks the whole address for several minutes (the browser gets "Access
+ * Denied" too), and four requests at once drew one after about fifty items, so reads are spaced and a refusal waits
+ * minutes, not seconds. The menu is read again after a day, so a rerun sees new items.
+ */
+async function starbucks(path: string, file: string, maxAgeMs = Infinity): Promise<unknown> {
+  const cached = Bun.file(join(CACHE, file));
+  if ((await cached.exists()) && Date.now() - cached.lastModified < maxAgeMs) return cached.json();
+  let wait = 2 * 60_000;
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(`${SITE}/${path}`, { headers: HEADERS });
+    if (response.ok) {
+      const body = await response.json();
+      await Bun.write(cached, JSON.stringify(body));
+      await Bun.sleep(10_000);
+      return body;
+    }
+    if (![403, 429].includes(response.status) || attempt === 5)
+      throw new Error(`starbucks.com answered ${response.status} for ${path}`);
+    console.error(`starbucks.com answered ${response.status} for ${path}; waiting ${wait / 60_000} min`);
+    await Bun.sleep(wait);
+    wait *= 2;
+  }
+}
+
+async function menu(): Promise<Product[]> {
+  mkdirSync(CACHE, { recursive: true });
+  const uris = new Set<string>();
+  const walk = (categories: MenuCategory[]) => {
+    for (const category of categories) {
+      for (const product of category.products ?? []) uris.add(product.uri);
+      walk(category.children ?? []);
+    }
+  };
+  walk(((await starbucks("menu", "menu.json", 24 * 60 * 60_000)) as { menus: MenuCategory[] }).menus);
+  const products: Product[] = [];
+  for (const uri of uris) {
+    const [number, form] = uri.split("/").slice(-2);
+    const item = (await starbucks(`${number}/${form}`, `${number}-${form}.json`)) as { products: Product[] };
+    products.push(...item.products);
+  }
+  return products;
+}
+
+async function importMenu(options: { server: string; token: string; dryRun: boolean }) {
+  const request = async (path: string, body?: unknown) => {
+    const response = await fetch(`${options.server}/api${path}`, {
+      method: body ? "POST" : "GET",
+      headers: { authorization: `Bearer ${options.token}`, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok)
+      throw new Error(`${path} answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    return response.json();
+  };
+
+  const products = await menu();
+  const foods = products.flatMap(foodsOf);
+  const names = Map.groupBy(foods, (food) => food.name.toLowerCase());
+  const repeated = [...names.values()].filter((group) => group.length > 1);
+  if (repeated.length)
+    throw new Error(`Two menu items share a name: ${repeated.map((group) => group[0]!.name).join(", ")}`);
+  const skipped = products.filter((product) => !foodsOf(product).length).map((product) => clean(product.name));
+
+  const held = (await request(`/foods?source=custom&q=${encodeURIComponent(BRAND)}&limit=5000`)) as {
+    items: { id: string }[];
+  };
+  const heldIds = new Set(held.items.map((food) => food.id));
+  const fresh = foods.filter((food) => !heldIds.has(food.id));
+  console.log(
+    `${products.length} menu items: ${foods.length} foods (${foods.length - fresh.length} already there), ` +
+      `${skipped.length} items without nutrition${skipped.length ? `: ${skipped.join(", ")}` : ""}`,
+  );
+  if (options.dryRun) {
+    for (const food of fresh) console.log(`  ${food.name}: ${food.nutrition.nutrients.k} kcal`);
+    return console.log("Dry run: nothing was written.");
+  }
+  for (const food of fresh) await request("/foods", food);
+
+  const stored = (await request(`/foods?source=custom&q=${encodeURIComponent(BRAND)}&limit=5000`)) as {
+    items: { id: string }[];
+  };
+  const storedIds = new Set(stored.items.map((food) => food.id));
+  const missing = foods.filter((food) => !storedIds.has(food.id));
+  if (missing.length)
+    throw new Error(`Written, but these did not read back: ${missing.map((food) => food.name).join(", ")}`);
+  console.log(`Wrote ${fresh.length} foods; all ${foods.length} read back.`);
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({ options: { "dry-run": { type: "boolean", default: false } } });
+  const { API_URL, OWNER_TOKEN } = process.env;
+  if (!API_URL || !OWNER_TOKEN) {
+    console.error("Usage: env-manager run --env prod -- scripts/import-starbucks.ts [--dry-run]");
+    process.exit(2);
+  }
+  await importMenu({ server: API_URL.replace(/\/$/, ""), token: OWNER_TOKEN, dryRun: values["dry-run"] });
+}
