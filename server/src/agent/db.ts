@@ -11,7 +11,7 @@ type Change = { table: SyncedTable; id: string } & (
 );
 
 /** Sorted keys, the encoding iOS writes (`RowJSON`), so a value an agent writes reads back byte for byte the same. */
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, inner) =>
     inner && typeof inner === "object" && !Array.isArray(inner)
       ? Object.fromEntries(
@@ -65,6 +65,8 @@ export function openDb(space: Space, driver: SqlDriver) {
 
   return {
     all,
+    /** A read that returns no table's rows, such as a `GROUP BY`; add it to `scripts/db-check.ts`. */
+    select: (sql: string, params: SqlValue[] = []) => driver.exec(sql, params),
     count: (table: SyncedTable, where?: string, params: SqlValue[] = []) =>
       Number(
         driver.exec(

@@ -5,7 +5,8 @@ import SwiftUI
 /// sheet, then one card with its amount, day and time, its section in the Sections display, and Remove, Favorite,
 /// Duplicate, and Update for a food or Explode for a recipe, then the share of the day's targets it uses, a recipe's
 /// ingredients, and its nutrients. A quick add's name is a field and it has no amount, since its one "serving" is all
-/// it is. Done saves the amount, a quick add's name, the day, time, and section; Update saves the food at once.
+/// it is. Under it, where it was eaten and, for an entry of a recipe or custom food, whether it follows that item. Done
+/// saves the amount, a quick add's name, the day, time, section, place, and link; Update saves the food at once.
 struct EntryEditor: View {
     let entry: FoodEntry
 
@@ -15,6 +16,8 @@ struct EntryEditor: View {
     private var owner = OwnerTargets()
     /// A logged recipe's recipe as it is now, which lists the ingredients, as Explode reads them; nil once deleted.
     @Observe private var recipe: Recipe?
+    /// A logged custom food as it is now; nil once deleted, when there is nothing left to follow.
+    @Observe private var customFood: Food?
     @State private var serving: Serving
     @State private var quantity: String
     @State private var time: Date
@@ -30,6 +33,8 @@ struct EntryEditor: View {
     @FocusState private var naming: Bool
     @State private var choosingIcon = false
     @State private var updating: FoodUpdate?
+    @State private var placeID: UUID?
+    @State private var linked: Bool
 
     init(entry: FoodEntry) {
         self.entry = entry
@@ -38,10 +43,14 @@ struct EntryEditor: View {
         _time = State(initialValue: entry.day.date(atMinute: entry.minute))
         _section = State(initialValue: entry.section)
         _food = State(initialValue: entry.food)
+        _placeID = State(initialValue: entry.placeID)
+        _linked = State(initialValue: entry.linkedID != nil)
         _title = State(initialValue: entry.food.name == FoodSnapshot.quickAddName ? "" : entry.food.name)
         // An altered recipe lists its own alterations (`FoodLog.ingredients`), under its recipe's sections.
         let recipeID = entry.food.source == .recipe ? entry.food.foodID.flatMap(UUID.init(uuidString:)) : nil
         _recipe = Observe(recipeID.map(Recipe.one) ?? DatabaseQuery(nil) { _ in nil })
+        let foodID = entry.food.source == .custom ? entry.food.foodID : nil
+        _customFood = Observe(foodID.map(Food.one) ?? DatabaseQuery(nil) { _ in nil })
     }
 
     private var amounts: NutrientAmounts { food.amounts(serving) }
@@ -110,6 +119,7 @@ struct EntryEditor: View {
                     }
                     actions.listRowInsets(EdgeInsets(top: 10, leading: Theme.margin, bottom: 8, trailing: Theme.margin))
                 }
+                placeSection
                 ImpactGauges(amounts: amounts, day: CalendarDay(time), excluding: entry.id).id(CalendarDay(time))
                 IngredientsSection(FoodLog.ingredients(serving, of: entry, recipe: recipe), of: recipe)
                 NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
@@ -142,11 +152,11 @@ struct EntryEditor: View {
             FoodEditor(updating: update) { corrected in
                 let snapshot = corrected.snapshot
                 food = snapshot
-                serving = serving.fitted(to: snapshot.nutrition)
+                serving = serving.kept(in: snapshot.nutrition)
                 quantity = NumberText.plain(serving.quantity)
                 store.edit(FoodEntry.self, id: entry.id) {
                     $0.food = snapshot
-                    $0.serving = $0.serving.fitted(to: snapshot.nutrition)
+                    $0.serving = $0.serving.kept(in: snapshot.nutrition)
                 }
             }
         }
@@ -181,6 +191,30 @@ struct EntryEditor: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
                 MealRatingBadge(title: food.name, amounts: amounts)
+            }
+        }
+    }
+
+    /// Where it was eaten, and whether it follows its recipe or custom food: an entry of an altered recipe holds its own
+    /// nutrition, so it follows nothing.
+    private var placeSection: some View {
+        let linkable = entry.alterations == nil && (recipe != nil || customFood != nil)
+        return ThemedSection {
+            PlacePicker(selection: $placeID)
+            if linkable {
+                Toggle(isOn: $linked) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Linked")
+                            Text(linked ? "Edits to \(food.name) update this entry" : "A copy that never changes")
+                                .font(AppFont.rowDetail)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    } icon: {
+                        Image(systemName: "link")
+                    }
+                }
+                .tint(Theme.accent)
             }
         }
     }
@@ -220,7 +254,10 @@ struct EntryEditor: View {
                 var copy = entry.copy(day: CalendarDay(time), minute: minute, section: section)
                 copy.food = named
                 copy.serving = serving
+                copy.placeID = placeID
+                if !linked { copy.linkedID = nil }
                 store.log([copy])
+                if linked && copy.linkedID == nil { store.setLinked(true, entry: copy.id) }
                 dismiss()
             }
             switch food.source {
@@ -257,12 +294,15 @@ struct EntryEditor: View {
         let day = CalendarDay(time)
         let minute = minute
         let section = section
+        let placeID = placeID
         store.edit(FoodEntry.self, id: entry.id) {
             if food.source == .quickAdd { $0.food.name = food.name }
             $0.serving = serving
             $0.day = day
             $0.minute = minute
             $0.section = section
+            $0.placeID = placeID
         }
+        if linked != (entry.linkedID != nil) { store.setLinked(linked, entry: entry.id) }
     }
 }

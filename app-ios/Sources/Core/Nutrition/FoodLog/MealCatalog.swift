@@ -36,7 +36,7 @@ struct MealIndex: Equatable, Sendable {
         let key = FoodSearchResult.keySQL("food")
         var meals: [String: [String]] = [:]
         var recipeEntries: [String: Int] = [:]
-        for row in try Row.fetchAll(db, sql: "SELECT day, minute, section, json_extract(food, '$.source') AS source, \(key) AS key FROM food_entries") {
+        for row in try Row.fetchAll(db, sql: "SELECT day, minute, section, json_extract(food, '$.source') AS source, \(key) AS key FROM food_entries WHERE place_id IS NULL") {
             let source: String? = row["source"]
             let key: String = row["key"]
             if source == FoodSource.quickAdd.rawValue { continue }

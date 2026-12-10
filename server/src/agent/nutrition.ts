@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { nutrientID, SETTINGS_ID } from "../../../shared/db/schema";
 import { ApiError } from "../http";
-import type { Db, RowOf } from "./db";
+import { stableJson, type Db, type RowOf } from "./db";
 import * as M from "./models";
 import { countedKcal, planOn } from "./engine";
 import {
@@ -23,6 +23,7 @@ type Snapshot = z.output<typeof M.FoodSnapshot>;
 type Serving = z.output<typeof M.Serving>;
 type Nutrition = z.output<typeof M.FoodNutrition>;
 type Portion = { food?: Snapshot; foodId?: string; recipeId?: string; serving?: Serving };
+type Linkable = { id: string; placeId: string | null };
 
 /** The app's cap, `FoodFavorite.limit`. */
 const FAVORITES = 50;
@@ -61,11 +62,11 @@ function add(left: Amounts, right: Amounts): Amounts {
 
 const amounts = (food: Snapshot, serving: Serving) =>
   scaled(food.nutrition.nutrients, servings(serving));
-const total = (portions: { food: Snapshot; serving: Serving }[]) =>
+export const total = (portions: { food: Snapshot; serving: Serving }[]) =>
   portions.reduce<Amounts>((sum, eaten) => add(sum, amounts(eaten.food, eaten.serving)), {});
 
 /** `Recipe.nutrition`: per serving of the yield, weighable when the cooked weight is known. */
-function recipeNutrition(row: RowOf<"recipes">): Nutrition {
+export function recipeNutrition(row: RowOf<"recipes">): Nutrition {
   const ingredients = row.ingredients as z.output<typeof M.RecipeIngredient>[];
   return {
     nutrients: scaled(total(ingredients), 1 / row.servings),
@@ -124,7 +125,7 @@ function entrySection(db: Db, minute: number, asked: string | undefined) {
 }
 
 const recipe = (row: RowOf<"recipes">) => ({ ...row, nutrition: recipeNutrition(row) });
-const entry = (row: RowOf<"food_entries">) => ({
+export const entry = (row: RowOf<"food_entries">) => ({
   ...row,
   amounts: amounts(row.food as Snapshot, row.serving as Serving),
 });
@@ -143,22 +144,104 @@ function snapshot(
   return { foodID, source, name, nutrition, ...Object.fromEntries(optional) } as Snapshot;
 }
 
+const foodSnapshot = (row: RowOf<"foods">) =>
+  snapshot(row.id, row.source, row.name, row.nutrition as Nutrition, {
+    brand: row.brand,
+    icon: row.icon,
+    image: row.image,
+  });
+const recipeSnapshot = (row: RowOf<"recipes">) =>
+  snapshot(row.id, "recipe", row.name, recipeNutrition(row), { icon: row.icon });
+
+/** The stored food or recipe a portion was taken from, which an entry can follow: a custom food or a recipe. A cached
+ * USDA or Open Food Facts food is refreshed from its database, never edited, so there is nothing to follow. */
+function source(db: Db, input: Portion): Linkable | undefined {
+  if (input.recipeId) return db.find("recipes", input.recipeId, "recipe");
+  if (input.foodId) {
+    const row = db.find("foods", input.foodId, "food");
+    return row.source === "custom" ? row : undefined;
+  }
+  return undefined;
+}
+
 /** A portion input as stored: the given snapshot or one taken from a stored food or recipe, at its default serving. */
 function portion(db: Db, input: Portion) {
   let food = input.food;
-  if (input.foodId) {
-    const row = db.find("foods", input.foodId, "food");
-    food = snapshot(row.id, row.source, row.name, row.nutrition as Nutrition, {
-      brand: row.brand,
-      icon: row.icon,
-    });
-  }
-  if (input.recipeId) {
-    const row = db.find("recipes", input.recipeId, "recipe");
-    food = snapshot(row.id, "recipe", row.name, recipeNutrition(row), { icon: row.icon });
-  }
+  if (input.foodId) food = foodSnapshot(db.find("foods", input.foodId, "food"));
+  if (input.recipeId) food = recipeSnapshot(db.find("recipes", input.recipeId, "recipe"));
   const [first] = food!.nutrition.measures;
   return { food: food!, serving: input.serving ?? { measure: first!, quantity: first!.quantity } };
+}
+
+/** `SizeUnit`: the weight and volume measures every food with a base weight or volume can be logged in. */
+const SIZES: Record<string, { size: number; volume: boolean }> = {
+  g: { size: 1, volume: false },
+  kg: { size: 1000, volume: false },
+  oz: { size: 28.349523125, volume: false },
+  lb: { size: 453.59237, volume: false },
+  mL: { size: 1, volume: true },
+  "fl oz": { size: 29.5735295625, volume: true },
+  cup: { size: 236.5882365, volume: true },
+};
+
+/** `Serving.kept(in:)`: the same quantity in the new nutrition's measure of that name, else as many base servings of its
+ * default measure, so a linked entry keeps what was eaten when its item drops or renames a measure. */
+function kept(serving: Serving, nutrition: Nutrition): Serving {
+  const named = nutrition.measures.find((measure) => measure.name === serving.measure.name);
+  if (named) return { measure: named, quantity: serving.quantity };
+  const unit = SIZES[serving.measure.name];
+  const base = unit && (unit.volume ? nutrition.baseMilliliters : nutrition.baseGrams);
+  if (unit && base)
+    return { measure: { name: serving.measure.name, quantity: 1, servings: unit.size / base }, quantity: serving.quantity };
+  const [first] = nutrition.measures;
+  const servings = (serving.measure.servings * serving.quantity) / serving.measure.quantity;
+  return { measure: first!, quantity: (servings * first!.quantity) / first!.servings };
+}
+
+/** Rewrites every entry that follows `id` to `food`, as `LocalStore.relink` does. `updated_at` stays, as the app's
+ * snapshot updates leave it, so the history's order doesn't move. */
+export function relinked(db: Db, id: string, before: Snapshot, food: Snapshot) {
+  // An edit of what no snapshot holds (archiving, notes, steps, its place) rewrites nothing.
+  if (stableJson(before) === stableJson(food)) return [];
+  return db.all("food_entries", "linked_id = ?", [id]).map((row) =>
+    db.patch("food_entries", row.id, { food, serving: kept(row.serving as Serving, food.nutrition) }),
+  );
+}
+
+export function checkPlace(db: Db, id: string | null | undefined) {
+  if (id && !db.get("places", id)) throw new ApiError(422, `No place with id ${id}`);
+}
+
+type EntryInput = Portion & {
+  id?: string;
+  day: string;
+  minute: number;
+  section?: string;
+  placeId?: string | null;
+  linked?: boolean;
+};
+
+/** A new entry as stored. A place's menu item is followed and eaten at its place unless the input says otherwise. */
+export function newEntry(db: Db, input: EntryInput, now: string): RowOf<"food_entries"> {
+  const { id, day, minute, section, placeId, linked, ...rest } = input;
+  const from = source(db, rest);
+  const follows = linked ?? Boolean(from?.placeId);
+  if (follows && !from)
+    throw new ApiError(400, "Only an entry logged by `recipeId` or a custom food's `foodId` can be linked");
+  const place = placeId === undefined ? (from?.placeId ?? null) : placeId;
+  checkPlace(db, place);
+  return {
+    id: fresh(db, "food_entries", id),
+    day,
+    minute,
+    section: entrySection(db, minute, section),
+    alterations: null,
+    ...portion(db, rest),
+    placeId: place,
+    linkedId: follows ? from!.id : null,
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 /** A recipe ingredient input as stored, its section ids kept. */
@@ -220,6 +303,17 @@ export function logDays(
     .map((day) => logSummary(day, entries.get(day) ?? [], rows.get(day), plans));
 }
 
+/** Links an entry to the custom food or recipe its snapshot names, taking its current snapshot, or unlinks it. */
+function linkTo(db: Db, linked: boolean, food: Snapshot, serving: Serving) {
+  if (!linked) return { linkedId: null };
+  const id = food.foodID?.toLowerCase();
+  const recipeRow = id ? db.get("recipes", id) : undefined;
+  const foodRow = id && !recipeRow ? db.get("foods", id) : undefined;
+  const current = recipeRow ? recipeSnapshot(recipeRow) : foodRow?.source === "custom" ? foodSnapshot(foodRow) : undefined;
+  if (!current) throw new ApiError(422, "Only an entry of a stored recipe or custom food can be linked");
+  return { linkedId: id!, alterations: null, food: current, serving: kept(serving, current.nutrition) };
+}
+
 export const nutritionRoutes: Route[] = [
   route({
     method: "GET",
@@ -233,6 +327,7 @@ export const nutritionRoutes: Route[] = [
         .meta({ description: "Matches the name or brand, case-insensitively." }),
       source: z.enum(["custom", "usda", "open_food_facts"]).optional(),
       archived: z.stringbool().optional(),
+      placeId: M.ref.optional().meta({ description: "Only this place's menu items." }),
       ...page,
     }),
     response: paged(M.Food),
@@ -244,6 +339,7 @@ export const nutritionRoutes: Route[] = [
           ...Array(2).fill(query.q.toLowerCase()),
         ]);
       if (query.source) conditions.push(["source = ?", query.source]);
+      if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
       if (query.archived !== undefined) conditions.push(["archived = ?", query.archived ? 1 : 0]);
       return pagedList(db, "foods", conditions, "name, id", query);
     },
@@ -270,6 +366,7 @@ export const nutritionRoutes: Route[] = [
         throw new ApiError(400, `A ${body.source} food's id is ${shape}`);
       if (!body.id && body.source !== "custom")
         throw new ApiError(400, `A ${body.source} food's id is ${shape}`);
+      checkPlace(db, body.placeId);
       const row: RowOf<"foods"> = {
         ...body,
         image: null,
@@ -286,13 +383,19 @@ export const nutritionRoutes: Route[] = [
     path: "/foods/{id}",
     tag: "Foods",
     summary: "Edit or archive a food",
-    description: "Entries, favorites, and recipe ingredients keep the snapshot they took.",
+    description:
+      "Entries linked to it (`linkedId`) take its new values; favorites, recipe ingredients, and copied entries keep the snapshot they took.",
     body: M.FoodPatch,
     response: M.Food,
     run({ db, params, body, now }) {
-      db.find("foods", params.id!, "food");
-      db.commit(db.patch("foods", params.id!, { ...body, updatedAt: now }));
-      return db.find("foods", params.id!, "food");
+      const current = db.find("foods", params.id!, "food");
+      checkPlace(db, body.placeId);
+      const next = { ...current, ...body, updatedAt: now };
+      db.commit(
+        db.patch("foods", current.id, { ...body, updatedAt: now }),
+        ...relinked(db, current.id, foodSnapshot(current), foodSnapshot(next)),
+      );
+      return db.find("foods", current.id, "food");
     },
   }),
   route({
@@ -314,11 +417,17 @@ export const nutritionRoutes: Route[] = [
     path: "/recipes",
     tag: "Recipes",
     summary: "List recipes, with the nutrition each derives from its ingredients",
-    query: z.object({ q: z.string().optional(), archived: z.stringbool().optional(), ...page }),
+    query: z.object({
+      q: z.string().optional(),
+      archived: z.stringbool().optional(),
+      placeId: M.ref.optional().meta({ description: "Only this place's menu items." }),
+      ...page,
+    }),
     response: paged(M.Recipe),
     run({ db, query }) {
       const conditions: Condition[] = [];
       if (query.q) conditions.push(["instr(lower(name), ?) > 0", query.q.toLowerCase()]);
+      if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
       if (query.archived !== undefined) conditions.push(["archived = ?", query.archived ? 1 : 0]);
       return pagedList(db, "recipes", conditions, "name, id", query, recipe);
     },
@@ -341,6 +450,7 @@ export const nutritionRoutes: Route[] = [
     body: M.RecipeCreate,
     response: M.Recipe,
     run({ db, body, now }) {
+      checkPlace(db, body.placeId);
       const row: RowOf<"recipes"> = {
         ...body,
         id: fresh(db, "recipes", body.id),
@@ -358,16 +468,19 @@ export const nutritionRoutes: Route[] = [
     tag: "Recipes",
     summary: "Edit or archive a recipe",
     description:
-      "`ingredients` and `steps` replace the whole list. Entries logged from it keep their snapshot.",
+      "`ingredients` and `steps` replace the whole list. Entries linked to it (`linkedId`) take its new nutrition; copied entries keep their snapshot.",
     body: M.RecipePatch,
     response: M.Recipe,
     run({ db, params, body, now }) {
-      const id = db.find("recipes", params.id!, "recipe").id;
+      const current = db.find("recipes", params.id!, "recipe");
+      checkPlace(db, body.placeId);
       const ingredients = body.ingredients?.map((input) => storedIngredient(db, input));
+      const values = { ...body, ...(ingredients && { ingredients }), updatedAt: now };
       db.commit(
-        db.patch("recipes", id, { ...body, ...(ingredients && { ingredients }), updatedAt: now }),
+        db.patch("recipes", current.id, values),
+        ...relinked(db, current.id, recipeSnapshot(current), recipeSnapshot({ ...current, ...values })),
       );
-      return recipe(db.find("recipes", id, "recipe"));
+      return recipe(db.find("recipes", current.id, "recipe"));
     },
   }),
   route({
@@ -421,11 +534,13 @@ export const nutritionRoutes: Route[] = [
     summary: "List logged foods, oldest first",
     query: days.extend({
       foodId: M.foodRef.optional().meta({ description: "Only entries of this food or recipe." }),
+      placeId: M.ref.optional().meta({ description: "Only entries eaten at this place." }),
       ...page,
     }),
     response: paged(M.FoodEntry),
     run({ db, query }) {
       const conditions = dayRange("day", query);
+      if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
       if (query.foodId)
         conditions.push(["lower(json_extract(food, '$.foodID')) = ?", query.foodId]);
       return pagedList(db, "food_entries", conditions, "day, minute, created_at, id", query, entry);
@@ -445,21 +560,11 @@ export const nutritionRoutes: Route[] = [
     tag: "Food log",
     summary: "Log a food",
     description:
-      "Give the food as a snapshot (`food`), or a stored one by `foodId` or `recipeId`. A quick add is a snapshot with the source `quick_add` and one `serving` measure.",
+      "Give the food as a snapshot (`food`), or a stored one by `foodId` or `recipeId`. A quick add is a snapshot with the source `quick_add` and one `serving` measure. Eaten out? Log the whole order with `POST /places/{id}/visits` instead.",
     body: M.FoodEntryCreate,
     response: M.FoodEntry,
     run({ db, body, now }) {
-      const { id, day, minute, section, ...input } = body;
-      const row: RowOf<"food_entries"> = {
-        id: fresh(db, "food_entries", id),
-        day,
-        minute,
-        section: entrySection(db, minute, section),
-        alterations: null,
-        ...portion(db, input),
-        createdAt: now,
-        updatedAt: now,
-      };
+      const row = newEntry(db, body, now);
       db.commit(db.put("food_entries", row));
       return entry(row);
     },
@@ -473,15 +578,18 @@ export const nutritionRoutes: Route[] = [
     response: M.FoodEntry,
     run({ db, params, body, now }) {
       const current = db.find("food_entries", params.id!, "food entry");
+      const { linked, ...values } = body;
+      checkPlace(db, values.placeId);
       const moved =
-        body.section !== undefined || (body.minute !== undefined && body.minute !== current.minute);
+        values.section !== undefined || (values.minute !== undefined && values.minute !== current.minute);
       const section = moved
-        ? { section: entrySection(db, body.minute ?? current.minute, body.section) }
+        ? { section: entrySection(db, values.minute ?? current.minute, values.section) }
         : {};
-      // Alterations describe the recipe the entry was; another food leaves nothing for them to alter.
-      const swapped = body.food ? { alterations: null } : {};
+      // Alterations describe the recipe the entry was; another food leaves nothing for them to alter, or to follow.
+      const swapped = values.food ? { alterations: null, linkedId: null } : {};
+      const link = linked === undefined ? {} : linkTo(db, linked, values.food ?? (current.food as Snapshot), values.serving ?? (current.serving as Serving));
       db.commit(
-        db.patch("food_entries", current.id, { ...body, ...section, ...swapped, updatedAt: now }),
+        db.patch("food_entries", current.id, { ...values, ...section, ...swapped, ...link, updatedAt: now }),
       );
       return entry(db.find("food_entries", current.id, "food entry"));
     },

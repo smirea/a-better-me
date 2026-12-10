@@ -35,6 +35,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
         var image: String?
         var ingredients: String?
         var nutrition: FoodNutrition
+        var placeID: UUID?
     }
 
     var icon: String?
@@ -54,6 +55,8 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var energyUnit = NutritionSettings.EnergyUnit.kcal
     var nutrients: [NutrientID: String] = [:]
     var ingredients = ""
+    /// The place whose menu item it is; nil for a food of the library.
+    var placeID: UUID?
 
     init() {}
 
@@ -61,6 +64,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
     /// 100 g or 100 ml basis. Anything else is the default measure as the serving, with the nutrients rescaled to it
     /// when the food's base serving differs (an imported food may default to 1 container of 1.5 base servings).
     init(_ food: Food) {
+        placeID = food.placeID
         icon = food.icon
         image = food.image
         ingredients = food.ingredients ?? ""
@@ -185,7 +189,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
 
         guard issues.isEmpty else { return (nil, issues) }
         let nutrition = FoodNutrition(nutrients: amounts, baseGrams: size.grams, baseMilliliters: size.milliliters, measures: all)
-        return (Valid(name: name, brand: Self.optional(brand), barcode: Self.optional(barcode).map { ScannedBarcode($0)?.code ?? $0 }, store: Self.optional(store), icon: icon, image: image, ingredients: Self.optional(ingredients), nutrition: nutrition), [:])
+        return (Valid(name: name, brand: Self.optional(brand), barcode: Self.optional(barcode).map { ScannedBarcode($0)?.code ?? $0 }, store: Self.optional(store), icon: icon, image: image, ingredients: Self.optional(ingredients), nutrition: nutrition, placeID: placeID), [:])
     }
 
     private static func optional(_ text: String) -> String? {
@@ -204,6 +208,7 @@ extension FoodDraft.Valid {
         food.image = image
         food.ingredients = ingredients
         food.nutrition = nutrition
+        food.placeID = placeID
     }
 
     func newFood() -> Food {

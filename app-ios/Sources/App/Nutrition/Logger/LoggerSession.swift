@@ -175,7 +175,7 @@ final class LoggerSession {
         switch destination {
         case .foodLog:
             let logged = entries()
-            store.log(logged)
+            store.log(logged, placing: true)
             added = logged.map(\.id)
         case let .ingredients(_, recipe, _):
             let kept = picks.filter { recipe == nil || $0.portion.food.foodID != recipe }

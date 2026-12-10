@@ -107,6 +107,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         var cookMinutes: Int?
         var link: String?
         var notes: String
+        var placeID: UUID?
     }
 
     static let notesLimit = 1500
@@ -125,6 +126,8 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     var link = ""
     var notes = ""
     var steps: [Step] = []
+    /// The place whose menu item it is; nil for a recipe of the library.
+    var placeID: UUID?
 
     init() {}
 
@@ -142,6 +145,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         cookMinutes = recipe.cookMinutes.map(String.init) ?? ""
         link = recipe.link ?? ""
         notes = recipe.notes
+        placeID = recipe.placeID
         steps = recipe.steps.enumerated().map { Step(id: UUID(draftRow: $0), text: $1) }
     }
 
@@ -213,7 +217,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
             Valid(
                 name: name, icon: icon, ingredients: ingredients.map(\.value), sections: sections, servings: servings, cookedGrams: cookedGrams, steps: steps,
                 prepMinutes: prep, cookMinutes: cook, link: link,
-                notes: String(notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.notesLimit))
+                notes: String(notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.notesLimit)), placeID: placeID
             ),
             [:]
         )
@@ -251,6 +255,7 @@ extension RecipeDraft.Valid {
         recipe.cookMinutes = cookMinutes
         recipe.link = link
         recipe.notes = notes
+        recipe.placeID = placeID
     }
 
     func newRecipe() -> Recipe {

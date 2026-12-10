@@ -31,7 +31,8 @@ struct LibraryEditorSheet: Identifiable {
     }
 }
 
-/// MacroFactor's Library: Recipes | Foods | Favorites, each filtered by the search field. + creates what the segment
+/// MacroFactor's Library: Recipes | Foods | Places | Favorites, each filtered by the search field. A place's menu items
+/// list on its page, never in Recipes or Foods. + creates what the segment
 /// lists, and offers both on Favorites. Settings pushes it as is. The logger embeds it with its `session`, for each
 /// row's +, the editors' Create & Add, and the filter at the bottom, `onOpen` for its own food detail, and `onPrepare`
 /// to push Prepare onto its stack, where the banner's Back pops it. Without `onOpen`, a food opens its editor and a
@@ -46,23 +47,30 @@ struct FoodLibraryView: View {
     private let session: LoggerSession?
     private let onOpen: ((Item) -> Void)?
     private let onPrepare: ((Recipe) -> Void)?
+    private let onOpenPlace: ((UUID) -> Void)?
     @Environment(LocalStore.self) private var store
     @Environment(Toasts.self) private var toasts
     @Observe(Food.library) private var foods
     @Observe(Recipe.library) private var recipes
     @Observe(FoodFavorite.all) private var favorites
+    @Observe(Place.listings) private var places
     @AppStorage(Tab.storageKey) private var tab = Tab.recipes
     @State private var sort = LibrarySort.created
     @State private var query = ""
     @State private var sheet: LibraryEditorSheet?
     @State private var openedRecipe: UUID?
+    @State private var openedPlace: UUID?
+    @State private var creatingPlace = false
     @State private var preparedRecipe: UUID?
     @State private var favorited = false
 
-    init(session: LoggerSession? = nil, onOpen: ((Item) -> Void)? = nil, onPrepare: ((Recipe) -> Void)? = nil) {
+    init(
+        session: LoggerSession? = nil, onOpen: ((Item) -> Void)? = nil, onPrepare: ((Recipe) -> Void)? = nil, onOpenPlace: ((UUID) -> Void)? = nil
+    ) {
         self.session = session
         self.onOpen = onOpen
         self.onPrepare = onPrepare
+        self.onOpenPlace = onOpenPlace
     }
 
     private var onAdd: ((LoggerPick) -> Void)? { session.map { session in { session.add($0) } } }
@@ -73,6 +81,7 @@ struct FoodLibraryView: View {
             switch tab {
             case .recipes: recipeRows
             case .foods: foodRows
+            case .places: placeRows
             case .favorites: favoriteRows
             }
         }
@@ -88,12 +97,13 @@ struct FoodLibraryView: View {
                 Picker("Library", selection: $tab) {
                     Text("Recipes").tag(Tab.recipes)
                     Text("Foods").tag(Tab.foods)
+                    Text("Places").tag(Tab.places)
                     Image(systemName: "heart.fill").accessibilityLabel("Favorites").tag(Tab.favorites)
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
-            if tab != .favorites {
+            if tab != .favorites, tab != .places {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort", selection: $sort) {
@@ -108,6 +118,7 @@ struct FoodLibraryView: View {
                 switch tab {
                 case .recipes: Button("Create Recipe", systemImage: "plus") { create(.newRecipe(RecipeDraft())) }
                 case .foods: Button("Create Food", systemImage: "plus") { create(.newFood(FoodDraft())) }
+                case .places: Button("Create Place", systemImage: "plus") { creatingPlace = true }
                 case .favorites:
                     Menu {
                         Button("Create Food", systemImage: "carrot") { create(.newFood(FoodDraft())) }
@@ -120,6 +131,8 @@ struct FoodLibraryView: View {
         }
         .sheet(item: $sheet) { $0.editor }
         .navigationDestination(item: $openedRecipe) { RecipeDetailView(recipeID: $0) }
+        .navigationDestination(item: $openedPlace) { PlaceDetailView(placeID: $0) }
+        .sheet(isPresented: $creatingPlace) { PlaceEditor { openPlace($0.id) } }
         .navigationDestination(item: $preparedRecipe) { id in
             if let recipe = recipes.first(where: { $0.id == id }) { RecipePrepareView(recipe: recipe) }
         }
@@ -129,7 +142,32 @@ struct FoodLibraryView: View {
 
     /// Cached USDA and Open Food Facts rows are database copies that a refresh overwrites, so only the owner's own
     /// foods are listed and editable here.
-    private var customFoods: [Food] { foods.filter { $0.source == .custom } }
+    private var customFoods: [Food] { foods.filter { $0.source == .custom && $0.placeID == nil } }
+    private var libraryRecipes: [Recipe] { recipes.filter { $0.placeID == nil } }
+
+    private var shownPlaces: [PlaceListing] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty ? places : places.filter { $0.place.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var placeRows: some View {
+        ForEach(shownPlaces) { listing in
+            Button { openPlace(listing.place.id) } label: { PlaceRow(listing: listing) }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets(top: 6, leading: Theme.margin, bottom: 6, trailing: Theme.margin))
+                .listRowBackground(Color.clear)
+                .swipeActions {
+                    Button("Delete", systemImage: "trash") {
+                        toasts.deleted(listing.place.name, store.deletePlace(listing.place.id), in: store)
+                    }
+                    .tint(Theme.destructive)
+                }
+        }
+    }
+
+    private func openPlace(_ id: UUID) {
+        if let onOpenPlace { onOpenPlace(id) } else { openedPlace = id }
+    }
 
     private var foodRows: some View {
         ForEach(LibraryFilter.foods(customFoods, matching: query, sort: sort)) { food in
@@ -147,7 +185,7 @@ struct FoodLibraryView: View {
     }
 
     private var recipeRows: some View {
-        ForEach(LibraryFilter.recipes(recipes, matching: query, sort: sort)) { recipe in
+        ForEach(LibraryFilter.recipes(libraryRecipes, matching: query, sort: sort)) { recipe in
             row(recipe.snapshot, serving: nil) {
                 if let onOpen { onOpen(.recipe(recipe)) } else { openedRecipe = recipe.id }
             }
@@ -225,8 +263,9 @@ struct FoodLibraryView: View {
     @ViewBuilder
     private var emptyState: some View {
         let isEmpty = switch tab {
-        case .recipes: LibraryFilter.recipes(recipes, matching: query).isEmpty
+        case .recipes: LibraryFilter.recipes(libraryRecipes, matching: query).isEmpty
         case .foods: LibraryFilter.foods(customFoods, matching: query).isEmpty
+        case .places: shownPlaces.isEmpty
         case .favorites: LibraryFilter.favorites(favorites, matching: query).isEmpty
         }
         if isEmpty {
@@ -238,6 +277,11 @@ struct FoodLibraryView: View {
                     ContentUnavailableView("No recipes yet", systemImage: "frying.pan", description: Text("Use the + above to add recipes."))
                 case .foods:
                     ContentUnavailableView("No custom foods yet", systemImage: "carrot", description: Text("Use the + above to create a food."))
+                case .places:
+                    ContentUnavailableView(
+                        "No places yet", systemImage: "fork.knife",
+                        description: Text("A place keeps what you order at a restaurant, café, or food truck, and every visit.")
+                    )
                 case .favorites:
                     ContentUnavailableView(
                         "No favorites yet", systemImage: "heart",

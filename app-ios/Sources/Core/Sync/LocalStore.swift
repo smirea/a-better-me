@@ -36,6 +36,8 @@ final class LocalStore {
     nonisolated static func ensureIndexes(in pool: DatabasePool) throws {
         try pool.write { db in
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_day ON food_entries(day)")
+            try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_place_day ON food_entries(place_id, day) WHERE place_id IS NOT NULL")
+            try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_linked ON food_entries(linked_id) WHERE linked_id IS NOT NULL")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_body_metrics_kind_day ON body_metrics(kind, day)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_ping_logs_logged_at ON ping_logs(logged_at)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_ping_logs_ping_id ON ping_logs(ping_id)")

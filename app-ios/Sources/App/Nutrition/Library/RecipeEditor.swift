@@ -165,6 +165,7 @@ struct RecipeEditor: View {
             FieldIssue(issues[.prepMinutes])
             minutesField("Cooking Time", text: $draft.cookMinutes, field: .cookMinutes)
             FieldIssue(issues[.cookMinutes])
+            PlacePicker(selection: $draft.placeID)
             TextField("Link to the recipe", text: $draft.link)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
@@ -228,7 +229,7 @@ struct RecipeEditor: View {
         showErrors = true
         guard let valid = draft.valid else { return }
         if let recipeID {
-            store.edit(Recipe.self, id: recipeID) { valid.write(into: &$0) }
+            store.editRecipe(recipeID) { valid.write(into: &$0) }
             if valid.icon != opened.icon {
                 var edited = Recipe(name: valid.name)
                 edited.id = recipeID

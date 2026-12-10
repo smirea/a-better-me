@@ -5,7 +5,7 @@ import type { ServerMigration } from "sync-engine/core";
  * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
  */
 export const ABM_SERVER_MIGRATION: ServerMigration = {
-  descriptor: "abm-server-v1",
+  descriptor: "abm-server-v2",
   apply(driver) {
     driver.exec(
       "CREATE TABLE IF NOT EXISTS _garmin_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -14,6 +14,18 @@ export const ABM_SERVER_MIGRATION: ServerMigration = {
       "CREATE INDEX IF NOT EXISTS idx_body_weights_measured_at ON body_weights (measured_at)",
     );
     driver.exec("CREATE INDEX IF NOT EXISTS idx_food_entries_day ON food_entries (day)");
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_food_entries_place_day ON food_entries (place_id, day) WHERE place_id IS NOT NULL",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_food_entries_linked ON food_entries (linked_id) WHERE linked_id IS NOT NULL",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_foods_place ON foods (place_id) WHERE place_id IS NOT NULL",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_recipes_place ON recipes (place_id) WHERE place_id IS NOT NULL",
+    );
     driver.exec(
       "CREATE INDEX IF NOT EXISTS idx_workout_sessions_finished_started ON workout_sessions (started_at DESC) WHERE ended_at IS NOT NULL",
     );

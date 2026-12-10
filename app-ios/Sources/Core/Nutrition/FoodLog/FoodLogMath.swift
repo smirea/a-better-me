@@ -107,23 +107,74 @@ enum TimelineSlot: Hashable {
 struct TimelineGroup: Hashable, Identifiable {
     let slot: TimelineSlot
     let rows: [TimelineRow]
+    /// The rows as the slot lists them: each on its own, except that the entries eaten at one place gather under it,
+    /// where the first of them was.
+    let items: [TimelineItem]
 
     /// Summed once here, since `DayPage` memoizes the groups and every render of the row reads them.
     let totals: NutrientAmounts
-    /// A section's foods as a meal, hashed once here for the same reason. An hour is no meal, so it has none.
+    /// A section's foods eaten at no place, as a meal, hashed once here for the same reason. An hour is no meal, and a
+    /// place's order is its visit, never a recipe to save, so neither has one.
     let meal: MealComponents?
     /// What the meal line shows while the meal has neither a recipe nor a stored name.
     let mealFallbackName: String?
+    /// The entries the meal line's Create turns into a recipe.
+    let mealEntries: [FoodEntry]
 
     init(slot: TimelineSlot, rows: [TimelineRow]) {
         self.slot = slot
         self.rows = rows
+        items = TimelineItem.items(rows, in: slot)
         totals = rows.map(\.entry).totals
-        meal = if case .section = slot { MealComponents(rows.map(\.entry.food)) } else { nil }
-        mealFallbackName = meal == nil ? nil : MealComponents.fallbackName(rows.map(\.entry.portion))
+        mealEntries = rows.map(\.entry).filter { $0.placeID == nil }
+        meal = if case .section = slot { MealComponents(mealEntries.map(\.food)) } else { nil }
+        mealFallbackName = meal == nil ? nil : MealComponents.fallbackName(mealEntries.map(\.portion))
     }
 
     var id: TimelineSlot { slot }
+}
+
+/// One row of a slot: an entry, or a place with the entries eaten there.
+enum TimelineItem: Hashable, Identifiable {
+    case entry(TimelineRow)
+    case place(PlaceVisitRows)
+
+    var id: String {
+        switch self {
+        case let .entry(row): row.id.uuidString
+        case let .place(visit): "place/\(visit.place.uuidString)"
+        }
+    }
+
+    static func items(_ rows: [TimelineRow], in slot: TimelineSlot) -> [TimelineItem] {
+        let byPlace = Dictionary(grouping: rows.filter { $0.entry.placeID != nil }) { $0.entry.placeID! }
+        var listed: Set<UUID> = []
+        var items: [TimelineItem] = []
+        for row in rows {
+            guard let place = row.entry.placeID else {
+                items.append(.entry(row))
+                continue
+            }
+            guard listed.insert(place).inserted else { continue }
+            items.append(.place(PlaceVisitRows(place: place, slot: slot, rows: byPlace[place] ?? [])))
+        }
+        return items
+    }
+}
+
+/// A place's entries in one hour or section of a day, under its header.
+struct PlaceVisitRows: Hashable {
+    let place: UUID
+    let slot: TimelineSlot
+    let rows: [TimelineRow]
+    let totals: NutrientAmounts
+
+    init(place: UUID, slot: TimelineSlot, rows: [TimelineRow]) {
+        self.place = place
+        self.slot = slot
+        self.rows = rows
+        totals = rows.map(\.entry).totals
+    }
 }
 
 /// One of the day's four summary columns: what was eaten, what the logger's plate adds on top (nil outside the logger),

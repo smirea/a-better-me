@@ -28,6 +28,15 @@ struct Serving: Hashable, Codable, Sendable {
         let base = nutrition.measures[0]
         return Serving(measure: base, quantity: base.quantity)
     }
+
+    /// The same amount in `nutrition`: this quantity of its measure of this name, else as many base servings of its
+    /// default measure. A linked entry is history, so its item dropping or renaming a measure must not reset what was
+    /// eaten to one serving, as `fitted` does for what is only offered to log again.
+    func kept(in nutrition: FoodNutrition) -> Serving {
+        if let same = nutrition.allMeasures.first(where: { $0.name == measure.name }) { return Serving(measure: same, quantity: quantity) }
+        let base = nutrition.measures[0]
+        return Serving(measure: base, quantity: servings * base.quantity / base.servings)
+    }
 }
 
 /// A food's nutrition: sparse amounts per base serving and the measures it can be logged in, the first the default.
@@ -215,6 +224,8 @@ struct Food: Stamped {
     var ingredients: String?
     var nutrition: FoodNutrition
     var isArchived = false
+    /// The place whose menu item this is, listed on its page rather than in the library's Foods.
+    var placeID: UUID?
     var createdAt: Date
     var updatedAt: Date
 
@@ -260,6 +271,7 @@ struct Food: Stamped {
         ingredients = row["ingredients"]
         nutrition = try row.json("nutrition")
         isArchived = row.flag("archived")
+        placeID = row.optionalUUID("place_id")
         createdAt = try row.instant("created_at")
         updatedAt = try row.instant("updated_at")
     }
@@ -277,6 +289,7 @@ struct Food: Stamped {
         container["ingredients"] = ingredients
         container["nutrition"] = try RowJSON.text(nutrition)
         container["archived"] = isArchived ? 1 : 0
+        container["place_id"] = placeID.map(Place.key)
         container["created_at"] = Instant.text(createdAt)
         container["updated_at"] = Instant.text(updatedAt)
     }

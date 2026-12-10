@@ -1,0 +1,4 @@
+{
+	"title": "Places: food eaten out is grouped by where you ate it, with linked menu items",
+	"description": "Restaurants, food trucks, and markets get a page with their menu and visits; the Food Log groups a visit's foods under the place, and editing a linked item updates every past entry of it."
+}
