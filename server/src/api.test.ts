@@ -48,6 +48,72 @@ test("sync, the live socket, uploads, and pictures need the owner token", async 
   expect((await handle(new Request(picture, { method: "PUT", body: "x" }), app)).status).toBe(401);
 });
 
+test("unauthenticated agent API probes and public root instructions never invoke the space", async () => {
+  const noWake = {
+    ...app,
+    agent: async () => {
+      throw new Error("agent space should not be woken");
+    },
+  };
+
+  for (const [url, token] of [
+    ["http://api.test/api", null],
+    ["http://api.test/api/", null],
+    ["http://api.test/api", "not-a-valid-token"],
+    ["http://api.test/api", "abm_"],
+  ] as const) {
+    const res = await handle(
+      new Request(url, { headers: token ? { authorization: `Bearer ${token}` } : {} }),
+      noWake,
+    );
+    expect([res.status, (await res.json()).authenticated]).toEqual([200, false]);
+  }
+
+  for (const [method, url, token] of [
+    ["GET", "http://api.test/api/.git-credentials", null],
+    ["GET", "http://api.test/api/openapi.json", null],
+    ["GET", "http://api.test/api/templates", "wrong"],
+    ["GET", "http://api.test/api/templates", "abm_"],
+    ["POST", "http://api.test/api", null],
+    ["HEAD", "http://api.test/api", null],
+  ] as const) {
+    const res = await handle(
+      new Request(url, {
+        method,
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      }),
+      noWake,
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBe("Bearer");
+  }
+
+  let forwarded = false;
+  const allowWake = {
+    ...app,
+    agent: async (req: Request) => {
+      forwarded = true;
+      return app.agent(req);
+    },
+  };
+  const withBotPrefix = await handle(
+    new Request("http://api.test/api/templates", {
+      headers: { authorization: "Bearer abm_unknown-token" },
+    }),
+    allowWake,
+  );
+  expect([forwarded, withBotPrefix.status]).toEqual([true, 401]);
+
+  forwarded = false;
+  const withOwner = await handle(
+    new Request("http://api.test/api/openapi.json", {
+      headers: { authorization: `Bearer ${DEV_OWNER_TOKEN}` },
+    }),
+    allowWake,
+  );
+  expect([forwarded, withOwner.status]).toEqual([true, 200]);
+});
+
 test("a template put by one client reaches another client as a full row", async () => {
   const pushed = await synced("a", 0, [
     { seq: 1, table: "workout_templates", id: "t1", op: "put", values: template },
