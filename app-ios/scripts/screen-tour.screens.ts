@@ -56,7 +56,9 @@ const multivitamin = [
   "wait 'id=\"supplement-Essential Multivitamin\"' 8000",
   "press 'id=\"supplement-Essential Multivitamin\"'",
 ];
-const loggerTab = (tab: string) => [...tapTab("Nutrition"), ...tapTab("New"), ...tapButton(tab)];
+const loggerTab = (tab: string) => [...openNutrition, ...tapTab("New"), ...tapButton(tab)];
+// Entering Nutrition with unlogged seeded supplements opens the Check-In drawer; close it for the Food Log shots.
+const openNutrition = [...tapTab("Nutrition"), ...tap("Close"), "wait 600"];
 const scrolled = (count = 1) =>
   Array.from({ length: count }, () => "scroll down").concat("wait 600");
 
@@ -157,37 +159,38 @@ export const screens: Screen[] = [
     ],
   },
 
-  { name: "foodlog", steps: tapTab("Nutrition") },
+  { name: "foodlog-checkin", steps: tapTab("Nutrition") },
+  { name: "foodlog", steps: openNutrition },
   // Swipes the timeline back to yesterday, which the seed marks incomplete with edited totals, beside the page dots.
   {
     name: "foodlog-marked-day",
-    steps: [...tapTab("Nutrition"), "swipe 60 500 340 500", "wait 800"],
+    steps: [...openNutrition, "swipe 60 500 340 500", "wait 800"],
   },
-  { name: "foodlog-menu", steps: [...tapTab("Nutrition"), ...trailingToolbarButton] },
-  { name: "foodlog-supplements", steps: [...tapTab("Nutrition"), ...supplementsRow] },
+  { name: "foodlog-menu", steps: [...openNutrition, ...trailingToolbarButton] },
+  { name: "foodlog-supplements", steps: [...openNutrition, ...supplementsRow] },
   {
     name: "foodlog-supplement",
     steps: [
-      ...tapTab("Nutrition"),
+      ...openNutrition,
       ...supplementsRow,
       `press 'text="Essential Multivitamin" visible=true'`,
       "wait 600",
     ],
   },
-  { name: "foodlog-calendar", steps: [...tapTab("Nutrition"), ...tap("Calendar")] },
+  { name: "foodlog-calendar", steps: [...openNutrition, ...tap("Calendar")] },
   {
     name: "foodlog-overview",
-    steps: [...tapTab("Nutrition"), ...trailingToolbarButton, "press 260 93"],
+    steps: [...openNutrition, ...trailingToolbarButton, "press 260 93"],
   },
   {
     name: "foodlog-select",
-    steps: [...tapTab("Nutrition"), ...trailingToolbarButton, ...tap("Select All")],
+    steps: [...openNutrition, ...trailingToolbarButton, ...tap("Select All")],
   },
   {
     name: "foodlog-copy",
-    steps: [...tapTab("Nutrition"), ...trailingToolbarButton, ...tap("Copy Day")],
+    steps: [...openNutrition, ...trailingToolbarButton, ...tap("Copy Day")],
   },
-  { name: "logger-scan", steps: [...tapTab("Nutrition"), ...tapTab("New"), "wait 800"] },
+  { name: "logger-scan", steps: [...openNutrition, ...tapTab("New"), "wait 800"] },
   { name: "logger-library", steps: loggerTab("Library") },
   { name: "logger-search", steps: [...loggerTab("Search"), "wait 800"] },
   { name: "logger-quick-add", steps: loggerTab("Quick Add") },
@@ -247,14 +250,25 @@ export const screens: Screen[] = [
     name: "supplement-edit",
     steps: [...settings("Supplements"), ...multivitamin, ...tapButton("Edit"), "wait 1000"],
   },
+  { name: "settings-notifications", steps: settings("Notifications") },
   {
     name: "supplement-new",
     steps: [
       ...settings("Supplements"),
+      ...tap("New Supplement or Group"),
       ...tap("New Supplement"),
       "wait 800",
       "shot top",
       ...scrolled(1),
+    ],
+  },
+  {
+    name: "supplement-group-new",
+    steps: [
+      ...settings("Supplements"),
+      ...tap("New Supplement or Group"),
+      ...tap("New Group"),
+      "wait 800",
     ],
   },
   { name: "settings-health", steps: settings("Apple Health") },

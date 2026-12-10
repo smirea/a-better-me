@@ -132,3 +132,104 @@ struct SupplementDoseSheet: View {
         stepTicks += 1
     }
 }
+
+/// One-off dose adjustment for a single member supplement inside an expanded group on one day.
+struct SupplementMemberDoseSheet: View {
+    let dayItem: DaySupplement
+    let member: SupplementAlteration
+
+    @Environment(LocalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var stepTicks = 0
+    @FocusState private var focused: Bool
+
+    init(dayItem: DaySupplement, member: SupplementAlteration) {
+        self.dayItem = dayItem
+        self.member = member
+        let count = member.count ?? member.originalCount ?? 1
+        _text = State(initialValue: NumberText.plain(count * member.serving.quantity))
+    }
+
+    var body: some View {
+        let parsed = NumberText.parse(text).flatMap { $0.isFinite ? $0 : nil }
+        let servings = parsed.flatMap { $0 > 0 && member.serving.quantity > 0 ? $0 / member.serving.quantity : nil }
+        let decremented = SupplementDoseStepper.stepped(from: parsed, up: false, serving: member.serving)
+        let incremented = SupplementDoseStepper.stepped(from: parsed, up: true, serving: member.serving)
+        let unitLabel = SupplementFormat.unit(
+            member.serving.unit,
+            for: parsed.flatMap { $0 > 0 ? $0 : nil } ?? member.serving.quantity
+        )
+        NavigationStack {
+            VStack(spacing: 20) {
+                HStack(spacing: 12) {
+                    RoundIconButton("Decrease dose", systemImage: "minus") {
+                        if let decremented { applyStep(decremented) }
+                    }
+                    .disabled(decremented == nil)
+
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(text.isEmpty ? "0" : text)
+                            .font(AppFont.number(40))
+                            .lineLimit(1)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 32)
+                            .overlay {
+                                TextField("0", text: $text)
+                                    .keyboardType(.decimalPad)
+                                    .font(AppFont.number(40))
+                                    .multilineTextAlignment(.trailing)
+                                    .focused($focused)
+                                    .accessibilityLabel("Dose")
+                            }
+                        Text(unitLabel)
+                            .font(AppFont.headline())
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                    .onTapGesture { focused = true }
+
+                    RoundIconButton("Increase dose", systemImage: "plus") {
+                        if let incremented { applyStep(incremented) }
+                    }
+                    .disabled(incremented == nil)
+                }
+                .sensoryFeedback(.selection, trigger: stepTicks)
+                if let original = member.originalCount {
+                    Text("Group plan: \(SupplementFormat.amount(member.serving, count: original))")
+                        .font(AppFont.rowDetail)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Button("Only \(SupplementFormat.due(dayItem.day, on: .today).capitalized(with: nil))") {
+                    guard let servings else { return }
+                    let updated = dayItem.effectiveMembers.settingCount(servings, for: member.supplementID)
+                    store.writeDose(dayItem.withAlterations(updated), of: dayItem.id, on: dayItem.day)
+                    dismiss()
+                }
+                .primaryPill()
+                .disabled(servings == nil)
+            }
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, 12)
+            .detailTitle("\(member.name) Dose")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.height(270)])
+        .feedback("SupplementMemberDoseSheet")
+    }
+
+    private func applyStep(_ value: Double) {
+        text = NumberText.plain(value)
+        stepTicks += 1
+    }
+}

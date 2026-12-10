@@ -42,9 +42,52 @@ enum SupplementFormat {
         }
     }
 
+    /// "Every Monday · Evening · 2.4 mg": how often, when, and how much. For a group, shows its member count instead
+    /// of the synthetic serving ("Every day · Morning · 5 supplements").
+    static func plan(_ plan: SupplementRegimen.Plan, of supplement: Supplement) -> String {
+        let trailing = supplement.isGroup ? groupSummary(supplement) : amount(supplement.serving, count: plan.count)
+        return ([schedule(plan.schedule), plan.timing?.title].compactMap(\.self) + [trailing]).joined(separator: " · ")
+    }
+
     /// "Every Monday · Evening · 2.4 mg": how often, when, and how much.
     static func plan(_ plan: SupplementRegimen.Plan, of serving: Supplement.Serving) -> String {
         ([schedule(plan.schedule), plan.timing?.title].compactMap(\.self) + [amount(serving, count: plan.count)]).joined(separator: " · ")
+    }
+
+    /// "5 supplements" when unaltered, "4 of 5" when members were removed, or "5 adjusted" when only doses changed.
+    static func groupSummary(_ supplement: Supplement, alterations: [SupplementAlteration]? = nil) -> String {
+        if let alterations, alterations.isAltered {
+            if alterations.activeCount < alterations.count {
+                return "\(alterations.activeCount) of \(alterations.count)"
+            }
+            return "\(alterations.count) adjusted"
+        }
+        let count = supplement.members.count
+        return "\(count) \(count == 1 ? "supplement" : "supplements")"
+    }
+
+    /// "5 supplements" or "4 of 5 (skipped Magnesium)" for a group's Doses history row.
+    static func groupDoseDetail(_ supplement: Supplement, alterations: [SupplementAlteration]?) -> String {
+        guard let alterations, alterations.isAltered else { return groupSummary(supplement) }
+        let removed = alterations.filter(\.isRemoved).map(\.name)
+        let base = "\(alterations.activeCount) of \(alterations.count)"
+        guard !removed.isEmpty else { return "\(base) adjusted" }
+        let names = removed.prefix(2).joined(separator: ", ") + (removed.count > 2 ? " +\(removed.count - 2)" : "")
+        return "\(base) · skipped \(names)"
+    }
+
+    /// "Today", "Yesterday", or "Mon, Dec 7" for check-in rows.
+    static func checkInDay(_ day: CalendarDay, on today: CalendarDay) -> String {
+        switch today.days(to: day) {
+        case 0: "Today"
+        case -1: "Yesterday"
+        default: "\(weekdayShort[day.weekday - 1]), \(self.day(day, on: today))"
+        }
+    }
+
+    /// "8 PM" or "8:30 PM".
+    static func reminderTime(_ minute: Int) -> String {
+        NutritionFormat.moment(minute)
     }
 
     /// A day's line: the amount and when, without how often, since the row is already on a day.

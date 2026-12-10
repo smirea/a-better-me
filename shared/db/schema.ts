@@ -367,12 +367,13 @@ const foodShortNames = sqliteTable("food_short_names", {
 });
 
 /**
- * A pill the owner takes or took. `components` is the label's Supplement Facts per `serving`, in label order.
- * `regimens` is the plan over time, oldest first: each says from when to when, how often, at what time, and how many
- * servings a dose is, so a dose change or a stop starts or ends one. What was taken is `supplement_doses`.
- * `images` is the ids of its pictures, in order, and the first is the one lists show; their bytes are in the
- * pictures bucket (`shared/images.ts`), never in a row.
- * `tags` is ids in `tags`, and `url` is where it is bought.
+ * A pill the owner takes or took, or a group of supplements taken together (`members`). `components` is the label's
+ * Supplement Facts per `serving`, in label order. `regimens` is the plan over time, oldest first: each says from when
+ * to when, how often, at what time, and how many servings a dose is, so a dose change or a stop starts or ends one.
+ * What was taken is `supplement_doses`. `images` is the ids of its pictures, in order, and the first is the one lists
+ * show; their bytes are in the pictures bucket (`shared/images.ts`), never in a row. `tags` is ids in `tags`, `url`
+ * is where it is bought, `members` lists the grouped supplements when it is a stack, and `notify` / `notify_minute`
+ * configure per-supplement Time Sensitive reminders.
  */
 const supplements = sqliteTable("supplements", {
   id: text("id").primaryKey(),
@@ -385,14 +386,21 @@ const supplements = sqliteTable("supplements", {
   note: text("note").notNull().default(""),
   images: json("images").notNull().default([]),
   tags: json("tags").notNull().default([]),
+  /** `[SupplementMember]`, empty for an individual supplement, non-empty for a group/stack. */
+  members: json("members").notNull().default([]),
+  /** Whether to send a Time Sensitive reminder when a scheduled dose is still unsettled. */
+  notify: bool("notify").notNull().default(false),
+  /** Optional override reminder time (minutes since midnight, 0..1439); null uses Settings' time for its timing. */
+  notifyMinute: integer("notify_minute"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
 
 /**
  * One supplement on one day, keyed `<supplement id>/<day>`: taken, skipped, or planned at a dose other than the plan's.
- * `amount` is servings, written when the row is, so a later dose change never rewrites what was taken. A day with no
- * row is whatever the plan says.
+ * `amount` is servings, written when the row is, so a later dose change never rewrites what was taken. `alterations`
+ * holds per-member changes/removals for a group dose on this day, or null when taken as the group defines it. A day
+ * with no row is whatever the plan says.
  */
 const supplementDoses = sqliteTable("supplement_doses", {
   id: text("id").primaryKey(),
@@ -400,6 +408,8 @@ const supplementDoses = sqliteTable("supplement_doses", {
   day: text("day").notNull(),
   status: text("status").notNull().default("taken"),
   amount: real("amount").notNull().default(1),
+  /** `[SupplementAlteration]` when a group dose differs from its members on this day; null otherwise. */
+  alterations: json("alterations"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -693,6 +703,26 @@ const supplementComponent = z.object({
   amount: amount.optional(),
   unit: z.string().optional(),
 });
+/** One supplement inside a supplement group/stack, with its serving count and snapshot for history. */
+export const supplementMember = z.object({
+  supplementID: z.guid(),
+  name: z.string().min(1),
+  serving: supplementServing,
+  count: positive,
+});
+/** Per-member alteration of a group supplement dose on a day: no `count` is removed, no `originalCount` is added. */
+export const supplementAlteration = z
+  .object({
+    supplementID: z.guid(),
+    name: z.string().min(1),
+    serving: supplementServing,
+    originalCount: positive.optional(),
+    count: positive.optional(),
+  })
+  .refine(
+    (line) => line.originalCount !== undefined || line.count !== undefined,
+    "A supplement alteration keeps an original or a taken count",
+  );
 const ids = z.array(z.string().min(1));
 /**
  * A dose of `count` servings from `start` through `end` (open without one). How often is one of: every day (no
@@ -830,12 +860,15 @@ export const schema = defineSchema({
       regimens: z.array(supplementRegimen),
       images: ids,
       tags: ids,
+      members: z.array(supplementMember),
+      notifyMinute: minute,
     },
     supplement_doses: {
       supplementId: z.string().min(1),
       day,
       status: z.enum(SUPPLEMENT_DOSE_STATUSES),
       amount: positive,
+      alterations: z.array(supplementAlteration).min(1),
     },
     tags: { name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) },
     pings: {

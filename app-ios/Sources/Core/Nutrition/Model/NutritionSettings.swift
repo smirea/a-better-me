@@ -102,6 +102,25 @@ struct NutritionSettings: Codable, Hashable, Sendable {
         var loggingBreak = false
     }
 
+    /// Supplement tracking UX: Food Log check-in drawer and Time Sensitive reminder defaults (minutes since midnight).
+    struct Supplements: Codable, Hashable, Sendable {
+        var checkInPrompt = true
+        var notificationsEnabled = true
+        var morningMinute = 9 * 60
+        var afternoonMinute = 13 * 60
+        var eveningMinute = 20 * 60
+        var anyTimeMinute = 20 * 60
+
+        func reminderMinute(for timing: SupplementRegimen.Timing?) -> Int {
+            switch timing {
+            case .morning: morningMinute
+            case .afternoon: afternoonMinute
+            case .evening: eveningMinute
+            case nil: anyTimeMinute
+            }
+        }
+    }
+
     /// Display only: every stored energy is kcal.
     var energyUnit = EnergyUnit.kcal
     var heightUnit = HeightUnit.feetAndInches
@@ -145,6 +164,7 @@ struct NutritionSettings: Codable, Hashable, Sendable {
     /// The automatic group each food goes to in any recipe, by `FoodSearchResult.key`: the one the owner last moved it
     /// into (owner, 2026-11-30: "Remember default sections for each item in general").
     var ingredientGroups: [String: String] = [:]
+    var supplements = Supplements()
 }
 
 extension NutritionSettings.EnergyUnit {

@@ -1,12 +1,14 @@
 import ImageIO
 import SwiftUI
 
-/// One of a supplement's pictures filling the square it is given, or the first letter of its name without one. The JPEG
-/// is a file (`PictureFiles`), fetched once and decoded off main at the drawn pixel size; a cached decode shows in the
-/// first frame. A picture neither this device nor the server holds yet is asked for again while it is on screen.
+/// One of a supplement's pictures filling the square it is given, a 2×2 collage of member pictures for a group without
+/// its own photo, or the first letter of its name without one. The JPEG is a file (`PictureFiles`), fetched once and
+/// decoded off main at the drawn pixel size; a cached decode shows in the first frame. A picture neither this device nor
+/// the server holds yet is asked for again while it is on screen.
 struct SupplementPicture: View {
     let image: UUID?
     let name: String
+    var memberImages: [(image: UUID?, name: String)] = []
     var cornerRadius = Theme.smallCornerRadius
 
     @Environment(\.displayScale) private var displayScale
@@ -24,14 +26,67 @@ struct SupplementPicture: View {
         self.init(image: supplement.images.first, name: supplement.name, cornerRadius: cornerRadius)
     }
 
+    /// Resolves a group's member pictures into a collage when the group has no photo of its own.
+    init(_ supplement: Supplement, members byID: [UUID: Supplement], cornerRadius: CGFloat = Theme.smallCornerRadius) {
+        image = supplement.images.first
+        name = supplement.name
+        self.cornerRadius = cornerRadius
+        if supplement.images.isEmpty, supplement.isGroup {
+            memberImages = supplement.members.prefix(4).map { member in
+                (image: byID[member.supplementID]?.images.first, name: byID[member.supplementID]?.name ?? member.name)
+            }
+        }
+    }
+
     var body: some View {
+        if image == nil, !memberImages.isEmpty {
+            collage
+        } else {
+            single
+        }
+    }
+
+    private var collage: some View {
+        let items = Array(memberImages.prefix(4))
+        let cellRadius = max(2, cornerRadius * 0.45)
+        return Color.clear
+            .overlay {
+                Theme.surfaceRaised.overlay {
+                    VStack(spacing: 1.5) {
+                        if items.count <= 2 {
+                            HStack(spacing: 1.5) {
+                                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                                    SupplementPicture(image: item.image, name: item.name, cornerRadius: cellRadius)
+                                }
+                            }
+                        } else {
+                            HStack(spacing: 1.5) {
+                                ForEach(Array(items.prefix(2).enumerated()), id: \.offset) { _, item in
+                                    SupplementPicture(image: item.image, name: item.name, cornerRadius: cellRadius)
+                                }
+                            }
+                            HStack(spacing: 1.5) {
+                                ForEach(Array(items.dropFirst(2).enumerated()), id: \.offset) { _, item in
+                                    SupplementPicture(image: item.image, name: item.name, cornerRadius: cellRadius)
+                                }
+                            }
+                        }
+                    }
+                    .padding(1.5)
+                }
+            }
+            .clipShape(.rect(cornerRadius: cornerRadius))
+            .accessibilityHidden(true)
+    }
+
+    private var single: some View {
         let request = image.flatMap { side > 0 ? SupplementPictures.Request(id: $0, pixels: Int((side * displayScale).rounded(.up))) : nil }
         let bitmap = image.flatMap { id in
             request.flatMap(SupplementPictures.cached)
                 ?? loaded.flatMap { $0.id == id ? $0.image : nil }
                 ?? SupplementPictures.latest(id)
         }
-        Color.clear
+        return Color.clear
             .overlay {
                 if let bitmap {
                     Image(uiImage: bitmap).resizable().scaledToFill()

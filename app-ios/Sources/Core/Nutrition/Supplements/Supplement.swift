@@ -221,6 +221,28 @@ struct Supplement: Stamped {
         var unit: String?
     }
 
+    /// One supplement inside a supplement group/stack, with how many servings of it one dose of the group includes.
+    /// Stores a snapshot of `name` and `serving` so history still reads if the member supplement is later deleted.
+    struct Member: Codable, Hashable, Identifiable, Sendable {
+        var supplementID: UUID
+        var name: String
+        var serving: Serving
+        var count: Double = 1
+
+        var id: UUID { supplementID }
+
+        init(supplementID: UUID, name: String, serving: Serving, count: Double = 1) {
+            self.supplementID = supplementID
+            self.name = name
+            self.serving = serving
+            self.count = count
+        }
+
+        init(_ supplement: Supplement, count: Double = 1) {
+            self.init(supplementID: supplement.id, name: supplement.name, serving: supplement.serving, count: count)
+        }
+    }
+
     enum Status: Hashable, Sendable { case taking, paused, upcoming, stopped }
 
     var id = UUID()
@@ -237,8 +259,16 @@ struct Supplement: Stamped {
     var images: [UUID] = []
     /// Ids of `Tag` rows.
     var tags: [UUID] = []
+    /// Grouped member supplements when this supplement is a stack; empty for an individual supplement.
+    var members: [Member] = []
+    /// Whether to send a Time Sensitive reminder when a scheduled dose hasn't been logged yet.
+    var notify = false
+    /// Optional per-supplement reminder time (minutes since midnight); nil uses Settings' time for its Time of Day.
+    var notifyMinute: Int?
     var createdAt = Date.now
     var updatedAt = Date.now
+
+    var isGroup: Bool { !members.isEmpty }
 
     init(name: String) {
         self.name = name
@@ -255,6 +285,9 @@ struct Supplement: Stamped {
         note = row["note"] ?? ""
         images = try row.json("images")
         tags = try row.json("tags")
+        members = row["members"] != nil ? try row.json("members") : []
+        notify = row.flag("notify")
+        notifyMinute = row["notify_minute"]
         createdAt = try row.instant("created_at")
         updatedAt = try row.instant("updated_at")
     }
@@ -271,8 +304,85 @@ struct Supplement: Stamped {
         // As row ids are written, lowercase, where `UUID`'s own encoding is uppercase.
         container["images"] = try RowJSON.text(images.map { Self.key($0) })
         container["tags"] = try RowJSON.text(tags.map(Tag.key))
+        container["members"] = try RowJSON.text(members)
+        container["notify"] = notify
+        container["notify_minute"] = notifyMinute
         container["created_at"] = Instant.text(createdAt)
         container["updated_at"] = Instant.text(updatedAt)
+    }
+}
+
+/// Per-member adjustment for a group supplement on a single day, stored on `supplement_doses.alterations`.
+/// Parallels `IngredientAlteration`: no `count` means removed/excluded for that day; no `originalCount` means added.
+struct SupplementAlteration: Codable, Hashable, Identifiable, Sendable {
+    enum Change: Hashable, Sendable {
+        case kept, changed, removed, added
+    }
+
+    var supplementID: UUID
+    var name: String
+    var serving: Supplement.Serving
+    var originalCount: Double?
+    var count: Double?
+
+    var id: UUID { supplementID }
+    var isRemoved: Bool { count == nil }
+
+    init(supplementID: UUID, name: String, serving: Supplement.Serving, originalCount: Double?, count: Double?) {
+        self.supplementID = supplementID
+        self.name = name
+        self.serving = serving
+        self.originalCount = originalCount
+        self.count = count
+    }
+
+    init(kept member: Supplement.Member) {
+        self.init(
+            supplementID: member.supplementID, name: member.name, serving: member.serving,
+            originalCount: member.count, count: member.count
+        )
+    }
+
+    var change: Change {
+        switch (originalCount, count) {
+        case let (original?, current?): Self.same(original, current) ? .kept : .changed
+        case (nil, _?): .added
+        default: .removed
+        }
+    }
+
+    static func same(_ lhs: Double, _ rhs: Double) -> Bool {
+        abs(lhs - rhs) <= 1e-9 * max(abs(lhs), abs(rhs), 1)
+    }
+}
+
+extension [SupplementAlteration] {
+    static func unaltered(_ members: [Supplement.Member]) -> Self {
+        members.map(SupplementAlteration.init(kept:))
+    }
+
+    var isAltered: Bool { contains { $0.change != .kept } }
+    var activeCount: Int { count { !$0.isRemoved } }
+    var normalized: Self? { isAltered ? self : nil }
+
+    /// Toggles a member between excluded (`count == nil`) and restored (`originalCount` or `1`).
+    func toggling(_ memberID: UUID) -> Self {
+        map { line in
+            guard line.supplementID == memberID else { return line }
+            var copy = line
+            copy.count = line.isRemoved ? (line.originalCount ?? 1) : nil
+            return copy
+        }
+    }
+
+    /// Sets one member's serving count for this day, restoring it if it was removed.
+    func settingCount(_ count: Double, for memberID: UUID) -> Self {
+        map { line in
+            guard line.supplementID == memberID else { return line }
+            var copy = line
+            copy.count = count
+            return copy
+        }
     }
 }
 

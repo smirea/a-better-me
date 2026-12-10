@@ -17,6 +17,7 @@ struct SettingsView: View {
                 row(.profile)
                 row(.dashboard)
                 row(.pings)
+                row(.notifications)
                 row(.appleHealth)
                 row(.changelog)
             }
@@ -63,7 +64,7 @@ extension View {
 }
 
 enum SettingsRoute: Hashable {
-    case levels, strategy, workoutHistory, units, profile, dashboard, pings, workout, exercises, gymProfiles, foodLog, expenditure, foodsRecipes, supplements, appleHealth, changelog, dataVisibility, apiTokens
+    case levels, strategy, workoutHistory, units, profile, dashboard, pings, notifications, workout, exercises, gymProfiles, foodLog, expenditure, foodsRecipes, supplements, appleHealth, changelog, dataVisibility, apiTokens
 
     var title: String {
         switch self {
@@ -74,6 +75,7 @@ enum SettingsRoute: Hashable {
         case .profile: "Profile"
         case .dashboard: "Dashboard"
         case .pings: "Pings"
+        case .notifications: "Notifications"
         case .workout: "Workout"
         case .exercises: "Exercises"
         case .gymProfiles: "Gym Profiles"
@@ -97,6 +99,7 @@ enum SettingsRoute: Hashable {
         case .profile: "person.crop.circle"
         case .dashboard: "square.grid.2x2"
         case .pings: "hand.tap"
+        case .notifications: "bell.badge"
         case .workout: "dumbbell"
         case .exercises: "figure.strengthtraining.traditional"
         case .gymProfiles: "building.2"
@@ -121,6 +124,7 @@ enum SettingsRoute: Hashable {
         case .profile: ProfileSettingsView()
         case .dashboard: CustomizeDashboardView()
         case .pings: ManagePingsView()
+        case .notifications: SupplementSettingsView()
         case .workout: WorkoutSettingsView()
         case .exercises: ExerciseLibraryView()
         case .gymProfiles: GymProfilesView()

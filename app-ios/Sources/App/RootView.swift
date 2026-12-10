@@ -104,7 +104,20 @@ struct RootView: View {
             switch sheet {
             case let .add(day, listed): AddDaySupplementSheet(day: day, listed: listed)
             case let .dose(item): SupplementDoseSheet(supplement: item.supplement, day: item)
+            case let .memberDose(item, member): SupplementMemberDoseSheet(dayItem: item, member: member)
+            case .checkIn: SupplementCheckInSheet()
             }
+        }
+        .background {
+            SupplementCheckInWatcher(
+                today: today,
+                isFoodLogActive: tab == .nutrition && scenePhase == .active,
+                canAutoPresent: sheet == nil && foodLog.logRequest == nil && foodLog.editing == nil
+                    && foodLog.altering == nil && foodLog.supplementSheet == nil
+                    && foodLog.recipeRequest == nil && !foodLog.selecting && !presenter.isExpanded,
+                foodLog: foodLog
+            )
+            .id(today)
         }
         .sheet(item: $foodLog.recipeRequest) { request in
             RecipeEditor(draft: request.draft, onCreate: { foodLog.replace(request.entries, with: $0, in: store) })
@@ -226,5 +239,50 @@ private struct AddSheetView: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.roundedRectangle(radius: Theme.cornerRadius))
+    }
+}
+
+/// Observes recent scheduled supplements once at the root so `DaySupplementsRow` stays free of extra queries and the
+/// Food Log automatically pops the Check-In drawer whenever un-dismissed due doses are waiting.
+private struct SupplementCheckInWatcher: View {
+    let today: CalendarDay
+    let isFoodLogActive: Bool
+    let canAutoPresent: Bool
+    let foodLog: FoodLogState
+
+    @Observe private var snapshot: SupplementTrackerSnapshot
+
+    init(today: CalendarDay, isFoodLogActive: Bool, canAutoPresent: Bool, foodLog: FoodLogState) {
+        self.today = today
+        self.isFoodLogActive = isFoodLogActive
+        self.canAutoPresent = canAutoPresent
+        self.foodLog = foodLog
+        _snapshot = Observe(SupplementTrackerSnapshot.window(from: today.adding(days: -SupplementCheckIn.lookbackDays)))
+    }
+
+    var body: some View {
+        Color.clear
+            .onChange(of: snapshot, initial: true) { evaluate() }
+            .onChange(of: isFoodLogActive) { _, active in
+                if active { evaluate() }
+            }
+    }
+
+    private func evaluate() {
+        let pending = SupplementCheckIn.pending(
+            supplements: snapshot.supplements,
+            doses: snapshot.doses,
+            lastDosesBeforeWindow: snapshot.lastDosesBefore,
+            today: today,
+            nowMinute: Date.now.minuteOfDay(),
+            settings: snapshot.settings
+        )
+        if foodLog.pendingCheckInCount != pending.count {
+            foodLog.pendingCheckInCount = pending.count
+        }
+        guard isFoodLogActive, canAutoPresent, snapshot.settings.checkInPrompt else { return }
+        let dismissed = SupplementCheckInDismissals.load(today: today)
+        guard SupplementCheckIn.shouldAutoPresent(pending: pending, dismissed: dismissed) else { return }
+        foodLog.supplementSheet = .checkIn
     }
 }

@@ -4,6 +4,8 @@ import {
   ingredientAlteration,
   nutrientAmounts,
   serving,
+  supplementAlteration,
+  supplementMember,
   supplementRegimen,
 } from "./schema";
 
@@ -70,6 +72,27 @@ test("a supplement regimen is accepted as the app encodes it, open or ended, dai
       start: "2026-11-17",
       weekdays: [],
       pauses: [{ end: "2026-11-20" }],
+    }).success,
+  ).toBe(false);
+});
+
+test("a supplement group member and dose alteration are accepted as the app encodes them and an alteration keeps an original or a taken count", () => {
+  const member =
+    '{"count":2,"name":"Magnesium Glycinate","serving":{"quantity":1,"unit":"capsule"},"supplementID":"5D4F2C1A-0000-4000-8000-000000000001"}';
+  expect(supplementMember.safeParse(JSON.parse(member)).success).toBe(true);
+  expect(supplementMember.safeParse({ ...JSON.parse(member), count: 0 }).success).toBe(false);
+  for (const line of [
+    '{"count":2,"name":"Magnesium Glycinate","originalCount":2,"serving":{"quantity":1,"unit":"capsule"},"supplementID":"5D4F2C1A-0000-4000-8000-000000000001"}',
+    '{"name":"Magnesium Glycinate","originalCount":2,"serving":{"quantity":1,"unit":"capsule"},"supplementID":"5D4F2C1A-0000-4000-8000-000000000001"}',
+    '{"count":1,"name":"Zinc","serving":{"quantity":1,"unit":"capsule"},"supplementID":"5D4F2C1A-0000-4000-8000-000000000002"}',
+  ]) {
+    expect(supplementAlteration.safeParse(JSON.parse(line)).success).toBe(true);
+  }
+  expect(
+    supplementAlteration.safeParse({
+      supplementID: "5D4F2C1A-0000-4000-8000-000000000001",
+      name: "Magnesium",
+      serving: { quantity: 1, unit: "capsule" },
     }).success,
   ).toBe(false);
 });
