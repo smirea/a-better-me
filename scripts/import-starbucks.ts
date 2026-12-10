@@ -81,6 +81,9 @@ const clean = (name: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** Starbucks' stand-in for an item it prints no ingredients for, such as bottled water. */
+const NO_INGREDIENTS = /^not available for this item\.?$/i;
+
 const statement = (items: Ingredient[]): string =>
   items
     .map((item) => {
@@ -90,8 +93,9 @@ const statement = (items: Ingredient[]): string =>
     .join(", ");
 
 function nutrients(size: Size): Record<string, number> | undefined {
-  const calories = Number(size.nutrition?.calories?.displayValue);
-  if (size.nutrition?.calories?.displayValue == null || !Number.isFinite(calories)) return undefined;
+  const printed = size.nutrition?.calories?.displayValue;
+  const calories = Number(printed);
+  if (printed == null || String(printed).trim() === "" || !Number.isFinite(calories) || calories < 0) return undefined;
   const amounts: Record<string, number> = { k: calories };
   const add = (fact: Fact) => {
     const id = NUTRIENTS[fact.id];
@@ -124,22 +128,26 @@ export function foodsOf(product: Product): FoodCreate[] {
     let milliliters = flOz ? Number(flOz[1]) * ML_PER_FL_OZ : undefined;
     let measure = { name: size.sizeCode, quantity: 1, servings: 1 };
     if (counted) measure = { name: counted[2]!.toLowerCase(), quantity: Number(counted[1]), servings: 1 };
+    // A Coffee Traveler is twelve 8 fl oz cups, and its label is one cup.
+    const measures =
+      size.sizeCode === "Traveler" ? [{ ...measure, servings: 12 }, { name: "cup", quantity: 1, servings: 1 }] : [measure];
     if (bottleMl) {
       milliliters ??= bottleMl;
-      measure = { name: "bottle", quantity: 1, servings: Math.round((bottleMl / milliliters) * 1000) / 1000 };
+      measures[0] = { name: "bottle", quantity: 1, servings: Math.round((bottleMl / milliliters) * 1000) / 1000 };
     }
+    const ingredients = size.ingredients?.filter((item) => !NO_INGREDIENTS.test(item.name.trim())) ?? [];
     const name = clean(product.name);
     return {
       id: hashedId("starbucks", product.productNumber, product.formCode, size.sizeCode),
       source: "custom",
       name: sizes.length > 1 ? `${name}, ${size.sizeCode}` : name,
       brand: BRAND,
-      ingredients: size.ingredients?.length ? statement(size.ingredients) : null,
+      ingredients: ingredients.length ? statement(ingredients) : null,
       nutrition: {
         nutrients: amounts,
         ...(milliliters && { baseMilliliters: Math.round(milliliters * 10) / 10 }),
         ...(grams && { baseGrams: Number(grams[1]) }),
-        measures: [measure],
+        measures,
       },
     };
   });
@@ -200,6 +208,21 @@ async function importMenu(options: { server: string; token: string; dryRun: bool
       throw new Error(`${path} answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
     return response.json();
   };
+  // Every custom food, not only those branded Starbucks: the owner may have renamed or rebranded an imported one, which
+  // must still count as held, or posting its id again answers 409.
+  const customIds = async () => {
+    const ids = new Set<string>();
+    for (let total = Infinity; ids.size < total; ) {
+      const page = (await request(`/foods?source=custom&limit=5000&offset=${ids.size}`)) as {
+        total: number;
+        items: { id: string }[];
+      };
+      total = page.total;
+      if (!page.items.length) break;
+      for (const food of page.items) ids.add(food.id);
+    }
+    return ids;
+  };
 
   const products = await menu();
   const foods = products.flatMap(foodsOf);
@@ -209,10 +232,7 @@ async function importMenu(options: { server: string; token: string; dryRun: bool
     throw new Error(`Two menu items share a name: ${repeated.map((group) => group[0]!.name).join(", ")}`);
   const skipped = products.filter((product) => !foodsOf(product).length).map((product) => clean(product.name));
 
-  const held = (await request(`/foods?source=custom&q=${encodeURIComponent(BRAND)}&limit=5000`)) as {
-    items: { id: string }[];
-  };
-  const heldIds = new Set(held.items.map((food) => food.id));
+  const heldIds = await customIds();
   const fresh = foods.filter((food) => !heldIds.has(food.id));
   console.log(
     `${products.length} menu items: ${foods.length} foods (${foods.length - fresh.length} already there), ` +
@@ -224,10 +244,7 @@ async function importMenu(options: { server: string; token: string; dryRun: bool
   }
   for (const food of fresh) await request("/foods", food);
 
-  const stored = (await request(`/foods?source=custom&q=${encodeURIComponent(BRAND)}&limit=5000`)) as {
-    items: { id: string }[];
-  };
-  const storedIds = new Set(stored.items.map((food) => food.id));
+  const storedIds = await customIds();
   const missing = foods.filter((food) => !storedIds.has(food.id));
   if (missing.length)
     throw new Error(`Written, but these did not read back: ${missing.map((food) => food.name).join(", ")}`);
