@@ -6,6 +6,7 @@ import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
 import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
 import { readSupplementLabel, SupplementLabel, SupplementLabelRequest } from "./supplementLabel";
 import { BrandedFood, lookupBarcode, searchProducts } from "./openFoodFacts";
+import { namesStarbucks, searchStarbucks } from "./starbucks";
 
 /**
  * Branded foods for the app's food search, proxied from Open Food Facts so the phone holds no third-party client and
@@ -36,10 +37,25 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     tag: "Food database",
     summary: "Search branded foods by name",
     description:
-      "Open Food Facts products matching `q`, in its relevance order, each name and brand once, without the ones that have no energy or whose 0 kcal is a small serving's label rounded down.",
+      "Starbucks' US menu items matching `q` (one food per item and size, from the menu the server bundles), then Open Food Facts products in its relevance order, each name and brand once, without the ones that have no energy or whose 0 kcal is a small serving's label rounded down. When Open Food Facts fails, the menu items alone answer, else 502.",
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 50) }),
     response: z.array(BrandedFood),
-    run: ({ query }) => searchProducts(query.q, query.limit),
+    async run({ query }) {
+      const menu = searchStarbucks(query.q, query.limit);
+      if (namesStarbucks(query.q) && menu.length === query.limit) return menu;
+      let products: BrandedFood[];
+      try {
+        products = await searchProducts(query.q, query.limit);
+      } catch (error) {
+        if (menu.length) return menu;
+        throw error;
+      }
+      // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names
+      // Starbucks, the menu takes half and Open Food Facts the rest, and either fills what the other leaves.
+      const share = namesStarbucks(query.q) ? query.limit : Math.ceil(query.limit / 2);
+      const shown = Math.min(menu.length, Math.max(share, query.limit - products.length));
+      return [...menu.slice(0, shown), ...products].slice(0, query.limit);
+    },
   }),
   route({
     method: "POST",

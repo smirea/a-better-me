@@ -130,9 +130,10 @@ describe("food database", () => {
         ],
       }),
     );
-    const response = await call("/food-database/search?q=greek%20yogurt&limit=3");
+    const response = await call("/food-database/search?q=greek%20yogurt&limit=20");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([
+    const foods = (await response.json()) as Record<string, unknown>[];
+    expect(foods.filter((food) => food.brand !== "Starbucks")).toEqual([
       {
         id: "off-0894700010137",
         source: "open_food_facts",
@@ -149,6 +150,31 @@ describe("food database", () => {
         },
       },
     ]);
+  });
+
+  test("search lists Starbucks menu items first, leaving Open Food Facts half the results unless the query names Starbucks", async () => {
+    stub(() =>
+      Response.json({
+        hits: [1, 2, 3, 4].map((n) => ({
+          code: `000000000001${n}`,
+          product_name: `Latte ${n}`,
+          brands: ["Other"],
+          nutriments: { "energy-kcal_100g": 50 },
+        })),
+      }),
+    );
+    const brands = async (q: string) =>
+      ((await (await call(`/food-database/search?q=${q}&limit=4`)).json()) as { brand: string }[]).map((food) => food.brand);
+    expect(await brands("latte")).toEqual(["Starbucks", "Starbucks", "Other", "Other"]);
+    expect(await brands("starbucks%20latte")).toEqual(["Starbucks", "Starbucks", "Starbucks", "Starbucks"]);
+  });
+
+  test("search answers the Starbucks menu items alone when Open Food Facts fails", async () => {
+    stub(() => new Response("down", { status: 503 }));
+    const response = await call("/food-database/search?q=latte&limit=5");
+    expect(response.status).toBe(200);
+    const brands = ((await response.json()) as { brand: string }[]).map((food) => food.brand);
+    expect(brands).toEqual(["Starbucks", "Starbucks", "Starbucks", "Starbucks", "Starbucks"]);
   });
 
   test("a label serving in spoons adds one spoon's measure, and a product without energy answers without it", async () => {
