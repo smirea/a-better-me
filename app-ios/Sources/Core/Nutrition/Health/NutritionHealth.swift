@@ -75,12 +75,17 @@ final class NutritionHealth {
 
     /// One text per day that changes whenever an entry of the day is added, edited, moved, or deleted, or its override
     /// changes, so a change re-writes only its days. Every entry is in it, so an edit that syncs in with an older
-    /// timestamp than another entry's still shows. The snapshot is left out: it never changes without `updated_at`,
-    /// except for an inferred icon, which Health never sees.
+    /// timestamp than another entry's still shows. A copy's snapshot is left out: it never changes without
+    /// `updated_at`, except for an inferred icon, which Health never sees. A linked entry's nutrients are in, since
+    /// saving the item it follows rewrites them and leaves `updated_at` (`LocalStore.relink`).
     static let dayDigests: @Sendable (Database) throws -> [String: String] = { db in
         var digests: [String: String] = [:]
         let entries = """
-            SELECT day, group_concat(id || ' ' || minute || ' ' || updated_at || ' ' || serving, char(10)) AS digest
+            SELECT day, group_concat(
+                id || ' ' || minute || ' ' || updated_at || ' ' || serving
+                    || CASE WHEN linked_id IS NULL THEN '' ELSE ' ' || json_extract(food, '$.nutrition.nutrients') END,
+                char(10)
+            ) AS digest
             FROM (SELECT * FROM food_entries ORDER BY day, id) GROUP BY day
             """
         for row in try Row.fetchAll(db, sql: entries) {

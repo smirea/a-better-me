@@ -8,11 +8,15 @@ struct LoggerPick: Hashable, Sendable {
     /// serving, as `FoodEntry.alterations` holds them, so the new entry is the same altered recipe and not the recipe as
     /// made with the altered nutrition. A serving change keeps them; another food must not.
     var alterations: [IngredientAlteration]?
+    /// Where it is eaten, for a pick from a place's last visit that is no menu item of it. A menu item needs none: a log
+    /// of one is eaten at its place (`LocalStore.placed`).
+    var placeID: UUID?
 
-    init(_ portion: FoodPortion, uncached: Food? = nil, alterations: [IngredientAlteration]? = nil) {
+    init(_ portion: FoodPortion, uncached: Food? = nil, alterations: [IngredientAlteration]? = nil, placeID: UUID? = nil) {
         self.portion = portion
         self.uncached = uncached
         self.alterations = alterations
+        self.placeID = placeID
     }
 
     init(_ result: FoodSearchResult) {
@@ -23,6 +27,7 @@ struct LoggerPick: Hashable, Sendable {
     func entry(day: CalendarDay, minute: Int, section: String?) -> FoodEntry {
         var entry = FoodEntry(portion, day: day, minute: minute, section: section)
         entry.alterations = alterations
+        entry.placeID = placeID
         return entry
     }
 }

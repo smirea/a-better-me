@@ -238,6 +238,7 @@ enum FoodLogRoute: Hashable {
     case contributors(CalendarDay, NutrientID)
     case strategy
     case recipe(UUID)
+    case place(UUID)
 }
 
 /// Where an entry sits: its day, minute, and meal section.
@@ -386,7 +387,9 @@ extension LocalStore {
             guard !portions.isEmpty else { return false }
             try entry.delete(db)
             for portion in portions {
-                try FoodEntry(portion, day: entry.day, minute: entry.minute, section: entry.section).insert(db)
+                var part = FoodEntry(portion, day: entry.day, minute: entry.minute, section: entry.section)
+                part.placeID = entry.placeID
+                try part.insert(db)
             }
             return true
         }

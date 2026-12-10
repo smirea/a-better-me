@@ -36,6 +36,8 @@ struct Recipe: Stamped {
     var link: String?
     var notes = ""
     var isArchived = false
+    /// The place whose menu item this is, listed on its page rather than in the library's Recipes.
+    var placeID: UUID?
     var createdAt: Date
     var updatedAt: Date
 
@@ -76,6 +78,7 @@ struct Recipe: Stamped {
         link = row["link"]
         notes = row["notes"] ?? ""
         isArchived = row.flag("archived")
+        placeID = row.optionalUUID("place_id")
         createdAt = try row.instant("created_at")
         updatedAt = try row.instant("updated_at")
     }
@@ -94,6 +97,7 @@ struct Recipe: Stamped {
         container["link"] = link
         container["notes"] = notes
         container["archived"] = isArchived ? 1 : 0
+        container["place_id"] = placeID.map(Place.key)
         container["created_at"] = Instant.text(createdAt)
         container["updated_at"] = Instant.text(updatedAt)
     }

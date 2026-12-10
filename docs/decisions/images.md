@@ -1,6 +1,6 @@
 # Pictures
 
-A row lists a picture's id and syncs like any other value. The picture's bytes never sync and never enter a database. Supplements' pictures and a food's picked package photo (`foods.image`, and `image` on every snapshot of the food in the log, favorites, and recipe ingredients) use it; progress photos would use the same path ([Nutrition](nutrition.md#cut-or-deferred)). The design follows procrastimate's task attachments (`~/code/procrastimate/docs/decisions/images.md`), cut down to one owner, one size, and no files.
+A row lists a picture's id and syncs like any other value. The picture's bytes never sync and never enter a database. Supplements' pictures, a food's picked package photo (`foods.image`, and `image` on every snapshot of the food in the log, favorites, and recipe ingredients), and a place's logo photo (`places.image`) use it; progress photos would use the same path ([Nutrition](nutrition.md#cut-or-deferred)). The design follows procrastimate's task attachments (`~/code/procrastimate/docs/decisions/images.md`), cut down to one owner, one size, and no files.
 
 ## Why the bytes left the database
 

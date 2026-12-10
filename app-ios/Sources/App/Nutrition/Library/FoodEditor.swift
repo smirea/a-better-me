@@ -148,6 +148,7 @@ struct FoodEditor: View {
             TextField("Store", text: $draft.store)
                 .focused($focus, equals: .store)
                 .accessibilityLabel("Store")
+            PlacePicker(selection: $draft.placeID)
             TextField("Barcode", text: $draft.barcode)
                 .keyboardType(.numberPad)
                 .focused($focus, equals: .barcode)

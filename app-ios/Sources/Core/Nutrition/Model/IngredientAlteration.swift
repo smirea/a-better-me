@@ -93,6 +93,8 @@ extension FoodEntry {
             entry.food.nutrition.baseGrams = next > 0 ? next : nil
         }
         entry.alterations = isAltered ? alterations : nil
+        // An altered entry holds its own nutrition, so it no longer follows its recipe.
+        if isAltered { entry.linkedID = nil }
         return entry
     }
 
@@ -100,6 +102,8 @@ extension FoodEntry {
     func copy(day: CalendarDay, minute: Int, section: String?) -> FoodEntry {
         var copy = FoodEntry(portion, day: day, minute: minute, section: section)
         copy.alterations = alterations
+        copy.placeID = placeID
+        copy.linkedID = linkedID
         return copy
     }
 }

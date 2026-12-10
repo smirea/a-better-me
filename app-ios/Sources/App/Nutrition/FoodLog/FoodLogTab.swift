@@ -25,6 +25,7 @@ struct FoodLogTab: View {
                     case let .contributors(day, nutrient): ContributorsView(day: day, nutrient: nutrient)
                     case .strategy: StrategyView()
                     case let .recipe(id): RecipeDetailView(recipeID: id)
+                    case let .place(id): PlaceDetailView(placeID: id)
                     }
                 }
                 .navigationDestination(for: StrategyRoute.self) { $0.destination }

@@ -2,7 +2,7 @@ import Feedback
 import SwiftUI
 
 /// One day's timeline: a pill per hour, or per meal section in the Sections display, with its + and totals, and the
-/// entries under it.
+/// entries under it, those eaten at a place gathered under the place.
 struct DayPage: View {
     let day: CalendarDay
 
@@ -11,6 +11,7 @@ struct DayPage: View {
     @Observe(AppSettings.current) private var settings
     @Observe private var entries: [FoodEntry]
     @Observe private var recipeIngredients: [UUID: RecipeTileIngredients]
+    @Observe(Place.all) private var places
     /// One width for every hour pill, so "8 AM" and "12 PM" line up; it scales with the text.
     @ScaledMetric private var hourPillWidth: CGFloat = 60
     /// Section pills share one width, which fits "Breakfast" with little padding.
@@ -65,15 +66,17 @@ struct DayPage: View {
                                 isCurrent: group.slot == currentSlot, showsTotals: timeline.hourlyTotals, rating: settings.nutrition.mealRating,
                                 addsOnLongPress: timeline.addFoodsToHour == .longPress, premove: timeline.premove
                             )
-                            ForEach(group.rows) { row in
-                                EntryRow(
-                                    row: row, ingredients: recipeIngredients[row.id], column: column,
-                                    showsTime: timeline.foodTimestamps && !isSections, hidesDetails: timeline.hideFoodDetails
-                                )
-                                .id(row.id)
+                            ForEach(group.items) { item in
+                                switch item {
+                                case let .entry(row): entryRow(row, column: column)
+                                case let .place(visit):
+                                    PlaceVisitHeader(visit: visit, place: places.first { $0.id == visit.place }, showsTotals: visit.rows.count < group.rows.count)
+                                        .padding(.leading, column.tileInset)
+                                    ForEach(visit.rows) { row in entryRow(row, column: column, indent: PlaceVisitHeader.indent) }
+                                }
                             }
                             if let meal = group.meal, let fallback = group.mealFallbackName {
-                                MealLineRow(meal: meal, fallback: fallback, entries: group.rows.map(\.entry))
+                                MealLineRow(meal: meal, fallback: fallback, entries: group.mealEntries)
                                     .padding(.leading, column.tileInset)
                             }
                         }
@@ -103,12 +106,67 @@ struct DayPage: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .task(id: groups.compactMap(\.meal)) {
             for group in groups {
-                if let meal = group.meal { meals.suggest(meal, from: group.rows.map(\.entry)) }
+                if let meal = group.meal { meals.suggest(meal, from: group.mealEntries) }
             }
         }
         .background {
             CurrentSlotWatch(day: day, sections: settings.nutrition.mealSections, showsSections: isSections, current: currentSlot, clock: $clock)
         }
+        .feedback(self)
+    }
+
+    private func entryRow(_ row: TimelineRow, column: TimelineColumn, indent: CGFloat = 0) -> some View {
+        EntryRow(
+            row: row, ingredients: recipeIngredients[row.id], column: column, indent: indent,
+            showsTime: timeline.foodTimestamps && !isSections, hidesDetails: timeline.hideFoodDetails
+        )
+        .id(row.id)
+    }
+}
+
+/// The line over the foods eaten at a place in one hour or section: its logo and name, and its subtotal when the slot
+/// holds other foods too (alone, it would repeat the slot's totals). Tapping it opens the place, or in select mode takes
+/// its foods into the selection or out of it; holding it selects them.
+private struct PlaceVisitHeader: View {
+    /// How far the place's tiles sit in from the slot's other tiles: enough to read as nested without costing a tile's
+    /// serving its room (14 cut "3 taco" short).
+    static let indent: CGFloat = 8
+
+    let visit: PlaceVisitRows
+    let place: Place?
+    let showsTotals: Bool
+
+    @Environment(FoodLogState.self) private var state
+
+    var body: some View {
+        let entries = visit.rows.map(\.entry)
+        let name = place?.name ?? "Unknown Place"
+        HStack(spacing: 8) {
+            PlaceIcon(place, size: 22)
+            Text(name).font(AppFont.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1)
+            if !state.selecting {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer(minLength: 8)
+            // Calories only: the name needs the room, and the slot's header above already carries every column.
+            if showsTotals { HourTotals(amounts: visit.totals, limit: 1).fixedSize() }
+        }
+        .frame(minHeight: 32)
+        .contentShape(.rect)
+        .gesture(LongPressGesture(minimumDuration: 0.35).exclusively(before: TapGesture()).onEnded { gesture in
+            switch gesture {
+            case .first: state.select(entries)
+            case .second:
+                if state.selecting { state.selectHour(entries) } else if place != nil { state.path.append(FoodLogRoute.place(visit.place)) }
+            }
+        })
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(entries.count) \(entries.count == 1 ? "food" : "foods")")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(state.selecting ? "Selects these foods" : "Opens the place")
+        .accessibilityAction { if state.selecting { state.selectHour(entries) } else if place != nil { state.path.append(FoodLogRoute.place(visit.place)) } }
+        .accessibilityAction(named: "Select") { state.select(entries) }
         .feedback(self)
     }
 }
@@ -487,7 +545,10 @@ private struct HourIconStyle: ButtonStyle {
 /// "510 ઠ 33 P 18 Fa 56 C" in the summary's columns, each amount followed by its letter badge.
 private struct HourTotals: View {
     let amounts: NutrientAmounts
-    @Environment(\.summaryNutrients) private var columns
+    var limit: Int?
+    @Environment(\.summaryNutrients) private var summaryNutrients
+
+    private var columns: [NutrientID] { limit.map { Array(summaryNutrients.prefix($0)) } ?? summaryNutrients }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -518,6 +579,8 @@ private struct EntryRow: View {
     /// A logged recipe's ingredients, which its tile lists under its totals.
     let ingredients: RecipeTileIngredients?
     let column: TimelineColumn
+    /// Past the gutter: a place's tiles sit in under its header.
+    var indent: CGFloat = 0
     let showsTime: Bool
     let hidesDetails: Bool
 
@@ -531,7 +594,7 @@ private struct EntryRow: View {
         let isSelected = state.isSelected(entry.id)
         let showsCircle = state.selecting
         HStack(spacing: 0) {
-            Color.clear.frame(width: column.tileInset).overlay(alignment: .leading) {
+            Color.clear.frame(width: column.tileInset + indent).overlay(alignment: .leading) {
                 if showsTime, row.showsTime {
                     Text(NutritionFormat.time(entry.minute)).font(AppFont.caption(11)).foregroundStyle(Theme.textSecondary)
                         .frame(width: column.pillWidth)
@@ -582,7 +645,7 @@ private struct EntryRow: View {
             if showsCircle {
                 SelectionCircle(isSelected: isSelected)
                     .background(Theme.background, in: .circle)
-                    .padding(.leading, column.tileInset - Self.circleSize / 2)
+                    .padding(.leading, column.tileInset + indent - Self.circleSize / 2)
             }
         }
         // The gutter's clear color would otherwise take a share of the height a short day of Sections spreads.

@@ -9,6 +9,7 @@ enum LoggerRoute: Hashable {
     /// The row as it was when its detail opened, so an edit never lands on a food a later read put in its place.
     case rambleRow(RambleRow)
     case prepare(Recipe)
+    case place(UUID)
 }
 
 /// MacroFactor's logger (research spec §5): one full-height sheet with the banner (exit, time chip, the day's totals,
@@ -123,6 +124,8 @@ private struct LoggerContent: View {
                 ))
             }
         case let .prepare(recipe): RecipePrepareView(recipe: recipe)
+        case let .place(id):
+            PlaceDetailView(placeID: id, session: session, open: { pick in if path.last != .food(pick) { path.append(.food(pick)) } })
         }
     }
 
@@ -146,7 +149,7 @@ private struct LoggerContent: View {
         case .search: SearchTab(session: session, open: open).toolbar(.hidden, for: .navigationBar)
         case .quickAdd: QuickAddTab(session: session).toolbar(.hidden, for: .navigationBar)
         case .library:
-            FoodLibraryView(session: session, onOpen: { open($0.pick) }, onPrepare: { path.append(.prepare($0)) })
+            FoodLibraryView(session: session, onOpen: { open($0.pick) }, onPrepare: { path.append(.prepare($0)) }, onOpenPlace: { path.append(.place($0)) })
         }
     }
 

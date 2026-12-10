@@ -18,6 +18,11 @@ struct FoodEntry: Stamped {
     /// A logged recipe eaten with changes, whose `food` then holds the altered nutrition under the recipe's name. Nil
     /// for everything eaten as logged.
     var alterations: [IngredientAlteration]?
+    /// Where it was eaten. Entries at one place in one hour or section show under the place on the Food Log.
+    var placeID: UUID?
+    /// The key of the custom food or recipe it follows: saving that item rewrites `food` (`LocalStore.relink`). Nil for
+    /// a copy, which never changes.
+    var linkedID: String?
     var createdAt: Date
     var updatedAt: Date
 
@@ -44,6 +49,8 @@ struct FoodEntry: Stamped {
         serving = try row.json("serving")
         section = row["section"]
         alterations = try (row["alterations"] as String?).map { try RowJSON.decoder.decode([IngredientAlteration].self, from: Data($0.utf8)) }
+        placeID = row.optionalUUID("place_id")
+        linkedID = row["linked_id"]
         createdAt = try row.instant("created_at")
         updatedAt = try row.instant("updated_at")
     }
@@ -56,6 +63,8 @@ struct FoodEntry: Stamped {
         container["serving"] = try RowJSON.text(serving)
         container["section"] = section
         container["alterations"] = try alterations.map(RowJSON.text)
+        container["place_id"] = placeID.map(Place.key)
+        container["linked_id"] = linkedID
         container["created_at"] = Instant.text(createdAt)
         container["updated_at"] = Instant.text(updatedAt)
     }

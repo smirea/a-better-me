@@ -14,15 +14,17 @@ extension LocalStore {
     /// section it lands in: `section` when the owner picked one, else the one its minute falls in as the sections stand
     /// now, so moving a boundary later never moves it.
     func log(_ portions: [(FoodPortion, day: CalendarDay, minute: Int)], section: String? = nil) {
-        log(portions.map { FoodEntry($0.0, day: $0.day, minute: $0.minute, section: section) })
+        log(portions.map { FoodEntry($0.0, day: $0.day, minute: $0.minute, section: section) }, placing: true)
     }
 
     /// Logs new entries as they are, filling each one's section from its minute when it has none: Duplicate's copy,
-    /// which keeps an altered recipe altered.
-    func log(_ entries: [FoodEntry]) {
+    /// which keeps an altered recipe altered, and its place and link. `placing` is a fresh log, where a place's menu
+    /// item is eaten at the place and followed (`placed`).
+    func log(_ entries: [FoodEntry], placing: Bool = false) {
         write { db in
             let sections = try MealSection.current(db)
             for var entry in entries {
+                if placing { entry = try Self.placed(entry, in: db) }
                 entry.section = entry.section ?? sections.section(at: entry.minute).id
                 entry.food = try Self.withFoodIcon(entry.food, in: db)
                 try entry.insert(db)
@@ -82,7 +84,9 @@ extension LocalStore {
                     changed.ingredients[index].serving = recipe.ingredients[index].serving.fitted(to: snapshot.nutrition)
                 }
                 try changed.updateChanges(db, from: recipe)
+                try Self.relink(changed.key, to: changed.snapshot, in: db)
             }
+            try Self.relink(saved.id, to: snapshot, in: db)
         }
     }
 
