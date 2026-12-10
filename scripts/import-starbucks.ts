@@ -114,12 +114,20 @@ export function foodsOf(product: Product): FoodCreate[] {
   });
   return sizes.map(({ size, amounts }) => {
     const serving = size.nutrition?.servingSize?.displayValue.trim() ?? "";
-    const counted = /^(\d+)\s+(.+)$/.exec(size.sizeCode);
-    const measure = counted
-      ? { name: counted[2]!.toLowerCase(), quantity: Number(counted[1]), servings: 1 }
-      : { name: size.sizeCode, quantity: 1, servings: 1 };
     const flOz = /^([\d.]+)\s*fl oz$/i.exec(serving);
     const grams = /^([\d.]+)\s*g$/i.exec(serving);
+    const counted = /^(\d+)\s+(.+)$/.exec(size.sizeCode);
+    // A bottle's size code is its volume ("11-Packaged" is 11 fl oz, "500-Packaged" 500 mL), and its label serving
+    // is the bottle ("1 ct") or a part of it ("8 fl oz" of the 500 mL water).
+    const bottle = /^([\d.]+)-Packaged$/.exec(size.sizeCode);
+    const bottleMl = bottle && Number(bottle[1]) * (Number(bottle[1]) > 100 ? 1 : ML_PER_FL_OZ);
+    let milliliters = flOz ? Number(flOz[1]) * ML_PER_FL_OZ : undefined;
+    let measure = { name: size.sizeCode, quantity: 1, servings: 1 };
+    if (counted) measure = { name: counted[2]!.toLowerCase(), quantity: Number(counted[1]), servings: 1 };
+    if (bottleMl) {
+      milliliters ??= bottleMl;
+      measure = { name: "bottle", quantity: 1, servings: Math.round((bottleMl / milliliters) * 1000) / 1000 };
+    }
     const name = clean(product.name);
     return {
       id: hashedId("starbucks", product.productNumber, product.formCode, size.sizeCode),
@@ -129,7 +137,7 @@ export function foodsOf(product: Product): FoodCreate[] {
       ingredients: size.ingredients?.length ? statement(size.ingredients) : null,
       nutrition: {
         nutrients: amounts,
-        ...(flOz && { baseMilliliters: Math.round(Number(flOz[1]) * ML_PER_FL_OZ * 10) / 10 }),
+        ...(milliliters && { baseMilliliters: Math.round(milliliters * 10) / 10 }),
         ...(grams && { baseGrams: Number(grams[1]) }),
         measures: [measure],
       },
