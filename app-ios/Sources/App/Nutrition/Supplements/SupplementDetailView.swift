@@ -2,10 +2,9 @@ import Feedback
 import QuickLook
 import SwiftUI
 
-/// A supplement's page. It leads with the plan ("Every Monday · Evening · 2.4 mg") and the next dose, with Pause or
-/// Resume and Stop or Start Again under them; then the schedule's rows, which change it from today on, and the dose,
-/// which changes from now on or for the next dose only; the doses logged; the Supplement Facts; the notes; and the
-/// plans it had before. A picture opens all of them in Quick Look, where a label can be zoomed and read.
+/// A supplement's or group's page. Leads with the plan and next dose, with Pause/Resume and Stop/Start Again under
+/// them; then the schedule and priority reminder rows, grouped members (or containing groups), logged doses,
+/// Supplement Facts (combined for groups), notes, and past plans.
 struct SupplementDetailView: View {
     /// The dose of the Food Log day it was opened from; nil from the library.
     private let servings: Double?
@@ -15,6 +14,8 @@ struct SupplementDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Observe private var supplement: Supplement?
     @Observe private var log: SupplementPageLog
+    @Observe(Supplement.all) private var allSupplements
+    @Observe(AppSettings.current) private var settings
     @Observe(Tag.byID) private var tags
     @State private var nextDue = ViewMemo<NextDueKey, CalendarDay?>()
     @State private var editing: Supplement?
@@ -45,36 +46,74 @@ struct SupplementDetailView: View {
     }
 
     private func content(_ supplement: Supplement) -> some View {
+        let byID = Dictionary(uniqueKeysWithValues: allSupplements.map { ($0.id, $0) })
         let next = nextDue(NextDueKey(supplement: supplement, log: log)) {
             supplement.nextDue(from: today, lastDose: log.lastDose, settled: log.settled)
         }
         let current = supplement.currentRegimen(on: today).map { supplement.regimens[$0] }
+        let containingGroups = supplement.isGroup ? [] : allSupplements.filter {
+            $0.isGroup && $0.members.contains { $0.supplementID == supplement.id }
+        }
+        let components = supplement.isGroup
+            ? allSupplements.combinedComponents(for: supplement)
+            : supplement.components
         return Form {
-            header(supplement, current: current, next: next)
+            header(supplement, byID: byID, current: current, next: next)
             if let current {
                 ThemedSection("Schedule") {
                     SupplementScheduleFields(plan: Binding { current.plan } set: { store.setSupplementPlan(supplement.id, $0, from: today) })
-                    Button { changingDose = true } label: {
-                        HStack {
-                            Text("Dose").foregroundStyle(Theme.textPrimary)
-                            Spacer()
-                            Text(SupplementFormat.amount(supplement.serving, count: current.count)).foregroundStyle(Theme.textSecondary).monospacedDigit()
-                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                    if !supplement.isGroup {
+                        Button { changingDose = true } label: {
+                            HStack {
+                                Text("Dose").foregroundStyle(Theme.textPrimary)
+                                Spacer()
+                                Text(SupplementFormat.amount(supplement.serving, count: current.count)).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                            }
+                            .contentShape(.rect)
                         }
-                        .contentShape(.rect)
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Changes the dose from now on or for the next dose only")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Changes the dose from now on or for the next dose only")
+                    if current.schedule != .asNeeded {
+                        reminderRows(for: supplement, timing: current.timing)
+                    }
                     LabeledContent(current.start > today ? "Starts" : "Since", value: SupplementFormat.day(current.start, on: today))
                     if let end = current.end {
                         LabeledContent("Last Day", value: SupplementFormat.day(end, on: today))
                     }
                 }
             }
+            if supplement.isGroup {
+                ThemedSection("Supplements", subtitle: SupplementFormat.groupSummary(supplement)) {
+                    ForEach(supplement.members) { member in
+                        let live = byID[member.supplementID]
+                        if let live {
+                            NavigationLink(value: SupplementRoute.detail(live.id, servings: member.count)) {
+                                memberRow(member: member, live: live)
+                            }
+                        } else {
+                            memberRow(member: member, live: nil)
+                        }
+                    }
+                }
+            }
+            if !containingGroups.isEmpty {
+                ThemedSection("In Groups") {
+                    ForEach(containingGroups) { group in
+                        NavigationLink(value: SupplementRoute.detail(group.id, servings: nil)) {
+                            HStack(spacing: 12) {
+                                SupplementPicture(group, members: byID).frame(width: 32, height: 32)
+                                RowLabel(title: group.name, detail: SupplementFormat.groupSummary(group))
+                            }
+                        }
+                    }
+                }
+            }
             if !log.recent.isEmpty {
                 Section {
                     TruncatedList("Doses", items: log.recent, total: log.total) { dose in
-                        DoseRow(dose: dose, serving: supplement.serving).padding(.vertical, 10)
+                        DoseRow(dose: dose, supplement: supplement).padding(.vertical, 10)
                     } destination: {
                         SupplementDosesView(supplementID: supplement.id)
                     }
@@ -82,13 +121,13 @@ struct SupplementDetailView: View {
                 .listRowInsets(EdgeInsets(top: 16, leading: Theme.margin, bottom: 0, trailing: Theme.margin))
                 .listRowBackground(Color.clear)
             }
-            if !supplement.components.isEmpty {
-                let count = servings ?? 1
-                ThemedSection(
-                    "Supplement Facts",
-                    subtitle: "\(servings == nil ? "Per serving" : "Per dose"), \(SupplementFormat.amount(supplement.serving, count: count))"
-                ) {
-                    ForEach(Array(supplement.components.enumerated()), id: \.offset) { _, component in
+            if !components.isEmpty {
+                let count = supplement.isGroup ? 1 : (servings ?? 1)
+                let factsSubtitle = supplement.isGroup
+                    ? "Combined per dose"
+                    : "\(servings == nil ? "Per serving" : "Per dose"), \(SupplementFormat.amount(supplement.serving, count: count))"
+                ThemedSection("Supplement Facts", subtitle: factsSubtitle) {
+                    ForEach(Array(components.enumerated()), id: \.offset) { _, component in
                         LabeledContent(component.name, value: SupplementFormat.component(component, count: count) ?? "")
                     }
                 }
@@ -102,7 +141,7 @@ struct SupplementDetailView: View {
             if !past.isEmpty {
                 Section {
                     TruncatedList("History", items: past) { item in
-                        PastRegimenRow(item: item, serving: supplement.serving).padding(.vertical, 10)
+                        PastRegimenRow(item: item, supplement: supplement).padding(.vertical, 10)
                     } destination: {
                         SupplementHistoryView(supplementID: supplement.id)
                     }
@@ -117,11 +156,17 @@ struct SupplementDetailView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Edit") { editing = supplement }
                 Menu("Supplement Options", systemImage: "ellipsis") {
-                    Button("Delete", systemImage: "trash", role: .destructive) { delete(supplement) }
+                    Button(supplement.isGroup ? "Delete Group" : "Delete", systemImage: "trash", role: .destructive) { delete(supplement) }
                 }
             }
         }
-        .sheet(item: $editing) { SupplementEditor(supplement: $0) }
+        .sheet(item: $editing) { item in
+            if item.isGroup {
+                SupplementGroupEditor(supplement: item)
+            } else {
+                SupplementEditor(supplement: item)
+            }
+        }
         .sheet(isPresented: $changingDose) {
             SupplementDoseSheet(supplement: supplement, instance: next.map { instance(of: supplement, on: $0) }, from: today)
         }
@@ -131,19 +176,74 @@ struct SupplementDetailView: View {
         .quickLookPreview($viewing, in: viewable)
     }
 
+    @ViewBuilder
+    private func reminderRows(for supplement: Supplement, timing: SupplementRegimen.Timing?) -> some View {
+        let defaultMinute = settings.nutrition.supplements.reminderMinute(for: timing)
+        Toggle("Priority Reminder", isOn: Binding(
+            get: { supplement.notify },
+            set: { store.setSupplementNotify(supplement.id, enabled: $0) }
+        ))
+        .tint(Theme.accent)
+        if supplement.notify {
+            if let customMinute = supplement.notifyMinute {
+                DatePicker(
+                    "Reminder Time",
+                    selection: Binding(
+                        get: { today.date(atMinute: customMinute) },
+                        set: { store.setSupplementNotifyMinute(supplement.id, minute: $0.minuteOfDay()) }
+                    ),
+                    displayedComponents: .hourAndMinute
+                )
+                Button("Use Default (\(SupplementFormat.reminderTime(defaultMinute)))") {
+                    store.setSupplementNotifyMinute(supplement.id, minute: nil)
+                }
+                .foregroundStyle(Theme.textSecondary)
+            } else {
+                Button {
+                    store.setSupplementNotifyMinute(supplement.id, minute: defaultMinute)
+                } label: {
+                    LabeledContent("Reminder Time") {
+                        Text("Default (\(SupplementFormat.reminderTime(defaultMinute)))")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Sets a custom reminder time for this supplement")
+            }
+        }
+    }
+
+    private func memberRow(member: Supplement.Member, live: Supplement?) -> some View {
+        HStack(spacing: 12) {
+            SupplementPicture(image: live?.images.first, name: live?.name ?? member.name)
+                .frame(width: 32, height: 32)
+            Text(live?.name ?? member.name)
+                .font(AppFont.rowTitle)
+                .foregroundStyle(Theme.textPrimary)
+            Spacer(minLength: 8)
+            Text(SupplementFormat.amount(live?.serving ?? member.serving, count: member.count))
+                .font(AppFont.rowDetail)
+                .foregroundStyle(Theme.textSecondary)
+                .monospacedDigit()
+        }
+    }
+
     /// The picture beside the brand, the plan, and the next dose, then the status actions, the other pictures, and the
     /// product page.
     @ViewBuilder
-    private func header(_ supplement: Supplement, current: SupplementRegimen?, next: CalendarDay?) -> some View {
+    private func header(_ supplement: Supplement, byID: [UUID: Supplement], current: SupplementRegimen?, next: CalendarDay?) -> some View {
         ThemedSection {
             HStack(spacing: 14) {
-                picture(supplement.images.first, of: supplement, side: 96, cornerRadius: Theme.cornerRadius)
+                picture(supplement.images.first, of: supplement, byID: byID, side: 96, cornerRadius: Theme.cornerRadius)
                 VStack(alignment: .leading, spacing: 4) {
                     if let brand = supplement.brand {
                         Text(brand).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary)
+                    } else if supplement.isGroup {
+                        Text("Group").font(AppFont.body(15)).foregroundStyle(Theme.textSecondary)
                     }
                     if let current {
-                        Text(SupplementFormat.plan(current.plan, of: supplement.serving)).font(AppFont.headline())
+                        Text(SupplementFormat.plan(current.plan, of: supplement)).font(AppFont.headline())
                     }
                     Text(SupplementFormat.state(supplement, nextDue: next, on: today)).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
                     TagChips(tags: supplement.tags.compactMap { tags[$0] })
@@ -156,7 +256,7 @@ struct SupplementDetailView: View {
             if supplement.images.count > 1 {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
-                        ForEach(supplement.images.dropFirst(), id: \.self) { picture($0, of: supplement, side: 72, cornerRadius: Theme.smallCornerRadius) }
+                        ForEach(supplement.images.dropFirst(), id: \.self) { picture($0, of: supplement, byID: byID, side: 72, cornerRadius: Theme.smallCornerRadius) }
                     }
                 }
                 .scrollIndicators(.hidden)
@@ -207,8 +307,10 @@ struct SupplementDetailView: View {
     /// The next dose as a Food Log row would hold it, for the dose sheet's Only.
     private func instance(of supplement: Supplement, on day: CalendarDay) -> DaySupplement {
         let plan = supplement.plan(on: day)
+        let upcoming = log.upcoming[day]
         return DaySupplement(
-            supplement: supplement, day: day, amount: log.upcoming[day]?.amount ?? plan.count, due: plan.count, timing: plan.timing, state: .open
+            supplement: supplement, day: day, amount: upcoming?.amount ?? plan.count, due: plan.count,
+            timing: plan.timing, state: .open, alterations: upcoming?.alterations
         )
     }
 
@@ -222,8 +324,11 @@ struct SupplementDetailView: View {
 extension SupplementDetailView {
     /// One of the supplement's pictures as a button that opens all of them in Quick Look, on this one.
     @ViewBuilder
-    private func picture(_ image: UUID?, of supplement: Supplement, side: CGFloat, cornerRadius: CGFloat) -> some View {
-        let view = SupplementPicture(image: image, name: supplement.name, cornerRadius: cornerRadius).frame(width: side, height: side)
+    private func picture(_ image: UUID?, of supplement: Supplement, byID: [UUID: Supplement], side: CGFloat, cornerRadius: CGFloat) -> some View {
+        let view = (image != nil
+            ? SupplementPicture(image: image, name: supplement.name, cornerRadius: cornerRadius)
+            : SupplementPicture(supplement, members: byID, cornerRadius: cornerRadius))
+            .frame(width: side, height: side)
         if let image {
             Button {
                 Task {
@@ -303,15 +408,18 @@ private extension Tag {
     }
 }
 
-/// "Mon, Nov 30" over "2.4 mg · Taken".
+/// "Mon, Nov 30" over "2.4 mg · Taken" (or "4 of 5 · skipped Magnesium · Taken" for an altered group dose).
 private struct DoseRow: View {
     let dose: SupplementDose
-    let serving: Supplement.Serving
+    let supplement: Supplement
 
     var body: some View {
+        let amountText = supplement.isGroup
+            ? SupplementFormat.groupDoseDetail(supplement, alterations: dose.alterations)
+            : SupplementFormat.amount(supplement.serving, count: dose.amount)
         RowLabel(
             title: "\(SupplementFormat.weekdayShort[dose.day.weekday - 1]), \(SupplementFormat.day(dose.day, on: .today))",
-            detail: "\(SupplementFormat.amount(serving, count: dose.amount)) · \(dose.status == .skipped ? "Skipped" : "Taken")"
+            detail: "\(amountText) · \(dose.status == .skipped ? "Skipped" : "Taken")"
         )
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -331,7 +439,7 @@ private struct SupplementDosesView: View {
         List {
             if let supplement {
                 ThemedSection {
-                    ForEach(doses) { DoseRow(dose: $0, serving: supplement.serving) }
+                    ForEach(doses) { DoseRow(dose: $0, supplement: supplement) }
                 }
             }
         }
@@ -354,10 +462,10 @@ private struct PastRegimen: Identifiable, Hashable {
 
 private struct PastRegimenRow: View {
     let item: PastRegimen
-    let serving: Supplement.Serving
+    let supplement: Supplement
 
     var body: some View {
-        RowLabel(title: SupplementFormat.span(item.regimen, on: .today), detail: SupplementFormat.plan(item.regimen.plan, of: serving))
+        RowLabel(title: SupplementFormat.span(item.regimen, on: .today), detail: SupplementFormat.plan(item.regimen.plan, of: supplement))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -375,7 +483,7 @@ private struct SupplementHistoryView: View {
             if let supplement {
                 ThemedSection {
                     ForEach(PastRegimen.all(of: supplement, on: .today)) {
-                        PastRegimenRow(item: $0, serving: supplement.serving)
+                        PastRegimenRow(item: $0, supplement: supplement)
                     }
                 }
             }

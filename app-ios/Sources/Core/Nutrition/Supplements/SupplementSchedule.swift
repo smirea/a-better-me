@@ -27,6 +27,17 @@ extension Supplement {
         regimen(on: day)?.isDue(on: day, lastDose: lastDose) == true
     }
 
+    /// Minutes since midnight when reminders and today's check-in trigger for this supplement.
+    func effectiveReminderMinute(timing: SupplementRegimen.Timing?, settings: NutritionSettings.Supplements) -> Int {
+        notifyMinute ?? settings.reminderMinute(for: timing)
+    }
+
+    /// Whether the supplement currently has a recurring cadence (daily, weekdays, or every N days).
+    func hasCadence(on today: CalendarDay) -> Bool {
+        guard let index = currentRegimen(on: today) else { return false }
+        return regimens[index].schedule != .asNeeded
+    }
+
     /// The first day from `today` with a dose due and not yet taken or skipped, within a year. `lastDose` is the last
     /// settled day before `today`, and `settled` the days from `today` on that are, which move every-few-days doses
     /// along as they would on those days. Nil when nothing is due: stopped, paused indefinitely, or as needed.
@@ -120,41 +131,83 @@ struct DaySupplement: Identifiable, Hashable, Sendable {
     let due: Double?
     let timing: SupplementRegimen.Timing?
     let state: State
+    /// Per-member edits or removals for a group dose on this day; nil when taken as the group defines it.
+    let alterations: [SupplementAlteration]?
+
+    init(
+        supplement: Supplement, day: CalendarDay, amount: Double, due: Double?,
+        timing: SupplementRegimen.Timing?, state: State, alterations: [SupplementAlteration]? = nil
+    ) {
+        self.supplement = supplement
+        self.day = day
+        self.amount = amount
+        self.due = due
+        self.timing = timing
+        self.state = state
+        self.alterations = alterations
+    }
 
     var id: UUID { supplement.id }
     var isAdded: Bool { due == nil }
+    var isGroup: Bool { supplement.isGroup }
+    var isAltered: Bool { alterations?.isAltered == true }
+
+    /// The member lines for this day: the logged alterations when altered, else the group's current members.
+    var effectiveMembers: [SupplementAlteration] {
+        alterations ?? .unaltered(supplement.members)
+    }
+
+    var activeMemberCount: Int { effectiveMembers.activeCount }
+    var totalMemberCount: Int { effectiveMembers.count }
 
     /// What a write leaves the day's row as. `clear` deletes it, leaving the day to the plan.
     enum Write: Hashable, Sendable {
-        case put(SupplementDose.Status, amount: Double)
+        case put(SupplementDose.Status, amount: Double, alterations: [SupplementAlteration]? = nil)
         case clear
     }
 
-    /// The check's tap. Taking keeps a dose changed for the day; untaking one added removes it from the day, and one
-    /// due goes back to due, still at the changed dose.
+    /// The check's tap. Taking keeps a dose or member alteration changed for the day; untaking one added removes it
+    /// from the day, and one due goes back to due, keeping any one-off change as planned.
     var toggled: Write {
         switch state {
-        case .open, .skipped: .put(.taken, amount: amount)
-        case .taken: due.map { $0 == amount } != false ? .clear : .put(.planned, amount: amount)
+        case .open, .skipped: .put(.taken, amount: amount, alterations: alterations)
+        case .taken:
+            due.map { $0 == amount } != false && !isAltered ? .clear : .put(.planned, amount: amount, alterations: alterations)
         }
     }
 
     /// Skip for one due, which keeps it on the day as skipped; Remove for one added.
     var removed: Write {
-        isAdded ? .clear : .put(.skipped, amount: amount)
+        isAdded ? .clear : .put(.skipped, amount: amount, alterations: alterations)
     }
 
     /// Skipped back to due.
     var unskipped: Write {
-        due == amount ? .clear : .put(.planned, amount: amount)
+        due == amount && !isAltered ? .clear : .put(.planned, amount: amount, alterations: alterations)
     }
 
     /// "Just this time": the day's dose at `servings`, the schedule untouched. Taken stays taken; one not taken yet is
     /// planned at it, or back to the plan when it matches.
     func withAmount(_ servings: Double) -> Write {
         switch state {
-        case .taken: .put(.taken, amount: servings)
-        case .open, .skipped: due == servings ? .clear : .put(.planned, amount: servings)
+        case .taken: .put(.taken, amount: servings, alterations: alterations)
+        case .open, .skipped:
+            due == servings && !isAltered ? .clear : .put(.planned, amount: servings, alterations: alterations)
+        }
+    }
+
+    /// Inline group alteration for this day: removing every member skips the group (or removes an added one);
+    /// restoring every member back to the group's plan clears the alterations.
+    func withAlterations(_ next: [SupplementAlteration]) -> Write {
+        if next.activeCount == 0 {
+            return isAdded ? .clear : .put(.skipped, amount: amount, alterations: nil)
+        }
+        let normalized = next.normalized
+        switch state {
+        case .taken:
+            return .put(.taken, amount: amount, alterations: normalized)
+        case .open, .skipped:
+            return due == amount && normalized == nil ? .clear : .put(.planned, amount: amount, alterations: normalized)
         }
     }
 }
@@ -178,7 +231,7 @@ extension [Supplement] {
             }
             return DaySupplement(
                 supplement: supplement, day: day, amount: dose?.amount ?? plan.count, due: due ? plan.count : nil,
-                timing: plan.timing, state: state
+                timing: plan.timing, state: state, alterations: dose?.alterations
             )
         }
         .sorted { lhs, rhs in
@@ -186,5 +239,38 @@ extension [Supplement] {
             guard order.0 == order.1 else { return order.0 < order.1 }
             return lhs.supplement.name.localizedCaseInsensitiveCompare(rhs.supplement.name) == .orderedAscending
         }
+    }
+
+    /// Combined Supplement Facts across a group's members (using `alterations` when viewing an altered day dose).
+    func combinedComponents(for group: Supplement, alterations: [SupplementAlteration]? = nil) -> [Supplement.Component] {
+        guard group.isGroup else { return group.components }
+        let byID = Dictionary(uniqueKeysWithValues: map { ($0.id, $0) })
+        let active: [(id: UUID, count: Double)] = if let alterations {
+            alterations.compactMap { line in line.count.map { (line.supplementID, $0) } }
+        } else {
+            group.members.map { ($0.supplementID, $0.count) }
+        }
+        var order: [String] = []
+        var totals: [String: Supplement.Component] = [:]
+        var unmeasured: [Supplement.Component] = []
+        for entry in active {
+            guard let member = byID[entry.id] else { continue }
+            for component in member.components {
+                guard let amount = component.amount else {
+                    unmeasured.append(component)
+                    continue
+                }
+                let scaled = amount * entry.count
+                let key = "\(component.name.lowercased())|\((component.unit ?? "").lowercased())"
+                if var existing = totals[key] {
+                    existing.amount = (existing.amount ?? 0) + scaled
+                    totals[key] = existing
+                } else {
+                    order.append(key)
+                    totals[key] = Supplement.Component(name: component.name, amount: scaled, unit: component.unit)
+                }
+            }
+        }
+        return order.compactMap { totals[$0] } + unmeasured
     }
 }

@@ -17,6 +17,8 @@ struct SupplementDose: Stamped {
     var status: Status
     /// Servings, kept as written, so a later dose change never rewrites a day already logged.
     var amount: Double
+    /// Per-member edits or removals for a group supplement on this day; nil when taken as the group defines it.
+    var alterations: [SupplementAlteration]?
     var createdAt = Date.now
     var updatedAt = Date.now
 
@@ -24,11 +26,12 @@ struct SupplementDose: Stamped {
 
     static func id(_ supplement: UUID, on day: CalendarDay) -> String { "\(Supplement.key(supplement))/\(day)" }
 
-    init(supplementID: UUID, day: CalendarDay, status: Status, amount: Double) {
+    init(supplementID: UUID, day: CalendarDay, status: Status, amount: Double, alterations: [SupplementAlteration]? = nil) {
         self.supplementID = supplementID
         self.day = day
         self.status = status
         self.amount = amount
+        self.alterations = alterations
     }
 
     init(row: Row) throws {
@@ -38,6 +41,7 @@ struct SupplementDose: Stamped {
         guard let parsed = Status(rawValue: status) else { throw RowDecodingError(description: "Unknown dose status: \(status)") }
         self.status = parsed
         amount = row["amount"]
+        alterations = row["alterations"] != nil ? try row.json("alterations") : nil
         createdAt = try row.instant("created_at")
         updatedAt = try row.instant("updated_at")
     }
@@ -48,6 +52,7 @@ struct SupplementDose: Stamped {
         container["day"] = day.description
         container["status"] = status.rawValue
         container["amount"] = amount
+        container["alterations"] = try alterations.map(RowJSON.text)
         container["created_at"] = Instant.text(createdAt)
         container["updated_at"] = Instant.text(updatedAt)
     }

@@ -52,6 +52,7 @@ struct SupplementDraft: Codable, Equatable, Sendable {
     /// A new supplement's dose in the serving's unit, one serving when blank.
     var dose = ""
     var start: CalendarDay
+    var notify = false
     var note = ""
 
     init(today: CalendarDay = .today) {
@@ -71,6 +72,7 @@ struct SupplementDraft: Codable, Equatable, Sendable {
             )
         }
         note = supplement.note
+        notify = supplement.notify
     }
 
     var issues: [Field: String] {
@@ -108,6 +110,7 @@ struct SupplementDraft: Codable, Equatable, Sendable {
             var plan = plan
             plan.count = NumberText.parse(dose).map { $0 / quantity } ?? 1
             supplement.regimens = [SupplementRegimen(start: start, plan: plan)]
+            supplement.notify = plan.schedule != .asNeeded && notify
         }
         return supplement
     }

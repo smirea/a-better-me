@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   SUPPLEMENT_DOSE_STATUSES,
   SUPPLEMENT_TIMINGS,
+  supplementAlteration,
+  supplementMember,
   supplementRegimen,
 } from "../../../shared/db/schema";
 import type { Db, RowOf } from "./db";
@@ -15,6 +17,16 @@ const Regimen = supplementRegimen.meta({
   id: "SupplementRegimen",
   description:
     "One stretch of the plan: `count` servings a dose from `start` through `end` (open without one). How often: every day (empty `weekdays`, no `every`, no `asNeeded`), on ISO `weekdays` (Monday 1), every `every` days counted from the last dose taken or skipped (from `start` when none is recent), or `asNeeded` (never due). `pauses` are days off, each through its `end`, open without one.",
+});
+
+const SupplementMember = supplementMember.meta({
+  id: "SupplementMember",
+  description: "One supplement inside a supplement group/stack, with its serving count.",
+});
+const SupplementAlteration = supplementAlteration.meta({
+  id: "SupplementAlteration",
+  description:
+    "One member of a group supplement dose that was altered on a day: no `count` is removed, no `originalCount` is added.",
 });
 
 const Supplement = z
@@ -31,13 +43,16 @@ const Supplement = z
     note: z.string(),
     images: z.array(z.string()),
     tags: z.array(z.string()),
+    members: z.array(SupplementMember),
+    notify: z.boolean(),
+    notifyMinute: z.int().min(0).max(1439).nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
   .meta({
     id: "Supplement",
     description:
-      "A pill or injection from the owner's library: its label (`serving`, and `components` per serving) and `regimens`, the plan over time, oldest first. The last regimen without an `end`, or with one today or later, is the current plan. A dose is `count` servings, so `count` 2.4 of a 1 mg serving is 2.4 mg.",
+      "A pill, injection, or supplement group (`members` non-empty) from the owner's library: its label (`serving`, and `components` per serving) and `regimens`, the plan over time, oldest first. The last regimen without an `end`, or with one today or later, is the current plan. A dose is `count` servings, so `count` 2.4 of a 1 mg serving is 2.4 mg.",
   });
 
 const Schedule = z
@@ -65,16 +80,21 @@ const Dose = z
     day,
     status: z.enum(SUPPLEMENT_DOSE_STATUSES),
     amount: z.number(),
+    alterations: z.array(SupplementAlteration).nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
   .meta({
     id: "SupplementDose",
     description:
-      "What happened to a supplement on a day, keyed `<supplement id>/<day>`: `taken`, `skipped`, or `planned` (not taken yet, at a dose other than the plan's). `amount` is servings. A day without one is whatever the plan says.",
+      "What happened to a supplement on a day, keyed `<supplement id>/<day>`: `taken`, `skipped`, or `planned` (not taken yet, at a dose other than the plan's). `amount` is servings. `alterations` records per-member edits or removals for a group dose on this day. A day without one is whatever the plan says.",
   });
 const DosePut = z
-  .object({ status: z.enum(SUPPLEMENT_DOSE_STATUSES), amount: z.number().positive() })
+  .object({
+    status: z.enum(SUPPLEMENT_DOSE_STATUSES),
+    amount: z.number().positive(),
+    alterations: z.array(SupplementAlteration).min(1).nullable().default(null),
+  })
   .meta({ id: "SupplementDosePut" });
 
 function addDays(value: string, n: number) {

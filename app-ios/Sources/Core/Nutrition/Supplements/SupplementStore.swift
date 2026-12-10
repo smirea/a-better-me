@@ -81,6 +81,29 @@ extension SupplementDose {
     }
 }
 
+/// Snapshot of supplements, recent doses, and prior settled dates needed by both the Food Log check-in drawer and the
+/// Time Sensitive notification scheduler.
+struct SupplementTrackerSnapshot: Equatable, Sendable {
+    var supplements: [Supplement] = []
+    var doses: [SupplementDose] = []
+    /// Latest settled dose strictly before `windowStart` per supplement, for every-N-days cadence accuracy.
+    var lastDosesBefore: [UUID: CalendarDay] = [:]
+    var settings = NutritionSettings.Supplements()
+
+    static func window(from start: CalendarDay) -> DatabaseQuery<SupplementTrackerSnapshot> {
+        DatabaseQuery(SupplementTrackerSnapshot()) { try fetch($0, from: start) }
+    }
+
+    static func fetch(_ db: Database, from start: CalendarDay) throws -> SupplementTrackerSnapshot {
+        let supplements = try Supplement.fetchAll(db)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let doses = try SupplementDose.filter(Column("day") >= start.description).fetchAll(db)
+        let lastBefore = try SupplementDayLog.lastDoses(before: start, in: db)
+        let appSettings = try AppSettings.fetchOne(db, key: AppSettings.rowID)?.nutrition.supplements ?? NutritionSettings.Supplements()
+        return SupplementTrackerSnapshot(supplements: supplements, doses: doses, lastDosesBefore: lastBefore, settings: appSettings)
+    }
+}
+
 extension Tag {
     static let byID = DatabaseQuery([UUID: Tag]()) { db in
         try Dictionary(uniqueKeysWithValues: Tag.fetchAll(db).map { ($0.id, $0) })
@@ -93,6 +116,35 @@ extension LocalStore {
     /// of ones it no longer names are dropped.
     func saveSupplement(_ supplement: Supplement, adding pictures: [NewPicture] = []) {
         write { try Self.save(supplement, adding: pictures, in: $0) }
+    }
+
+    /// Saves a supplement group and optionally ends the standalone schedules of its active member supplements
+    /// yesterday so they aren't duplicated on the Food Log.
+    func saveSupplementGroup(
+        _ group: Supplement,
+        adding pictures: [NewPicture] = [],
+        stopMemberSchedules: [UUID] = [],
+        on today: CalendarDay = .today
+    ) {
+        write { db in
+            try Self.save(group, adding: pictures, in: db)
+            for memberID in stopMemberSchedules {
+                guard var member = try Supplement.fetchOne(db, key: Supplement.key(memberID)) else { continue }
+                let before = member
+                member.stop(on: today)
+                guard member.regimens != before.regimens else { continue }
+                member.updatedAt = .now
+                try member.update(db, from: before)
+            }
+        }
+    }
+
+    func setSupplementNotify(_ id: UUID, enabled: Bool) {
+        edit(Supplement.self, id: id) { $0.notify = enabled }
+    }
+
+    func setSupplementNotifyMinute(_ id: UUID, minute: Int?) {
+        edit(Supplement.self, id: id) { $0.notifyMinute = minute }
     }
 
     nonisolated static func save(_ supplement: Supplement, adding pictures: [NewPicture] = [], in db: Database) throws {
@@ -139,17 +191,27 @@ extension LocalStore {
 
     /// Writes the day's dose row of `supplement` as `write` says, or deletes it for `clear`.
     func writeDose(_ write: DaySupplement.Write, of supplement: UUID, on day: CalendarDay) {
-        self.write { db in
-            let id = SupplementDose.id(supplement, on: day)
-            switch write {
-            case .clear:
-                _ = try SupplementDose.deleteOne(db, key: id)
-            case let .put(status, amount):
-                var dose = try SupplementDose.fetchOne(db, key: id) ?? SupplementDose(supplementID: supplement, day: day, status: status, amount: amount)
-                dose.status = status
-                dose.amount = amount
-                dose.updatedAt = .now
-                try Self.put(dose, in: db)
+        writeDoses([(write, supplement, day)])
+    }
+
+    /// Writes multiple supplement day rows in one transaction (such as "Take All" or "Mark All Taken" in Check-In).
+    func writeDoses(_ entries: [(write: DaySupplement.Write, supplement: UUID, day: CalendarDay)]) {
+        guard !entries.isEmpty else { return }
+        write { db in
+            for entry in entries {
+                let id = SupplementDose.id(entry.supplement, on: entry.day)
+                switch entry.write {
+                case .clear:
+                    _ = try SupplementDose.deleteOne(db, key: id)
+                case let .put(status, amount, alterations):
+                    var dose = try SupplementDose.fetchOne(db, key: id)
+                        ?? SupplementDose(supplementID: entry.supplement, day: entry.day, status: status, amount: amount, alterations: alterations)
+                    dose.status = status
+                    dose.amount = amount
+                    dose.alterations = alterations?.normalized
+                    dose.updatedAt = .now
+                    try Self.put(dose, in: db)
+                }
             }
         }
     }

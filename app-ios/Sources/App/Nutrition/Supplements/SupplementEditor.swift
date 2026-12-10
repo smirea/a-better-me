@@ -191,6 +191,9 @@ struct SupplementEditor: View {
                 Text(draft.servingUnit).foregroundStyle(Theme.textSecondary)
             }
             FieldIssue(issues[.dose])
+            if draft.plan.schedule != .asNeeded {
+                Toggle("Priority Reminder", isOn: $draft.notify).tint(Theme.accent)
+            }
             DatePicker("Starts", selection: Binding { draft.start.date } set: { draft.start = CalendarDay($0) }, displayedComponents: .date)
         }
     }

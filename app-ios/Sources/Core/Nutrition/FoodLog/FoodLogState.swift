@@ -70,6 +70,10 @@ final class FoodLogState {
     var altering: FoodEntry?
     /// Add or a dose change on a day's supplements, presented from the root like the Food Log's other sheets.
     var supplementSheet: SupplementSheet?
+    /// Count of unsettled scheduled doses eligible for check-in, updated once by `SupplementCheckInWatcher`.
+    var pendingCheckInCount = 0
+    /// Group tiles currently expanded inline on the Food Log, keyed `<supplementKey>/<day>`.
+    var expandedSupplementGroups: Set<String> = []
     /// The navigation stack's `NavigationPath`, which the app target reads and writes as `path`. Core has no SwiftUI,
     /// so it holds the value untyped.
     var navigationPath: Any?
@@ -402,16 +406,20 @@ extension LocalStore {
     }
 }
 
-/// The sheets a Food Log day's supplements open: Add on the day (`listed` being the ones already on it), or a dose's
-/// change for that day or from then on.
+/// The sheets a Food Log day's supplements open: Add on the day (`listed` being the ones already on it), a dose's
+/// change for that day or from then on, a single member's dose inside an expanded group, or the Check-In drawer.
 enum SupplementSheet: Identifiable, Hashable, Sendable {
     case add(CalendarDay, listed: Set<UUID>)
     case dose(DaySupplement)
+    case memberDose(DaySupplement, SupplementAlteration)
+    case checkIn
 
     var id: String {
         switch self {
         case let .add(day, _): "add/\(day)"
         case let .dose(item): "dose/\(item.supplement.key)/\(item.day)"
+        case let .memberDose(item, member): "memberDose/\(item.supplement.key)/\(item.day)/\(member.supplementID.uuidString.lowercased())"
+        case .checkIn: "checkIn"
         }
     }
 }
