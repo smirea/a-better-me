@@ -98,7 +98,7 @@ Built as a unified, data-owned replacement for MacroFactor and MacroFactor Worko
 - **Unified Dashboard & Biometrics**: Today's training volume heat map beside live macro targets, calibrated intraday Strain & Stress synced from Garmin CIRQA (resting HR, HRV, Body Battery, sleep score, readiness), deduplicated Apple Health mirroring (weigh-ins, steps, flights, distance, workouts, sleep), and scrollable historical metric charts.
 - **Food Log & Adaptive Nutrition Coach**: Synchronized day strip across tabs, meal sections or hour timeline, customizable top-4 nutrient columns, C:P meal ratings, collapsible recipe ingredient rows with in-place recipe **Alter** and **Explode**, on-device Apple Intelligence meal naming & short ingredient labels, dining **Places** grouping, **Supplements** stacks & check-in prompts, multi-mode Food Logger (Barcode Scan, Photo, Voice **Ramble**, USDA + Open Food Facts + branded search, Library, Quick Add), and an expenditure & weight-trend coaching engine.
 - **Workouts, Programs & Smart Progression**: 1,345-exercise catalog with custom exercises, multi-cycle periodized programs & Smart Generation, gym equipment profiles with loadable weight snapping, mid-session Smart Progression (`Auto` / `Previous` + comparable-lift starting weight estimation), warm-up automation, supersets/circuits, rest timers, RIR & partial-rep logging, visual barbell plate calculator, and `.xlsx` import/export.
-- **3D Metal Exercise Animation Engine (`exercise-motion/`)**: Inverse-dynamics biomechanical solver on a 47-DOF anatomical rig with 48 canonical Blender-built machines & props, per-frame muscle/tendon activation shading, and baked binary exports rendered natively in Metal across 420+ exercises (inline, fullscreen interactive orbit/pan/zoom, thumbnails, and streamed frames to Apple Watch).
+- **3D Metal Exercise Animation Engine (`exercise-motion/`)**: Inverse-dynamics biomechanical solver on a 47-DOF anatomical rig with 170 canonical Blender-built machines & props (239 GLBs), per-frame muscle/tendon activation shading, and baked binary exports rendered natively in Metal across 420+ exercises (inline, fullscreen interactive orbit/pan/zoom, thumbnails, and streamed frames to Apple Watch).
 - **Apple Watch, Live Activities & Widgets**: Standalone watchOS workout app with Digital Crown controls, plate legends, rest haptics, and streamed 3D rep loops; Lock Screen, Dynamic Island, and Watch Smart Stack Live Activities; Home Screen & Lock Screen nutrition, steps, and Quick Action widgets plus Control Center controls.
 - **Pings & Chronological Day Timeline**: Fast boolean and discrete-scale pings plus timeline notes logged from a morphing Liquid Glass drawer, interleaved automatically with meals, workouts, weigh-ins, sleep, and Health activities.
 - **Offline-First Sync & OpenAPI 3.1 Agent API**: Local GRDB SQLite store synced via [`sync-engine`](https://github.com/smirea/sync-engine) to a single Cloudflare Durable Object with daily R2 backups. Authenticated bots and AI coaches get a self-describing entry point at `GET /api` with domain guide, current snapshot, muscle recovery model, derived nutrition/workout metrics, and full OpenAPI 3.1 schema.
@@ -130,7 +130,7 @@ bun run start:client           # web client only
 bun run start:server           # Bun API server over local .data/<checkout>.sqlite
 ```
 
-The web client proxies `/api/*` to the API server and strips the `/api` prefix (for example, `/api/status` reaches `/status`). After modifying `shared/db/schema.ts`, run `bun run generate` to regenerate the Swift sync schema.
+The API server serves sync and Agent API routes under `/api/*` (`GET /api` explains token setup; `GET /api/openapi.json` serves the OpenAPI 3.1 spec behind a bearer token). After modifying `shared/db/schema.ts`, run `bun run generate` to regenerate the Swift sync schema.
 
 ### iOS & Apple Watch
 
@@ -156,7 +156,7 @@ bun run motion:export          # bake 3D reps into app-ios/Assets/ExerciseMotion
 
 ## Environment
 
-`env-manager` manages one root `.env` schema with named directory targets (`app-web`, `server`, `app-ios`, `scripts`). Edit local values only in the root `.env.local`, then run `env-manager gen --local` to project `app-web/.env.local`, `server/.env.local`, each target's generated `src/env.ts`, and `app-ios/Config/LocalSecrets.xcconfig`.
+`env-manager` manages one root `.env` schema with named directory targets (`app-web`, `server`, `app-ios`, `scripts`). Edit local values only in the root `.env.local`, then run `env-manager gen --local` to project `app-web/.env.local`, `server/.env.local`, `scripts/.env.local`, each target's generated reader (`app-web/src/env.ts`, `server/src/env.ts`, `scripts/env.ts`), and `app-ios/Config/LocalSecrets.xcconfig` plus `app-ios/Config/check-env.sh`.
 
 Values live in AWS Secrets Manager under project `a-better-me` (`dev` and `prod`):
 
@@ -166,4 +166,4 @@ env-manager down               # pull latest values
 env-manager up                 # push edited root .env.local values
 ```
 
-Without AWS access, `env-manager gen --local` generates everything from schema defaults. A git-ignored `.env.override` pins per-checkout ports for worktrees. Keep `.env` and generated TypeScript `src/env.ts` readers tracked, and ignore all `.env.local` files and generated Swift xcconfigs. Release iOS builds take `API_URL` and `OWNER_TOKEN` from `prod` via `bun run env:ios`.
+Without AWS access, `env-manager gen --local` generates everything from schema defaults. A git-ignored `.env.override` pins per-checkout ports for worktrees. Keep `.env`, generated TypeScript readers (`src/env.ts`, `scripts/env.ts`), and `app-ios/Config/check-env.sh` tracked, and ignore all `.env.local` files and generated Swift xcconfigs. Release iOS builds take `API_URL` and `OWNER_TOKEN` from `prod` via `bun run env:ios`.
