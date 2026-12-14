@@ -65,7 +65,6 @@ struct StrainDashboardCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, Theme.margin)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Strain and Stress")
         .task(id: day) {

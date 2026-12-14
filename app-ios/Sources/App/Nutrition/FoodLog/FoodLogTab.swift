@@ -9,9 +9,6 @@ struct FoodLogTab: View {
     var body: some View {
         NavigationStack(path: $state.path) {
             DayPager(day: $state.day) { DayPage(day: $0) }
-                // The pages still scroll under the bottom bars, but not under the status bar once the header row has
-                // slid away.
-                .mask { Rectangle().ignoresSafeArea(edges: .bottom) }
                 .overlay(alignment: .top) { FoodLogHeader() }
                 .background(Theme.background)
                 .background { ShownDayEntries(day: state.day).id(state.day) }
@@ -130,6 +127,7 @@ private struct DaySummary: View {
     @Observe private var row: NutritionDay
     /// Per-device view state, as the Workout tab's collapsed cards are, so the page survives a relaunch and a day change.
     @AppStorage("nutrition.foodLog.summaryPage") private var page = MacroLine.Page.eaten
+    @State private var showsBoth = false
 
     init(day: CalendarDay) {
         self.day = day
@@ -148,6 +146,9 @@ private struct DaySummary: View {
             Group {
                 if target == nil {
                     MacroTotalsBars(lines: lines, page: .eaten)
+                } else if showsBoth {
+                    MacroTotalsBars(lines: lines, page: .eaten, showsRemaining: true)
+                        .padding(.bottom, status == nil && edited == nil ? 8 : 22)
                 } else {
                     // The bottom padding leaves room for the page dots.
                     TabView(selection: $page) {
@@ -165,7 +166,10 @@ private struct DaySummary: View {
             .onTapGesture { state.path.append(FoodLogRoute.overview(day)) }
             // Combining the paged TabView reads only its page indicator, so the label spells the lines out.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel((lines.map(\.spoken) + [status, edited].compactMap(\.self)).joined(separator: ", "))
+            .accessibilityLabel((lines.map { line in
+                if showsBoth, let left = line.leftOrOver { return "\(line.spoken), \(left)" }
+                return line.spoken
+            } + [status, edited].compactMap(\.self)).joined(separator: ", "))
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Opens the Nutrition Overview")
             .overlay(alignment: .bottom) {
@@ -200,6 +204,7 @@ private struct DaySummary: View {
                 .font(AppFont.rowDetail)
             }
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 2 * Theme.columnWidth } action: { showsBoth = $0 }
         .padding(.horizontal, Theme.margin)
         .feedback(self)
     }

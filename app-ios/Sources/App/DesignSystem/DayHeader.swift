@@ -91,31 +91,33 @@ struct DayStrip<Pill: View>: View {
     @ScaledMetric private var minPillWidth: CGFloat = 42
     @State private var origin = CalendarDay.today
     @State private var position = ScrollPosition(idType: Int.self)
-    @State private var width: CGFloat = 0
 
     private static var spacing: CGFloat { 6 }
 
     var body: some View {
-        let count = FoodLog.stripCount(width: width, minPill: minPillWidth, spacing: Self.spacing)
-        let pillWidth = max(0, (width - CGFloat(count - 1) * Self.spacing) / CGFloat(count))
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: Self.spacing) {
-                ForEach(DayPaging.offsets, id: \.self) { offset in
-                    pill(origin.adding(days: offset)).frame(width: pillWidth)
+        GeometryReader { space in
+            let width = space.size.width
+            let count = FoodLog.stripCount(width: width, minPill: minPillWidth, spacing: Self.spacing)
+            let pillWidth = max(0, (width - CGFloat(count - 1) * Self.spacing) / CGFloat(count))
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: Self.spacing) {
+                    ForEach(DayPaging.offsets, id: \.self) { offset in
+                        pill(origin.adding(days: offset)).frame(width: pillWidth)
+                    }
                 }
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition($position, anchor: .center)
+            .scrollIndicators(.hidden)
+            .onChange(of: selected) { _, day in
+                withAnimation(.snappy) { position.scrollTo(id: origin.days(to: day), anchor: .center) }
+            }
+            .onChange(of: [width, minPillWidth], initial: true) {
+                position.scrollTo(id: origin.days(to: selected), anchor: .center)
+            }
         }
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition($position, anchor: .center)
-        .scrollIndicators(.hidden)
         .frame(height: 56)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onChange(of: selected) { _, day in
-            withAnimation(.snappy) { position.scrollTo(id: origin.days(to: day), anchor: .center) }
-        }
-        // The first layout has no width yet, so the strip centers once it knows how wide its pills are.
-        .onChange(of: pillWidth, initial: true) { position.scrollTo(id: origin.days(to: selected), anchor: .center) }
         .feedback("DayStrip")
     }
 }
@@ -140,6 +142,8 @@ struct DayPager<Page: View>: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
         .scrollIndicators(.hidden)
+        // The adjacent day's rows otherwise show behind the vertical tab bar in Split View.
+        .mask { Rectangle().ignoresSafeArea(edges: .bottom) }
         .onAppear { position = origin.days(to: day) }
         .onChange(of: position) { _, position in
             guard let position else { return }

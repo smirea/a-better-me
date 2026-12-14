@@ -4,7 +4,7 @@ import UIKit
 extension View {
     /// Draws `Toasts.shared` for the whole app. Applied once, at the root.
     func toastWindow() -> some View {
-        background(ToastWindowAnchor().frame(width: 0, height: 0))
+        background(ToastWindowAnchor().allowsHitTesting(false))
     }
 
     /// Keeps the toast above this bar while it is on screen. `key` names the bar, so a second report replaces the first.
@@ -57,9 +57,25 @@ private struct ToastWindowAnchor: UIViewRepresentable {
     func updateUIView(_: AnchorView, context: Context) {}
 
     final class AnchorView: UIView {
+        private var toastWindow: ToastWindow?
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let scene = window?.windowScene { ToastWindow.install(in: scene) }
+            if let window, let scene = window.windowScene {
+                toastWindow = ToastWindow(host: window, scene: scene)
+            } else {
+                toastWindow = nil
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            toastWindow?.layout()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            setNeedsLayout()
         }
     }
 }
@@ -71,18 +87,13 @@ private struct ToastWindowAnchor: UIViewRepresentable {
 /// it reserves about 80 points more than the tab bar shows.
 @MainActor
 private final class ToastWindow {
-    private static var installed: ToastWindow?
-
-    static func install(in scene: UIWindowScene) {
-        guard installed == nil else { return }
-        installed = ToastWindow(scene: scene)
-    }
-
+    private weak var host: UIWindow?
     private let window: UIWindow
     private let hosting = UIHostingController(rootView: AnyView(EmptyView()))
     private let toasts = Toasts.shared
 
-    private init(scene: UIWindowScene) {
+    init(host: UIWindow, scene: UIWindowScene) {
+        self.host = host
         window = UIWindow(windowScene: scene)
         window.windowLevel = UIWindow.Level(UIWindow.Level.normal.rawValue + 1)
         window.backgroundColor = .clear
@@ -93,7 +104,8 @@ private final class ToastWindow {
         Task { [weak self] in
             guard let toasts = self?.toasts else { return }
             for await state in Observations({ (toasts.current?.id, toasts.bars) }) {
-                self?.update(showing: state.0 != nil)
+                guard let self else { return }
+                update(showing: state.0 != nil)
             }
         }
     }
@@ -106,14 +118,7 @@ private final class ToastWindow {
             return
         }
         hosting.rootView = AnyView(ToastBar(toast: toast, toasts: toasts).font(AppFont.body()).tint(Theme.textPrimary))
-        let screen = window.windowScene?.screen.bounds ?? .zero
-        let safeBottom = window.windowScene?.windows.first?.safeAreaInsets.bottom ?? 0
-        let width = screen.width - 2 * Theme.margin
-        let height = max(44, hosting.sizeThatFits(in: CGSize(width: width, height: 200)).height)
-        let lowest = toasts.bars.values.min() ?? .infinity
-        let bottom = min(screen.height - safeBottom - 72, lowest - 8)
-        window.transform = .identity
-        window.frame = CGRect(x: Theme.margin, y: bottom - height, width: width, height: height)
+        layout()
         if window.isHidden || window.alpha < 1 {
             window.alpha = 0
             window.transform = CGAffineTransform(translationX: 0, y: 12)
@@ -123,5 +128,31 @@ private final class ToastWindow {
                 self.window.transform = .identity
             }
         }
+    }
+
+    func layout() {
+        guard toasts.current != nil, let host else { return }
+        var frame = host.safeAreaLayoutGuide.layoutFrame
+        // Only take the horizontal bounds. A bottom tab bar already has its own clearance below.
+        if let tabs = host.rootViewController?.tabContainer {
+            let content = tabs.view.convert(tabs.contentLayoutGuide.layoutFrame, to: host)
+            if content.width > 0 {
+                frame = frame.intersection(CGRect(x: content.minX, y: frame.minY, width: content.width, height: frame.height))
+            }
+        }
+        guard frame.width > 2 * Theme.margin else { return }
+        let width = min(Theme.actionWidth, frame.width - 2 * Theme.margin)
+        let height = max(44, hosting.sizeThatFits(in: CGSize(width: width, height: 200)).height)
+        let lowest = toasts.bars.values.min() ?? .infinity
+        let bottom = min(frame.maxY - 72, lowest - 8)
+        window.bounds.size = CGSize(width: width, height: height)
+        window.center = CGPoint(x: frame.midX, y: max(frame.minY, bottom - height) + height / 2)
+    }
+}
+
+private extension UIViewController {
+    var tabContainer: UITabBarController? {
+        if let tabs = self as? UITabBarController { return tabs }
+        return children.lazy.compactMap(\.tabContainer).first
     }
 }

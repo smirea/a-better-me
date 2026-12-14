@@ -22,10 +22,17 @@ struct FoodRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 title.font(AppFont.rowTitle).foregroundStyle(titleColor)
                 if showsDetail {
-                    HStack(spacing: 8) {
-                        Text(NutritionFormat.listed(serving, of: food)).foregroundStyle(servingColor)
-                        Spacer(minLength: 0)
-                        MacroColumns(amounts: food.amounts(serving), columns: columns).layoutPriority(1)
+                    let amount = Text(NutritionFormat.listed(serving, of: food)).foregroundStyle(servingColor)
+                    let macros = MacroColumns(amounts: food.amounts(serving), columns: columns)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            amount.frame(idealWidth: 44, maxWidth: .infinity, alignment: .leading)
+                            macros.layoutPriority(1)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            amount
+                            macros.frame(maxWidth: .infinity, alignment: .trailing)
+                        }
                     }
                     .font(AppFont.rowDetail)
                     .foregroundStyle(Theme.textSecondary)
@@ -78,7 +85,7 @@ struct MacroColumns: View {
             ForEach(columns, id: \.self) { id in
                 Text("\(NutritionFormat.column(id, amounts))\(id.columnLabel)")
                     .minimumScaleFactor(0.8)
-                    .frame(width: id == .energy ? caloriesWidth : width, alignment: .trailing)
+                    .frame(idealWidth: id == .energy ? caloriesWidth : width, maxWidth: id == .energy ? caloriesWidth : width, alignment: .trailing)
             }
         }
         .monospacedDigit()

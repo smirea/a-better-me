@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+extension Theme {
+    static let cardWidth: CGFloat = 160
+    static let columnWidth: CGFloat = 2 * cardWidth + 12
+    static let actionWidth: CGFloat = 520
+}
+
 extension View {
     func screenTitle(_ title: String) -> some View {
         navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)

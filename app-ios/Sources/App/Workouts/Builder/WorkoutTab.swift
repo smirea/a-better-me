@@ -36,7 +36,9 @@ struct WorkoutTab: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
                         ShownWorkoutDay(day: $day, days: days, program: activeProgram, templates: templatesByID, open: open)
-                        ForEach(settings.workout.sections.visible) { section($0, templates: templatesByID, finishedDays: finishedDays) }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.columnWidth), spacing: 24, alignment: .topLeading)], spacing: 28) {
+                            ForEach(settings.workout.sections.visible) { section($0, templates: templatesByID, finishedDays: finishedDays) }
+                        }
                     }
                     .padding(.horizontal, Theme.margin)
                     .padding(.vertical)

@@ -62,10 +62,12 @@ private struct DashboardHome: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
-                OverviewFocus()
-                    .padding(.horizontal, Theme.margin)
-                StrainDashboardCard(day: CalendarDay(context.today, in: context.calendar))
-                    .id(context.today)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.columnWidth), spacing: 24, alignment: .top)], spacing: 30) {
+                    OverviewFocus()
+                    StrainDashboardCard(day: CalendarDay(context.today, in: context.calendar))
+                        .id(context.today)
+                }
+                .padding(.horizontal, Theme.margin)
                 ForEach(layout.sections, id: \.self) { section in
                     self.section(section)
                 }
@@ -230,7 +232,7 @@ struct DashboardSectionView<Cards: View>: View {
                     if let seeAll { SeeAllLink(section: title, value: seeAll) }
                 }
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.cardWidth), spacing: 12)], spacing: 12) {
                 cards
             }
             .buttonStyle(.plain)

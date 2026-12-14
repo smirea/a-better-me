@@ -315,7 +315,9 @@ struct QuantityKeypad: View {
             }
             .font(AppFont.sectionTitle)
         }
+        .frame(maxWidth: Theme.actionWidth)
         .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
         .padding(.top, 10)
         .padding(.bottom, 4)
         .background(Theme.header)

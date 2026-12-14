@@ -92,34 +92,19 @@ struct SessionEditor: View {
     private var editor: some View {
         VStack(spacing: 0) {
             header
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        exerciseStrip
-                        if let position = currentPosition {
-                            exerciseContent(block: position.block, exercise: position.exercise)
-                        } else {
-                            ContentUnavailableView("No exercises", systemImage: "dumbbell", description: Text("Add an exercise to start logging."))
+            GeometryReader { space in
+                let beside = space.size.width >= 2 * (Theme.columnWidth + 2 * Theme.margin)
+                let layout = beside ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                layout {
+                    exerciseList
+                    if let focus {
+                        VStack(spacing: 0) {
+                            plateCalculator(for: focus)
+                            keypad(for: focus)
                         }
+                        .frame(width: beside ? space.size.width / 2 : nil)
                     }
-                    .padding(.vertical, 12)
                 }
-                .scrollDismissesKeyboard(.never)
-                // Checking a set moves the keypad to the next row, which the keypad would otherwise cover.
-                .onChange(of: focus?.row) { _, row in
-                    guard let row else { return }
-                    withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(row, anchor: .center) }
-                }
-                // Opening the keypad shrinks the list after the focus change scrolled, so that scroll targeted the
-                // full-height list and left a low row under the keypad. Scrolling again once the height settles fixes it.
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { _, _ in
-                    guard let row = focus?.row else { return }
-                    withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(row, anchor: .center) }
-                }
-            }
-            if let focus {
-                plateCalculator(for: focus)
-                keypad(for: focus)
             }
         }
         .background(Theme.background)
@@ -194,6 +179,34 @@ struct SessionEditor: View {
         }
     }
 
+    private var exerciseList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    exerciseStrip
+                    if let position = currentPosition {
+                        exerciseContent(block: position.block, exercise: position.exercise)
+                    } else {
+                        ContentUnavailableView("No exercises", systemImage: "dumbbell", description: Text("Add an exercise to start logging."))
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.never)
+            // Checking a set moves the keypad to the next row, which the keypad would otherwise cover.
+            .onChange(of: focus?.row) { _, row in
+                guard let row else { return }
+                withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(row, anchor: .center) }
+            }
+            // Opening the keypad shrinks the list after the focus change scrolled, so that scroll targeted the
+            // full-height list and left a low row under the keypad. Scrolling again once the height settles fixes it.
+            .onGeometryChange(for: CGSize.self, of: \.size) { _, _ in
+                guard let row = focus?.row else { return }
+                withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(row, anchor: .center) }
+            }
+        }
+    }
+
     var currentPosition: (block: Int, exercise: Int)? {
         guard let current, let at = blocks.locate(current) else { return nil }
         return (at.block, at.item)
@@ -263,6 +276,9 @@ struct SessionEditor: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onChange(of: stripContainerWidth) {
+                if let current { proxy.scrollTo(current) }
+            }
             .onChange(of: current) { _, id in
                 guard let id else { return }
                 withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id) }
