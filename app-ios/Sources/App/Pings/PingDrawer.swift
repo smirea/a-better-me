@@ -16,13 +16,12 @@ struct PingDrawer<Content: View>: View {
 
     /// Whether every control shows without scrolling, which is when a drag anywhere on the drawer closes it. When they
     /// scroll, a drag on them scrolls and the grabber closes.
-    private var fits: Bool { contentHeight <= Self.maxContentHeight }
+    private var fits: Bool { contentHeight <= maxContentHeight }
 
     private static var barHeight: CGFloat { 60 }
     private static var barInset: CGFloat { 22 }
     private static var inset: CGFloat { 8 }
-    /// Seven rows of chips, which leaves the header and a few rows of the timeline above the drawer.
-    private static var maxContentHeight: CGFloat { 360 }
+    @State private var maxContentHeight: CGFloat = 360
 
     var body: some View {
         // Closed, the shape is the bar's: narrower and higher than the drawer. The controls keep the drawer's width
@@ -45,7 +44,7 @@ struct PingDrawer<Content: View>: View {
                 }
                 .scrollDisabled(fits)
                 .scrollIndicators(.hidden)
-                .frame(height: min(contentHeight, Self.maxContentHeight))
+                .frame(height: min(contentHeight, maxContentHeight))
                 .transition(.opacity)
             }
         }
@@ -74,6 +73,7 @@ struct PingDrawer<Content: View>: View {
         // The controls report their height a frame after they are built, and again when a chip opens into its steps.
         .animation(.spring(duration: 0.3, bounce: 0.1), value: contentHeight)
         .frame(maxHeight: .infinity, alignment: .bottom)
+        .onGeometryChange(for: CGFloat.self) { min(360, $0.size.height / 2) } action: { maxContentHeight = $0 }
         // The keyboard covers the drawer while a row's note is typed, instead of lifting it over the timeline.
         .ignoresSafeArea(.keyboard)
         .ignoresSafeArea(.container, edges: .bottom)

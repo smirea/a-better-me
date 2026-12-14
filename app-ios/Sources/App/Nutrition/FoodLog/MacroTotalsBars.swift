@@ -7,18 +7,26 @@ import SwiftUI
 struct MacroTotalsBars: View {
     let lines: [MacroLine]
     let page: MacroLine.Page
+    var showsRemaining = false
     @Environment(LocalStore.self) private var store
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: showsRemaining ? 20 : 10) {
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("\(line.nutrient.columnLabel) \(Text(line.text(page)).font(AppFont.rowDetail))")
-                        .font(AppFont.headline(12))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .contentTransition(.numericText())
+                    HStack(spacing: 4) {
+                        Text("\(line.nutrient.columnLabel) \(Text(line.text(page)).font(AppFont.rowDetail))")
+                            .font(AppFont.headline(12))
+                        if showsRemaining, line.remaining != nil {
+                            Spacer(minLength: 0)
+                            Text(line.text(.remaining)).font(AppFont.rowDetail)
+                                .foregroundStyle(line.isOver ? Theme.destructive : Theme.textSecondary)
+                        }
+                    }
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .contentTransition(.numericText())
                     if let fill = line.fill(page) {
                         TargetBar(fill: fill, color: line.nutrient.color, dimsEaten: line.plate != nil, height: 3)
                             .scaleEffect(x: page == .remaining && line.target != nil ? -1 : 1)

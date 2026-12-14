@@ -204,7 +204,10 @@ struct PlaceVisitRow: View {
             HStack(spacing: 8) {
                 Text(visitTitle(visit)).font(AppFont.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1)
                 Spacer(minLength: 8)
-                MacroColumns(amounts: visit.totals, columns: columns).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                MacroColumns(amounts: visit.totals, columns: columns)
+                    .font(AppFont.rowDetail)
+                    .foregroundStyle(Theme.textSecondary)
+                    .layoutPriority(1)
             }
             Text(items).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).lineLimit(2)
         }

@@ -62,7 +62,7 @@ extension View {
     /// A screen's bottom actions, inset by the margins: secondary pills first, the primary pill last. A bar rather than an
     /// inset, so content scrolling under it gets the system's edge blur, as a wizard's summary line needs.
     func pinnedActions<Actions: View>(@ViewBuilder _ actions: () -> Actions) -> some View {
-        safeAreaBar(edge: .bottom) { PinnedStack { actions() } }
+        safeAreaBar(edge: .bottom) { PinnedStack { actions() }.frame(maxWidth: Theme.actionWidth + 2 * Theme.margin) }
     }
 }
 
@@ -91,6 +91,7 @@ private struct FloatingActionButton: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(maxWidth: Theme.actionWidth)
         .padding(.horizontal, Theme.margin)
         .padding(.bottom, 8)
     }
