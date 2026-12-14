@@ -41,6 +41,7 @@ private struct FoodLogHeader: View {
     @Environment(FoodLogState.self) private var state
     @Observe(NutritionPlan.all) private var plans
     @Observe(AppSettings.current) private var settings
+    @State private var showsBoth = false
 
     var body: some View {
         @Bindable var state = state
@@ -58,9 +59,10 @@ private struct FoodLogHeader: View {
                 DayMenu(day: state.day).id(state.day)
             }
             .onGeometryChange(for: Double.self) { $0.size.height } action: { state.header.row = $0 + 6 }
-            DaySummary(day: state.day).id(state.day)
+            DaySummary(day: state.day, showsBoth: showsBoth).id(state.day)
         }
         .background(Theme.background)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 2 * (Theme.columnWidth + Theme.margin) } action: { showsBoth = $0 }
         .onGeometryChange(for: Double.self) { $0.size.height } action: { state.header.height = $0 }
         .modifier(HeaderSlide(pinned: banner == .showAndPin))
         // An overlay sorts after the pager, so VoiceOver would read the whole timeline before the header.
@@ -115,11 +117,12 @@ private struct CaloriePill: View {
     }
 }
 
-/// The day's four summary columns in two pages, swiped between as in MacroFactor: eaten against target, then what is left.
+/// The day's four summary columns show eaten and remaining together, or on separate pages in a narrow window.
 /// A day no plan covers has nothing to fill a bar against, so it shows what was eaten and a link to set targets.
 /// Tapping the lines opens the Nutrition Overview. The day's status and edited totals sit beside the page dots.
 private struct DaySummary: View {
     let day: CalendarDay
+    let showsBoth: Bool
 
     @Environment(FoodLogState.self) private var state
     private var owner = OwnerTargets()
@@ -127,10 +130,10 @@ private struct DaySummary: View {
     @Observe private var row: NutritionDay
     /// Per-device view state, as the Workout tab's collapsed cards are, so the page survives a relaunch and a day change.
     @AppStorage("nutrition.foodLog.summaryPage") private var page = MacroLine.Page.eaten
-    @State private var showsBoth = false
 
-    init(day: CalendarDay) {
+    init(day: CalendarDay, showsBoth: Bool) {
         self.day = day
+        self.showsBoth = showsBoth
         _entries = Observe(FoodEntry.on(day))
         _row = Observe(NutritionDay.one(day))
     }
@@ -204,7 +207,6 @@ private struct DaySummary: View {
                 .font(AppFont.rowDetail)
             }
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 2 * Theme.columnWidth } action: { showsBoth = $0 }
         .padding(.horizontal, Theme.margin)
         .feedback(self)
     }

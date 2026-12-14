@@ -33,7 +33,7 @@ private struct ToastBar: View {
         .glassEffect(.regular, in: .capsule)
         .foregroundStyle(Theme.textPrimary)
         .task(id: toast.id) {
-            try? await Task.sleep(for: Toasts.duration)
+            do { try await Task.sleep(for: Toasts.duration) } catch { return }
             toasts.expire(toast.id)
         }
     }
@@ -61,6 +61,8 @@ private struct ToastWindowAnchor: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            if let window, toastWindow?.host === window { return }
+            toastWindow?.invalidate()
             if let window, let scene = window.windowScene {
                 toastWindow = ToastWindow(host: window, scene: scene)
             } else {
@@ -87,7 +89,8 @@ private struct ToastWindowAnchor: UIViewRepresentable {
 /// it reserves about 80 points more than the tab bar shows.
 @MainActor
 private final class ToastWindow {
-    private weak var host: UIWindow?
+    private(set) weak var host: UIWindow?
+    private var observation: Task<Void, Never>?
     private let window: UIWindow
     private let hosting = UIHostingController(rootView: AnyView(EmptyView()))
     private let toasts = Toasts.shared
@@ -101,13 +104,19 @@ private final class ToastWindow {
         hosting.view.backgroundColor = .clear
         window.rootViewController = hosting
         window.isHidden = true
-        Task { [weak self] in
+        observation = Task { [weak self] in
             guard let toasts = self?.toasts else { return }
             for await state in Observations({ (toasts.current?.id, toasts.bars) }) {
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 update(showing: state.0 != nil)
             }
         }
+    }
+
+    func invalidate() {
+        observation?.cancel()
+        window.isHidden = true
+        window.windowScene = nil
     }
 
     private func update(showing: Bool) {
