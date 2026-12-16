@@ -322,6 +322,7 @@ private struct GoalTrendProgress: View {
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
                 .chartXAxis(.hidden)
+                .themedYAxis(goal: period.goal.targetWeightKg.map(unit.fromKg))
                 .chartScrubbing(points.map { $0.day.date(in: .current) }) { index in
                     ChartCallout(
                         title: StrategyFormat.day(points[index].day, year: true),
@@ -330,6 +331,7 @@ private struct GoalTrendProgress: View {
                 }
                 .frame(height: 90)
                 .accessibilityLabel("Trend weight since the goal began")
+                .feedback("Goal trend chart", data: points.count)
             }
             if let progress = period.progress {
                 ProgressView(value: progress) {
