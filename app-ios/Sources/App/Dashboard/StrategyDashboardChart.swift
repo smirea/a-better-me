@@ -79,7 +79,7 @@ private struct StrategyChart: View {
     let outlook: NutritionMetrics.GoalOutlook
     let unit: WeightUnit
     let today: Date
-    @ScaledMetric(relativeTo: .caption2) private var labelWidth = 60.0
+    @ScaledMetric(relativeTo: .caption2) private var labelWidth = 50.0
     @State private var clearance: TimeInterval = 0
 
     private var projection: Date? {
@@ -92,6 +92,13 @@ private struct StrategyChart: View {
         if end.timeIntervalSince(date) <= clearance / 2 { return .topTrailing }
         let start = outlook.plan.first?.date ?? outlook.trend.first?.date ?? today
         return date.timeIntervalSince(start) <= clearance / 2 ? .topLeading : .top
+    }
+
+    private func fitsBesideProjection(_ date: Date) -> Bool {
+        guard let projection else { return true }
+        // An inward-facing edge label occupies a full width on one side, plus half the centered tick.
+        let widths = anchor(for: projection) == .top ? 1.0 : 1.5
+        return abs(date.timeIntervalSince(projection)) > clearance * widths
     }
 
     var body: some View {
@@ -126,8 +133,9 @@ private struct StrategyChart: View {
         .chartYScale(domain: .automatic(includesZero: false))
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { tick in
-                if let date = tick.as(Date.self), projection.map({ abs(date.timeIntervalSince($0)) > clearance }) ?? true {
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).day()).foregroundStyle(Theme.textSecondary)
+                if let date = tick.as(Date.self), fitsBesideProjection(date) {
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: false, anchor: .top)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
             if let projection {
