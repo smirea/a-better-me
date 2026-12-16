@@ -36,11 +36,35 @@ struct ChartLegend: View {
 }
 
 extension View {
-    func themedYAxis() -> some View {
-        chartYAxis {
-            AxisMarks(position: .trailing) { _ in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3])).foregroundStyle(Theme.separator)
-                AxisValueLabel().foregroundStyle(Theme.textSecondary)
+    func themedYAxis(goal: Double? = nil) -> some View {
+        modifier(ThemedYAxis(goal: goal))
+    }
+}
+
+private struct ThemedYAxis: ViewModifier {
+    let goal: Double?
+    @ScaledMetric(relativeTo: .caption2) private var labelHeight = 20.0
+    @State private var clearance = 0.0
+
+    func body(content: Content) -> some View {
+        content.chartYAxis {
+            AxisMarks(position: .trailing) { tick in
+                if let value = tick.as(Double.self), goal.map({ abs(value - $0) > clearance }) ?? true {
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3])).foregroundStyle(Theme.separator)
+                    AxisValueLabel().foregroundStyle(Theme.textSecondary)
+                }
+            }
+            if let goal {
+                AxisMarks(position: .trailing, values: [goal]) {
+                    AxisValueLabel(goal.dashboardText, collisionResolution: .disabled, horizontalSpacing: 8)
+                        .foregroundStyle(Theme.textPrimary)
+                }
+            }
+        }
+        .chartBackground { proxy in
+            if goal != nil, let top = proxy.value(atY: 0, as: Double.self),
+               let next = proxy.value(atY: labelHeight, as: Double.self) {
+                Color.clear.onChange(of: abs(top - next), initial: true) { _, span in clearance = span }
             }
         }
     }

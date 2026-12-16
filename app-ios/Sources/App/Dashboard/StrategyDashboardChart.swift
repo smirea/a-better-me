@@ -79,6 +79,20 @@ private struct StrategyChart: View {
     let outlook: NutritionMetrics.GoalOutlook
     let unit: WeightUnit
     let today: Date
+    @ScaledMetric(relativeTo: .caption2) private var labelWidth = 60.0
+    @State private var clearance: TimeInterval = 0
+
+    private var projection: Date? {
+        guard case let .on(date) = outlook.estimate else { return nil }
+        return date
+    }
+
+    private func anchor(for date: Date) -> UnitPoint {
+        let end = max(today, outlook.plan.last?.date ?? today)
+        if end.timeIntervalSince(date) <= clearance / 2 { return .topTrailing }
+        let start = outlook.plan.first?.date ?? outlook.trend.first?.date ?? today
+        return date.timeIntervalSince(start) <= clearance / 2 ? .topLeading : .top
+    }
 
     var body: some View {
         Chart {
@@ -98,7 +112,7 @@ private struct StrategyChart: View {
                     .lineStyle(StrokeStyle(lineWidth: 2))
                     .interpolationMethod(.monotone)
             }
-            if case let .on(date) = outlook.estimate, let target = outlook.goal.targetWeightKg {
+            if let date = projection, let target = outlook.goal.targetWeightKg {
                 ForEach([(today, outlook.currentKg), (date, target)], id: \.0) { day, kg in
                     LineMark(x: .value("Day", day), y: .value("Weight", unit.fromKg(kg)), series: .value("Series", "Projection"))
                         .foregroundStyle(Theme.weightTrend.opacity(0.6))
@@ -111,11 +125,27 @@ private struct StrategyChart: View {
         }
         .chartYScale(domain: .automatic(includesZero: false))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                AxisValueLabel(format: .dateTime.month(.abbreviated).day()).foregroundStyle(Theme.textSecondary)
+            AxisMarks(values: .automatic(desiredCount: 4)) { tick in
+                if let date = tick.as(Date.self), projection.map({ abs(date.timeIntervalSince($0)) > clearance }) ?? true {
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day()).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            if let projection {
+                AxisMarks(values: [projection]) {
+                    AxisValueLabel(centered: false, anchor: anchor(for: projection), collisionResolution: .disabled) {
+                        Text(projection, format: .dateTime.month(.abbreviated).day())
+                    }
+                    .foregroundStyle(Theme.textPrimary)
+                }
             }
         }
-        .themedYAxis()
+        .chartBackground { proxy in
+            if projection != nil, let left = proxy.value(atX: 0, as: Date.self),
+               let next = proxy.value(atX: labelWidth, as: Date.self) {
+                Color.clear.onChange(of: abs(next.timeIntervalSince(left)), initial: true) { _, span in clearance = span }
+            }
+        }
+        .themedYAxis(goal: outlook.goal.targetWeightKg.map(unit.fromKg))
         .accessibilityLabel("Trend weight against the goal's plan")
         .feedback("Strategy Chart", data: outlook.trend.count)
     }
