@@ -2,6 +2,16 @@ import Foundation
 
 /// Filtering and sorting for the library lists. Every word of the query must appear in the name or brand.
 enum LibraryFilter {
+    static func menu(_ items: [PlaceMenuItem], matching query: String) -> [PlaceMenuItem] {
+        guard !query.isEmpty else { return items }
+        return items.filter { item in
+            switch item.item {
+            case let .food(food): matches("\(food.name) \(food.brand ?? "")", query)
+            case let .recipe(recipe): matches(recipe.name, query)
+            }
+        }
+    }
+
     static func foods(_ foods: [Food], matching query: String, sort: LibrarySort = .aToZ) -> [Food] {
         apply(foods, query: query, sort: sort, text: { "\($0.name) \($0.brand ?? "")" }, name: \.name, created: \.createdAt, modified: \.updatedAt)
     }

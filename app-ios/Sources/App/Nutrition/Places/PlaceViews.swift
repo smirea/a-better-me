@@ -90,7 +90,7 @@ struct PlaceRow: View {
     }
 }
 
-/// "Fri, Dec 5 · Dinner": a visit's day and meal section, as the place's history and its Log Last Visit name it.
+/// "Fri, Dec 5 · Dinner": a visit's day and meal section, as shown in the place’s history.
 func visitTitle(_ visit: PlaceVisit) -> String {
     "\(NutritionFormat.dayTitle(visit.day)) · \(visit.section.name)"
 }
