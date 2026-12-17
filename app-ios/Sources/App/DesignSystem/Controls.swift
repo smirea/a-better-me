@@ -292,6 +292,7 @@ struct RoundIconButton: View {
 struct GlassSearchField: View {
     @Binding var text: String
     let prompt: String
+    var inList = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -313,8 +314,8 @@ struct GlassSearchField: View {
         .padding(.trailing, text.isEmpty ? 16 : 2)
         .frame(height: 48)
         .glassEffect(.regular.interactive(), in: .capsule)
-        .padding(.horizontal, Theme.margin)
-        .padding(.bottom, 8)
+        .padding(.horizontal, inList ? 0 : Theme.margin)
+        .padding(.bottom, inList ? 0 : 8)
         .feedback(self)
     }
 }

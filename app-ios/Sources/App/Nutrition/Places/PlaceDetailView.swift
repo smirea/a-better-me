@@ -43,14 +43,6 @@ struct PlaceDetailView: View {
         let place = page.place
         return Form {
             ThemedSection {
-                HStack(spacing: 8) {
-                    Text(place.name).font(AppFont.sectionTitle)
-                    PlaceIcon(place, size: 32)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(place.name)
-                .accessibilityValue(place.kind?.label ?? "")
-                .accessibilityAddTraits(.isHeader)
                 links(place)
                 if !page.visits.isEmpty { stats(page) }
                 if !place.notes.isEmpty { Text(place.notes).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary) }
@@ -71,21 +63,29 @@ struct PlaceDetailView: View {
         .flatList()
         .listSectionSpacing(.compact)
         .contentMargins(.top, 0, for: .scrollContent)
-        .detailTitle("")
+        .detailTitle(place.name)
         .scrollDismissesKeyboard(.immediately)
-        .onChange(of: focusOnReturn) {
-            if focusOnReturn {
-                withAnimation { proxy.scrollTo("menuSearch", anchor: .top) }
-            }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { focusOnReturn = false }
         }
         .toolbar {
-            if !searchVisible && !page.menu.isEmpty {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Search menu", systemImage: "magnifyingglass") {
-                        focusOnReturn = true
-                    }
+            ToolbarItem(placement: .title) {
+                HStack(spacing: 8) {
+                    Text(place.name).font(AppFont.rowTitle)
+                    PlaceIcon(place, size: 28)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(place.name)
+                .accessibilityValue(place.kind?.label ?? "")
+                .accessibilityAddTraits(.isHeader)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Search menu", systemImage: "magnifyingglass") {
+                    focusOnReturn = true
+                    withAnimation { proxy.scrollTo("menuSearch", anchor: .top) }
                 }
             }
+            .hidden(searchVisible || page.menu.isEmpty)
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit", systemImage: "pencil") { editing = true }
             }
@@ -128,12 +128,11 @@ struct PlaceDetailView: View {
                     .font(AppFont.rowDetail)
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                GlassSearchField(text: $query, prompt: "Search menu")
+                GlassSearchField(text: $query, prompt: "Search menu", inList: true)
                     .focused($searching)
-                    .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .onScrollVisibilityChange { visible in
-                        searchVisible = visible
+                        withAnimation { searchVisible = visible }
                         if visible && focusOnReturn {
                             focusOnReturn = false
                             searching = true
@@ -143,9 +142,11 @@ struct PlaceDetailView: View {
             }
             if !page.menu.isEmpty && items.isEmpty {
                 Text("No matching menu items").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                    .listRowSeparator(.hidden)
             }
             ForEach(items) { item in
                 menuRow(item, place: page.place)
+                    .listRowSeparator(item.id == items.first?.id ? .hidden : .automatic, edges: .top)
             }
         } actions: {
             Menu("Add Item") {
