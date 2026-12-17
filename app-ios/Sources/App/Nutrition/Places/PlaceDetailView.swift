@@ -1,20 +1,25 @@
 import Feedback
 import SwiftUI
 
-/// A place's page: its logo, kind, and links, then its menu (most ordered first) and its visits. In the logger
-/// (`session`) each menu item has a + that logs it, a tapped item opens the logger's food detail (`open`), and Log Last
-/// Visit orders the last visit again; in the library a food opens its editor and a recipe its page.
 struct PlaceDetailView: View {
     private let session: LoggerSession?
     private let open: ((LoggerPick) -> Void)?
-    @Environment(LocalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.summaryNutrients) private var columns
     @Observe private var page: PlacePage?
     @State private var editing = false
     @State private var sheet: LibraryEditorSheet?
     @State private var openedRecipe: UUID?
-    @State private var reordered = false
+    @FocusState private var searching: Bool
+    @State private var searchVisible = true
+    @State private var focusOnReturn = false
+    @State private var query = ""
+    @State private var visitStats = ViewMemo<[PlaceVisit], (days: Int, average: Double)>()
+    @State private var filtered = ViewMemo<MenuFilter, [PlaceMenuItem]>()
+
+    private struct MenuFilter: Equatable {
+        let items: [PlaceMenuItem]
+        let query: String
+    }
 
     init(placeID: UUID, session: LoggerSession? = nil, open: ((LoggerPick) -> Void)? = nil) {
         self.session = session
@@ -24,27 +29,31 @@ struct PlaceDetailView: View {
 
     var body: some View {
         if let page {
-            content(page).feedback(self)
+            ScrollViewReader { proxy in
+                content(page, proxy: proxy)
+            }
+            .feedback(self)
         } else {
             ContentUnavailableView("Place deleted", systemImage: "trash")
                 .onAppear { dismiss() }
         }
     }
 
-    private func content(_ page: PlacePage) -> some View {
+    private func content(_ page: PlacePage, proxy: ScrollViewProxy) -> some View {
         let place = page.place
         return Form {
             ThemedSection {
-                // The name is the page's title, as a recipe's is.
-                HStack(spacing: 12) {
-                    PlaceIcon(place, size: 44)
-                    if let kind = place.kind { Text(kind.label).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary) }
-                    Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Text(place.name).font(AppFont.sectionTitle)
+                    PlaceIcon(place, size: 32)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(place.name)
+                .accessibilityValue(place.kind?.label ?? "")
+                .accessibilityAddTraits(.isHeader)
                 links(place)
                 if !page.visits.isEmpty { stats(page) }
                 if !place.notes.isEmpty { Text(place.notes).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary) }
-                if let session, let last = page.visits.first { lastVisit(last, session: session) }
             }
             menu(page)
             if !page.visits.isEmpty {
@@ -62,8 +71,21 @@ struct PlaceDetailView: View {
         .flatList()
         .listSectionSpacing(.compact)
         .contentMargins(.top, 0, for: .scrollContent)
-        .detailTitle(place.name)
+        .detailTitle("")
+        .scrollDismissesKeyboard(.immediately)
+        .onChange(of: focusOnReturn) {
+            if focusOnReturn {
+                withAnimation { proxy.scrollTo("menuSearch", anchor: .top) }
+            }
+        }
         .toolbar {
+            if !searchVisible && !page.menu.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Search menu", systemImage: "magnifyingglass") {
+                        focusOnReturn = true
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit", systemImage: "pencil") { editing = true }
             }
@@ -71,7 +93,6 @@ struct PlaceDetailView: View {
         .sheet(isPresented: $editing) { PlaceEditor(place: place) }
         .sheet(item: $sheet) { $0.editor }
         .navigationDestination(item: $openedRecipe) { RecipeDetailView(recipeID: $0) }
-        .sensoryFeedback(.success, trigger: reordered)
     }
 
     @ViewBuilder private func links(_ place: Place) -> some View {
@@ -86,8 +107,10 @@ struct PlaceDetailView: View {
     }
 
     private func stats(_ page: PlacePage) -> some View {
-        let days = Set(page.visits.map(\.day)).count
-        let average = page.visits.reduce(0) { $0 + ($1.totals[.energy] ?? 0) } / Double(page.visits.count)
+        let (days, average) = visitStats(page.visits) {
+            let total = page.visits.reduce(0) { $0 + ($1.totals[.energy] ?? 0) }
+            return (Set(page.visits.map(\.day)).count, total / Double(page.visits.count))
+        }
         return HStack(spacing: 0) {
             StatView(title: "Visits", value: "\(days)", size: .compact).frame(maxWidth: .infinity, alignment: .leading)
             StatView(title: "Last Visit", value: NutritionFormat.shortDay(page.visits[0].day), size: .compact).frame(maxWidth: .infinity, alignment: .leading)
@@ -95,33 +118,33 @@ struct PlaceDetailView: View {
         }
     }
 
-    /// Orders the last visit again at the logger's time: every food at the amount eaten, at this place.
-    private func lastVisit(_ visit: PlaceVisit, session: LoggerSession) -> some View {
-        Button {
-            session.add(visit.entries.map { LoggerPick($0.portion, alterations: $0.alterations, placeID: $0.placeID) })
-            reordered.toggle()
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Label("Log Last Visit", systemImage: "arrow.clockwise").font(AppFont.rowTitle)
-                Text("\(visitTitle(visit)) · \(visit.entries.count == 1 ? "1 item" : "\(visit.entries.count) items") · \(NutritionFormat.amount(visit.totals[.energy] ?? 0)) cal")
-                    .font(AppFont.rowDetail)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(Theme.textPrimary)
-        .accessibilityLabel("Log Last Visit, \(visitTitle(visit))")
-    }
-
     private func menu(_ page: PlacePage) -> some View {
-        ThemedSection("Menu") {
+        let items = filtered(MenuFilter(items: page.menu, query: query)) {
+            LibraryFilter.menu(page.menu, matching: query)
+        }
+        return ThemedSection("Menu") {
             if page.menu.isEmpty {
                 Text("Save what you order here as items, so the next visit is a tap.")
                     .font(AppFont.rowDetail)
                     .foregroundStyle(Theme.textSecondary)
+            } else {
+                GlassSearchField(text: $query, prompt: "Search menu")
+                    .focused($searching)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .onScrollVisibilityChange { visible in
+                        searchVisible = visible
+                        if visible && focusOnReturn {
+                            focusOnReturn = false
+                            searching = true
+                        }
+                    }
+                    .id("menuSearch")
             }
-            ForEach(page.menu) { item in
+            if !page.menu.isEmpty && items.isEmpty {
+                Text("No matching menu items").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(items) { item in
                 menuRow(item, place: page.place)
             }
         } actions: {
