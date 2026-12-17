@@ -670,11 +670,9 @@ enum FoodLog {
         return new.last { !before.contains($0.id) }?.id
     }
 
-    /// How many day pills the header row shows in `width`: as many as fit at `minPill` or wider, an odd count so the
-    /// selected day has as many days on each side, and at least three.
+    /// Keep at least three days visible, then add each whole pill that fits.
     static func stripCount(width: Double, minPill: Double, spacing: Double) -> Int {
-        let fit = Int((width + spacing) / (minPill + spacing))
-        return max(3, fit.isMultiple(of: 2) ? fit - 1 : fit)
+        max(3, Int((width + spacing) / (minPill + spacing)))
     }
 
     /// How far the header row has slid away on a page scrolled `offset` down, for a row `row` tall and `maxOffset` of
