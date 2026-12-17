@@ -81,9 +81,7 @@ private extension View {
     }
 }
 
-/// The header row's days: as many pills as fit at a comfortable width, an odd count so the selected day sits in the
-/// middle with as many days on each side. It scrolls freely a pill at a time, and a new selection scrolls it back to
-/// the middle. `pill` draws a day's `DayPill` with the screen's own ring.
+/// Scroll freely by whole days. Each screen supplies its own ring.
 struct DayStrip<Pill: View>: View {
     let selected: CalendarDay
     @ViewBuilder let pill: (CalendarDay) -> Pill
@@ -99,6 +97,8 @@ struct DayStrip<Pill: View>: View {
             let width = space.size.width
             let count = FoodLog.stripCount(width: width, minPill: minPillWidth, spacing: Self.spacing)
             let pillWidth = max(0, (width - CGFloat(count - 1) * Self.spacing) / CGFloat(count))
+            // Align the first whole pill so even counts show one more past day without clipping either end.
+            let first = max(DayPaging.offsets.lowerBound, origin.days(to: selected) - count / 2)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: Self.spacing) {
                     ForEach(DayPaging.offsets, id: \.self) { offset in
@@ -108,13 +108,13 @@ struct DayStrip<Pill: View>: View {
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
-            .scrollPosition($position, anchor: .center)
+            .scrollPosition($position, anchor: .leading)
             .scrollIndicators(.hidden)
-            .onChange(of: selected) { _, day in
-                withAnimation(.snappy) { position.scrollTo(id: origin.days(to: day), anchor: .center) }
+            .onChange(of: selected) {
+                withAnimation(.snappy) { position.scrollTo(id: first, anchor: .leading) }
             }
             .onChange(of: [width, minPillWidth], initial: true) {
-                position.scrollTo(id: origin.days(to: selected), anchor: .center)
+                position.scrollTo(id: first, anchor: .leading)
             }
         }
         .frame(height: 56)
