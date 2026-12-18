@@ -115,12 +115,16 @@ export async function handle<Upgraded = never>(
  */
 async function reportFailure(route: string, response: Response, report: Report): Promise<Response> {
   if (response.status >= 500 && !response.headers.has("X-Quota-Tripped")) {
-    const body = (await response.clone().text()).slice(0, 4_000);
-    report.captureException(new Error(`${route} answered ${response.status}`), {
-      extra: { route, status: response.status, body },
-    });
+    reportServerFailure(report, route, response.status, await response.clone().text());
   }
   return response;
+}
+
+/** MCP tool failures carry the operation status inside a successful HTTP exchange. */
+export function reportServerFailure(report: Report, route: string, status: number, body: string) {
+  report.captureException(new Error(`${route} answered ${status}`), {
+    extra: { route, status, body: body.slice(0, 4_000) },
+  });
 }
 
 /**

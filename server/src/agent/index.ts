@@ -1,5 +1,6 @@
 import { bearerToken, type Space, type SqlDriver } from "sync-engine/core";
 import { z } from "zod";
+import type { Report } from "../api";
 import { isOwner, sha256Hex } from "../auth";
 import { ApiError, drain, errorResponse as error } from "../http";
 import { AGENT_TOKEN_PREFIX, agentPath, agentUnauthorized, unauthenticatedAgentRoot } from "./auth";
@@ -15,6 +16,7 @@ import { agentRoutes, snapshot } from "./routes";
  * device to pull after a request that advanced the space's head.
  */
 type AgentHost = {
+  report: Report;
   space: Space;
   driver: SqlDriver;
   ownerToken: string;
@@ -136,7 +138,7 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
     }
   }
 
-  const mcp = mcpApi(routes, execute);
+  const mcp = mcpApi(routes, execute, host.report);
   return async (request) => {
     const url = new URL(request.url);
     const base = `${url.origin}/api`;

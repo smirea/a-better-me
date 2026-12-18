@@ -19,6 +19,7 @@ export function testServer(options: { report?: Report; clock?: () => Date } = {}
   const bucket = localBucket(null);
   const agent = (geminiApiKey: string | null) =>
     agentApi({
+      report: options.report ?? silent,
       space,
       driver,
       ownerToken: config.ownerToken,

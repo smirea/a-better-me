@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Tool } from "@modelcontextprotocol/server";
+import { QuotaExceededError } from "sync-engine/core";
 import { handle } from "../api";
 import { sha256Hex } from "../auth";
 import { testServer } from "../testing";
@@ -114,4 +115,60 @@ test("MCP honors synced token revocation, validates before writing and shares ph
   await server.phoneWrites([{ seq: 2, table: "api_tokens", id: "coach", op: "delete" }]);
   expect((await call("deleteGymsById", { id })).status).toBe(401);
   expect(await server.phone("gym_profiles")).toHaveLength(1);
+});
+
+test("MCP lets the host handle quota trips and unexpected tool exceptions, including legacy streams", async () => {
+  const server = testServer();
+  const call = client(server);
+  const legacy = () =>
+    handle(
+      new Request("http://api.test/api/mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${server.config.ownerToken}`,
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          "mcp-protocol-version": "2025-06-18",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "getGyms" },
+        }),
+      }),
+      server.app,
+    );
+  for (const failure of [
+    new QuotaExceededError({
+      day: "2026-12-17",
+      dimension: "rows_read",
+      count: 10,
+      limit: 10,
+      retryAfterSeconds: 60,
+    }),
+    new Error("private storage detail"),
+  ]) {
+    server.driver.exec = () => {
+      throw failure;
+    };
+    await expect(call("getGyms")).rejects.toBe(failure);
+    await expect(legacy()).rejects.toBe(failure);
+  }
+});
+
+test("a 5xx tool result gets reported once despite MCP's successful transport", async () => {
+  const reports: Record<string, unknown>[] = [];
+  const server = testServer({
+    report: {
+      captureMessage() {},
+      captureException: (_, { extra }) => reports.push(extra),
+    },
+  });
+  const response = await client(server)("postFoodDatabasePhoto", {
+    body: { image: "AAAA", mediaType: "image/jpeg" },
+  });
+  expect(response.status).toBe(200);
+  expect((await response.json()).result.isError).toBe(true);
+  expect(reports).toMatchObject([{ status: 503, body: expect.stringContaining("GEMINI_API_KEY") }]);
 });
