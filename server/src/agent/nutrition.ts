@@ -7,6 +7,7 @@ import { countedKcal, planOn } from "./engine";
 import {
   dayRange,
   days,
+  flag,
   fresh,
   list,
   page,
@@ -326,7 +327,7 @@ export const nutritionRoutes: Route[] = [
         .optional()
         .meta({ description: "Matches the name or brand, case-insensitively." }),
       source: z.enum(["custom", "usda", "open_food_facts"]).optional(),
-      archived: z.stringbool().optional(),
+      archived: flag.optional(),
       placeId: M.ref.optional().meta({ description: "Only this place's menu items." }),
       ...page,
     }),
@@ -419,7 +420,7 @@ export const nutritionRoutes: Route[] = [
     summary: "List recipes, with the nutrition each derives from its ingredients",
     query: z.object({
       q: z.string().optional(),
-      archived: z.stringbool().optional(),
+      archived: flag.optional(),
       placeId: M.ref.optional().meta({ description: "Only this place's menu items." }),
       ...page,
     }),

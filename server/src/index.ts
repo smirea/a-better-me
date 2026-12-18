@@ -37,6 +37,7 @@ const pictures = localBucket(`${DATA_FILE}.images`);
 
 const publish = () => {};
 const agent = agentApi({
+  report: Sentry,
   space,
   driver,
   ownerToken: config.ownerToken,

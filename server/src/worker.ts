@@ -57,6 +57,7 @@ class OwnerSpace extends SpaceObject<Env> {
     // SpaceObject's `onHead` broadcasts on committed mutations; pass a no-op publish to avoid duplicate nudges.
     const publish = () => {};
     this.agent = agentApi({
+      report: Sentry,
       space: this.space,
       driver: this.driver,
       ownerToken: config.ownerToken,

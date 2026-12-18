@@ -10,7 +10,16 @@ const howToAuthenticate = (base: string) =>
   [
     "A Better Me is a personal workout and nutrition tracker. This API reads and manages its workouts, programs, exercises, gyms, food log, foods, recipes, nutrition strategy, settings, and body metrics.",
     "Every route but this one needs a bot token. The owner creates one in the iOS app under Settings > API Tokens; it starts with `abm_` and is shown once.",
-    `Send it on every request as the header \`Authorization: Bearer abm_...\`, then GET ${base} again: the answer holds the full guide, the current state, and the OpenAPI document.`,
+    "Send the private header `Authorization: Bearer abm_...` on every request. Keep it out of source control.",
+    `For MCP, connect to ${base}/mcp over Streamable HTTP. Prefer the intended thread and its delegates, then the narrowest available scope. Use global registration only on request. Verify access with getOverview.`,
+    [
+      "T3 Code — Use t3_mcp_server_update with the current projectId and server {url, headers}. All project threads share it.",
+      "Claude Code — Pass --mcp-config <private-file> with an mcpServers entry containing type http, url and headers.",
+      "Codex CLI — Put url and bearer_token_env_var in [mcp_servers.a-better-me] in ~/.codex/<profile>.config.toml and run codex --profile <profile>.",
+      "Grok CLI — Set url and headers in [mcp_servers.a-better-me] in .grok/config.toml or a dedicated GROK_HOME/config.toml.",
+      "Antigravity — Use an mcpServers entry with serverUrl and headers in a private .agents/mcp_config.json.",
+    ].join("\n"),
+    `For REST, GET ${base} again with the header for the full guide, current state and OpenAPI document.`,
   ].join("\n\n");
 
 export function unauthenticatedAgentRoot(origin: string): Response {

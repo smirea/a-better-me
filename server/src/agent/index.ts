@@ -1,17 +1,14 @@
 import { bearerToken, type Space, type SqlDriver } from "sync-engine/core";
 import { z } from "zod";
+import type { Report } from "../api";
 import { isOwner, sha256Hex } from "../auth";
 import { ApiError, drain, errorResponse as error } from "../http";
-import {
-  AGENT_TOKEN_PREFIX,
-  agentPath,
-  agentUnauthorized,
-  unauthenticatedAgentRoot,
-} from "./auth";
+import { AGENT_TOKEN_PREFIX, agentPath, agentUnauthorized, unauthenticatedAgentRoot } from "./auth";
 import { openDb, type Db } from "./db";
 import * as M from "./models";
 import { openApi } from "./openapi";
-import type { Method, Route } from "./route";
+import { mcpApi } from "./mcp";
+import type { Route } from "./route";
 import { agentRoutes, snapshot } from "./routes";
 
 /**
@@ -19,6 +16,7 @@ import { agentRoutes, snapshot } from "./routes";
  * device to pull after a request that advanced the space's head.
  */
 type AgentHost = {
+  report: Report;
   space: Space;
   driver: SqlDriver;
   ownerToken: string;
@@ -27,8 +25,6 @@ type AgentHost = {
   /** What the routes read as now; tests pass a clock they control. */
   clock?: () => Date;
 };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Actor = { kind: "owner" } | { kind: "bot"; id: string; name: string };
 
@@ -42,7 +38,7 @@ async function authenticate(request: Request, db: Db, ownerToken: string): Promi
   return row ? { kind: "bot", id: row.id, name: row.name } : null;
 }
 
-const guide = (base: string) => `# A Better Me agent API
+const domainGuide = `# A Better Me agent API
 
 The owner's workout and nutrition data, as the iOS app holds it. Every write here lands on the server at once and reaches the phone on its next sync, within seconds while the app is open. The last write to a field wins.
 
@@ -82,28 +78,21 @@ The owner's workout and nutrition data, as the iOS app holds it. Every write her
 - Log a workout done elsewhere: \`POST /sessions\` with \`startedAt\`, \`endedAt\`, and blocks whose sets have \`log\`.
 - Review eating against targets: \`GET /food-log?from=&to=\` gives each day's totals beside its target, and \`GET /weight-trend\` and \`GET /expenditure\` show what it did.
 - Log a meal: \`POST /food-entries\` per food, each with a \`food\` snapshot or a \`foodId\`, and the same \`day\` and \`minute\`.
-- Log a meal eaten out: find the place (\`GET /places?q=\`, else \`POST /places\` with its name, \`kind\`, and \`mapsUrl\`), read its menu (\`GET /places/{id}\`) and reuse the items already there. Add what may be ordered again as a menu item: \`POST /foods\` with \`placeId\` for published or estimated per-serving nutrition, or \`POST /recipes\` with \`placeId\` when components explain the estimate. Name an item as the menu does, without the place's name. Then log the order in one \`POST /places/{id}/visits\`; a shared dish is a fractional serving, a second drink a second item, and a one-off a \`food\` snapshot.
+- Log a meal eaten out: find the place (\`GET /places?q=\`, else \`POST /places\` with its name, \`kind\`, and \`mapsUrl\`), read its menu (\`GET /places/{id}\`) and reuse the items already there. Add what may be ordered again as a menu item: \`POST /foods\` with \`placeId\` for published or estimated per-serving nutrition, or \`POST /recipes\` with \`placeId\` when components explain the estimate. Name an item as the menu does, without the place's name. Then log the order in one \`POST /places/{id}/visits\`; a shared dish is a fractional serving, a second drink a second item, and a one-off a \`food\` snapshot.`;
 
-Base URL: ${base}. The OpenAPI 3.1 document below lists every operation and schema.`;
+const guide = (base: string) =>
+  `${domainGuide}\n\nBase URL: ${base}. The OpenAPI 3.1 document below lists every operation and schema.`;
 
 function match(routes: Route[], method: string, path: string) {
   for (const route of routes) {
-    if (route.method !== (method as Method)) continue;
-    const names: string[] = [];
-    const pattern = new RegExp(
-      `^${route.path.replaceAll(/\{(\w+)\}/g, (_, name: string) => (names.push(name), "([^/]+)"))}$`,
-    );
-    const found = pattern.exec(path);
-    if (found)
-      return {
-        route,
-        params: Object.fromEntries(
-          names.map((name, index) => {
-            const value = decodeURIComponent(found[index + 1]!);
-            return [name, UUID.test(value) ? value.toLowerCase() : value];
-          }),
-        ),
-      };
+    if (route.method !== method) continue;
+    const found = route.pattern.exec(path);
+    if (found) {
+      const params = Object.fromEntries(
+        route.pathParams.map((name, i) => [name, decodeURIComponent(found[i + 1])]),
+      );
+      return { route, params };
+    }
   }
   return undefined;
 }
@@ -114,78 +103,87 @@ function match(routes: Route[], method: string, path: string) {
  * `/openapi.json` included, answers a bare 401 without a token.
  */
 export function agentApi(host: AgentHost): (request: Request) => Promise<Response> {
-  const routes = agentRoutes({ geminiApiKey: host.geminiApiKey });
-  return async (request) => {
-    if (request.method === "GET" || request.method === "HEAD") {
-      return answer(request, host, routes);
-    }
-    const before = host.space.head();
-    const response = await answer(request, host, routes);
-    const head = host.space.head();
-    if (head > before) host.publish(head);
-    return response;
-  };
-}
-
-async function answer(request: Request, host: AgentHost, routes: Route[]): Promise<Response> {
-  const url = new URL(request.url);
-  const base = `${url.origin}/api`;
-  const path = agentPath(url.pathname);
+  const routes = agentRoutes({ geminiApiKey: host.geminiApiKey }, domainGuide);
   const db = openDb(host.space, host.driver);
+  const now = () => (host.clock?.() ?? new Date()).toISOString();
 
-  const actor = await authenticate(request, db, host.ownerToken);
-  if (!actor && request.method === "GET" && path === "") {
-    return unauthenticatedAgentRoot(url.origin);
+  async function execute(route: Route, args: Record<string, unknown>) {
+    // A streamed MCP response can start before a write finishes. Publish when the operation completes.
+    const before = route.method === "GET" ? undefined : host.space.head();
+    try {
+      const { body, ...query } = route.input.parse(args);
+      const params: Record<string, string> = {};
+      for (const name of route.pathParams) {
+        params[name] = query[name] as string;
+        delete query[name];
+      }
+      const data = await route.run({ db, params, query, body, now: now() });
+      return { status: 200, data };
+    } catch (caught) {
+      if (caught instanceof ApiError)
+        return { status: caught.status, data: { ok: false, error: caught.message } };
+      if (caught instanceof z.ZodError) {
+        const issues = caught.issues.map(({ path, message }) => ({
+          path: (path[0] === "body" ? path.slice(1) : path).join("."),
+          message,
+        }));
+        return { status: 400, data: { ok: false, error: "Invalid request", issues } };
+      }
+      throw caught;
+    } finally {
+      if (before !== undefined) {
+        const head = host.space.head();
+        if (head > before) host.publish(head);
+      }
+    }
   }
-  if (!actor) return agentUnauthorized(request);
-  if (request.method === "GET" && path === "/openapi.json")
-    return Response.json(openApi(routes, base, guide(base)));
-  if (request.method === "GET" && path === "") {
-    const tz = M.timeZone.safeParse(url.searchParams.get("tz") ?? undefined);
-    if (!tz.success) return error(400, "tz must be an IANA time zone, such as America/New_York");
-    return Response.json({
-      name: "A Better Me",
-      authenticated: true,
-      actor,
-      baseUrl: base,
-      guide: guide(base),
-      state: snapshot(db, tz.data, (host.clock?.() ?? new Date()).toISOString()),
-      openapi: openApi(routes, base, guide(base)),
-    });
-  }
-  const found = match(routes, request.method, path);
-  if (!found) {
-    await drain(request);
-    return error(404, `No route ${request.method} /api${path}. GET ${base} lists every route.`);
-  }
-  const { route, params } = found;
-  try {
-    let raw: unknown;
+
+  const mcp = mcpApi(routes, execute, host.report);
+  return async (request) => {
+    const url = new URL(request.url);
+    const base = `${url.origin}/api`;
+    const path = agentPath(url.pathname);
+
+    const actor = await authenticate(request, db, host.ownerToken);
+    if (!actor && request.method === "GET" && path === "") {
+      return unauthenticatedAgentRoot(url.origin);
+    }
+    if (!actor) return agentUnauthorized(request);
+    if (path === "/mcp") return mcp(request);
+    if (request.method === "GET" && path === "/openapi.json")
+      return Response.json(openApi(routes, base, guide(base)));
+    if (request.method === "GET" && path === "") {
+      const tz = M.timeZone.safeParse(url.searchParams.get("tz") ?? undefined);
+      if (!tz.success) return error(400, "tz must be an IANA time zone, such as America/New_York");
+      return Response.json({
+        name: "A Better Me",
+        authenticated: true,
+        actor,
+        baseUrl: base,
+        guide: guide(base),
+        state: snapshot(db, tz.data, now()),
+        openapi: openApi(routes, base, guide(base)),
+      });
+    }
+    const found = match(routes, request.method, path);
+    if (!found) {
+      await drain(request);
+      return error(404, `No route ${request.method} /api${path}. GET ${base} lists every route.`);
+    }
+    const { route, params } = found;
+    const args: Record<string, unknown> = params;
+    for (const [name, value] of url.searchParams) {
+      if (route.query && Object.hasOwn(route.query.shape, name)) args[name] = value;
+    }
     if (route.body) {
       try {
         const text = await request.text();
-        raw = text.trim() ? JSON.parse(text) : {};
+        args.body = text.trim() ? JSON.parse(text) : {};
       } catch {
         return error(400, "The body must be JSON");
       }
     }
-    const result = await route.run({
-      db,
-      params,
-      query: (route.query ?? z.object({})).parse(Object.fromEntries(url.searchParams)),
-      body: route.body?.parse(raw),
-      now: (host.clock?.() ?? new Date()).toISOString(),
-    });
-    return Response.json(result);
-  } catch (caught) {
-    if (caught instanceof ApiError) return error(caught.status, caught.message);
-    if (caught instanceof z.ZodError) {
-      const issues = caught.issues.map((issue) => ({
-        path: issue.path.join("."),
-        message: issue.message,
-      }));
-      return error(400, "Invalid request", issues);
-    }
-    throw caught;
-  }
+    const { status, data } = await execute(route, args);
+    return Response.json(data, { status });
+  };
 }

@@ -1,8 +1,24 @@
 import { z } from "zod";
 import type { Route } from "./route";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO = /^\d{4}-\d{2}-\d{2}T/;
+
+/** Never advertise a freshly generated UUID or timestamp as a reusable default. */
+export function jsonSchema(schema: z.ZodType, io: "input" | "output") {
+  return z.toJSONSchema(schema, {
+    io,
+    target: "draft-2020-12",
+    unrepresentable: "any",
+    override: ({ jsonSchema }) => {
+      if (
+        typeof jsonSchema.default === "string" &&
+        (z.regexes.guid.test(jsonSchema.default) || ISO.test(jsonSchema.default))
+      ) {
+        delete jsonSchema.default;
+      }
+    },
+  });
+}
 
 /**
  * Converts every schema of one direction in a single pass, so each schema with a `meta` id becomes one shared component
@@ -16,19 +32,7 @@ function convert(
   taken = new Set<string>(),
 ) {
   const rename = (name: string) => (taken.has(name) ? `${name}Input` : name);
-  const json = z.toJSONSchema(z.object(entries), {
-    io,
-    target: "draft-2020-12",
-    unrepresentable: "any",
-    override: ({ jsonSchema }) => {
-      if (
-        typeof jsonSchema.default === "string" &&
-        (UUID.test(jsonSchema.default) || ISO.test(jsonSchema.default))
-      ) {
-        delete jsonSchema.default;
-      }
-    },
-  });
+  const json = jsonSchema(z.object(entries), io);
   const text = JSON.stringify(json).replaceAll(
     /"#\/\$defs\/([^"]+)"/g,
     (_, name: string) => `"#/components/schemas/${rename(name)}"`,
@@ -73,7 +77,7 @@ export function openApi(routes: Route[], baseUrl: string, guide: string) {
 
   const paths: Record<string, Record<string, unknown>> = {};
   for (const route of routes) {
-    const pathParams = [...route.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({
+    const pathParams = route.pathParams.map((name) => ({
       name,
       in: "path",
       required: true,
@@ -83,14 +87,16 @@ export function openApi(routes: Route[], baseUrl: string, guide: string) {
       const { description, ...schema } = outputs.properties[key(route, `query ${name}`)] as {
         description?: string;
       };
-      return { name, in: "query", required: false, description, schema };
+      return {
+        name,
+        in: "query",
+        required: !route.input.shape[name].safeParse(undefined).success,
+        description,
+        schema,
+      };
     });
     (paths[route.path] ??= {})[route.method.toLowerCase()] = {
-      operationId:
-        `${route.method.toLowerCase()} ${route.path.replaceAll(/\{(\w+)\}/g, "by $1")}`.replaceAll(
-          /[^a-z]+(\w)/gi,
-          (_, letter: string) => letter.toUpperCase(),
-        ),
+      operationId: route.operationId,
       tags: [route.tag],
       summary: route.summary,
       description: route.description,
