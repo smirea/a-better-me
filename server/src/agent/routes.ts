@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { SETTINGS_ID } from "../../../shared/db/schema";
 import { bodyRoutes } from "./body";
 import type { Db } from "./db";
@@ -8,15 +9,34 @@ import { expenditureFor, insightRoutes } from "./insights";
 import { muscleRoutes } from "./muscles";
 import { logDays, nutritionRoutes } from "./nutrition";
 import { programDetail, programRoutes } from "./programs";
-import type { Route } from "./route";
+import * as M from "./models";
+import { flag, route, type Route } from "./route";
 import { settingsRoutes } from "./settings";
 import { placeRoutes } from "./places";
 import { supplementRoutes } from "./supplements";
 import { workoutRoutes } from "./workouts";
 import { foodRoutes } from "../food/routes";
 
-/** Every operation: the router dispatches on this list and the OpenAPI document is generated from it. */
-export const agentRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
+/** The complete REST, OpenAPI and MCP operation registry. */
+export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string): Route[] => [
+  route({
+    method: "GET",
+    path: "/overview",
+    tag: "Overview",
+    summary:
+      "Get today's nutrition, weight trend, active program, latest workout and record counts",
+    query: z.object({
+      tz: M.timeZone,
+      includeGuide: flag
+        .default(false)
+        .meta({ description: "Include the domain guide, units, write rules and common tasks." }),
+    }),
+    response: M.Overview,
+    run: ({ db, query, now }) => ({
+      ...snapshot(db, query.tz, now),
+      ...(query.includeGuide && { guide }),
+    }),
+  }),
   ...exerciseRoutes,
   ...workoutRoutes,
   ...programRoutes,

@@ -14,8 +14,7 @@ type Context<Query, Body> = {
   now: string;
 };
 
-/** One operation: the router dispatches on it and the OpenAPI document is generated from it, so the two never drift. */
-export type Route = {
+type Definition = {
   method: Method;
   path: string;
   tag: string;
@@ -27,20 +26,52 @@ export type Route = {
   run(context: Context<any, any>): unknown;
 };
 
+export type Route = Definition & {
+  operationId: string;
+  pathParams: string[];
+  pattern: RegExp;
+  input: z.ZodObject;
+};
+
+const pathValue = z
+  .string()
+  .min(1)
+  .overwrite((value) => (z.regexes.guid.test(value) ? value.toLowerCase() : value));
+
+/** Compile the HTTP binding and the strict, transport-independent arguments from one operation. */
 export function route<
   Query extends z.ZodObject = z.ZodObject<{}>,
   Body extends z.ZodType = z.ZodUndefined,
 >(
-  definition: Omit<Route, "run" | "query" | "body"> & {
+  definition: Omit<Definition, "run" | "query" | "body"> & {
     query?: Query;
     body?: Body;
     run(context: Context<z.output<Query>, z.output<Body>>): unknown;
   },
 ): Route {
-  return definition as Route;
+  const { method, path, query, body } = definition;
+  const operationId =
+    `${method.toLowerCase()} ${path.replaceAll(/\{(\w+)\}/g, "by $1")}`.replaceAll(
+      /[^a-z]+(\w)/gi,
+      (_, letter: string) => letter.toUpperCase(),
+    );
+  const pathParams = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+  const pattern = new RegExp(`^${path.replaceAll(/\{\w+\}/g, "([^/]+)")}$`);
+  const fields: Record<string, z.ZodType> = Object.fromEntries(
+    pathParams.map((name) => [name, pathValue]),
+  );
+  if ("body" in fields || (query && "body" in query.shape)) {
+    throw new Error(`Reserved argument ${operationId}.body`);
+  }
+  if (body) fields.body = body;
+  for (const name of Object.keys(fields)) {
+    if (query && name in query.shape) throw new Error(`Duplicate argument ${operationId}.${name}`);
+  }
+  const input = (query ?? z.object({})).strict().safeExtend(fields);
+  return { ...definition, operationId, pathParams, pattern, input };
 }
 
-export const flag = z.stringbool();
+export const flag = z.boolean().or(z.stringbool());
 export const limit = (fallback: number, max: number) =>
   z.coerce.number().int().min(1).max(max).default(fallback);
 export const offset = z.coerce.number().int().min(0).default(0);

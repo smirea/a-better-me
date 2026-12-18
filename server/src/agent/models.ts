@@ -1827,3 +1827,25 @@ export const MuscleRecovery = z
     description:
       "Every muscle's recovery from the logged working sets of finished workouts, each counted at the workout's end.",
   });
+
+export const Overview = z.object({
+  weightUnit: z.enum(WEIGHT_UNITS),
+  activeProgram: ProgramDetail.omit({ templates: true }).nullable(),
+  defaultGym: Gym.pick({ id: true, name: true }).nullable(),
+  inProgressSession: Session.pick({ id: true, name: true, startedAt: true }).nullable(),
+  lastSession: Session.pick({ id: true, name: true, startedAt: true, endedAt: true }).nullable(),
+  counts: z.record(z.string(), z.int()),
+  lastFoodLogDay: day.nullable(),
+  today: day,
+  timeZone: z.string(),
+  latestWeighIn: BodyWeight.pick({ measuredAt: true, weightKg: true }).nullable(),
+  trendWeightKg: z.number().nullable(),
+  expenditure: z.object({ kcal: z.number(), strategy: ExpenditureSeries.shape.strategy }).nullable(),
+  nutritionToday: z.object({
+    planId: z.string().nullable(),
+    target: DayTarget.nullable(),
+    consumed: NutrientAmounts,
+    entryCount: z.int(),
+  }),
+  guide: z.string().optional(),
+}).meta({ id: "Overview" });

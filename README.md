@@ -1,6 +1,6 @@
 # A Better Me
 
-Offline-first personal health, nutrition, workout, and habit tracker for **iOS** and **Apple Watch**, backed by a local-first SQLite sync engine on **Cloudflare Durable Objects**, a biomechanical **Metal 3D exercise animation engine**, and an **OpenAPI 3.1 Agent API**.
+Offline-first personal health, nutrition, workout, and habit tracker for **iOS** and **Apple Watch**, backed by a local-first SQLite sync engine on **Cloudflare Durable Objects**, a biomechanical **Metal 3D exercise animation engine**, and an **MCP and OpenAPI 3.1 Agent API**.
 
 Built as a unified, data-owned replacement for MacroFactor and MacroFactor Workouts—plus daily biometric telemetry, one-tap pings, supplement stacks, and full programmatic access to every table.
 
@@ -101,7 +101,7 @@ Built as a unified, data-owned replacement for MacroFactor and MacroFactor Worko
 - **3D Metal Exercise Animation Engine (`exercise-motion/`)**: Inverse-dynamics biomechanical solver on a 47-DOF anatomical rig with 170 canonical Blender-built machines & props (239 GLBs), per-frame muscle/tendon activation shading, and baked binary exports rendered natively in Metal across 420+ exercises (inline, fullscreen interactive orbit/pan/zoom, thumbnails, and streamed frames to Apple Watch).
 - **Apple Watch, Live Activities & Widgets**: Standalone watchOS workout app with Digital Crown controls, plate legends, rest haptics, and streamed 3D rep loops; Lock Screen, Dynamic Island, and Watch Smart Stack Live Activities; Home Screen & Lock Screen nutrition, steps, and Quick Action widgets plus Control Center controls.
 - **Pings & Chronological Day Timeline**: Fast boolean and discrete-scale pings plus timeline notes logged from a morphing Liquid Glass drawer, interleaved automatically with meals, workouts, weigh-ins, sleep, and Health activities.
-- **Offline-First Sync & OpenAPI 3.1 Agent API**: Local GRDB SQLite store synced via [`sync-engine`](https://github.com/smirea/sync-engine) to a single Cloudflare Durable Object with daily R2 backups. Authenticated bots and AI coaches get a self-describing entry point at `GET /api` with domain guide, current snapshot, muscle recovery model, derived nutrition/workout metrics, and full OpenAPI 3.1 schema.
+- **Offline-First Sync & Agent API**: Local GRDB SQLite store synced via [`sync-engine`](https://github.com/smirea/sync-engine) to a single Cloudflare Durable Object with daily R2 backups. Bots and AI coaches can call every agent operation over Streamable HTTP MCP at `/api/mcp` or use REST. They get a self-describing entry point at `GET /api` with domain guide, current snapshot, muscle recovery model, derived nutrition/workout metrics, and full OpenAPI 3.1 schema.
 
 ---
 
@@ -129,6 +129,12 @@ bun run start                  # web client and API server, with watch/reload
 bun run start:client           # web client only
 bun run start:server           # Bun API server over local .data/<checkout>.sqlite
 ```
+
+### Connect an agent
+
+In the iPhone app, open **Settings > API Tokens**, create a token and choose **Copy Setup for an Agent**. Existing tokens work too. Configure a Streamable HTTP server at `https://a-better-me.stf.lol/api/mcp` with the private header `Authorization: Bearer <token>`. Use a dedicated thread or project unless you want the tools everywhere. `GET /api` without a token gives setup instructions for T3 Code, Claude Code, Codex, Grok and Antigravity.
+
+Start with `getOverview` and pass your IANA time zone as `tz`. Set `includeGuide` to true for the domain guide. Each tool name matches its OpenAPI operation ID. For example, `patchGymsById` takes `{"id":"<gym id>","body":{"name":"Studio"}}`. Any write takes effect immediately and syncs to your devices. Revoking a token disables both interfaces once the phone syncs.
 
 The API server serves sync and Agent API routes under `/api/*` (`GET /api` explains token setup; `GET /api/openapi.json` serves the OpenAPI 3.1 spec behind a bearer token). After modifying `shared/db/schema.ts`, run `bun run generate` to regenerate the Swift sync schema.
 

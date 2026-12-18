@@ -66,9 +66,12 @@ private struct CreatedToken: Identifiable {
     /// Everything an agent needs pasted into its instructions.
     var setup: String {
         """
-        A Better Me API: \(apiURL)
-        Token: \(token)
-        Send it as the header "Authorization: Bearer \(token)" and start with GET \(apiURL), which returns the guide and every operation.
+        Connect to A Better Me over Streamable HTTP MCP at \(apiURL)/mcp.
+        Use this private header for MCP or REST and keep it out of shared files.
+        Authorization: Bearer \(token)
+        Prefer this thread and its delegates, or the narrowest scope available. Only enable globally if I ask.
+        GET \(apiURL) without the header for setup instructions. Verify MCP with getOverview.
+        For REST, GET \(apiURL) with the header for the guide, current state and OpenAPI document.
         """
     }
 }

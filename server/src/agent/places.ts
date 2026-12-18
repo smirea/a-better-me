@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Db, RowOf } from "./db";
 import * as M from "./models";
 import { entry, newEntry, recipeNutrition, total } from "./nutrition";
-import { fresh, page, paged, route, type Route } from "./route";
+import { flag, fresh, page, paged, route, type Route } from "./route";
 
 const VISITS = 20;
 
@@ -86,7 +86,7 @@ export const placeRoutes: Route[] = [
     summary: "List the places the owner eats at, most recently visited first",
     query: z.object({
       q: z.string().optional().meta({ description: "Matches the name, case-insensitively." }),
-      archived: z.stringbool().optional(),
+      archived: flag.optional(),
       ...page,
     }),
     response: paged(M.PlaceSummary),
