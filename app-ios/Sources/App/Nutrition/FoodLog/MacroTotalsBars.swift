@@ -13,7 +13,8 @@ struct MacroTotalsBars: View {
     var body: some View {
         HStack(spacing: showsRemaining ? 20 : 10) {
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                VStack(alignment: .leading, spacing: 5) {
+                let mirrored = page == .remaining && line.target != nil
+                VStack(alignment: mirrored ? .trailing : .leading, spacing: 5) {
                     HStack(spacing: 4) {
                         Text("\(line.nutrient.columnLabel) \(Text(line.text(page)).font(AppFont.rowDetail))")
                             .font(AppFont.headline(12))
@@ -29,10 +30,10 @@ struct MacroTotalsBars: View {
                     .contentTransition(.numericText())
                     if let fill = line.fill(page) {
                         TargetBar(fill: fill, color: line.nutrient.color, dimsEaten: line.plate != nil, height: 3)
-                            .scaleEffect(x: page == .remaining && line.target != nil ? -1 : 1)
+                            .scaleEffect(x: mirrored ? -1 : 1)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: mirrored ? .trailing : .leading)
                 .contentShape(.contextMenuPreview, .rect(cornerRadius: 8))
                 .contextMenu { columnPicker(index, showing: line.nutrient) }
                 .feedback(line.nutrient.title, data: line)

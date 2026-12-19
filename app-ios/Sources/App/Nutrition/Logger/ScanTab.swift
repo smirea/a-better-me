@@ -3,10 +3,11 @@ import Feedback
 import SwiftUI
 import VisionKit
 
+private typealias ScanPhoto = @MainActor () async -> UIImage?
+
 /// Scan (`log-12-scan-barcode.jpg`): the camera reads a barcode with VisionKit's data scanner, and the keyboard button
 /// takes a typed one (Manual Barcode). A known barcode opens the food detail. An unknown one opens Create Food with the
-/// barcode filled in and the photo the scanner took as it read the barcode already being read, so a store's deli label
-/// fills its own nutrition (docs/decisions/nutrition.md).
+/// barcode filled in and the package photo already being read.
 struct ScanTab: View {
     let session: LoggerSession
     let open: (LoggerPick) -> Void
@@ -101,10 +102,8 @@ struct ScanTab: View {
         open(pick)
     }
 
-    /// Acts on a barcode the gate admits, starting the scanner's photo only then.
-    private func lookup(_ text: String, photo: (() -> Task<UIImage?, Never>)?) {
+    private func lookup(_ text: String, photo: ScanPhoto?) {
         guard gate.admit(text.trimmingCharacters(in: .whitespaces), at: .now) else { return }
-        let photo = photo?()
         looking = true
         Task {
             let outcome = await session.lookup(barcode: text)
@@ -131,8 +130,8 @@ struct ScanTab: View {
     }
 
     /// Create Food for an unknown barcode, reading the scanner's photo of the package straight away.
-    private func create(_ barcode: ScannedBarcode, photo: Task<UIImage?, Never>?) async {
-        let image = await photo?.value
+    private func create(_ barcode: ScannedBarcode, photo: ScanPhoto?) async {
+        let image = await photo?()
         let upload = await Task.detached { image.flatMap(PhotoUpload.init) }.value
         var draft = FoodDraft()
         draft.barcode = barcode.code
@@ -144,7 +143,7 @@ struct ScanTab: View {
 private struct StoreChoice {
     let foods: [Food]
     let barcode: ScannedBarcode
-    let photo: Task<UIImage?, Never>?
+    let photo: ScanPhoto?
 }
 
 private struct NewFood: Identifiable {
@@ -155,13 +154,11 @@ private struct NewFood: Identifiable {
 }
 
 /// VisionKit's `DataScannerViewController` reading retail barcodes, reporting the first one it recognizes while not
-/// paused, with a way to take a photo that the tab calls the moment it acts on the barcode: the package is still in
-/// front of the camera, and a store's label shows its nutrition facts beside the barcode. It holds the camera only while `running`, so a pushed
-/// detail stops it. Pausing keeps the camera, since a lookup or the store question still waits on the photo.
+/// paused. Keep the scanner running through lookup and store selection in case Create Food needs a photo.
 private struct BarcodeScanner: UIViewControllerRepresentable {
     let running: Bool
     let paused: Bool
-    let found: (String, @escaping () -> Task<UIImage?, Never>) -> Void
+    let found: (String, @escaping ScanPhoto) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
@@ -199,7 +196,10 @@ private struct BarcodeScanner: UIViewControllerRepresentable {
             guard parent.running, !parent.paused else { return }
             for case let .barcode(barcode) in addedItems {
                 if let payload = barcode.payloadStringValue {
-                    parent.found(payload) { Task { try? await dataScanner.capturePhoto() } }
+                    parent.found(payload) { [weak dataScanner] in
+                        guard let dataScanner, dataScanner.isScanning else { return nil }
+                        return try? await dataScanner.capturePhoto()
+                    }
                     return
                 }
             }

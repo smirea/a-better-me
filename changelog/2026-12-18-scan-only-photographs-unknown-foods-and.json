@@ -1,0 +1,13 @@
+{
+	"title": "Scan only photographs unknown foods and remaining labels line up with their bars",
+	"tasks": [
+		{
+			"id": "014ccde5-81af-4d22-a580-8bdc1760ffc7",
+			"title": "1 Nutrition Feedback: fix camera sound on barcode scan"
+		},
+		{
+			"id": "d2d5d00b-0cfc-44f8-bc35-3b73f6f68833",
+			"title": "1 Nutrition Feedback: right align protein label"
+		}
+	]
+}
