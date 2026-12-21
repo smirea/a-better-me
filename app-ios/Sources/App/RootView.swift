@@ -23,6 +23,14 @@ private enum RootSheet: Hashable, Identifiable {
     var id: Self { self }
 }
 
+extension EnvironmentValues {
+    /// Changes even on same-day returns, including for retained tabs that missed the scene transition.
+    @Entry var dayReset = 0
+
+    /// A retained view may already show the new today, so its selected day alone cannot refresh relative labels.
+    @Entry var localToday = CalendarDay.today
+}
+
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(ExerciseCatalog.self) private var catalog
@@ -37,7 +45,8 @@ struct RootView: View {
     /// Here rather than in the tab, so "+" can open the scanner on the day the Food Log shows, or end its selection. Its
     /// `day` is the app's one shown day: Nutrition, Workout, and Pings all read and write it.
     @State private var foodLog = FoodLogState(toasts: .shared)
-    /// The day that was today when the app last came forward, so a return on a new day moves the shown day with it.
+    @State private var dayReset = 0
+    @State private var wasBackgrounded = false
     @State private var today = CalendarDay.today
     @State private var addingPings = false
     @State private var reselections: [AppTab: Int] = [:]
@@ -133,13 +142,17 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasBackgrounded = true }
             guard phase == .active else { return }
             Task { await health.refresh() }
             Task { await GarminSync.shared.refreshIfStale() }
-            if today != .today {
-                if foodLog.day == today { foodLog.day = .today }
-                today = .today
-            }
+            // A system prompt can briefly make the scene inactive while the owner is browsing.
+            let current = CalendarDay.today
+            guard wasBackgrounded || today != current else { return }
+            wasBackgrounded = false
+            if today != current { today = current }
+            if foodLog.day != current { foodLog.day = current }
+            dayReset += 1
         }
         .task {
             AppPermissions.launchStarted()
@@ -156,6 +169,11 @@ struct RootView: View {
             inbox.pending = nil
             Task { await open(action) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
+            if scenePhase == .active { today = .today }
+        }
+        .environment(\.localToday, today)
+        .environment(\.dayReset, dayReset)
         .environment(\.summaryNutrients, summaryNutrients)
     }
 

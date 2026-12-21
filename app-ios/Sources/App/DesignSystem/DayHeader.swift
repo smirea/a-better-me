@@ -12,6 +12,7 @@ enum DayHeaderCalendarPlacement {
 /// the screen's accessory button (a trailing ⋯ menu on tab roots, or a leading Back button on pushed screens), each in
 /// a matching glass circle.
 struct DayHeaderRow<Strip: View, Accessory: View>: View {
+    @Environment(\.localToday) private var today
     @Binding var day: CalendarDay
     let calendarPlacement: DayHeaderCalendarPlacement
     @ViewBuilder let strip: Strip
@@ -58,7 +59,7 @@ struct DayHeaderRow<Strip: View, Accessory: View>: View {
     }
 
     private var calendarButton: some View {
-        let onToday = day == .today
+        let onToday = day == today
         return Button(onToday ? "Calendar" : "Go to Today", systemImage: onToday ? "calendar" : "arrow.uturn.backward") {
             if onToday { showingCalendar = true } else { day = .today }
         }
@@ -86,6 +87,7 @@ struct DayStrip<Pill: View>: View {
     let selected: CalendarDay
     @ViewBuilder let pill: (CalendarDay) -> Pill
 
+    @Environment(\.dayReset) private var dayReset
     @ScaledMetric private var minPillWidth: CGFloat = 42
     @State private var origin = CalendarDay.today
     @State private var position = ScrollPosition(idType: Int.self)
@@ -113,6 +115,7 @@ struct DayStrip<Pill: View>: View {
             .onChange(of: selected) {
                 withAnimation(.snappy) { position.scrollTo(id: first, anchor: .leading) }
             }
+            .onChange(of: dayReset) { position.scrollTo(id: first, anchor: .leading) }
             .onChange(of: [width, minPillWidth], initial: true) {
                 position.scrollTo(id: first, anchor: .leading)
             }

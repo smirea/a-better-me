@@ -39,6 +39,7 @@ enum DayPillTarget: Hashable {
 /// A workout day's pill: today fills with the active program's cycle, and any other logged day's outline is full in
 /// amber.
 struct WorkoutDayPill: View {
+    @Environment(\.localToday) private var today
     let day: CalendarDay
     let isLogged: Bool
     let program: DayRing?
@@ -48,12 +49,12 @@ struct WorkoutDayPill: View {
 
     var body: some View {
         DayPill(day: day, isSelected: isSelected, ring: ring, action: action)
-            .accessibilityValue(day == .today ? program.map { "Program \(Int(($0.fraction * 100).rounded())) percent done" } ?? "" : "")
+            .accessibilityValue(day == today ? program.map { "Program \(Int(($0.fraction * 100).rounded())) percent done" } ?? "" : "")
             .accessibilityHint(hint)
     }
 
     private var ring: DayRing? {
-        if day == .today, let program { return program }
+        if day == today, let program { return program }
         return isLogged ? DayRing(fraction: 1, color: Theme.amber) : nil
     }
 }

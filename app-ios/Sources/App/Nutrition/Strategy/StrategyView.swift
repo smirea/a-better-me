@@ -52,7 +52,7 @@ private enum StrategyResults {
 struct StrategyDataReader<Content: View>: View {
     @ViewBuilder let content: (StrategyData) -> Content
 
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.localToday) private var today
     @Environment(HealthData.self) private var health
     @Observe(NutritionPlan.all) private var plans
     @Observe(NutritionLogDay.all, async: true) private var log
@@ -61,12 +61,10 @@ struct StrategyDataReader<Content: View>: View {
     @State private var inputs = StrategyResults.last?.inputs
 
     var body: some View {
-        // Reading `scenePhase` re-renders on return to the app, so `today` moves past midnight.
-        let _ = scenePhase
         let sources = StrategySources(
             weighIns: health.weighIns, log: log, settings: settings.nutrition, profile: settings.profile, plans: plans,
             steps: health.steps, workouts: workouts,
-            today: .today
+            today: today
         )
         // The maintenance estimate screens and fits the whole history, so it is computed off the main thread. Only the
         // launch's first result shows a spinner: later changes, and later visits, keep the previous result on screen.

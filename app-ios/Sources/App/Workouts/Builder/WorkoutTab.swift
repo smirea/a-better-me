@@ -4,6 +4,8 @@ import SwiftUI
 /// The Workout tab: the Food Log's header row, then the shown day's workout, Active Program, Workout Library, and Your
 /// Sections in the order Customize Sections saved.
 struct WorkoutTab: View {
+    @Environment(\.dayReset) private var dayReset
+
     /// The app's shown day, which the Food Log and the Pings tab share. The body only passes it on, so a day change
     /// re-renders the header and the day's row, not the sections.
     @Binding var day: CalendarDay
@@ -55,6 +57,7 @@ struct WorkoutTab: View {
                 switch route {
                 case .calendar:
                     MonthCalendar(weeks: days.weeks(minimumBack: 26, ahead: 26)) { pill($0, days: days, progress: progress) }
+                        .id(dayReset)
                         .background(Theme.background)
                         .detailTitle("Workout Calendar")
                 case .history: WorkoutHistoryView()

@@ -4,6 +4,7 @@ import SwiftUI
 /// MacroFactor's Food Log: one header row (Calendar, the day strip, Day Options), the day's macro summary, and a
 /// timeline of hours that pages between days.
 struct FoodLogTab: View {
+    @Environment(\.localToday) private var today
     @Bindable var state: FoodLogState
 
     var body: some View {
@@ -14,12 +15,12 @@ struct FoodLogTab: View {
                 .background { ShownDayEntries(day: state.day).id(state.day) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { FoodLogBottomBar() }
                 // The header row replaces the bar; the title still names the day for VoiceOver and pushed screens' back button.
-                .navigationTitle(NutritionFormat.dayTitle(state.day))
+                .navigationTitle(NutritionFormat.dayTitle(state.day, today: today))
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .navigationDestination(for: FoodLogRoute.self) { route in
                     switch route {
-                    case let .overview(day): NutritionOverview(day: day)
-                    case let .contributors(day, nutrient): ContributorsView(day: day, nutrient: nutrient)
+                    case .overview: NutritionOverview(day: state.day)
+                    case let .contributors(nutrient): ContributorsView(day: state.day, nutrient: nutrient).id(state.day)
                     case .strategy: StrategyView()
                     case let .recipe(id): RecipeDetailView(recipeID: id)
                     case let .place(id): PlaceDetailView(placeID: id)
@@ -166,7 +167,7 @@ private struct DaySummary: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { state.path.append(FoodLogRoute.overview(day)) }
+            .onTapGesture { state.path.append(FoodLogRoute.overview) }
             // Combining the paged TabView reads only its page indicator, so the label spells the lines out.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel((lines.map { line in

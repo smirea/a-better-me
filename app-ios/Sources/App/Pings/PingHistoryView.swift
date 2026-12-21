@@ -6,12 +6,13 @@ import SwiftUI
 /// ping's Dashboard card push it.
 struct PingHistoryView: View {
     let pingID: UUID
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.localToday) private var localToday
+    @Environment(\.dayReset) private var dayReset
 
     var body: some View {
-        // Reading `scenePhase` re-evaluates the day when the scene becomes active, so a new day shows on return.
-        let _ = scenePhase
-        let today = Calendar.current.startOfDay(for: .now)
+        // A return can change the time zone without changing the local date.
+        let _ = dayReset
+        let today = localToday.date(in: .current)
         Content(pingID: pingID, now: today).id(today)
     }
 

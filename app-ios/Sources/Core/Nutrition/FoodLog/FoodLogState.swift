@@ -234,8 +234,8 @@ final class FoodLogState {
 }
 
 enum FoodLogRoute: Hashable {
-    case overview(CalendarDay)
-    case contributors(CalendarDay, NutrientID)
+    case overview
+    case contributors(NutrientID)
     case strategy
     case recipe(UUID)
     case place(UUID)

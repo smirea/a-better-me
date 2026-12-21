@@ -8,6 +8,7 @@ struct StrainDetailView: View {
     var openPing: (Ping) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dayReset) private var dayReset
     @State private var day = CalendarDay.today
 
     var body: some View {
@@ -16,6 +17,7 @@ struct StrainDetailView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 StrainDayHeader(day: $day, back: dismiss.callAsFunction)
             }
+            .onChange(of: dayReset) { day = .today }
             .navigationTitle("Strain & Stress")
             .toolbarVisibility(.hidden, for: .navigationBar)
             .feedback(self)

@@ -5,6 +5,7 @@ import SwiftUI
 /// Tapping a day opens its Nutrition Data entry.
 struct FoodLoggingHabitView: View {
     @Environment(NutritionData.self) private var nutrition
+    @Environment(\.dayReset) private var dayReset
     private var values = DashboardValues()
     @State private var month: Date?
     @State private var editing: EditedDay?
@@ -53,6 +54,7 @@ struct FoodLoggingHabitView: View {
         }
         .background(Theme.background)
         .detailTitle("Food Logging")
+        .onChange(of: dayReset) { month = nil }
         .sheet(item: $editing) { NutritionDayEntrySheet(day: $0.day, log: nutrition.log) }
         .feedback(self)
     }
