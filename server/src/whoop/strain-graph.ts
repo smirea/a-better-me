@@ -1,5 +1,5 @@
 import type { Db } from "../agent/db";
-import { decodeHr6sRuns, resampleHrMs, type Hr6sRun, type HrSampleMs } from "./hr6s";
+import { decodeResampledHrRuns, resampleHrMs, type Hr6sRun, type HrSampleMs } from "./hr6s";
 import type { StrainContributors } from "./parse";
 
 export interface StrainGraphWorkout {
@@ -62,17 +62,18 @@ function utcDaysCovering(startMs: number, endMs: number): string[] {
   return days;
 }
 
-/** Reads stored 6-second heart-rate runs from `_whoop_hr_6s` for the union of UTC days covering `windows`. */
-export function readStoredHr6sForWindows(
+/**
+ * Reads and resamples stored 6-second heart-rate runs from `_whoop_hr_6s` one UTC day at a time,
+ * never materializing all raw 6s samples across a multi-month range in DO memory.
+ */
+function readResampledHrForCycle(
   db: Db,
-  windows: readonly { startMs: number; endMs: number }[],
+  startMs: number,
+  endMs: number,
+  stepSeconds: 6 | 60 | 600,
 ): HrSampleMs[] {
-  const utcDaySet = new Set<string>();
-  for (const w of windows) {
-    if (!Number.isFinite(w.startMs) || !Number.isFinite(w.endMs) || w.endMs <= w.startMs) continue;
-    for (const day of utcDaysCovering(w.startMs, w.endMs)) utcDaySet.add(day);
-  }
-  const utcDays = [...utcDaySet].toSorted();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
+  const utcDays = utcDaysCovering(startMs, endMs);
   if (utcDays.length === 0) return [];
   const placeholders = utcDays.map(() => "?").join(", ");
   const rows = db.select(
@@ -84,12 +85,14 @@ export function readStoredHr6sForWindows(
     if (typeof row.runs !== "string") continue;
     try {
       const runs = JSON.parse(row.runs) as Hr6sRun[];
-      samples.push(...decodeHr6sRuns(runs));
+      samples.push(...decodeResampledHrRuns(runs, stepSeconds, startMs, endMs));
     } catch {
       // Ignore corrupt cache row.
     }
   }
-  return samples;
+  if (stepSeconds === 6 || samples.length <= 1) return samples;
+  // Re-merge any bucket that straddled a UTC midnight boundary across two stored rows.
+  return resampleHrMs(samples, stepSeconds);
 }
 
 /**
@@ -122,20 +125,13 @@ export function buildStrainGraph(
     else activitiesByDay.set(act.day, [act]);
   }
 
-  const windows = dayRows.map((row) => ({
-    startMs: row.startedAt ? Date.parse(row.startedAt) : Date.parse(`${row.id}T00:00:00Z`),
-    endMs: Math.min(row.endedAt ? Date.parse(row.endedAt) : nowMs, nowMs),
-  }));
-
-  const allHr6s = readStoredHr6sForWindows(db, windows);
-
   const days: StrainGraphDay[] = dayRows.map((row) => {
     const startMs = row.startedAt ? Date.parse(row.startedAt) : Date.parse(`${row.id}T00:00:00Z`);
-    const endMs = row.endedAt ? Date.parse(row.endedAt) : nowMs;
-    const cycleHr6s = allHr6s.filter((s) => s.time >= startMs && s.time < endMs);
+    const endMs = Math.min(row.endedAt ? Date.parse(row.endedAt) : nowMs, nowMs);
+    const storedHr = readResampledHrForCycle(db, startMs, endMs, options.stepSeconds);
     const heartRate =
-      cycleHr6s.length > 0
-        ? resampleHrMs(cycleHr6s, options.stepSeconds)
+      storedHr.length > 0
+        ? storedHr
         : // Fallback to 1-min synced HR if 6s cache was not populated for this day.
           resampleHrMs(
             (Array.isArray(row.heartRateSeries)

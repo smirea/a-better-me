@@ -108,7 +108,7 @@ export const bodyRoutes: Route[] = [
         .number()
         .int()
         .refine((v): v is 6 | 60 | 600 => v === 6 || v === 60 || v === 600, "step must be 6, 60, or 600")
-        .default(6),
+        .default(60),
       tz: M.timeZone,
     }),
     response: M.WhoopStrainGraph,
@@ -122,8 +122,12 @@ export const bodyRoutes: Route[] = [
       const spanDays =
         Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) +
         1;
-      if (spanDays > 90) {
-        throw new ApiError(400, "Requested range exceeds the 90-day maximum for whoop-strain-graph");
+      const maxSpan = query.step === 6 ? 14 : 90;
+      if (spanDays > maxSpan) {
+        throw new ApiError(
+          400,
+          `Requested range (${spanDays} days) exceeds the ${maxSpan}-day maximum for step=${query.step}`,
+        );
       }
       return buildStrainGraph(db, {
         from,

@@ -1057,7 +1057,9 @@ export class WhoopSyncer {
             }
           }
           const runs = encodeHr6sRuns(daySamples);
-          const settled = now >= chunk.endMs + SETTLE_DAYS_MS ? 1 : 0;
+          // Only mark a UTC day settled when WHOOP actually returned HR samples, so an offline-buffered strap
+          // or transient empty/404 response is retried instead of locking an empty cache row forever.
+          const settled = daySamples.length > 0 && now >= chunk.endMs + SETTLE_DAYS_MS ? 1 : 0;
           this.driver.exec(
             "INSERT OR REPLACE INTO _whoop_hr_6s (day, runs, sample_count, settled, updated_at) VALUES (?, ?, ?, ?, ?)",
             [chunk.day, JSON.stringify(runs), daySamples.length, settled, new Date(now).toISOString()],
@@ -1150,7 +1152,7 @@ export class WhoopSyncer {
           record.cycle.data_state === "complete" &&
           endMs != null &&
           now >= endMs + SETTLE_DAYS_MS &&
-          (finalStress.length > 0 || finalHr.length > 0);
+          finalHr.length > 0;
 
         dayRows.push({
           id: date,
