@@ -1241,11 +1241,15 @@ export class WhoopSyncer {
         }
       }
 
+      const freshActivityIds = new Set(activityRows.map((row) => row.id));
+      const prunedActivityIds = [...new Set(staleActivityIds)].filter(
+        (id) => !freshActivityIds.has(id),
+      );
       const before = this.space.head();
       db.commit(
         ...dayRows.map((row) => db.put("whoop_days", row)),
         ...activityRows.map((row) => db.put("whoop_activities", row)),
-        ...staleActivityIds.map((id) => db.delete("whoop_activities", id)),
+        ...prunedActivityIds.map((id) => db.delete("whoop_activities", id)),
       );
       const after = this.space.head();
       if (after > before) this.publish(after);
