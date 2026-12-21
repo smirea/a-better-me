@@ -38,13 +38,30 @@ struct SymptomWrite: FetchableRecord, Equatable, Sendable {
                              delete ? nil : log.value, Instant.text(log.loggedAt)])
     }
 
+    static func cancelSaves(for id: UUID, in db: Database) throws {
+        try db.execute(sql: "DELETE FROM _pending_symptoms WHERE id IN (SELECT id FROM ping_logs WHERE ping_id = ?)",
+                       arguments: [Ping.key(id)])
+    }
+
     static func pending(_ db: Database) throws -> [Self] {
-        try fetchAll(db, sql: "SELECT * FROM _pending_symptoms ORDER BY version")
+        // A newer edit, deletion or unlink can also arrive via sync while Health is unavailable.
+        try fetchAll(db, sql: """
+            SELECT w.* FROM _pending_symptoms w
+            LEFT JOIN ping_logs l ON w.id = l.id
+            LEFT JOIN pings p ON p.id = l.ping_id
+            WHERE (w.value IS NULL AND l.id IS NULL)
+               OR (w.symptom = p.symptom AND w.value = l.value AND w.logged_at = l.logged_at)
+            ORDER BY w.version
+            """)
     }
 
     func finish(in db: Database) throws {
         // An edit or Undo can arrive while HealthKit is saving this version.
         try db.execute(sql: "DELETE FROM _pending_symptoms WHERE id = ? AND version = ?", arguments: [key, version])
+        if db.changesCount > 0, value == nil {
+            // The anchored deletion may arrive a little later. Don't flash the deleted sample as an import.
+            try db.execute(sql: "DELETE FROM health_symptoms WHERE log_id = ?", arguments: [key])
+        }
     }
 }
 

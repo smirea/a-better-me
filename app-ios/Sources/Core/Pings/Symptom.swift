@@ -57,6 +57,36 @@ enum PingAnswers: Sendable {
     }
 }
 
+/// Only offer a one-tap link for an unambiguous, compatible match. A custom scale's numbers have
+/// no implied correspondence to a HealthKit severity.
+struct SymptomOption: Identifiable, Equatable, Sendable {
+    let id: Symptom
+    let match: Ping?
+    let count: Int
+
+    static let catalog = DatabaseQuery([SymptomOption]()) { db in
+        let rows = try Row.fetchAll(db, sql: "SELECT symptom, COUNT(*) AS n FROM health_symptoms GROUP BY symptom")
+        var counts: [Symptom: Int] = [:]
+        for row in rows {
+            if let symptom = Symptom(rawValue: row["symptom"]) { counts[symptom] = row["n"] }
+        }
+        return try available(Ping.ordered(db), counts: counts)
+    }
+
+    static func available(_ pings: [Ping], counts: [Symptom: Int]) -> [Self] {
+        let used = Set(pings.compactMap(\.symptom))
+        let custom = pings.filter { $0.kind == .boolean && $0.symptom == nil }
+        return Symptom.allCases.filter { !used.contains($0) }.map { symptom in
+            let matches = custom.filter { symptom.matches($0.name) }
+            return Self(id: symptom, match: matches.count == 1 ? matches.first : nil, count: counts[symptom] ?? 0)
+        }.sorted { left, right in
+            if (left.match == nil) != (right.match == nil) { return left.match != nil }
+            if left.count != right.count { return left.count > right.count }
+            return left.id.name < right.id.name
+        }
+    }
+}
+
 struct HealthSymptom: SyncedRecord {
     static let table = "health_symptoms"
     var id: UUID
@@ -66,15 +96,6 @@ struct HealthSymptom: SyncedRecord {
     var end: Date
     var source: HealthSource
     var logID: String?
-
-    static let counts = DatabaseQuery([Symptom: Int]()) { db in
-        let rows = try Row.fetchAll(db, sql: "SELECT symptom, COUNT(*) AS n FROM health_symptoms GROUP BY symptom")
-        var result: [Symptom: Int] = [:]
-        for row in rows {
-            if let symptom = Symptom(rawValue: row["symptom"]) { result[symptom] = row["n"] }
-        }
-        return result
-    }
 }
 
 extension HealthSymptom {

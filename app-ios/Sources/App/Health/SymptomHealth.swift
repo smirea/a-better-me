@@ -55,6 +55,13 @@ enum SymptomHealth {
                     try Task.checkCancellation()
                     let type = item.symptom.type
                     guard health.authorizationStatus(for: type) == .sharingAuthorized else { continue }
+                    // The rest of a batch can be stale by the time the first HealthKit save completes.
+                    if batch.count > 1 {
+                        let version = try await store.read { db in
+                            try Int64.fetchOne(db, sql: "SELECT version FROM _pending_symptoms WHERE id = ?", arguments: [item.key])
+                        }
+                        guard version == item.version else { continue }
+                    }
                     do {
                         if let value = item.value {
                             guard item.date <= .now, let raw = item.symptom.answers.convert(value) else { continue }

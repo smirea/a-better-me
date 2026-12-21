@@ -103,7 +103,10 @@ struct DotGrid: View {
     let levels: [Double]
     let color: Color
 
-    init(levels: [Double], color: Color) {
+    var outlined: Set<Int> = []
+
+    init(levels: [Double], color: Color, outlined: Set<Int> = []) {
+        self.outlined = outlined
         self.levels = levels
         self.color = color
     }
@@ -123,6 +126,7 @@ struct DotGrid: View {
                         RoundedRectangle(cornerRadius: 2)
                             .fill(level > 0 ? color.opacity(0.3 + 0.7 * level) : Theme.surfaceRaised)
                             .frame(width: 9, height: 9)
+                            .overlay { if outlined.contains(index) { RoundedRectangle(cornerRadius: 2).strokeBorder(color) } }
                             .frame(maxWidth: .infinity)
                     }
                 }

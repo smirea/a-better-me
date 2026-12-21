@@ -154,12 +154,17 @@ extension Ping {
 
 extension PingLog {
     /// Joining here makes a link reversible without copying or deleting Health history. The app's own
-    /// samples have a log_id and are already represented by their editable original.
+    /// samples stay hidden behind the editable original, including during a pending deletion.
+    /// If the entire ping was removed and added back, its Health archive is still available.
     static let readings = """
         SELECT id, ping_id, logged_at, value, note, symptom, NULL AS source, NULL AS ended_at FROM ping_logs
         UNION ALL
         SELECT h.id, p.id, h.started_at, h.value, '', h.symptom, h.source, h.ended_at
-        FROM health_symptoms h JOIN pings p ON p.symptom = h.symptom WHERE h.log_id IS NULL
+        FROM health_symptoms h JOIN pings p ON p.symptom = h.symptom
+        WHERE h.log_id IS NULL OR (
+            NOT EXISTS (SELECT 1 FROM ping_logs l WHERE l.id = h.log_id)
+            AND NOT EXISTS (SELECT 1 FROM _pending_symptoms w WHERE w.id = h.log_id)
+        )
         """
 
     static func since(_ date: Date, in db: Database) throws -> [PingLog] {
@@ -212,7 +217,9 @@ extension LocalStore {
             }
             var saved = ping
             saved.updatedAt = .now
-            if try !Ping.exists(db, key: saved.key) {
+            if let previous = try Ping.fetchOne(db, key: saved.key) {
+                if previous.symptom != saved.symptom { try SymptomWrite.cancelSaves(for: saved.id, in: db) }
+            } else {
                 saved.position = (try Ping.fetchAll(db).map(\.position).max() ?? -1) + 1
             }
             try Self.put(saved, in: db)
@@ -223,6 +230,7 @@ extension LocalStore {
     @discardableResult
     func deletePing(_ id: UUID) -> RestorePoint {
         restorably { db, point in
+            try SymptomWrite.cancelSaves(for: id, in: db)
             try point.delete(PingLog.self, where: "ping_id", is: Ping.key(id), in: db)
             try point.delete(Ping.self, id: id, in: db)
         }

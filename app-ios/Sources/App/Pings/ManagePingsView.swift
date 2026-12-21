@@ -6,6 +6,7 @@ import SwiftUI
 struct ManagePingsView: View {
     @Environment(LocalStore.self) private var store
     @Observe(Ping.all) private var pings
+    @Observe(SymptomOption.catalog, async: true) private var symptoms
     @State private var editing: Ping?
     @State private var creating = false
     /// The order while a drag's write is on its way, so the rows don't jump back for a frame.
@@ -14,9 +15,13 @@ struct ManagePingsView: View {
     var body: some View {
         let shown = moved ?? pings
         List {
+            if shown.isEmpty {
+                Button("New Ping", systemImage: "plus") { creating = true }
+                    .listRowBackground(Color.clear)
+            }
             ForEach(shown) { ping in
                 Button { editing = ping } label: {
-                    RowLabel(title: ping.name, detail: ping.kind.summary, systemImage: ping.icon, iconTint: ping.tint)
+                    RowLabel(title: ping.name, detail: ping.symptom.map { "Apple Health · " + $0.name } ?? ping.kind.summary, systemImage: ping.icon, iconTint: ping.tint)
                 }
                 .accessibilityIdentifier("ping-\(ping.name)")
                 .listRowBackground(Color.clear)
@@ -29,21 +34,12 @@ struct ManagePingsView: View {
                 moved = order
                 store.orderPings(order.map(\.id))
             }
+            PingSymptoms(pings: shown, options: symptoms)
+                .environment(\.editMode, .constant(.inactive))
         }
         .listStyle(.plain)
         .environment(\.editMode, .constant(.active))
         .themedList()
-        .overlay {
-            if shown.isEmpty {
-                ContentUnavailableView {
-                    Label("No Pings", systemImage: "hand.tap")
-                } description: {
-                    Text("Track a mood, a glass of water, or anything else in a tap.")
-                } actions: {
-                    Button("New Ping") { creating = true }.secondaryPill().fixedSize()
-                }
-            }
-        }
         .detailTitle("Pings")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

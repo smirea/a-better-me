@@ -69,6 +69,34 @@ describe("agent API", () => {
     ]);
   });
 
+  test("the Health mirror preserves symptom absences, intervals and source through sync", async () => {
+    const { phoneWrites, ok } = testServer();
+    const id = "00000000-0000-4000-8000-000000000012";
+    const startedAt = "2026-12-20T11:00:00.000Z";
+    const endedAt = "2026-12-20T11:45:00.000Z";
+    await phoneWrites([
+      {
+        seq: 1,
+        table: "health_symptoms",
+        op: "put",
+        id,
+        values: {
+          symptom: "headache",
+          value: 0,
+          started_at: startedAt,
+          ended_at: endedAt,
+          source: "Health",
+          source_bundle: "com.apple.Health",
+          log_id: null,
+        },
+      },
+    ]);
+    expect((await ok("GET", "/health-symptoms?from=" + startedAt)).items).toEqual([
+      { id, symptom: "headache", value: 0, startedAt, endedAt, source: "Health", sourceBundle: "com.apple.Health", logId: null },
+    ]);
+    expect((await ok("GET", "/health-symptoms?to=" + startedAt)).items).toEqual([]);
+  });
+
   test("a program built through the API reaches the phone in the shape the app decodes", async () => {
     const created = await ok("POST", "/programs", {
       name: "Strength",

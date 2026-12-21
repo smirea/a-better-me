@@ -77,7 +77,7 @@ private struct PingDayList<Header: View, Empty: View>: View {
                     status: status, picked: selection.value(id), isExpanded: expanded.contains(id),
                     note: Binding(get: { selection.notes[id] ?? "" }, set: { note in
                         selection.notes[id] = note
-                        if status.ping.kind == .boolean, !note.isEmpty { selection.pick(id) }
+                        if status.ping.kind == .boolean, status.ping.symptom == nil, !note.isEmpty { selection.pick(id) }
                     }),
                     pick: { selection.toggle(id, value: $0) },
                     expand: { expanded.formSymmetricDifference([id]) }
@@ -109,10 +109,12 @@ struct PingRow: View {
                     if let summary = status.summary {
                         Text(summary).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).lineLimit(1)
                     }
-                    RowActionButton(
-                        title: picked == nil ? "Log \(status.ping.name)" : "Don't log \(status.ping.name)",
-                        systemImage: picked == nil ? "plus" : "checkmark", isOn: picked != nil
-                    ) { pick(1) }
+                    if status.ping.answers == .presence {
+                        PingAnswerButtons(ping: status.ping, picked: picked, pick: pick)
+                    }
+                }
+                if status.ping.answers != .presence {
+                    PingAnswerButtons(ping: status.ping, picked: picked, pick: pick)
                 }
             case .range:
                 if isExpanded {
@@ -236,7 +238,7 @@ struct PingSteps: View {
         return Button { pick(value) } label: {
             Group {
                 switch cell {
-                case .compact: square.frame(width: 40, height: 44)
+                case .compact: square.frame(width: 44, height: 44)
                 case .stretched: square.padding(.horizontal, 2).frame(maxWidth: .infinity, minHeight: 44)
                 case .column:
                     VStack(spacing: 4) {
@@ -258,5 +260,34 @@ struct PingSteps: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(ping.name) \(value)" + (label.isEmpty ? "" : ", \(label)"))
         .accessibilityValue(isPicked ? "Picked" : ringed == value ? "Logged" : "")
+    }
+}
+
+/// The same named answers in the Dashboard batch picker and in a timeline row.
+struct PingAnswerButtons: View {
+    let ping: Ping
+    let picked: Int?
+    var answers: PingAnswers?
+    let pick: (Int) -> Void
+
+    var body: some View {
+        let labels = (answers ?? ping.answers).labels
+        FlowLayout(spacing: 4) {
+            ForEach(labels.indices, id: \.self) { value in
+                Button { pick(value) } label: {
+                    Text(labels[value]).font(AppFont.chip)
+                        .foregroundStyle(picked == value ? Theme.onPrimary : Theme.textPrimary)
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 44, minHeight: 34)
+                        .background(picked == value ? Theme.textPrimary : Theme.surfaceRaised, in: .rect(cornerRadius: 8))
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(ping.name) \(labels[value])")
+                .accessibilityAddTraits(picked == value ? .isSelected : [])
+            }
+        }
+        .feedback(self)
     }
 }

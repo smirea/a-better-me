@@ -18,6 +18,31 @@ struct SymptomTests {
         }
     }
 
+    @Test func catalogReservesUsedTypesAndOnlyOffersUnambiguousLinks() {
+        let headache = Ping(name: " headache ", icon: "bolt", kind: .boolean)
+        let sleep = Ping(name: "Sleep Changes", icon: "moon", kind: .range(["Bad", "Good"]))
+        var nausea = Ping(name: "Custom", icon: "circle", kind: .boolean)
+        nausea.symptom = .nausea
+        let options = SymptomOption.available([headache, sleep, nausea], counts: [.fatigue: 5])
+        #expect(options.count == 38)
+        #expect(options[0].match == headache)
+        #expect(options[1].id == .fatigue)
+        #expect(!options.contains { $0.id == .nausea })
+        #expect(options.compactMap(\.match) == [headache])
+        let other = Ping(name: "Headache", icon: "bandage", kind: .boolean)
+        #expect(SymptomOption.available([headache, other], counts: [:]).compactMap(\.match).isEmpty)
+    }
+
+    @Test func aNegativeCanBePickedAndClearedInABatch() {
+        var picks = PingSelection()
+        let id = UUID()
+        picks.toggle(id, value: 0)
+        picks.pick(id)
+        #expect(picks.logs().map(\.value) == [0])
+        picks.toggle(id, value: 0)
+        #expect(picks.isEmpty)
+    }
+
     @MainActor @Test func aNegativeChecksInWithoutCountingAnOccurrenceAndHealthNeverEchoesOurEdits() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -58,6 +83,8 @@ struct SymptomTests {
         store.deletePingLog(no, toasts: toasts)
         let deletion = try await store.write(SymptomWrite.pending).value
         #expect(deletion.map(\.value) == [nil])
+        let removed = try await store.read(history.fetch)
+        #expect(removed.map(\.value).sorted() == [1, 2])
         toasts.undo()
         let restored = try await store.write(SymptomWrite.pending).value
         #expect(restored.map(\.value) == [3])
@@ -66,5 +93,14 @@ struct SymptomTests {
         let local = try await store.write(history.fetch).value
         #expect(local.map(\.value) == [3, 1])
         #expect(local.first?.symptom == .headache)
+        let afterUnlink = try await store.read(SymptomWrite.pending)
+        #expect(afterUnlink.isEmpty)
+        store.deletePing(ping.id)
+        var replacement = Ping(name: "Head pain", icon: "bolt", kind: .boolean)
+        replacement.symptom = .headache
+        store.savePing(replacement)
+        let archive = try await store.write(PingLog.history(replacement.id).fetch).value
+        #expect(archive.map(\.value).sorted() == [0, 2])
+        #expect(archive.allSatisfy { $0.isImported })
     }
 }

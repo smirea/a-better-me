@@ -109,17 +109,16 @@ private struct DrawerShape: Shape {
     }
 }
 
-/// The drawer's controls for one day: a chip per ping, in the pings' order. A boolean ping's chip logs it. A range
-/// ping's chip opens into its steps, and a step logs it. A chip counts its day: a boolean's logs, a range's latest step.
-/// Text, last, starts a note typed in its row on the timeline. With no pings, New Ping stands in for them.
+/// Keep up to three short scales open in manual order. A native menu leaves the full chip as the Yes
+/// target and doesn't move the other chips under the finger when picking a different answer.
 struct PingControls: View {
     let log: (Ping, Int) -> Void
     let write: () -> Void
     let create: (() -> Void)?
 
     @Observe private var statuses: [PingStatus]
-    /// The range ping whose steps are showing.
     @State private var open: UUID?
+    @AppStorage("pings.usedAnswerMenu") private var usedMenu = false
 
     init(day: CalendarDay, log: @escaping (Ping, Int) -> Void, write: @escaping () -> Void, create: (() -> Void)?) {
         self.log = log
@@ -129,60 +128,92 @@ struct PingControls: View {
     }
 
     var body: some View {
-        FlowLayout(spacing: 8) {
-            ForEach(statuses) { status in
-                let ping = status.ping
-                if ping.kind == .boolean {
-                    chip(status) { log(ping, 1) }
-                } else if open == ping.id {
-                    PingStepsBesideTitle(ping: ping, picked: nil, ringed: status.step, fill: Theme.textPrimary.opacity(0.12)) { value in
-                        log(ping, value)
-                        open = nil
+        let direct = statuses.lazy.filter { (2...5).contains($0.ping.kind.steps.count) }.prefix(3)
+        let ids = Set(direct.map(\.id))
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(direct)) { status in
+                steps(status)
+            }
+            FlowLayout(spacing: 8) {
+                ForEach(statuses.filter { !ids.contains($0.id) }) { status in
+                    let ping = status.ping
+                    if ping.kind == .boolean {
+                        answerMenu(status)
+                    } else if open == ping.id {
+                        steps(status)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity)
+                            .background(Theme.surfaceRaised, in: .rect(cornerRadius: 20))
+                            .contentShape(.rect)
+                            .onTapGesture { open = nil }
+                    } else {
+                        Button { open = ping.id } label: {
+                            chip(ping.icon, ping.tint, ping.name, status.step.map(String.init))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Log \(ping.name)")
                     }
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.surfaceRaised, in: .rect(cornerRadius: 20))
-                    .contentShape(.rect)
-                    .onTapGesture { open = nil }
-                } else {
-                    chip(status) { open = ping.id }
                 }
-            }
-            if let create {
-                Button(action: create) {
-                    chipLabel(icon: "plus", tint: Theme.textSecondary, name: "New Ping", count: 0)
+                if let create {
+                    Button(action: create) { chip("plus", Theme.textSecondary, "New Ping") }.buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                Button(action: write) { chip("character.cursor.ibeam", Theme.textSecondary, "Text") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Write a note")
             }
-            Button(action: write) {
-                chipLabel(icon: "character.cursor.ibeam", tint: Theme.textSecondary, name: "Text", count: 0)
+            if !usedMenu, statuses.contains(where: { $0.ping.kind == .boolean && $0.ping.answers != .appetite }) {
+                Text(statuses.contains { $0.ping.answers == .severity } ? "Hold a ping for No or severity" : "Hold a ping for No")
+                    .font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity).padding(.top, 4)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Write a note")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.snappy(duration: 0.25), value: open)
         .feedback(self)
     }
 
-    private func chip(_ status: PingStatus, action: @escaping () -> Void) -> some View {
-        let count = status.ping.kind == .boolean ? status.count : status.step ?? 0
-        return Button(action: action) {
-            chipLabel(icon: status.ping.icon, tint: status.ping.tint, name: status.ping.name, count: count)
+    private func steps(_ status: PingStatus) -> some View {
+        PingStepsBesideTitle(ping: status.ping, picked: nil, ringed: status.step, fill: Theme.textPrimary.opacity(0.12)) { value in
+            log(status.ping, value)
+            open = nil
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Log \(status.ping.name)")
-        .accessibilityValue(count == 0 ? "" : status.ping.kind == .boolean ? "\(count) today" : "Last \(count)")
     }
 
-    private func chipLabel(icon: String, tint: Color, name: String, count: Int) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
-                Text(name).font(AppFont.chip).lineLimit(1)
+    private func answerMenu(_ status: PingStatus) -> some View {
+        let ping = status.ping
+        let badge = status.last.map { log in
+            ping.symptom != nil || log.value != 1 ? log.answer(for: ping) : String(status.count)
+        }
+        let label = chip(ping.icon, ping.tint, ping.name, badge)
+        return Group {
+            if ping.answers == .appetite {
+                Menu { choices(ping) } label: { label }
+            } else {
+                Menu { choices(ping) } label: { label } primaryAction: { log(ping, 1) }
+                    .accessibilityHint("Hold for more answers")
             }
-            if count > 0 {
-                Text("\(count)").font(AppFont.number(13)).foregroundStyle(Theme.textSecondary)
+        }
+        .menuOrder(.priority)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Log \(ping.name)")
+        .accessibilityValue(badge ?? "")
+    }
+
+    @ViewBuilder private func choices(_ ping: Ping) -> some View {
+        ForEach(ping.answers.labels.indices, id: \.self) { index in
+            Button(ping.answers.label(index)) {
+                log(ping, index)
+                if ping.answers != .appetite { usedMenu = true }
+            }
+        }
+    }
+
+    private func chip(_ icon: String, _ tint: Color, _ name: String, _ badge: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
+            Text(name).font(AppFont.chip).lineLimit(1)
+            if let badge {
+                Text(badge).font(AppFont.number(13)).foregroundStyle(Theme.textSecondary).fixedSize()
             }
         }
         .foregroundStyle(Theme.textPrimary)
