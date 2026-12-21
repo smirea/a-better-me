@@ -7,7 +7,7 @@ import { ABM_SERVER_MIGRATION } from "../db-migration";
 import { decodeHr6sRuns, encodeHr6sRuns, resampleHrMs } from "./hr6s";
 import { parseStrainDeepDive, parseStressBff } from "./parse";
 import { buildStrainGraph } from "./strain-graph";
-import { FOREGROUND_THROTTLE_MS, WhoopSyncer } from "./sync";
+import { FOREGROUND_THROTTLE_MS, validateWhoopApiPath, WhoopSyncer } from "./sync";
 
 function makeJwt(expSeconds: number, userId = 11085029): string {
   const header = btoa(JSON.stringify({ alg: "none" }));
@@ -290,9 +290,11 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
         });
       }
       if (url.pathname.startsWith("/health-service/v2/stress-bff/")) {
+        const ts = url.pathname.endsWith("2026-12-21")
+          ? "2026-12-21T16%3A55%3A00.000Z"
+          : "2026-12-18T05%3A55%3A00.000Z";
         return Response.json({
-          typeform_url:
-            "https://api.prod.whoop.com/url-mapping-service/v1/STRESS_FEEDBACK?stressScoreTimestamp=2026-12-18T05%3A55%3A00.000Z",
+          typeform_url: `https://api.prod.whoop.com/url-mapping-service/v1/STRESS_FEEDBACK?stressScoreTimestamp=${ts}`,
           extended24_hour_graph: {
             graph: {
               plane: { bottom_xaxis: { labels: [] } },
@@ -393,5 +395,171 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
     expect(second.status).toBe("backoff");
     expect(calls).toBe(2);
     expect(syncer.status().consecutiveRateLimits).toBe(2);
+  });
+
+  it("coalesces concurrent 401 token refreshes into a single Cognito call and rejects off-origin proxy paths", async () => {
+    const now = Date.parse("2026-12-21T17:00:00Z");
+    const staleAccess = makeJwt(Math.floor((now + 3600_000) / 1000));
+    const freshAccess = makeJwt(Math.floor((now + 86_400_000) / 1000));
+    let cognitoCalls = 0;
+
+    const fetchFn = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/auth-service/v3/whoop/") {
+        cognitoCalls++;
+        await Bun.sleep(15);
+        return Response.json({
+          AuthenticationResult: {
+            AccessToken: freshAccess,
+            RefreshToken: "rotated-once",
+            ExpiresIn: 86_400,
+          },
+        });
+      }
+      const auth = (init?.headers as Record<string, string>)?.authorization;
+      if (auth === `Bearer ${staleAccess}`) return new Response("expired", { status: 401 });
+      return Response.json({ ok: true, path: url.pathname });
+    }) as unknown as typeof fetch;
+
+    const { syncer } = createTestSyncer({
+      fetchFn,
+      now: () => now,
+      seedTokensJson: JSON.stringify({
+        accessToken: staleAccess,
+        refreshToken: "initial-refresh",
+        clientId: "37365lrcda1js3fapqfe2n40eh",
+        userId: 11085029,
+        expiresAt: now + 3600_000,
+      }),
+    });
+
+    const [a, b] = await Promise.all([
+      syncer.proxy("/home-service/v1/home", new URLSearchParams()),
+      syncer.proxy("/health-service/v2/stress-bff/2026-12-21", new URLSearchParams()),
+    ]);
+    expect(cognitoCalls).toBe(1);
+    expect((a as { ok: boolean }).ok).toBe(true);
+    expect((b as { ok: boolean }).ok).toBe(true);
+
+    for (const bad of ["/\\evil.com/steal", "//evil.com/steal", "https://evil.com/x", "/ok\r\nx"]) {
+      expect(() => validateWhoopApiPath(bad)).toThrow();
+    }
+  });
+
+  it("keeps a day unsettled when stress-bff transiently fails and prunes removed WHOOP activities", async () => {
+    const now = Date.parse("2026-12-21T17:00:00Z");
+    let failStress = true;
+    let includeWorkout = true;
+
+    const fetchFn = (async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/core-details-bff/v0/cycles/details") {
+        return Response.json({
+          records: [
+            {
+              cycle: {
+                id: -2139990654,
+                during: "['2026-12-17T06:00:00.000Z','2026-12-18T06:00:00.000Z')",
+                days: "['2026-12-17','2026-12-18')",
+                scaled_strain: 7.2,
+                data_state: "complete",
+              },
+              workouts: includeWorkout
+                ? [
+                    {
+                      activity_id: "removed-later",
+                      during: "['2026-12-17T16:00:00.000Z','2026-12-17T16:30:00.000Z')",
+                      sport_id: 63,
+                      score: 4.1,
+                    },
+                  ]
+                : [],
+              v2_activities: includeWorkout
+                ? [{ id: "removed-later", type: "walking", translated_type: "Walking" }]
+                : [],
+            },
+          ],
+        });
+      }
+      if (url.pathname.startsWith("/metrics-service/v1/metrics/user/")) {
+        const start = Date.parse(url.searchParams.get("start")!);
+        return Response.json({ values: [{ time: start + 7 * 3600_000, data: 70 }] });
+      }
+      if (url.pathname === "/home-service/v1/deep-dive/strain") return Response.json({ sections: [] });
+      if (url.pathname.startsWith("/health-service/v2/stress-bff/")) {
+        if (failStress) return new Response("upstream error", { status: 503 });
+        return Response.json({
+          typeform_url:
+            "https://api.prod.whoop.com/url-mapping-service/v1/STRESS_FEEDBACK?stressScoreTimestamp=2026-12-18T05%3A55%3A00.000Z",
+          extended24_hour_graph: {
+            graph: {
+              plane: { bottom_xaxis: { labels: [] } },
+              plots: [
+                {
+                  type: "LINE_PLOT",
+                  plot: { segments: [{ points: [{ position_x: 0.5, position_y: 0.4 }] }] },
+                },
+              ],
+            },
+          },
+        });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const { syncer, space, driver } = createTestSyncer({ fetchFn, now: () => now });
+    const db = openDb(space, driver);
+
+    await syncer.sync({ from: "2026-12-17", to: "2026-12-17", force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.settled).toBe(false);
+    expect(db.get("whoop_activities", "removed-later")).toBeDefined();
+
+    // Retry succeeds: day settles and the removed workout is pruned.
+    failStress = false;
+    includeWorkout = false;
+    await syncer.sync({ from: "2026-12-17", to: "2026-12-17", force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.settled).toBe(true);
+    expect(db.get("whoop_activities", "removed-later")).toBeUndefined();
+  });
+
+  it("adopts a rotated WHOOP_APP_TOKENS seed even when leading Cognito JWE header bytes are identical", () => {
+    const now = Date.parse("2026-12-21T17:00:00Z");
+    const sharedPrefix = "eyJjdHkiOiJKV1QiLCJlbmMiOiJBMjU2R0NNIiwiYWxnIjoiUlNBLU9BRVAifQ.";
+    const driver = bunSqlite(":memory:");
+    const space = createSpace(driver, schema, { serverMigration: ABM_SERVER_MIGRATION });
+    space.migrate();
+
+    const firstSyncer = new WhoopSyncer(
+      space,
+      driver,
+      JSON.stringify({
+        accessToken: makeJwt(Math.floor((now - 60_000) / 1000)),
+        refreshToken: `${sharedPrefix}dead-token`,
+        userId: 11085029,
+      }),
+      () => {},
+      fetch,
+      () => now,
+    );
+    firstSyncer.status();
+    driver.exec("INSERT OR REPLACE INTO _whoop_state (key, value) VALUES ('meta', ?)", [
+      JSON.stringify({ authError: "expired" }),
+    ]);
+
+    const secondSyncer = new WhoopSyncer(
+      space,
+      driver,
+      JSON.stringify({
+        accessToken: makeJwt(Math.floor((now + 86_400_000) / 1000)),
+        refreshToken: `${sharedPrefix}fresh-token`,
+        userId: 11085029,
+      }),
+      () => {},
+      fetch,
+      () => now,
+    );
+    const status = secondSyncer.status();
+    expect(status.authError).toBeNull();
+    expect(status.token.accessValid).toBe(true);
   });
 });

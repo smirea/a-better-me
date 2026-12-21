@@ -62,9 +62,17 @@ function utcDaysCovering(startMs: number, endMs: number): string[] {
   return days;
 }
 
-/** Reads stored 6-second heart-rate runs from `_whoop_hr_6s` across `[startMs, endMs)`. */
-export function readStoredHr6s(db: Db, startMs: number, endMs: number): HrSampleMs[] {
-  const utcDays = utcDaysCovering(startMs, endMs);
+/** Reads stored 6-second heart-rate runs from `_whoop_hr_6s` for the union of UTC days covering `windows`. */
+export function readStoredHr6sForWindows(
+  db: Db,
+  windows: readonly { startMs: number; endMs: number }[],
+): HrSampleMs[] {
+  const utcDaySet = new Set<string>();
+  for (const w of windows) {
+    if (!Number.isFinite(w.startMs) || !Number.isFinite(w.endMs) || w.endMs <= w.startMs) continue;
+    for (const day of utcDaysCovering(w.startMs, w.endMs)) utcDaySet.add(day);
+  }
+  const utcDays = [...utcDaySet].toSorted();
   if (utcDays.length === 0) return [];
   const placeholders = utcDays.map(() => "?").join(", ");
   const rows = db.select(
@@ -76,7 +84,7 @@ export function readStoredHr6s(db: Db, startMs: number, endMs: number): HrSample
     if (typeof row.runs !== "string") continue;
     try {
       const runs = JSON.parse(row.runs) as Hr6sRun[];
-      samples.push(...decodeHr6sRuns(runs, startMs, endMs));
+      samples.push(...decodeHr6sRuns(runs));
     } catch {
       // Ignore corrupt cache row.
     }
@@ -114,19 +122,12 @@ export function buildStrainGraph(
     else activitiesByDay.set(act.day, [act]);
   }
 
-  let minStartMs = Number.POSITIVE_INFINITY;
-  let maxEndMs = 0;
-  for (const row of dayRows) {
-    const startMs = row.startedAt ? Date.parse(row.startedAt) : Date.parse(`${row.id}T00:00:00Z`);
-    const endMs = row.endedAt ? Date.parse(row.endedAt) : nowMs;
-    if (Number.isFinite(startMs) && startMs < minStartMs) minStartMs = startMs;
-    if (Number.isFinite(endMs) && endMs > maxEndMs) maxEndMs = endMs;
-  }
+  const windows = dayRows.map((row) => ({
+    startMs: row.startedAt ? Date.parse(row.startedAt) : Date.parse(`${row.id}T00:00:00Z`),
+    endMs: Math.min(row.endedAt ? Date.parse(row.endedAt) : nowMs, nowMs),
+  }));
 
-  const allHr6s =
-    Number.isFinite(minStartMs) && maxEndMs > minStartMs
-      ? readStoredHr6s(db, minStartMs, Math.min(maxEndMs, nowMs))
-      : [];
+  const allHr6s = readStoredHr6sForWindows(db, windows);
 
   const days: StrainGraphDay[] = dayRows.map((row) => {
     const startMs = row.startedAt ? Date.parse(row.startedAt) : Date.parse(`${row.id}T00:00:00Z`);

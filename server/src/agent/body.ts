@@ -116,6 +116,15 @@ export const bodyRoutes: Route[] = [
       const today = dayIn(now, query.tz);
       const to = query.to ?? today;
       const from = query.from ?? addDays(to, -(query.days - 1));
+      if (from > to) {
+        throw new ApiError(400, "`from` must be on or before `to`");
+      }
+      const spanDays =
+        Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) +
+        1;
+      if (spanDays > 90) {
+        throw new ApiError(400, "Requested range exceeds the 90-day maximum for whoop-strain-graph");
+      }
       return buildStrainGraph(db, {
         from,
         to,

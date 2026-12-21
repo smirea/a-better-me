@@ -153,8 +153,13 @@ export function parseStressBff(
   const rawPoints = segments.flatMap((seg) => (Array.isArray(seg?.points) ? seg.points : []));
   if (rawPoints.length === 0) return [];
 
+  const typeformMs = extractEndMsFromTypeform(doc.typeform_url);
+  const typeformInWindow =
+    typeformMs != null &&
+    (options.cycleStartMs == null || typeformMs >= options.cycleStartMs - 600_000) &&
+    (options.cycleEndMs == null || typeformMs <= options.cycleEndMs + 2 * 3600_000);
   const endMs =
-    extractEndMsFromTypeform(doc.typeform_url) ??
+    (typeformInWindow ? typeformMs : null) ??
     options.cycleEndMs ??
     options.nowMs ??
     Date.now();

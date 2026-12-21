@@ -1,7 +1,14 @@
+import { isQuotaExceededError } from "sync-engine/core";
 import { errorResponse } from "../http";
-import type { WhoopSyncer, WhoopTokenInput } from "./sync";
+import { validateWhoopApiPath, type WhoopSyncer, type WhoopTokenInput } from "./sync";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidCalendarDay(value: string): boolean {
+  if (!DAY_RE.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 
 /** Handles owner-authenticated `/whoop/*` (or `/api/whoop/*`) requests in both Worker DO and Bun dev server. */
 export async function handleWhoopRequest(whoop: WhoopSyncer, request: Request): Promise<Response> {
@@ -20,11 +27,11 @@ export async function handleWhoopRequest(whoop: WhoopSyncer, request: Request): 
     const fromParam = url.searchParams.get("from") ?? undefined;
     const toParam = url.searchParams.get("to") ?? undefined;
     const tzParam = url.searchParams.get("tz") ?? undefined;
-    if (fromParam && !DAY_RE.test(fromParam)) {
-      return errorResponse(400, "from must be YYYY-MM-DD");
+    if (fromParam && !isValidCalendarDay(fromParam)) {
+      return errorResponse(400, "from must be a valid YYYY-MM-DD calendar date");
     }
-    if (toParam && !DAY_RE.test(toParam)) {
-      return errorResponse(400, "to must be YYYY-MM-DD");
+    if (toParam && !isValidCalendarDay(toParam)) {
+      return errorResponse(400, "to must be a valid YYYY-MM-DD calendar date");
     }
     const days = daysParam ? Number(daysParam) : undefined;
     if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 90)) {
@@ -53,17 +60,20 @@ export async function handleWhoopRequest(whoop: WhoopSyncer, request: Request): 
     try {
       return Response.json(await whoop.setToken(body));
     } catch (error) {
+      if (isQuotaExceededError(error)) throw error;
       return errorResponse(400, error instanceof Error ? error.message : String(error));
     }
   }
 
   if (request.method === "GET" && path === "/whoop/proxy") {
     const rawPath = url.searchParams.get("path")?.trim() ?? "";
-    if (!rawPath || !rawPath.startsWith("/") || rawPath.startsWith("//") || rawPath.includes("://")) {
-      return errorResponse(400, "Query param `path` must be a relative WHOOP API path starting with /");
+    let parsed: URL;
+    try {
+      parsed = validateWhoopApiPath(rawPath);
+    } catch (error) {
+      return errorResponse(400, error instanceof Error ? error.message : "Invalid WHOOP API path");
     }
     // Support query params embedded in `path` (e.g. `path=/home-service/v1/home?date=2026-12-20`) as well as extra params.
-    const parsed = new URL(rawPath, "https://api.prod.whoop.com");
     const mergedParams = new URLSearchParams(parsed.searchParams);
     for (const [k, v] of url.searchParams.entries()) {
       if (k !== "path" && !mergedParams.has(k)) mergedParams.set(k, v);
@@ -71,6 +81,7 @@ export async function handleWhoopRequest(whoop: WhoopSyncer, request: Request): 
     try {
       return Response.json(await whoop.proxy(parsed.pathname, mergedParams));
     } catch (error) {
+      if (isQuotaExceededError(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       return errorResponse(502, message);
     }

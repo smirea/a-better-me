@@ -37,6 +37,41 @@ const MAX_UNCACHED_DAYS_PER_RUN = 14;
 const DEFAULT_INITIAL_DAYS = 14;
 const DEFAULT_TIME_ZONE = "America/Chicago";
 const KCAL_PER_KJ = 1 / 4.184;
+// oxlint-disable-next-line no-control-regex
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+/** Validates that a user-supplied WHOOP API path stays strictly on `API_BASE` (no SSRF via `//`, `\`, or schemes). */
+export function validateWhoopApiPath(rawPath: string): URL {
+  if (
+    !rawPath ||
+    !rawPath.startsWith("/") ||
+    rawPath.startsWith("//") ||
+    rawPath.includes("\\") ||
+    rawPath.includes("://") ||
+    CONTROL_CHAR_RE.test(rawPath)
+  ) {
+    throw new Error("WHOOP API path must be a relative path starting with /.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawPath, API_BASE);
+  } catch {
+    throw new Error("Invalid WHOOP API path.");
+  }
+  if (parsed.origin !== API_BASE) {
+    throw new Error("WHOOP API path must stay on api.prod.whoop.com.");
+  }
+  return parsed;
+}
+
+function sanitizeZoneDurations(value: unknown): Record<string, number> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) out[k] = v;
+  }
+  return out;
+}
 
 export interface WhoopAppToken {
   accessToken: string;
@@ -371,7 +406,7 @@ function pickPrimarySleep(sleeps: WhoopCycleRecord["sleeps"]) {
 
 export class WhoopSyncer {
   private inFlight: Promise<WhoopSyncOutcome> | null = null;
-  private stateReady = false;
+  private refreshInFlight: Promise<WhoopAppToken> | null = null;
 
   constructor(
     private readonly space: Space,
@@ -391,19 +426,7 @@ export class WhoopSyncer {
     return fn(input, init);
   }
 
-  private ensureStateTables() {
-    if (this.stateReady) return;
-    this.driver.exec(
-      "CREATE TABLE IF NOT EXISTS _whoop_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-    );
-    this.driver.exec(
-      "CREATE TABLE IF NOT EXISTS _whoop_hr_6s (day TEXT PRIMARY KEY, runs TEXT NOT NULL, sample_count INTEGER NOT NULL DEFAULT 0, settled INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)",
-    );
-    this.stateReady = true;
-  }
-
   private readState<T>(key: string): T | null {
-    this.ensureStateTables();
     const row = this.driver.exec("SELECT value FROM _whoop_state WHERE key = ?", [key])[0];
     if (!row || typeof row.value !== "string") return null;
     try {
@@ -414,7 +437,6 @@ export class WhoopSyncer {
   }
 
   private writeState(key: string, value: unknown) {
-    this.ensureStateTables();
     this.driver.exec("INSERT OR REPLACE INTO _whoop_state (key, value) VALUES (?, ?)", [
       key,
       JSON.stringify(value),
@@ -426,11 +448,8 @@ export class WhoopSyncer {
     const envSeed = parseSeedToken(this.seedTokensJson);
     let stored = this.readState<WhoopAppToken>("app_tokens");
     const seedFingerprint = this.readState<string>("app_seed_fingerprint");
-    const envFingerprint = envSeed?.refreshToken
-      ? envSeed.refreshToken.slice(0, 24)
-      : envSeed?.accessToken
-        ? envSeed.accessToken.slice(0, 24)
-        : null;
+    // Compare full token string (Cognito JWE/JWT headers share identical leading bytes).
+    const envFingerprint = envSeed?.refreshToken || envSeed?.accessToken || null;
 
     if (!stored && envSeed) {
       stored = envSeed;
@@ -461,10 +480,9 @@ export class WhoopSyncer {
   }
 
   status(): WhoopStatus {
-    this.ensureStateTables();
     const now = this.clock();
-    const meta = this.readMeta();
     const token = this.loadToken();
+    const meta = this.readMeta();
     const dayStats = this.driver.exec(
       "SELECT COUNT(*) AS total, SUM(CASE WHEN settled = 1 THEN 1 ELSE 0 END) AS settled, MIN(id) AS earliest, MAX(id) AS latest FROM whoop_days",
     )[0];
@@ -529,6 +547,8 @@ export class WhoopSyncer {
         savedAt: new Date(now).toISOString(),
         refreshedAt: new Date(now).toISOString(),
       };
+      // Persist the rotated refresh token immediately before any follow-up bootstrap network call.
+      this.writeState("app_tokens", token);
     } else {
       const claims = decodeJwtClaims(accessToken);
       const expiresAt =
@@ -579,16 +599,14 @@ export class WhoopSyncer {
 
   /** Owner-only passthrough to `api.prod.whoop.com` using the DO's single managed token. */
   async proxy(pathname: string, searchParams: URLSearchParams): Promise<unknown> {
-    if (!pathname.startsWith("/") || pathname.startsWith("//") || pathname.includes("://")) {
-      throw new Error("WHOOP proxy path must be a relative path starting with /.");
-    }
+    const validated = validateWhoopApiPath(pathname);
     const meta = this.readMeta();
     const tz = validTimeZone(meta.timeZone) ?? DEFAULT_TIME_ZONE;
     const params: Record<string, string> = {};
     for (const [k, v] of searchParams.entries()) {
       if (k !== "path") params[k] = v;
     }
-    return this.whoopGet(pathname, params, tz);
+    return this.whoopGet(validated.pathname, params, tz);
   }
 
   private appHeaders(token: WhoopAppToken, timeZone: string): Record<string, string> {
@@ -700,14 +718,26 @@ export class WhoopSyncer {
     return userId;
   }
 
-  /** Ensures a fresh access token, rotating via Cognito and persisting BEFORE returning. */
-  private async ensureToken(timeZone: string, forceRefresh = false): Promise<WhoopAppToken> {
+  /**
+   * Ensures a fresh access token with single-flight coalescing so concurrent callers (`Promise.all` or
+   * interleaved `/api/whoop/proxy`) never double-spend the rotating Cognito refresh token.
+   */
+  private async ensureToken(timeZone: string, rejectedAccessToken?: string): Promise<WhoopAppToken> {
+    if (this.refreshInFlight) {
+      const rotated = await this.refreshInFlight;
+      if (!rejectedAccessToken || rotated.accessToken !== rejectedAccessToken) {
+        return rotated;
+      }
+    }
+
     const now = this.clock();
     const current = this.loadToken();
     if (!current) {
       throw new WhoopAuthError("No WHOOP app session stored. Run `whoop-pull --app-login`.");
     }
 
+    const forceRefresh =
+      rejectedAccessToken !== undefined && current.accessToken === rejectedAccessToken;
     const lastRefreshMs = Date.parse(current.refreshedAt ?? current.savedAt ?? "") || 0;
     const dueKeepalive = lastRefreshMs > 0 && now - lastRefreshMs >= KEEPALIVE_MAX_AGE_MS;
     const nearExpiry = !current.accessToken || current.expiresAt - ACCESS_REFRESH_MARGIN_MS <= now;
@@ -727,9 +757,18 @@ export class WhoopSyncer {
       throw new WhoopAuthError("WHOOP access token expired and has no refresh token.");
     }
 
+    const run = this.rotateToken(current, timeZone).finally(() => {
+      this.refreshInFlight = null;
+    });
+    this.refreshInFlight = run;
+    return run;
+  }
+
+  private async rotateToken(current: WhoopAppToken, timeZone: string): Promise<WhoopAppToken> {
+    const now = this.clock();
     const clientId =
       current.clientId ?? decodeJwtClaims(current.accessToken).client_id ?? WHOOP_WEB_CLIENT_ID;
-    const rotated = await this.refreshViaCognito(current.refreshToken, clientId);
+    const rotated = await this.refreshViaCognito(current.refreshToken!, clientId);
     const claims = decodeJwtClaims(rotated.accessToken);
     const claimUserId = Number(claims["custom:user_id"]);
     const nowIso = new Date(now).toISOString();
@@ -764,20 +803,20 @@ export class WhoopSyncer {
     timeZone: string,
     { allowNotFound = false } = {},
   ): Promise<T | null> {
-    const url = new URL(pathname, API_BASE);
+    const url = validateWhoopApiPath(pathname);
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined) url.searchParams.set(k, String(v));
     }
     if (!url.searchParams.has("apiVersion")) url.searchParams.set("apiVersion", "7");
 
-    let retriedAuth = false;
+    let rejectedAccessToken: string | undefined;
     while (true) {
-      const token = await this.ensureToken(timeZone, retriedAuth);
+      const token = await this.ensureToken(timeZone, rejectedAccessToken);
       const res = await this.request(url.toString(), {
         headers: this.appHeaders(token, timeZone),
       });
-      if (res.status === 401 && !retriedAuth && token.refreshToken) {
-        retriedAuth = true;
+      if (res.status === 401 && rejectedAccessToken === undefined && token.refreshToken) {
+        rejectedAccessToken = token.accessToken;
         continue;
       }
       if (res.status === 204 || (allowNotFound && res.status === 404)) return null;
@@ -875,9 +914,9 @@ export class WhoopSyncer {
     const today = localDayString(now, timeZone);
     const db = openDb(this.space, this.driver);
 
-    const existingDaysCount = db.count("whoop_days");
+    const hasAnyDays = this.driver.exec("SELECT 1 FROM whoop_days LIMIT 1").length > 0;
     const needsFull =
-      existingDaysCount === 0 ||
+      !hasAnyDays ||
       meta.lastFullSyncAt == null ||
       now - meta.lastFullSyncAt >= FULL_SYNC_INTERVAL_MS;
 
@@ -888,7 +927,7 @@ export class WhoopSyncer {
       fromDay = options.from ?? addDaysUtc(toDay, -(Math.max(1, options.days ?? 7) - 1));
       if (fromDay > toDay) fromDay = toDay;
     } else {
-      const defaultCount = existingDaysCount === 0 ? DEFAULT_INITIAL_DAYS : needsFull ? 7 : 2;
+      const defaultCount = !hasAnyDays ? DEFAULT_INITIAL_DAYS : needsFull ? 7 : 2;
       const dayCount = Math.min(90, Math.max(1, options.days ?? defaultCount));
       toDay = today;
       fromDay = addDaysUtc(toDay, -(dayCount - 1));
@@ -975,15 +1014,16 @@ export class WhoopSyncer {
         })
         .filter((entry) => batchSet.has(entry.date));
 
-      // 2. Fetch 6-second heart rate for every UTC day overlapping the selected cycles that isn't settled in `_whoop_hr_6s`.
+      // 2. Fetch 6-second heart rate only for the union of UTC days overlapping each selected cycle (never intermediate gaps).
       const hrSamplesAll: HrSampleMs[] = [];
       if (selectedCycles.length > 0) {
-        const minCycleStart = Math.min(...selectedCycles.map((c) => c.startMs));
-        const maxCycleEnd = Math.min(
-          Math.max(...selectedCycles.map((c) => c.endMs ?? now)),
-          now,
-        );
-        const utcDays = utcDaysCovering(minCycleStart, maxCycleEnd);
+        const utcDayMap = new Map<string, { day: string; startMs: number; endMs: number }>();
+        for (const c of selectedCycles) {
+          for (const chunk of utcDaysCovering(c.startMs, Math.min(c.endMs ?? now, now))) {
+            utcDayMap.set(chunk.day, chunk);
+          }
+        }
+        const utcDays = [...utcDayMap.values()].toSorted((a, b) => a.startMs - b.startMs);
         for (const chunk of utcDays) {
           const cached = this.driver.exec(
             "SELECT runs, settled FROM _whoop_hr_6s WHERE day = ?",
@@ -1031,10 +1071,13 @@ export class WhoopSyncer {
       const syncedAt = new Date(now).toISOString();
       const dayRows: RowOf<"whoop_days">[] = [];
       const activityRows: RowOf<"whoop_activities">[] = [];
+      const staleActivityIds: string[] = [];
 
       for (const { record, date, startMs, endMs } of selectedCycles) {
         const cycleEndMs = endMs ?? now;
         const prev = existingRows.get(date);
+        let deepDiveFailed = false;
+        let stressFailed = false;
 
         const [deepDiveRaw, stressRaw] = await Promise.all([
           this.whoopGet("/home-service/v1/deep-dive/strain", { date }, timeZone, {
@@ -1042,6 +1085,7 @@ export class WhoopSyncer {
           }).catch((err) => {
             if (err instanceof WhoopHttpError && err.status === 429) throw err;
             if (err instanceof WhoopAuthError) throw err;
+            deepDiveFailed = true;
             return null;
           }),
           this.whoopGet(`/health-service/v2/stress-bff/${date}`, {}, timeZone, {
@@ -1049,6 +1093,7 @@ export class WhoopSyncer {
           }).catch((err) => {
             if (err instanceof WhoopHttpError && err.status === 429) throw err;
             if (err instanceof WhoopAuthError) throw err;
+            stressFailed = true;
             return null;
           }),
         ]);
@@ -1100,6 +1145,8 @@ export class WhoopSyncer {
         const finalStress = stressSeries.length > 0 ? stressSeries : prevStress;
         const finalHr = heartRateSeries.length > 0 ? heartRateSeries : prevHr;
         const isSettled =
+          !deepDiveFailed &&
+          !stressFailed &&
           record.cycle.data_state === "complete" &&
           endMs != null &&
           now >= endMs + SETTLE_DAYS_MS &&
@@ -1146,7 +1193,9 @@ export class WhoopSyncer {
           heartRateSeries: finalHr,
         });
 
+        const freshDayActivityIds = new Set<string>();
         for (const workout of record.workouts ?? []) {
+          if (typeof workout.activity_id !== "string" || !workout.activity_id.trim()) continue;
           let wRange: { startMs: number; endMs: number | null };
           try {
             wRange = parseWhoopRange(workout.during);
@@ -1157,13 +1206,14 @@ export class WhoopSyncer {
           const durationSeconds = Math.max(0, Math.round((wEndMs - wRange.startMs) / 1000));
           if (durationSeconds < 60) continue;
           const v2 = (record.v2_activities ?? []).find((a) => a.id === workout.activity_id);
-          const name = v2?.translated_type || v2?.type || `Sport ${workout.sport_id ?? 0}`;
-          const activityType = v2?.type || "other";
+          const name = (v2?.translated_type || v2?.type || `Sport ${workout.sport_id ?? 0}`).trim() || "Workout";
+          const activityType = (v2?.type || "other").trim() || "other";
           const kj = reading(workout.kilojoules);
           const workoutHr = hrSamplesToSeries(
             cycleHr6s.filter((s) => s.time >= wRange.startMs && s.time < wEndMs),
             6,
           );
+          freshDayActivityIds.add(workout.activity_id);
           activityRows.push({
             id: workout.activity_id,
             cycleId: record.cycle.id,
@@ -1181,9 +1231,13 @@ export class WhoopSyncer {
             kilojoules: kj,
             averageHeartRate: reading(workout.average_heart_rate),
             maxHeartRate: reading(workout.max_heart_rate),
-            zoneDurations: workout.zone_durations_v2 ?? null,
+            zoneDurations: sanitizeZoneDurations(workout.zone_durations_v2),
             heartRateSeries: workoutHr,
           });
+        }
+        // Prune workouts WHOOP removed or replaced on this day so stale rows never linger.
+        for (const existing of db.all("whoop_activities", "day = ?", [date])) {
+          if (!freshDayActivityIds.has(existing.id)) staleActivityIds.push(existing.id);
         }
       }
 
@@ -1191,14 +1245,18 @@ export class WhoopSyncer {
       db.commit(
         ...dayRows.map((row) => db.put("whoop_days", row)),
         ...activityRows.map((row) => db.put("whoop_activities", row)),
+        ...staleActivityIds.map((id) => db.delete("whoop_activities", id)),
       );
       const after = this.space.head();
       if (after > before) this.publish(after);
 
+      const touchedToday = batchSet.has(today) || (!options.from && !options.to);
+      const coveredFullRecent =
+        needsFull && remainingDays.length === 0 && toDay === today && requestedDays.length >= 7;
       const updatedMeta: WhoopSyncMeta = {
         ...meta,
-        lastSyncAt: now,
-        lastFullSyncAt: needsFull && remainingDays.length === 0 ? now : meta.lastFullSyncAt,
+        lastSyncAt: touchedToday ? now : meta.lastSyncAt,
+        lastFullSyncAt: coveredFullRecent ? now : meta.lastFullSyncAt,
         backoffUntil: null,
         consecutiveRateLimits: 0,
         authError: null,
