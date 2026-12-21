@@ -161,7 +161,7 @@ private struct PingDayPill: View {
         self.pings = pings
         self.isSelected = isSelected
         self.action = action
-        _logged = Observe(PingLog.pingsLogged(on: day))
+        _logged = Observe(PingLog.pingsLogged(on: day), async: true)
     }
 
     var body: some View {

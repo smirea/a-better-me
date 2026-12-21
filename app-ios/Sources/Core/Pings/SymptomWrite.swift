@@ -16,7 +16,6 @@ struct SymptomWrite: FetchableRecord, Equatable, Sendable {
                 id TEXT PRIMARY KEY, symptom TEXT NOT NULL, version INTEGER NOT NULL, value INTEGER, logged_at TEXT NOT NULL
             )
             """)
-        try db.execute(sql: "CREATE TABLE IF NOT EXISTS _symptom_anchor (id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
     }
 
     init(row: Row) throws {

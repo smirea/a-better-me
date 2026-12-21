@@ -28,8 +28,7 @@ extension SymptomOption {
         var ping = match ?? defaults
         ping.symptom = id
         store.savePing(ping)
-        let result = match == nil ? "Added" : "Linked"
-        toasts.show("\(result) \(ping.name)" + (id.canWrite ? "" : " · Health writing off"))
+        if !id.canWrite { toasts.show("Health writing off for \(id.name)") }
     }
 }
 

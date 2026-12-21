@@ -43,6 +43,37 @@ struct SymptomTests {
         #expect(picks.isEmpty)
     }
 
+    @MainActor @Test func laterGrantsCanRevealOlderHistoryAndOnlyExplicitDeletionsRemoveIt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStore(unsyncedAt: folder.appending(path: "grants.sqlite"))
+        let source = HealthSource(bundle: "com.apple.Health", name: "Health")
+        let now = day("2026-11-19", 12)
+        let before = now.addingTimeInterval(-86400)
+        let recent = HealthSymptom(id: UUID(), symptom: .headache, value: 1, start: now, end: now, source: source, logID: nil)
+        let older = HealthSymptom(id: UUID(), symptom: .nausea, value: 2, start: before, end: before, source: source, logID: nil)
+        var ping = Ping(name: "Migraine", icon: "bolt", kind: .boolean)
+        ping.symptom = .headache
+        store.savePing(ping)
+        let catalog = SymptomOption.catalog(excluding: ping.id)
+        let counts = try await store.write { db in
+            try HealthSymptom.apply([recent], deleted: [], in: db)
+            try HealthSymptom.apply([], deleted: [], in: db)
+            try HealthSymptom.apply([older], deleted: [], in: db)
+            return try catalog.fetch(db)
+        }.value
+        #expect(counts.first { $0.id == .headache }?.count == 1)
+        #expect(counts.first { $0.id == .nausea }?.count == 1)
+        let otherPings = try await store.read(SymptomOption.catalog().fetch)
+        #expect(!otherPings.contains { $0.id == .headache })
+        let afterDelete = try await store.write { db in
+            try HealthSymptom.apply([], deleted: [older.id], in: db)
+            return try catalog.fetch(db)
+        }.value
+        #expect(afterDelete.first { $0.id == .nausea }?.count == 0)
+        #expect(afterDelete.first { $0.id == .headache }?.count == 1)
+    }
+
     @MainActor @Test func aNegativeChecksInWithoutCountingAnOccurrenceAndHealthNeverEchoesOurEdits() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

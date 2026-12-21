@@ -6,7 +6,7 @@ import SwiftUI
 struct ManagePingsView: View {
     @Environment(LocalStore.self) private var store
     @Observe(Ping.all) private var pings
-    @Observe(SymptomOption.catalog, async: true) private var symptoms
+    @Observe(SymptomOption.catalog(), async: true) private var symptoms
     @State private var editing: Ping?
     @State private var creating = false
     /// The order while a drag's write is on its way, so the rows don't jump back for a frame.

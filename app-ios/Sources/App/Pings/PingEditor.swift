@@ -20,7 +20,7 @@ struct PingEditor: View {
     @State private var suggestion: PingLook?
     @State private var kind: Kind
     @State private var symptom: Symptom?
-    @Observe(SymptomOption.catalog, async: true) private var options
+    @Observe private var options: [SymptomOption]
     /// Kept at the most steps a range can have, so labels survive lowering and raising the count.
     @State private var labels: [String]
     @State private var stepCount: Int
@@ -30,6 +30,7 @@ struct PingEditor: View {
 
     init(ping: Ping? = nil) {
         editing = ping
+        _options = Observe(SymptomOption.catalog(excluding: ping?.id), async: true)
         _isLogged = Observe(PingLog.exists(for: ping?.id))
         let steps = ping?.kind.steps ?? []
         _name = State(initialValue: ping?.name ?? "")
@@ -176,7 +177,7 @@ struct PingEditor: View {
             if let symptom {
                 Button { self.symptom = nil } label: {
                     HStack {
-                        RowLabel(title: symptom.name, detail: symptom.canWrite ? nil : "Allow writes in Health → Profile → Apps → A Better Me")
+                        RowLabel(title: symptom.name, detail: symptom.canWrite ? nil : "Allow writes in Settings → Privacy & Security → Health → A Better Me")
                         Spacer()
                         Text("Unlink")
                     }

@@ -19,26 +19,30 @@ enum SymptomHealth {
 
     static func read(into store: LocalStore) async {
         do {
-            let data = try await store.read { try Data.fetchOne($0, sql: "SELECT data FROM _symptom_anchor WHERE id = 1") }
-            let anchor = try data.flatMap { try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
+            // Read grants can expand independently while we're away, even for a type that already
+            // returned our own writes. Start from the visible snapshot, then follow incremental changes.
             let query = HKAnchoredObjectQueryDescriptor(
-                predicates: types.map { .categorySample(type: $0) }, anchor: anchor
+                predicates: types.map { .categorySample(type: $0) }, anchor: nil
             )
+            var initial = true
             for try await result in query.results(for: health) {
                 try Task.checkCancellation()
+                // HealthKit sample UUIDs are immutable. Only materialize newly visible records.
+                let known = initial ? try await store.read { try Set(String.fetchAll($0, sql: "SELECT id FROM health_symptoms")) } : []
                 let samples = result.addedSamples.compactMap { sample -> HealthSymptom? in
+                    guard !known.contains(HealthSymptom.key(sample.uuid)) else { return nil }
                     guard let symptom = catalog[sample.categoryType.identifier], let value = symptom.answers.convert(sample.value) else { return nil }
                     let source = HealthSource(sample.sourceRevision.source)
                     let logID = source.isThisApp ? sample.metadata?[HKMetadataKeySyncIdentifier] as? String : nil
                     return HealthSymptom(id: sample.uuid, symptom: symptom, value: value, start: sample.startDate,
                                          end: sample.endDate, source: source, logID: logID)
                 }
-                let removed = result.deletedObjects.map(\.uuid)
-                let next = try NSKeyedArchiver.archivedData(withRootObject: result.newAnchor, requiringSecureCoding: true)
+                let removed = result.deletedObjects.map(\.uuid).filter { !initial || known.contains(HealthSymptom.key($0)) }
+                initial = false
+                guard !samples.isEmpty || !removed.isEmpty else { continue }
+                try Task.checkCancellation()
                 try await store.write { db in
-                    for sample in samples { try LocalStore.put(sample, in: db) }
-                    for id in removed { _ = try HealthSymptom.deleteOne(db, key: HealthSymptom.key(id)) }
-                    try db.execute(sql: "INSERT OR REPLACE INTO _symptom_anchor (id, data) VALUES (1, ?)", arguments: [next])
+                    try HealthSymptom.apply(samples, deleted: removed, in: db)
                 }.value
             }
         } catch {

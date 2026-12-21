@@ -64,13 +64,17 @@ struct SymptomOption: Identifiable, Equatable, Sendable {
     let match: Ping?
     let count: Int
 
-    static let catalog = DatabaseQuery([SymptomOption]()) { db in
-        let rows = try Row.fetchAll(db, sql: "SELECT symptom, COUNT(*) AS n FROM health_symptoms GROUP BY symptom")
-        var counts: [Symptom: Int] = [:]
-        for row in rows {
-            if let symptom = Symptom(rawValue: row["symptom"]) { counts[symptom] = row["n"] }
+    static func catalog(excluding editing: UUID? = nil) -> DatabaseQuery<[SymptomOption]> {
+        DatabaseQuery([]) { db in
+            let rows = try Row.fetchAll(db, sql: "SELECT symptom, COUNT(*) AS n FROM health_symptoms GROUP BY symptom")
+            var counts: [Symptom: Int] = [:]
+            for row in rows {
+                if let symptom = Symptom(rawValue: row["symptom"]) { counts[symptom] = row["n"] }
+            }
+            // Until Done the draft can unlink and reselect its own saved symptom.
+            let others = try Ping.ordered(db).filter { $0.id != editing }
+            return available(others, counts: counts)
         }
-        return try available(Ping.ordered(db), counts: counts)
     }
 
     static func available(_ pings: [Ping], counts: [Symptom: Int]) -> [Self] {
@@ -96,6 +100,12 @@ struct HealthSymptom: SyncedRecord {
     var end: Date
     var source: HealthSource
     var logID: String?
+
+    /// Omitted samples can be outside the current read grant. Only explicit Health deletions remove rows.
+    static func apply(_ samples: [Self], deleted: [UUID], in db: Database) throws {
+        for sample in samples { try LocalStore.put(sample, in: db) }
+        for id in deleted { _ = try deleteOne(db, key: key(id)) }
+    }
 }
 
 extension HealthSymptom {
