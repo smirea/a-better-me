@@ -139,9 +139,10 @@ struct PingEditor: View {
                     }
                 }
                 if kind == .boolean {
-                    if editing == nil {
+                    // A blank form can adopt a preset directly. Once customized, the link belongs to this draft.
+                    if editing == nil, symptom == nil, trimmedName.isEmpty, icon == nil, color == nil {
                         PingSymptoms(pings: pings, options: options) { dismiss() }
-                    } else {
+                    } else if symptom != nil || !options.isEmpty {
                         healthLink
                     }
                 }
@@ -182,12 +183,15 @@ struct PingEditor: View {
                     .frame(minHeight: 44)
                 }
             } else {
-                if let match = options.first(where: { $0.id.matches(trimmedName) }) {
+                if editing != nil, let match = options.first(where: { $0.id.matches(trimmedName) }) {
                     Button("Link \(match.id.name)", systemImage: "link") { symptom = match.id }
                 }
                 if !options.isEmpty {
                     NavigationLink("Choose Symptom") {
-                        SymptomList(options: options, choosing: true) { symptom = $0.id }
+                        SymptomList(options: options, choosing: true) { option in
+                            symptom = option.id
+                            if trimmedName.isEmpty { name = option.id.name }
+                        }
                     }
                 }
             }

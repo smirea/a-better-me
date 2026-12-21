@@ -36,7 +36,7 @@ extension SymptomOption {
 struct PingSymptoms: View {
     let pings: [Ping]
     let options: [SymptomOption]
-    var done: () -> Void = {}
+    var done: (() -> Void)?
 
     @State private var browsing = false
     @Environment(LocalStore.self) private var store
@@ -45,23 +45,21 @@ struct PingSymptoms: View {
     var body: some View {
         if !options.isEmpty {
             ThemedSection("Apple Health", info: "Link keeps your ping and its history. Add creates a new ping. Both show Health entries and share new answers with Health when allowed. Notes stay in Pings.") {
-                ForEach(options.prefix(4)) { option in
+                ForEach(options.prefix(4).filter { $0.match != nil || $0.count > 0 }) { option in
                     SymptomButton(option: option, select: adopt)
                 }
-                if options.count > 4 {
-                    // A List in reorder mode suppresses navigation links.
-                    Button("All Symptoms") { browsing = true }
-                        .sheet(isPresented: $browsing) {
-                            NavigationStack {
-                                SymptomList(options: options, select: adopt)
-                                    .toolbar {
-                                        ToolbarItem(placement: .cancellationAction) {
-                                            Button(role: .close) { browsing = false }
-                                        }
+                // A List in reorder mode suppresses navigation links.
+                Button("All Symptoms") { browsing = true }
+                    .sheet(isPresented: $browsing) {
+                        NavigationStack {
+                            SymptomList(options: options, multiple: done == nil, select: adopt)
+                                .toolbar {
+                                    ToolbarItem(placement: .cancellationAction) {
+                                        Button(role: .close) { browsing = false }
                                     }
-                            }
+                                }
                         }
-                }
+                    }
             }
         }
     }
@@ -70,7 +68,7 @@ struct PingSymptoms: View {
         let symptom = option.id
         let defaults = Ping(name: symptom.name, icon: symptom.icon, color: .unused(by: pings), kind: .boolean)
         option.adopt(defaults: defaults, in: store, toasts: toasts)
-        done()
+        done?()
     }
 }
 
@@ -99,6 +97,7 @@ private struct SymptomButton: View {
 struct SymptomList: View {
     let options: [SymptomOption]
     var choosing = false
+    var multiple = false
     let select: (SymptomOption) -> Void
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
@@ -109,7 +108,7 @@ struct SymptomList: View {
             ThemedSection {
                 ForEach(filtered) { option in
                     SymptomButton(option: option, choosing: choosing) { picked in
-                        dismiss()
+                        if multiple { query = "" } else { dismiss() }
                         select(picked)
                     }
                 }
