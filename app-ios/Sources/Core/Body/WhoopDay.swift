@@ -1,8 +1,8 @@
 import Foundation
 import GRDB
 
-/// A `[epochSec, value]` pair stored inside Garmin intraday JSON columns.
-struct GarminSeriesPoint: Hashable, Sendable, Codable {
+/// A `[epochSec, value]` pair stored inside WHOOP intraday JSON columns.
+struct WhoopSeriesPoint: Hashable, Sendable, Codable {
     var epochSec: Double
     var value: Double
 
@@ -26,31 +26,44 @@ struct GarminSeriesPoint: Hashable, Sendable, Codable {
     }
 }
 
-struct GarminMotionSpan: Hashable, Sendable, Codable {
-    var start: Double
-    var end: Double
-
-    var startDate: Date { Date(timeIntervalSince1970: start) }
-    var endDate: Date { Date(timeIntervalSince1970: end) }
+struct WhoopContributor: Hashable, Sendable, Codable {
+    var value: String?
+    var baseline: String?
+    var trend: String?
 }
 
-/// A row of the synced `garmin_days` table: one calendar day (`YYYY-MM-DD`) of Garmin CIRQA telemetry and calibrated
-/// WHOOP-style stress (0.0–3.0) and strain (0–21).
-struct GarminDay: SyncedRecord {
-    static let table = "garmin_days"
+struct WhoopContributors: Hashable, Sendable, Codable {
+    var hrZones1To3: WhoopContributor?
+    var hrZones4To5: WhoopContributor?
+    var strengthTime: WhoopContributor?
+    var steps: WhoopContributor?
+}
+
+/// A row of the synced `whoop_days` table: one WHOOP cycle / calendar day (`YYYY-MM-DD`) with native strain (0–21),
+/// recovery (0–100%), sleep stages, Stress Monitor curve (0.0–3.0), and 1-minute heart rate.
+struct WhoopDay: SyncedRecord {
+    static let table = "whoop_days"
 
     var id: String
+    var cycleId: Int?
+    var startedAt: Date?
+    var endedAt: Date?
+    var dataState: String?
+    var timezoneOffset: String?
+    var strain: Double?
+    var rawDayStrain: Double?
+    var strainTarget: Double?
+    var strainTargetLow: Double?
+    var strainTargetHigh: Double?
+    var kilojoules: Double?
+    var avgHeartRate: Int?
+    var maxHeartRate: Int?
+    var recoveryScore: Int?
     var restingHeartRate: Int?
-    var hrvLastNight: Double?
-    var hrvWeeklyAvg: Double?
-    var hrvStatus: String?
-    var bodyBatteryWake: Int?
-    var bodyBatteryHigh: Int?
-    var bodyBatteryLow: Int?
-    var bodyBatteryCharged: Int?
-    var bodyBatteryDrained: Int?
-    var stressAvg: Int?
-    var stressMax: Int?
+    var hrvMs: Double?
+    var spo2Avg: Double?
+    var skinTempC: Double?
+    var respiratoryRate: Double?
     var sleepScore: Int?
     var sleepStartAt: Date?
     var sleepEndAt: Date?
@@ -59,38 +72,38 @@ struct GarminDay: SyncedRecord {
     var lightSeconds: Int?
     var remSeconds: Int?
     var awakeSeconds: Int?
-    var respirationAvg: Double?
-    var spo2Avg: Double?
-    var skinTempNightlyC: Double?
-    var skinTempDeviationC: Double?
-    var readinessScore: Int?
-    var readinessLevel: String?
-    var acuteLoad: Double?
-    var vo2Max: Double?
+    var sleepEfficiency: Double?
+    var sleepConsistency: Int?
+    var sleepNeedSeconds: Int?
+    var sleepDebtSeconds: Int?
     var steps: Int?
-    var activeKcal: Double?
-    var totalKcal: Double?
-    var strain: Double?
+    var contributors: WhoopContributors?
     var syncedAt: Date
-    var stressSeries: [GarminSeriesPoint]
-    var heartRateSeries: [GarminSeriesPoint]
-    var rawStressSeries: [GarminSeriesPoint]
-    var bodyBatterySeries: [GarminSeriesPoint]
-    var motionSpans: [GarminMotionSpan]
+    var settled: Bool
+    var stressSeries: [WhoopSeriesPoint]
+    var heartRateSeries: [WhoopSeriesPoint]
 
     init(
         id: String,
+        cycleId: Int? = nil,
+        startedAt: Date? = nil,
+        endedAt: Date? = nil,
+        dataState: String? = nil,
+        timezoneOffset: String? = nil,
+        strain: Double? = nil,
+        rawDayStrain: Double? = nil,
+        strainTarget: Double? = nil,
+        strainTargetLow: Double? = nil,
+        strainTargetHigh: Double? = nil,
+        kilojoules: Double? = nil,
+        avgHeartRate: Int? = nil,
+        maxHeartRate: Int? = nil,
+        recoveryScore: Int? = nil,
         restingHeartRate: Int? = nil,
-        hrvLastNight: Double? = nil,
-        hrvWeeklyAvg: Double? = nil,
-        hrvStatus: String? = nil,
-        bodyBatteryWake: Int? = nil,
-        bodyBatteryHigh: Int? = nil,
-        bodyBatteryLow: Int? = nil,
-        bodyBatteryCharged: Int? = nil,
-        bodyBatteryDrained: Int? = nil,
-        stressAvg: Int? = nil,
-        stressMax: Int? = nil,
+        hrvMs: Double? = nil,
+        spo2Avg: Double? = nil,
+        skinTempC: Double? = nil,
+        respiratoryRate: Double? = nil,
         sleepScore: Int? = nil,
         sleepStartAt: Date? = nil,
         sleepEndAt: Date? = nil,
@@ -99,78 +112,78 @@ struct GarminDay: SyncedRecord {
         lightSeconds: Int? = nil,
         remSeconds: Int? = nil,
         awakeSeconds: Int? = nil,
-        respirationAvg: Double? = nil,
-        spo2Avg: Double? = nil,
-        skinTempNightlyC: Double? = nil,
-        skinTempDeviationC: Double? = nil,
-        readinessScore: Int? = nil,
-        readinessLevel: String? = nil,
-        acuteLoad: Double? = nil,
-        vo2Max: Double? = nil,
+        sleepEfficiency: Double? = nil,
+        sleepConsistency: Int? = nil,
+        sleepNeedSeconds: Int? = nil,
+        sleepDebtSeconds: Int? = nil,
         steps: Int? = nil,
-        activeKcal: Double? = nil,
-        totalKcal: Double? = nil,
-        strain: Double? = nil,
+        contributors: WhoopContributors? = nil,
         syncedAt: Date = .now,
-        stressSeries: [GarminSeriesPoint] = [],
-        heartRateSeries: [GarminSeriesPoint] = [],
-        rawStressSeries: [GarminSeriesPoint] = [],
-        bodyBatterySeries: [GarminSeriesPoint] = [],
-        motionSpans: [GarminMotionSpan] = []
+        settled: Bool = false,
+        stressSeries: [WhoopSeriesPoint] = [],
+        heartRateSeries: [WhoopSeriesPoint] = []
     ) {
         self.id = id
+        self.cycleId = cycleId
+        self.startedAt = startedAt?.storedInstant
+        self.endedAt = endedAt?.storedInstant
+        self.dataState = dataState
+        self.timezoneOffset = timezoneOffset
+        self.strain = strain
+        self.rawDayStrain = rawDayStrain
+        self.strainTarget = strainTarget
+        self.strainTargetLow = strainTargetLow
+        self.strainTargetHigh = strainTargetHigh
+        self.kilojoules = kilojoules
+        self.avgHeartRate = avgHeartRate
+        self.maxHeartRate = maxHeartRate
+        self.recoveryScore = recoveryScore
         self.restingHeartRate = restingHeartRate
-        self.hrvLastNight = hrvLastNight
-        self.hrvWeeklyAvg = hrvWeeklyAvg
-        self.hrvStatus = hrvStatus
-        self.bodyBatteryWake = bodyBatteryWake
-        self.bodyBatteryHigh = bodyBatteryHigh
-        self.bodyBatteryLow = bodyBatteryLow
-        self.bodyBatteryCharged = bodyBatteryCharged
-        self.bodyBatteryDrained = bodyBatteryDrained
-        self.stressAvg = stressAvg
-        self.stressMax = stressMax
+        self.hrvMs = hrvMs
+        self.spo2Avg = spo2Avg
+        self.skinTempC = skinTempC
+        self.respiratoryRate = respiratoryRate
         self.sleepScore = sleepScore
-        self.sleepStartAt = sleepStartAt
-        self.sleepEndAt = sleepEndAt
+        self.sleepStartAt = sleepStartAt?.storedInstant
+        self.sleepEndAt = sleepEndAt?.storedInstant
         self.sleepSeconds = sleepSeconds
         self.deepSeconds = deepSeconds
         self.lightSeconds = lightSeconds
         self.remSeconds = remSeconds
         self.awakeSeconds = awakeSeconds
-        self.respirationAvg = respirationAvg
-        self.spo2Avg = spo2Avg
-        self.skinTempNightlyC = skinTempNightlyC
-        self.skinTempDeviationC = skinTempDeviationC
-        self.readinessScore = readinessScore
-        self.readinessLevel = readinessLevel
-        self.acuteLoad = acuteLoad
-        self.vo2Max = vo2Max
+        self.sleepEfficiency = sleepEfficiency
+        self.sleepConsistency = sleepConsistency
+        self.sleepNeedSeconds = sleepNeedSeconds
+        self.sleepDebtSeconds = sleepDebtSeconds
         self.steps = steps
-        self.activeKcal = activeKcal
-        self.totalKcal = totalKcal
-        self.strain = strain
+        self.contributors = contributors
         self.syncedAt = syncedAt.storedInstant
+        self.settled = settled
         self.stressSeries = stressSeries
         self.heartRateSeries = heartRateSeries
-        self.rawStressSeries = rawStressSeries
-        self.bodyBatterySeries = bodyBatterySeries
-        self.motionSpans = motionSpans
     }
 
     init(row: Row) throws {
         id = row["id"]
+        cycleId = row["cycle_id"]
+        startedAt = try row.instant("started_at", optional: true)
+        endedAt = try row.instant("ended_at", optional: true)
+        dataState = row["data_state"]
+        timezoneOffset = row["timezone_offset"]
+        strain = row["strain"]
+        rawDayStrain = row["raw_day_strain"]
+        strainTarget = row["strain_target"]
+        strainTargetLow = row["strain_target_low"]
+        strainTargetHigh = row["strain_target_high"]
+        kilojoules = row["kilojoules"]
+        avgHeartRate = row["avg_heart_rate"]
+        maxHeartRate = row["max_heart_rate"]
+        recoveryScore = row["recovery_score"]
         restingHeartRate = row["resting_heart_rate"]
-        hrvLastNight = row["hrv_last_night"]
-        hrvWeeklyAvg = row["hrv_weekly_avg"]
-        hrvStatus = row["hrv_status"]
-        bodyBatteryWake = row["body_battery_wake"]
-        bodyBatteryHigh = row["body_battery_high"]
-        bodyBatteryLow = row["body_battery_low"]
-        bodyBatteryCharged = row["body_battery_charged"]
-        bodyBatteryDrained = row["body_battery_drained"]
-        stressAvg = row["stress_avg"]
-        stressMax = row["stress_max"]
+        hrvMs = row["hrv_ms"]
+        spo2Avg = row["spo2_avg"]
+        skinTempC = row["skin_temp_c"]
+        respiratoryRate = row["respiratory_rate"]
         sleepScore = row["sleep_score"]
         sleepStartAt = try row.instant("sleep_start_at", optional: true)
         sleepEndAt = try row.instant("sleep_end_at", optional: true)
@@ -179,39 +192,43 @@ struct GarminDay: SyncedRecord {
         lightSeconds = row["light_seconds"]
         remSeconds = row["rem_seconds"]
         awakeSeconds = row["awake_seconds"]
-        respirationAvg = row["respiration_avg"]
-        spo2Avg = row["spo2_avg"]
-        skinTempNightlyC = row["skin_temp_nightly_c"]
-        skinTempDeviationC = row["skin_temp_deviation_c"]
-        readinessScore = row["readiness_score"]
-        readinessLevel = row["readiness_level"]
-        acuteLoad = row["acute_load"]
-        vo2Max = row["vo2_max"]
+        sleepEfficiency = row["sleep_efficiency"]
+        sleepConsistency = row["sleep_consistency"]
+        sleepNeedSeconds = row["sleep_need_seconds"]
+        sleepDebtSeconds = row["sleep_debt_seconds"]
         steps = row["steps"]
-        activeKcal = row["active_kcal"]
-        totalKcal = row["total_kcal"]
-        strain = row["strain"]
+        if let contributorsText: String = row["contributors"] {
+            contributors = try? RowJSON.decoder.decode(WhoopContributors.self, from: Data(contributorsText.utf8))
+        } else {
+            contributors = nil
+        }
         syncedAt = try row.instant("synced_at")
+        settled = row["settled"] ?? false
         stressSeries = try row.json("stress_series")
         heartRateSeries = try row.json("heart_rate_series")
-        rawStressSeries = try row.json("raw_stress_series")
-        bodyBatterySeries = try row.json("body_battery_series")
-        motionSpans = try row.json("motion_spans")
     }
 
     func encode(to container: inout PersistenceContainer) throws {
         container["id"] = id
+        container["cycle_id"] = cycleId
+        container["started_at"] = startedAt.map(Instant.text)
+        container["ended_at"] = endedAt.map(Instant.text)
+        container["data_state"] = dataState
+        container["timezone_offset"] = timezoneOffset
+        container["strain"] = strain
+        container["raw_day_strain"] = rawDayStrain
+        container["strain_target"] = strainTarget
+        container["strain_target_low"] = strainTargetLow
+        container["strain_target_high"] = strainTargetHigh
+        container["kilojoules"] = kilojoules
+        container["avg_heart_rate"] = avgHeartRate
+        container["max_heart_rate"] = maxHeartRate
+        container["recovery_score"] = recoveryScore
         container["resting_heart_rate"] = restingHeartRate
-        container["hrv_last_night"] = hrvLastNight
-        container["hrv_weekly_avg"] = hrvWeeklyAvg
-        container["hrv_status"] = hrvStatus
-        container["body_battery_wake"] = bodyBatteryWake
-        container["body_battery_high"] = bodyBatteryHigh
-        container["body_battery_low"] = bodyBatteryLow
-        container["body_battery_charged"] = bodyBatteryCharged
-        container["body_battery_drained"] = bodyBatteryDrained
-        container["stress_avg"] = stressAvg
-        container["stress_max"] = stressMax
+        container["hrv_ms"] = hrvMs
+        container["spo2_avg"] = spo2Avg
+        container["skin_temp_c"] = skinTempC
+        container["respiratory_rate"] = respiratoryRate
         container["sleep_score"] = sleepScore
         container["sleep_start_at"] = sleepStartAt.map(Instant.text)
         container["sleep_end_at"] = sleepEndAt.map(Instant.text)
@@ -220,105 +237,131 @@ struct GarminDay: SyncedRecord {
         container["light_seconds"] = lightSeconds
         container["rem_seconds"] = remSeconds
         container["awake_seconds"] = awakeSeconds
-        container["respiration_avg"] = respirationAvg
-        container["spo2_avg"] = spo2Avg
-        container["skin_temp_nightly_c"] = skinTempNightlyC
-        container["skin_temp_deviation_c"] = skinTempDeviationC
-        container["readiness_score"] = readinessScore
-        container["readiness_level"] = readinessLevel
-        container["acute_load"] = acuteLoad
-        container["vo2_max"] = vo2Max
+        container["sleep_efficiency"] = sleepEfficiency
+        container["sleep_consistency"] = sleepConsistency
+        container["sleep_need_seconds"] = sleepNeedSeconds
+        container["sleep_debt_seconds"] = sleepDebtSeconds
         container["steps"] = steps
-        container["active_kcal"] = activeKcal
-        container["total_kcal"] = totalKcal
-        container["strain"] = strain
+        container["contributors"] = try contributors.map(RowJSON.text)
         container["synced_at"] = Instant.text(syncedAt)
+        container["settled"] = settled
         container["stress_series"] = try RowJSON.text(stressSeries)
         container["heart_rate_series"] = try RowJSON.text(heartRateSeries)
-        container["raw_stress_series"] = try RowJSON.text(rawStressSeries)
-        container["body_battery_series"] = try RowJSON.text(bodyBatterySeries)
-        container["motion_spans"] = try RowJSON.text(motionSpans)
     }
 
     static func strain(on day: CalendarDay) -> DatabaseQuery<Double?> {
         DatabaseQuery(nil) { db in
-            try Double.fetchOne(db, sql: "SELECT strain FROM garmin_days WHERE id = ?", arguments: [day.description])
+            try Double.fetchOne(db, sql: "SELECT strain FROM whoop_days WHERE id = ?", arguments: [day.description])
         }
     }
 }
 
-/// A row of the synced `garmin_activities` table: one recorded Garmin activity with its 1-second heart rate stream.
-struct GarminActivity: SyncedRecord {
-    static let table = "garmin_activities"
+/// A row of the synced `whoop_activities` table: one recorded WHOOP workout with its 6-second heart rate stream.
+struct WhoopActivity: SyncedRecord {
+    static let table = "whoop_activities"
 
     var id: String
+    var cycleId: Int?
+    var day: String
     var name: String
     var activityType: String
+    var sportId: Int?
     var startedAt: Date
     var endedAt: Date
     var durationSeconds: Double
+    var strain: Double?
+    var rawIntensityScore: Double?
+    var cumulativeWorkoutIntensity: Double?
     var calories: Double?
-    var distanceMeters: Double?
+    var kilojoules: Double?
     var averageHeartRate: Double?
     var maxHeartRate: Double?
-    var strain: Double?
-    var heartRateSeries: [GarminSeriesPoint]
+    var zoneDurations: [String: Double]?
+    var heartRateSeries: [WhoopSeriesPoint]
 
     init(
         id: String,
+        cycleId: Int? = nil,
+        day: String,
         name: String,
         activityType: String,
+        sportId: Int? = nil,
         startedAt: Date,
         endedAt: Date,
         durationSeconds: Double,
+        strain: Double? = nil,
+        rawIntensityScore: Double? = nil,
+        cumulativeWorkoutIntensity: Double? = nil,
         calories: Double? = nil,
-        distanceMeters: Double? = nil,
+        kilojoules: Double? = nil,
         averageHeartRate: Double? = nil,
         maxHeartRate: Double? = nil,
-        strain: Double? = nil,
-        heartRateSeries: [GarminSeriesPoint] = []
+        zoneDurations: [String: Double]? = nil,
+        heartRateSeries: [WhoopSeriesPoint] = []
     ) {
         self.id = id
+        self.cycleId = cycleId
+        self.day = day
         self.name = name
         self.activityType = activityType
+        self.sportId = sportId
         self.startedAt = startedAt.storedInstant
         self.endedAt = endedAt.storedInstant
         self.durationSeconds = durationSeconds
+        self.strain = strain
+        self.rawIntensityScore = rawIntensityScore
+        self.cumulativeWorkoutIntensity = cumulativeWorkoutIntensity
         self.calories = calories
-        self.distanceMeters = distanceMeters
+        self.kilojoules = kilojoules
         self.averageHeartRate = averageHeartRate
         self.maxHeartRate = maxHeartRate
-        self.strain = strain
+        self.zoneDurations = zoneDurations
         self.heartRateSeries = heartRateSeries
     }
 
     init(row: Row) throws {
         id = row["id"]
+        cycleId = row["cycle_id"]
+        day = row["day"]
         name = row["name"]
         activityType = row["activity_type"]
+        sportId = row["sport_id"]
         startedAt = try row.instant("started_at")
         endedAt = try row.instant("ended_at")
         durationSeconds = row["duration_seconds"]
+        strain = row["strain"]
+        rawIntensityScore = row["raw_intensity_score"]
+        cumulativeWorkoutIntensity = row["cumulative_workout_intensity"]
         calories = row["calories"]
-        distanceMeters = row["distance_meters"]
+        kilojoules = row["kilojoules"]
         averageHeartRate = row["average_heart_rate"]
         maxHeartRate = row["max_heart_rate"]
-        strain = row["strain"]
+        if let zonesText: String = row["zone_durations"] {
+            zoneDurations = try? RowJSON.decoder.decode([String: Double].self, from: Data(zonesText.utf8))
+        } else {
+            zoneDurations = nil
+        }
         heartRateSeries = try row.json("heart_rate_series")
     }
 
     func encode(to container: inout PersistenceContainer) throws {
         container["id"] = id
+        container["cycle_id"] = cycleId
+        container["day"] = day
         container["name"] = name
         container["activity_type"] = activityType
+        container["sport_id"] = sportId
         container["started_at"] = Instant.text(startedAt)
         container["ended_at"] = Instant.text(endedAt)
         container["duration_seconds"] = durationSeconds
+        container["strain"] = strain
+        container["raw_intensity_score"] = rawIntensityScore
+        container["cumulative_workout_intensity"] = cumulativeWorkoutIntensity
         container["calories"] = calories
-        container["distance_meters"] = distanceMeters
+        container["kilojoules"] = kilojoules
         container["average_heart_rate"] = averageHeartRate
         container["max_heart_rate"] = maxHeartRate
-        container["strain"] = strain
+        container["zone_durations"] = try zoneDurations.map(RowJSON.text)
         container["heart_rate_series"] = try RowJSON.text(heartRateSeries)
     }
 }
@@ -362,7 +405,7 @@ struct StrainDaySnapshot: Equatable, Sendable {
     }
 
     var day: CalendarDay
-    var garmin: GarminDay?
+    var whoop: WhoopDay?
     var activities: [ActivityBand] = []
     var pings: [PingMark] = []
     var windowStart: Date
@@ -371,7 +414,7 @@ struct StrainDaySnapshot: Equatable, Sendable {
     var mediumMinutes: Int = 0
     var highMinutes: Int = 0
 
-    var latestStress: Double? { garmin?.stressSeries.last?.value }
+    var latestStress: Double? { whoop?.stressSeries.last?.value }
 
     var stressLevelLabel: String? {
         guard let latestStress else { return nil }
@@ -382,19 +425,20 @@ struct StrainDaySnapshot: Equatable, Sendable {
 
     static func empty(for day: CalendarDay, calendar: Calendar = .current) -> StrainDaySnapshot {
         let start = day.date(in: calendar)
-        return StrainDaySnapshot(day: day, garmin: nil, windowStart: start, windowEnd: start.addingTimeInterval(86_400))
+        return StrainDaySnapshot(day: day, whoop: nil, windowStart: start, windowEnd: start.addingTimeInterval(86_400))
     }
 
     static func query(for day: CalendarDay, calendar: Calendar = .current) -> DatabaseQuery<StrainDaySnapshot> {
         DatabaseQuery(.empty(for: day, calendar: calendar)) { db in
             let dayStart = day.date(in: calendar)
             let dayEnd = day.adding(days: 1).date(in: calendar)
-            let garmin = try GarminDay.fetchOne(db, key: day.description)
+            let whoop = try WhoopDay.fetchOne(db, key: day.description)
 
             let startText = Instant.text(dayStart)
             let endText = Instant.text(dayEnd)
-            let garminActs = try GarminActivity
-                .filter(Column("started_at") >= startText && Column("started_at") < endText)
+            let whoopActs = try WhoopActivity
+                .filter(Column("day") == day.description)
+                .order(Column("started_at").asc)
                 .fetchAll(db)
             let healthActs = try HealthActivity
                 .filter(Column("started_at") >= startText && Column("started_at") < endText)
@@ -405,7 +449,7 @@ struct StrainDaySnapshot: Equatable, Sendable {
 
             var bands: [ActivityBand] = []
 
-            if let sStart = garmin?.sleepStartAt, let sEnd = garmin?.sleepEndAt, sEnd > sStart {
+            if let sStart = whoop?.sleepStartAt, let sEnd = whoop?.sleepEndAt, sEnd > sStart {
                 let mins = Int(sEnd.timeIntervalSince(sStart) / 60)
                 bands.append(ActivityBand(
                     id: "sleep-\(day.description)",
@@ -413,7 +457,7 @@ struct StrainDaySnapshot: Equatable, Sendable {
                     kind: .sleep,
                     start: max(sStart, dayStart.addingTimeInterval(-3 * 3600)),
                     end: sEnd,
-                    detail: "\(mins / 60)h \(mins % 60)m" + (garmin?.sleepScore.map { " · Score \($0)" } ?? ""),
+                    detail: "\(mins / 60)h \(mins % 60)m" + (whoop?.sleepScore.map { " · \($0)%" } ?? ""),
                     strain: nil
                 ))
             }
@@ -438,14 +482,15 @@ struct StrainDaySnapshot: Equatable, Sendable {
                 ))
             }
 
-            for act in garminActs {
+            for act in whoopActs {
                 if overlapsExisting(act.startedAt, act.endedAt) { continue }
                 let mins = max(1, Int(act.durationSeconds / 60))
                 var parts = ["\(mins)m"]
+                if let strain = act.strain { parts.append("\(strain.formatted(.number.precision(.fractionLength(1)))) strain") }
                 if let kcal = act.calories { parts.append("\(Int(kcal.rounded())) kcal") }
                 if let hr = act.averageHeartRate { parts.append("\(Int(hr.rounded())) bpm") }
                 bands.append(ActivityBand(
-                    id: "garmin-\(act.id)",
+                    id: "whoop-\(act.id)",
                     title: act.name,
                     kind: Self.classify(act.activityType),
                     start: act.startedAt,
@@ -468,20 +513,6 @@ struct StrainDaySnapshot: Equatable, Sendable {
                     start: act.startedAt,
                     end: act.endedAt,
                     detail: parts.joined(separator: " · "),
-                    strain: nil
-                ))
-            }
-
-            for span in garmin?.motionSpans ?? [] {
-                if overlapsExisting(span.startDate, span.endDate) { continue }
-                let mins = max(1, Int((span.end - span.start) / 60))
-                bands.append(ActivityBand(
-                    id: "motion-\(Int(span.start))",
-                    title: "Walk / Active",
-                    kind: .walk,
-                    start: span.startDate,
-                    end: span.endDate,
-                    detail: "\(mins)m detected",
                     strain: nil
                 ))
             }
@@ -510,7 +541,7 @@ struct StrainDaySnapshot: Equatable, Sendable {
                 )
             }.sorted { $0.at < $1.at }
 
-            let points = garmin?.stressSeries ?? []
+            let points = whoop?.stressSeries ?? []
             var low = 0, med = 0, high = 0
             for i in points.indices {
                 let stepMin: Int
@@ -525,14 +556,20 @@ struct StrainDaySnapshot: Equatable, Sendable {
                 else { high += stepMin }
             }
 
-            let windowStart = min(dayStart, bands.first(where: { $0.kind == .sleep })?.start ?? dayStart)
+            let earliestCycle = [
+                dayStart,
+                whoop?.startedAt,
+                bands.first(where: { $0.kind == .sleep })?.start,
+                points.first?.date,
+            ].compactMap(\.self).min() ?? dayStart
+            let windowStart = max(dayStart.addingTimeInterval(-3 * 3600), earliestCycle)
             let isToday = day == CalendarDay(.now, in: calendar)
             let lastData = points.last?.date ?? dayStart.addingTimeInterval(3600)
-            let windowEnd = isToday ? max(Date.now, lastData) : dayEnd
+            let windowEnd = isToday ? max(Date.now, lastData) : max(dayEnd, whoop?.endedAt ?? dayEnd)
 
             return StrainDaySnapshot(
                 day: day,
-                garmin: garmin,
+                whoop: whoop,
                 activities: bands,
                 pings: pingMarks,
                 windowStart: windowStart,
@@ -571,10 +608,10 @@ struct StrainDaySnapshot: Equatable, Sendable {
         let activityRadiusSec = activityHitRadius / pxPerSec
 
         let maxGap: TimeInterval = 15 * 60
-        let stress = garmin?.stressSeries
+        let stress = whoop?.stressSeries
             .min { abs($0.epochSec - targetEpoch) < abs($1.epochSec - targetEpoch) }
             .flatMap { abs($0.epochSec - targetEpoch) <= maxGap ? $0 : nil }
-        let heartRate = garmin?.heartRateSeries
+        let heartRate = whoop?.heartRateSeries
             .min { abs($0.epochSec - targetEpoch) < abs($1.epochSec - targetEpoch) }
             .flatMap { abs($0.epochSec - targetEpoch) <= maxGap ? $0 : nil }
 
@@ -601,8 +638,8 @@ struct StrainDaySnapshot: Equatable, Sendable {
 
 struct StrainChartSelection: Equatable, Sendable {
     var date: Date
-    var stress: GarminSeriesPoint?
-    var heartRate: GarminSeriesPoint?
+    var stress: WhoopSeriesPoint?
+    var heartRate: WhoopSeriesPoint?
     var activities: [StrainDaySnapshot.ActivityBand]
     var pings: [StrainDaySnapshot.PingMark]
 }

@@ -49,7 +49,7 @@ enum DevSeed {
         if try Place.fetchCount(db) == 0 { try PlaceSeed.insert(in: db) }
         if try Supplement.fetchCount(db) == 0 { try SupplementSeed.insert(in: db) }
         if try Ping.fetchCount(db) == 0 { try PingSeed.insert(in: db) }
-        if try GarminDay.fetchCount(db) == 0 { try GarminSeed.insert(in: db) }
+        if try WhoopDay.fetchCount(db) == 0 { try WhoopSeed.insert(in: db) }
     }
 }
 #endif

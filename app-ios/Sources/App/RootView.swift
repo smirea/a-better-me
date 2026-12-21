@@ -145,7 +145,7 @@ struct RootView: View {
             if phase == .background { wasBackgrounded = true }
             guard phase == .active else { return }
             Task { await health.refresh() }
-            Task { await GarminSync.shared.refreshIfStale() }
+            Task { await WhoopSync.shared.refreshIfStale() }
             // A system prompt can briefly make the scene inactive while the owner is browsing.
             let current = CalendarDay.today
             guard wasBackgrounded || today != current else { return }
@@ -156,7 +156,7 @@ struct RootView: View {
         }
         .task {
             AppPermissions.launchStarted()
-            Task { await GarminSync.shared.refreshIfStale() }
+            Task { await WhoopSync.shared.refreshIfStale() }
             if await !health.refresh() { await AppPermissions.requestRest() }
         }
         .task { await GymSeed.run(store, equipment: catalog.equipment) }

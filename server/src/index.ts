@@ -11,7 +11,8 @@ import { parseConfig } from "./config";
 import { DATA_FILE } from "./data-file";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
 import { serveLiveRamble, type LiveRambleSetup } from "./food/ramble-live";
-import { GarminSyncer } from "./garmin/sync";
+import { handleWhoopRequest } from "./whoop/http";
+import { WhoopSyncer } from "./whoop/sync";
 import { errorResponse } from "./http";
 import { imagesRoute } from "./images";
 import { localBucket } from "./local-bucket";
@@ -44,12 +45,7 @@ const agent = agentApi({
   geminiApiKey: config.geminiApiKey,
   publish,
 });
-const garmin = new GarminSyncer(
-  space,
-  driver,
-  { personalApiKey: config.garminPersonalApiKey, connectTokensJson: config.garminConnectTokens },
-  publish,
-);
+const whoop = new WhoopSyncer(space, driver, config.whoopAppTokens, publish);
 
 // No auth: the files are already in git, and the Worker never serves them.
 const assets = assetRoutes(ASSETS_DIR);
@@ -85,21 +81,7 @@ const server = Bun.serve<Socket>({
         return handleSync(space, request);
       },
       agent,
-      async garmin(request) {
-        const url = new URL(request.url);
-        if (url.pathname === "/api/garmin/status") return Response.json(garmin.status());
-        const force =
-          url.searchParams.get("force") === "1" || url.searchParams.get("force") === "true";
-        const daysParam = url.searchParams.get("days");
-        const tzParam = url.searchParams.get("tz") ?? undefined;
-        return Response.json(
-          await garmin.sync({
-            force,
-            days: daysParam ? Number(daysParam) : undefined,
-            timeZone: tzParam,
-          }),
-        );
-      },
+      whoop: (request) => handleWhoopRequest(whoop, request),
     }),
   websocket: {
     open(ws) {

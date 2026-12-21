@@ -9,13 +9,13 @@ struct StrainChartSelectionTests {
     private func snapshot(
         activities: [StrainDaySnapshot.ActivityBand] = [],
         pings: [StrainDaySnapshot.PingMark] = [],
-        stress: [GarminSeriesPoint] = [],
-        hr: [GarminSeriesPoint] = []
+        stress: [WhoopSeriesPoint] = [],
+        hr: [WhoopSeriesPoint] = []
     ) -> StrainDaySnapshot {
         let day = CalendarDay(base)
         return StrainDaySnapshot(
             day: day,
-            garmin: GarminDay(id: day.description, stressSeries: stress, heartRateSeries: hr),
+            whoop: WhoopDay(id: day.description, stressSeries: stress, heartRateSeries: hr),
             activities: activities,
             pings: pings,
             windowStart: base,
@@ -65,8 +65,8 @@ struct StrainChartSelectionTests {
 
     @Test("Tapping returns nearest stress and heart rate only when within 15 minutes")
     func nearestStressAndHeartRate() {
-        let s1 = GarminSeriesPoint(epochSec: base.addingTimeInterval(10 * 3600).timeIntervalSince1970, value: 1.45)
-        let hr1 = GarminSeriesPoint(epochSec: base.addingTimeInterval(10 * 3600 + 120).timeIntervalSince1970, value: 88)
+        let s1 = WhoopSeriesPoint(epochSec: base.addingTimeInterval(10 * 3600).timeIntervalSince1970, value: 1.45)
+        let hr1 = WhoopSeriesPoint(epochSec: base.addingTimeInterval(10 * 3600 + 120).timeIntervalSince1970, value: 88)
         let snap = snapshot(stress: [s1], hr: [hr1])
 
         let hit = snap.selection(atX: 100, plotWidth: 240)

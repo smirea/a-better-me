@@ -53,7 +53,7 @@ private struct StrainDayPill: View {
         self.day = day
         self.isSelected = isSelected
         self.action = action
-        _strain = Observe(GarminDay.strain(on: day))
+        _strain = Observe(WhoopDay.strain(on: day))
     }
 
     var body: some View {
@@ -90,9 +90,9 @@ private struct StrainDayDetailBody: View {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .frame(height: 230)
-                    } else if snapshot.garmin?.stressSeries.isEmpty ?? true {
+                    } else if snapshot.whoop?.stressSeries.isEmpty ?? true {
                         ContentUnavailableView(
-                            "No Garmin Data",
+                            "No WHOOP Data",
                             systemImage: "waveform.path.ecg",
                             description: Text("Pull down to sync.")
                         )
@@ -102,15 +102,15 @@ private struct StrainDayDetailBody: View {
                             .frame(height: 230)
                             .feedback(
                                 "Strain Chart",
-                                data: (day: day, strain: snapshot.garmin?.strain, activities: snapshot.activities.count, pings: snapshot.pings.count)
+                                data: (day: day, strain: snapshot.whoop?.strain, activities: snapshot.activities.count, pings: snapshot.pings.count)
                             )
                     }
 
                     stressZoneBar
                 }
 
-                if let garmin = snapshot.garmin {
-                    biometricGrid(garmin)
+                if let whoop = snapshot.whoop {
+                    biometricGrid(whoop)
                 }
 
                 EmbeddedPingTimeline(day: day, history: openPing)
@@ -138,14 +138,19 @@ private struct StrainDayDetailBody: View {
             }
         }
         .refreshable {
-            await GarminSync.shared.refreshIfStale(force: true)
+            await WhoopSync.shared.refreshIfStale(force: true)
         }
     }
 
     private var chartHeader: some View {
         HStack(alignment: .firstTextBaseline) {
-            StatView(title: "Day Strain", value: snapshot.garmin?.strain.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "--")
+            StatView(title: "Day Strain", value: snapshot.whoop?.strain.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "--")
                 .fixedSize()
+            if let target = snapshot.whoop?.strainTarget {
+                Text("target \(target.formatted(.number.precision(.fractionLength(1))))")
+                    .font(AppFont.rowDetail)
+                    .foregroundStyle(Theme.textSecondary)
+            }
             Spacer()
             if let latest = snapshot.latestStress, let label = snapshot.stressLevelLabel {
                 Text("\(latest.formatted(.number.precision(.fractionLength(1)))) · \(label)")
@@ -197,14 +202,14 @@ private struct StrainDayDetailBody: View {
         }
     }
 
-    private func biometricGrid(_ garmin: GarminDay) -> some View {
+    private func biometricGrid(_ whoop: WhoopDay) -> some View {
         InsightTiles(tiles: [
-            InsightTile(value: garmin.restingHeartRate.map { "\($0)" } ?? "--", unit: "bpm", title: "Resting HR"),
-            InsightTile(value: garmin.hrvLastNight.map { "\(Int($0.rounded()))" } ?? "--", unit: "ms", title: "HRV"),
-            InsightTile(value: garmin.bodyBatteryWake.map { "\($0)" } ?? "--", title: "Body Battery"),
-            InsightTile(value: garmin.sleepSeconds.map { "\($0 / 3600)h \(($0 % 3600) / 60)m" } ?? "--", title: "Sleep"),
-            InsightTile(value: garmin.sleepScore.map { "\($0)" } ?? "--", title: "Sleep Score"),
-            InsightTile(value: garmin.readinessScore.map { "\($0)" } ?? "--", title: "Readiness"),
+            InsightTile(value: whoop.recoveryScore.map { "\($0)" } ?? "--", unit: "%", title: "Recovery"),
+            InsightTile(value: whoop.restingHeartRate.map { "\($0)" } ?? "--", unit: "bpm", title: "Resting HR"),
+            InsightTile(value: whoop.hrvMs.map { "\(Int($0.rounded()))" } ?? "--", unit: "ms", title: "HRV"),
+            InsightTile(value: whoop.sleepSeconds.map { "\($0 / 3600)h \(($0 % 3600) / 60)m" } ?? "--", title: "Sleep"),
+            InsightTile(value: whoop.sleepScore.map { "\($0)" } ?? "--", unit: "%", title: "Sleep Perf"),
+            InsightTile(value: whoop.respiratoryRate.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "--", unit: "rpm", title: "Resp Rate"),
         ])
     }
 }
