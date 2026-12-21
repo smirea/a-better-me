@@ -1016,6 +1016,7 @@ export class WhoopSyncer {
 
       // 2. Fetch 6-second heart rate only for the union of UTC days overlapping each selected cycle (never intermediate gaps).
       const hrSamplesAll: HrSampleMs[] = [];
+      const hrEmptyUtcDays = new Set<string>();
       if (selectedCycles.length > 0) {
         const utcDayMap = new Map<string, { day: string; startMs: number; endMs: number }>();
         for (const c of selectedCycles) {
@@ -1029,14 +1030,18 @@ export class WhoopSyncer {
             "SELECT runs, settled FROM _whoop_hr_6s WHERE day = ?",
             [chunk.day],
           )[0];
-          const isCachedSettled = !options.refresh && cached && Number(cached.settled) === 1;
-          if (isCachedSettled && typeof cached.runs === "string") {
+          const cachedSamples: HrSampleMs[] = (() => {
+            if (typeof cached?.runs !== "string") return [];
             try {
-              hrSamplesAll.push(...decodeHr6sRuns(JSON.parse(cached.runs) as Hr6sRun[]));
-              continue;
+              return decodeHr6sRuns(JSON.parse(cached.runs) as Hr6sRun[]);
             } catch {
-              // Fall through and re-fetch if corrupted.
+              return [];
             }
+          })();
+          const isCachedSettled = !options.refresh && cached && Number(cached.settled) === 1 && cachedSamples.length > 0;
+          if (isCachedSettled) {
+            hrSamplesAll.push(...cachedSamples);
+            continue;
           }
           const hrRes = await this.whoopGet<{ values?: { time: number; data: number | null }[] }>(
             `/metrics-service/v1/metrics/user/${token.userId}`,
@@ -1056,15 +1061,19 @@ export class WhoopSyncer {
               daySamples.push({ time: v.time, bpm: v.data });
             }
           }
-          const runs = encodeHr6sRuns(daySamples);
-          // Only mark a UTC day settled when WHOOP actually returned HR samples, so an offline-buffered strap
-          // or transient empty/404 response is retried instead of locking an empty cache row forever.
-          const settled = daySamples.length > 0 && now >= chunk.endMs + SETTLE_DAYS_MS ? 1 : 0;
-          this.driver.exec(
-            "INSERT OR REPLACE INTO _whoop_hr_6s (day, runs, sample_count, settled, updated_at) VALUES (?, ?, ?, ?, ?)",
-            [chunk.day, JSON.stringify(runs), daySamples.length, settled, new Date(now).toISOString()],
-          );
-          hrSamplesAll.push(...daySamples);
+          if (daySamples.length > 0) {
+            const runs = encodeHr6sRuns(daySamples);
+            const settled = now >= chunk.endMs + SETTLE_DAYS_MS ? 1 : 0;
+            this.driver.exec(
+              "INSERT OR REPLACE INTO _whoop_hr_6s (day, runs, sample_count, settled, updated_at) VALUES (?, ?, ?, ?, ?)",
+              [chunk.day, JSON.stringify(runs), daySamples.length, settled, new Date(now).toISOString()],
+            );
+            hrSamplesAll.push(...daySamples);
+          } else {
+            // Transient empty/404 response: preserve any previously cached 6s HR runs and keep overlapping days unsettled.
+            hrEmptyUtcDays.add(chunk.day);
+            if (cachedSamples.length > 0) hrSamplesAll.push(...cachedSamples);
+          }
         }
       }
       hrSamplesAll.sort((a, b) => a.time - b.time);
@@ -1146,13 +1155,17 @@ export class WhoopSyncer {
         const prevHr = Array.isArray(prev?.heartRateSeries) ? prev.heartRateSeries : [];
         const finalStress = stressSeries.length > 0 ? stressSeries : prevStress;
         const finalHr = heartRateSeries.length > 0 ? heartRateSeries : prevHr;
+        const cycleHadEmptyHr = utcDaysCovering(startMs, Math.min(cycleEndMs, now)).some((c) =>
+          hrEmptyUtcDays.has(c.day),
+        );
         const isSettled =
           !deepDiveFailed &&
           !stressFailed &&
+          !cycleHadEmptyHr &&
           record.cycle.data_state === "complete" &&
           endMs != null &&
           now >= endMs + SETTLE_DAYS_MS &&
-          finalHr.length > 0;
+          heartRateSeries.length > 0;
 
         dayRows.push({
           id: date,
@@ -1195,6 +1208,8 @@ export class WhoopSyncer {
           heartRateSeries: finalHr,
         });
 
+        const existingDayActivities = db.all("whoop_activities", "day = ?", [date]);
+        const existingActivityById = new Map(existingDayActivities.map((a) => [a.id, a]));
         const freshDayActivityIds = new Set<string>();
         for (const workout of record.workouts ?? []) {
           if (typeof workout.activity_id !== "string" || !workout.activity_id.trim()) continue;
@@ -1215,6 +1230,7 @@ export class WhoopSyncer {
             cycleHr6s.filter((s) => s.time >= wRange.startMs && s.time < wEndMs),
             6,
           );
+          const prevActHr = existingActivityById.get(workout.activity_id)?.heartRateSeries;
           freshDayActivityIds.add(workout.activity_id);
           activityRows.push({
             id: workout.activity_id,
@@ -1234,11 +1250,12 @@ export class WhoopSyncer {
             averageHeartRate: reading(workout.average_heart_rate),
             maxHeartRate: reading(workout.max_heart_rate),
             zoneDurations: sanitizeZoneDurations(workout.zone_durations_v2),
-            heartRateSeries: workoutHr,
+            heartRateSeries:
+              workoutHr.length > 0 ? workoutHr : Array.isArray(prevActHr) ? prevActHr : [],
           });
         }
         // Prune workouts WHOOP removed or replaced on this day so stale rows never linger.
-        for (const existing of db.all("whoop_activities", "day = ?", [date])) {
+        for (const existing of existingDayActivities) {
           if (!freshDayActivityIds.has(existing.id)) staleActivityIds.push(existing.id);
         }
       }
