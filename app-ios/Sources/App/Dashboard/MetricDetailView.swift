@@ -6,6 +6,7 @@ struct MetricDetailView: View {
     let route: DashboardRoute
     let initialTab: String?
 
+    @Environment(\.dayReset) private var dayReset
     @Environment(ExerciseCatalog.self) private var catalog
     @Observe(AppSettings.current) private var settings
     private var values = DashboardValues()
@@ -31,7 +32,7 @@ struct MetricDetailView: View {
         let detail = values.detail(route)
         let tab = detail.tab(tabID ?? initialTab)
         let plot = values.plot(route, tab: tab.id, range: range, averaging: averaging)
-        let key = PlotKey(tab: tab.id, range: range, averaging: averaging)
+        let key = PlotKey(dayReset: dayReset, tab: tab.id, range: range, averaging: averaging)
         let window = plot.window(at: scrolled.flatMap { $0.key == key ? $0.start : nil } ?? plot.initialStart)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -250,6 +251,7 @@ struct MetricDetailView: View {
 }
 
 struct PlotKey: Hashable {
+    var dayReset: Int
     var tab: MetricTab.ID
     var range: ChartRange
     var averaging: Averaging
@@ -319,22 +321,27 @@ private struct ChartScroller<Content: View>: View {
     }
 
     var body: some View {
-        content(page)
-            .chartScrollableAxes(plot.scrolls ? .horizontal : [])
-            .chartXVisibleDomain(length: plot.visibleLength)
-            .chartScrollTargetBehavior(BinAligned(domain: plot.xDomain, unit: plot.drawnUnit, calendar: plot.calendar))
-            .chartScrollPosition(x: $position)
-            .onAppear { viewport.follow(key, start: plot.windowStart(at: position)) }
-            .onChange(of: position) { _, position in
-                let page = plot.page(at: position)
-                if page != self.page { self.page = page }
-                viewport.follow(key, start: plot.windowStart(at: position))
-            }
-            .task(id: position) {
-                try? await Task.sleep(for: .milliseconds(150))
-                guard !Task.isCancelled else { return }
-                withAnimation(.smooth) { settle(position) }
-            }
+        // On a closed Duo the navigation push changes the available width. Charts otherwise keeps
+        // the old pixel offset even though its date binding still reports the newest window.
+        GeometryReader { space in
+            content(page)
+                .chartScrollableAxes(plot.scrolls ? .horizontal : [])
+                .chartXVisibleDomain(length: plot.visibleLength)
+                .chartScrollTargetBehavior(BinAligned(domain: plot.xDomain, unit: plot.drawnUnit, calendar: plot.calendar))
+                .chartScrollPosition(x: $position)
+                .id(space.size.width)
+        }
+        .onAppear { viewport.follow(key, start: plot.windowStart(at: position)) }
+        .onChange(of: position) { _, position in
+            let page = plot.page(at: position)
+            if page != self.page { self.page = page }
+            viewport.follow(key, start: plot.windowStart(at: position))
+        }
+        .task(id: position) {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth) { settle(position) }
+        }
     }
 }
 

@@ -18,8 +18,8 @@ struct FoodLogTab: View {
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .navigationDestination(for: FoodLogRoute.self) { route in
                     switch route {
-                    case let .overview(day): NutritionOverview(day: day)
-                    case let .contributors(day, nutrient): ContributorsView(day: day, nutrient: nutrient)
+                    case .overview: NutritionOverview(day: state.day)
+                    case let .contributors(nutrient): ContributorsView(day: state.day, nutrient: nutrient).id(state.day)
                     case .strategy: StrategyView()
                     case let .recipe(id): RecipeDetailView(recipeID: id)
                     case let .place(id): PlaceDetailView(placeID: id)
@@ -166,7 +166,7 @@ private struct DaySummary: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { state.path.append(FoodLogRoute.overview(day)) }
+            .onTapGesture { state.path.append(FoodLogRoute.overview) }
             // Combining the paged TabView reads only its page indicator, so the label spells the lines out.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel((lines.map { line in

@@ -39,6 +39,7 @@ struct NutritionOverview: View {
     var body: some View {
         OverviewList(day: day, period: period, contributors: period == .today && contributors)
             .id(period)
+            .id(day)
             .safeAreaBar(edge: .top) {
                 Picker("Period", selection: $period) {
                     ForEach(Period.allCases) { Text($0.title).accessibilityLabel($0.accessibilityTitle).tag($0) }
@@ -118,7 +119,7 @@ private struct OverviewList: View {
                     contributors: contributorsByNutrient.map { $0[nutrient.id] ?? [] }
                 )
                 if contributors {
-                    NavigationLink(value: FoodLogRoute.contributors(day, nutrient.id)) { row }
+                    NavigationLink(value: FoodLogRoute.contributors(nutrient.id)) { row }
                 } else {
                     row
                 }

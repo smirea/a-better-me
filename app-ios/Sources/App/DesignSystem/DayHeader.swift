@@ -86,6 +86,7 @@ struct DayStrip<Pill: View>: View {
     let selected: CalendarDay
     @ViewBuilder let pill: (CalendarDay) -> Pill
 
+    @Environment(\.dayReset) private var dayReset
     @ScaledMetric private var minPillWidth: CGFloat = 42
     @State private var origin = CalendarDay.today
     @State private var position = ScrollPosition(idType: Int.self)
@@ -113,6 +114,7 @@ struct DayStrip<Pill: View>: View {
             .onChange(of: selected) {
                 withAnimation(.snappy) { position.scrollTo(id: first, anchor: .leading) }
             }
+            .onChange(of: dayReset) { position.scrollTo(id: first, anchor: .leading) }
             .onChange(of: [width, minPillWidth], initial: true) {
                 position.scrollTo(id: first, anchor: .leading)
             }

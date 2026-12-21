@@ -133,7 +133,7 @@ struct DayMenu: View {
 
     var body: some View {
         Menu {
-            Button("Nutrition Overview", systemImage: "list.bullet.rectangle") { state.path.append(FoodLogRoute.overview(day)) }
+            Button("Nutrition Overview", systemImage: "list.bullet.rectangle") { state.path.append(FoodLogRoute.overview) }
             Button("Strategy", systemImage: "chart.line.uptrend.xyaxis") { state.path.append(FoodLogRoute.strategy) }
             Button("Supplements", systemImage: "pills") { state.path.append(SupplementRoute.library) }
             Button("Copy Day", systemImage: "doc.on.doc") { state.copy(entries) }
