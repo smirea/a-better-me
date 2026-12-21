@@ -26,6 +26,9 @@ private enum RootSheet: Hashable, Identifiable {
 extension EnvironmentValues {
     /// Changes even on same-day returns, including for retained tabs that missed the scene transition.
     @Entry var dayReset = 0
+
+    /// A retained view may already show the new today, so its selected day alone cannot refresh relative labels.
+    @Entry var localToday = CalendarDay.today
 }
 
 struct RootView: View {
@@ -166,6 +169,10 @@ struct RootView: View {
             inbox.pending = nil
             Task { await open(action) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            if scenePhase == .active { today = .today }
+        }
+        .environment(\.localToday, today)
         .environment(\.dayReset, dayReset)
         .environment(\.summaryNutrients, summaryNutrients)
     }

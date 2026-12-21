@@ -3,7 +3,7 @@ import SwiftUI
 
 struct DashboardTab: View {
     @Binding var path: NavigationPath
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dayReset) private var dayReset
     @Environment(ExerciseCatalog.self) private var catalog
     @State private var nutrition = NutritionData()
     @Observe(AppSettings.current) private var settings
@@ -13,8 +13,7 @@ struct DashboardTab: View {
     @Observe(BodyMetric.measurements, async: true) private var bodyMetrics
 
     var body: some View {
-        // Reading `scenePhase` rebuilds the context when the scene becomes active, so a new day shows on return.
-        let _ = scenePhase
+        let _ = dayReset
         NavigationStack(path: $path) {
             DashboardHome(layout: settings.dashboard)
                 .navigationDestination(for: DashboardRoute.self) { route in

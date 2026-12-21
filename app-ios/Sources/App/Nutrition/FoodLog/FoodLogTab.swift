@@ -4,6 +4,7 @@ import SwiftUI
 /// MacroFactor's Food Log: one header row (Calendar, the day strip, Day Options), the day's macro summary, and a
 /// timeline of hours that pages between days.
 struct FoodLogTab: View {
+    @Environment(\.localToday) private var today
     @Bindable var state: FoodLogState
 
     var body: some View {
@@ -14,7 +15,7 @@ struct FoodLogTab: View {
                 .background { ShownDayEntries(day: state.day).id(state.day) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { FoodLogBottomBar() }
                 // The header row replaces the bar; the title still names the day for VoiceOver and pushed screens' back button.
-                .navigationTitle(NutritionFormat.dayTitle(state.day))
+                .navigationTitle(NutritionFormat.dayTitle(state.day, today: today))
                 .toolbarVisibility(.hidden, for: .navigationBar)
                 .navigationDestination(for: FoodLogRoute.self) { route in
                     switch route {

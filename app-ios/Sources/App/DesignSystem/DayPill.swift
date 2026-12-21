@@ -10,6 +10,7 @@ struct DayRing: Equatable {
 
 /// The app's one day pill: the day number over its weekday, a dot on today, and an outline that fills with `ring`.
 struct DayPill: View {
+    @Environment(\.localToday) private var today
     let day: CalendarDay
     var isSelected = false
     var ring: DayRing?
@@ -22,7 +23,7 @@ struct DayPill: View {
                 Text(day.date.formatted(.dateTime.weekday(.short)).prefix(2))
                     .font(AppFont.caption(11))
                     .foregroundStyle(Theme.textSecondary)
-                Circle().fill(day == .today ? Theme.textPrimary : .clear).frame(width: 4, height: 4)
+                Circle().fill(day == today ? Theme.textPrimary : .clear).frame(width: 4, height: 4)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 56)
