@@ -49,6 +49,13 @@ final class LocalStore {
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_supplement_doses_day ON supplement_doses(day)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_supplement_doses_supplement_day ON supplement_doses(supplement_id, day)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_workout_sessions_ended_at ON workout_sessions(ended_at)")
+            try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_whoop_activities_day ON whoop_activities(day, started_at)")
+            try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_whoop_activities_started ON whoop_activities(started_at)")
+            // Drop retired Garmin tables and any queued outbox/seen rows left on upgraded phones.
+            try db.execute(sql: "DELETE FROM _outbox WHERE \"table\" IN ('garmin_days', 'garmin_activities')")
+            try db.execute(sql: "DELETE FROM _seen WHERE \"table\" IN ('garmin_days', 'garmin_activities')")
+            try db.execute(sql: "DROP TABLE IF EXISTS garmin_days")
+            try db.execute(sql: "DROP TABLE IF EXISTS garmin_activities")
         }
     }
 

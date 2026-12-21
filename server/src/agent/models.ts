@@ -1725,20 +1725,41 @@ export const TrainingSummary = z
 
 const SeriesPoint = z.tuple([z.number(), z.number()]);
 
-export const GarminDay = z
+const WhoopContributor = z.object({
+  value: z.string().nullable(),
+  baseline: z.string().nullable(),
+  trend: z.string().nullable(),
+});
+
+const WhoopContributors = z.object({
+  hrZones1To3: WhoopContributor,
+  hrZones4To5: WhoopContributor,
+  strengthTime: WhoopContributor,
+  steps: WhoopContributor,
+});
+
+export const WhoopDay = z
   .object({
     id: day,
+    cycleId: z.int().nullable(),
+    startedAt: z.string().nullable(),
+    endedAt: z.string().nullable(),
+    dataState: z.string().nullable(),
+    timezoneOffset: z.string().nullable(),
+    strain: z.number().nullable(),
+    rawDayStrain: z.number().nullable(),
+    strainTarget: z.number().nullable(),
+    strainTargetLow: z.number().nullable(),
+    strainTargetHigh: z.number().nullable(),
+    kilojoules: z.number().nullable(),
+    avgHeartRate: z.int().nullable(),
+    maxHeartRate: z.int().nullable(),
+    recoveryScore: z.int().nullable(),
     restingHeartRate: z.int().nullable(),
-    hrvLastNight: z.number().nullable(),
-    hrvWeeklyAvg: z.number().nullable(),
-    hrvStatus: z.string().nullable(),
-    bodyBatteryWake: z.int().nullable(),
-    bodyBatteryHigh: z.int().nullable(),
-    bodyBatteryLow: z.int().nullable(),
-    bodyBatteryCharged: z.int().nullable(),
-    bodyBatteryDrained: z.int().nullable(),
-    stressAvg: z.int().nullable(),
-    stressMax: z.int().nullable(),
+    hrvMs: z.number().nullable(),
+    spo2Avg: z.number().nullable(),
+    skinTempC: z.number().nullable(),
+    respiratoryRate: z.number().nullable(),
     sleepScore: z.int().nullable(),
     sleepStartAt: z.string().nullable(),
     sleepEndAt: z.string().nullable(),
@@ -1747,49 +1768,109 @@ export const GarminDay = z
     lightSeconds: z.int().nullable(),
     remSeconds: z.int().nullable(),
     awakeSeconds: z.int().nullable(),
-    respirationAvg: z.number().nullable(),
-    spo2Avg: z.number().nullable(),
-    skinTempNightlyC: z.number().nullable(),
-    skinTempDeviationC: z.number().nullable(),
-    readinessScore: z.int().nullable(),
-    readinessLevel: z.string().nullable(),
-    acuteLoad: z.number().nullable(),
-    vo2Max: z.number().nullable(),
+    sleepEfficiency: z.number().nullable(),
+    sleepConsistency: z.int().nullable(),
+    sleepNeedSeconds: z.int().nullable(),
+    sleepDebtSeconds: z.int().nullable(),
     steps: z.int().nullable(),
-    activeKcal: z.number().nullable(),
-    totalKcal: z.number().nullable(),
-    strain: z.number().nullable(),
+    contributors: WhoopContributors.nullable(),
     syncedAt: z.string(),
+    settled: z.boolean(),
     stressSeries: z.array(SeriesPoint),
     heartRateSeries: z.array(SeriesPoint),
-    rawStressSeries: z.array(SeriesPoint),
-    bodyBatterySeries: z.array(SeriesPoint),
-    motionSpans: z.array(z.object({ start: z.number(), end: z.number() })),
   })
   .meta({
-    id: "GarminDay",
+    id: "WhoopDay",
     description:
-      "One calendar day of Garmin CIRQA telemetry and calibrated WHOOP-style stress & strain.",
+      "One WHOOP cycle/day with native strain, recovery, sleep, Stress Monitor curve, and 1-minute heart rate.",
   });
 
-export const GarminActivity = z
+export const WhoopActivity = z
   .object({
     id: z.string(),
+    cycleId: z.int().nullable(),
+    day,
     name: z.string(),
     activityType: z.string(),
+    sportId: z.int().nullable(),
     startedAt: z.string(),
     endedAt: z.string(),
     durationSeconds: z.number(),
+    strain: z.number().nullable(),
+    rawIntensityScore: z.number().nullable(),
+    cumulativeWorkoutIntensity: z.number().nullable(),
     calories: z.number().nullable(),
-    distanceMeters: z.number().nullable(),
+    kilojoules: z.number().nullable(),
     averageHeartRate: z.number().nullable(),
     maxHeartRate: z.number().nullable(),
-    strain: z.number().nullable(),
+    zoneDurations: z.record(z.string(), z.number()).nullable(),
     heartRateSeries: z.array(SeriesPoint),
   })
   .meta({
-    id: "GarminActivity",
-    description: "One recorded Garmin activity with its 1-second heart rate stream.",
+    id: "WhoopActivity",
+    description: "One recorded WHOOP workout activity with its 6-second heart rate stream.",
+  });
+
+export const WhoopStrainGraph = z
+  .object({
+    range: z.object({
+      start: day,
+      end: day,
+      stepSeconds: z.union([z.literal(6), z.literal(60), z.literal(600)]),
+    }),
+    note: z.string(),
+    days: z.array(
+      z.object({
+        date: day,
+        cycleId: z.int().nullable(),
+        start: z.string().nullable(),
+        end: z.string().nullable(),
+        dataState: z.string().nullable(),
+        settled: z.boolean(),
+        strain: z.number().nullable(),
+        rawDayStrain: z.number().nullable(),
+        kilojoules: z.number().nullable(),
+        avgHeartRate: z.int().nullable(),
+        maxHeartRate: z.int().nullable(),
+        recoveryScore: z.int().nullable(),
+        restingHeartRate: z.int().nullable(),
+        hrvMs: z.number().nullable(),
+        target: z
+          .object({
+            value: z.number().nullable(),
+            low: z.number().nullable(),
+            high: z.number().nullable(),
+          })
+          .nullable(),
+        contributors: WhoopContributors.nullable(),
+        workouts: z.array(
+          z.object({
+            activityId: z.string(),
+            type: z.string(),
+            activityType: z.string(),
+            sportId: z.int().nullable(),
+            start: z.string(),
+            end: z.string(),
+            durationSeconds: z.number(),
+            strain: z.number().nullable(),
+            rawIntensityScore: z.number().nullable(),
+            cumulativeWorkoutIntensity: z.number().nullable(),
+            avgHeartRate: z.number().nullable(),
+            maxHeartRate: z.number().nullable(),
+            calories: z.number().nullable(),
+            kilojoules: z.number().nullable(),
+            zoneDurationsSeconds: z.record(z.string(), z.number()).nullable(),
+          }),
+        ),
+        heartRateSampleCount: z.int(),
+        heartRate: z.array(z.object({ time: z.number(), bpm: z.number() })),
+      }),
+    ),
+  })
+  .meta({
+    id: "WhoopStrainGraph",
+    description:
+      "Cached WHOOP strain graph dataset served from Cloudflare SQLite (cycles, targets, workouts, and continuous heart rate).",
   });
 
 export const MuscleEffects = z

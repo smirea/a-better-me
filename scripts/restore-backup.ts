@@ -34,6 +34,8 @@ for (const { id, jpeg } of backup.tables.supplement_images ?? []) {
   });
 }
 delete backup.tables.supplement_images;
+delete backup.tables.garmin_days;
+delete backup.tables.garmin_activities;
 const unknown = Object.keys(backup.tables).filter(
   (name) => !schema.tables.some((table) => table.name === name),
 );

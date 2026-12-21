@@ -589,22 +589,38 @@ const healthSleeps = sqliteTable("health_sleeps", {
 });
 
 /**
- * One calendar day (`YYYY-MM-DD`) of Garmin CIRQA / Connect telemetry, pulled by the Worker cron and foreground sync.
- * Intraday series are compact `[epochSec, value]` pairs so a full day stays ~10–15 KB and syncs offline to iOS.
+ * One WHOOP cycle / calendar day (`YYYY-MM-DD`), pulled by the Worker cron and foreground sync from WHOOP's app API.
+ * Intraday series are compact `[epochSec, value]` pairs so each synced row stays ~15–25 KB on iOS; full lossless
+ * 6-second heart rate lives server-side in `_whoop_hr_6s` for `GET /api/whoop-strain-graph` and `whoop-pull`.
  */
-const garminDays = sqliteTable("garmin_days", {
+const whoopDays = sqliteTable("whoop_days", {
   id: text("id").primaryKey(),
+  /** Signed WHOOP cycle id (may be negative after 32-bit rollover). */
+  cycleId: integer("cycle_id"),
+  startedAt: text("started_at"),
+  /** Null while today's cycle is still open. */
+  endedAt: text("ended_at"),
+  dataState: text("data_state"),
+  timezoneOffset: text("timezone_offset"),
+  /** Native WHOOP 0–21 scaled day strain. */
+  strain: real("strain"),
+  /** Raw unscaled WHOOP `day_strain`. */
+  rawDayStrain: real("raw_day_strain"),
+  /** Strain Coach target and optimal range on the 0–21 scale. */
+  strainTarget: real("strain_target"),
+  strainTargetLow: real("strain_target_low"),
+  strainTargetHigh: real("strain_target_high"),
+  kilojoules: real("kilojoules"),
+  avgHeartRate: integer("avg_heart_rate"),
+  maxHeartRate: integer("max_heart_rate"),
+  recoveryScore: integer("recovery_score"),
   restingHeartRate: integer("resting_heart_rate"),
-  hrvLastNight: real("hrv_last_night"),
-  hrvWeeklyAvg: real("hrv_weekly_avg"),
-  hrvStatus: text("hrv_status"),
-  bodyBatteryWake: integer("body_battery_wake"),
-  bodyBatteryHigh: integer("body_battery_high"),
-  bodyBatteryLow: integer("body_battery_low"),
-  bodyBatteryCharged: integer("body_battery_charged"),
-  bodyBatteryDrained: integer("body_battery_drained"),
-  stressAvg: integer("stress_avg"),
-  stressMax: integer("stress_max"),
+  /** Nightly HRV RMSSD in milliseconds (`hrv_rmssd * 1000`). */
+  hrvMs: real("hrv_ms"),
+  spo2Avg: real("spo2_avg"),
+  skinTempC: real("skin_temp_c"),
+  respiratoryRate: real("respiratory_rate"),
+  /** WHOOP sleep performance percentage (0–100). */
   sleepScore: integer("sleep_score"),
   sleepStartAt: text("sleep_start_at"),
   sleepEndAt: text("sleep_end_at"),
@@ -613,48 +629,48 @@ const garminDays = sqliteTable("garmin_days", {
   lightSeconds: integer("light_seconds"),
   remSeconds: integer("rem_seconds"),
   awakeSeconds: integer("awake_seconds"),
-  respirationAvg: real("respiration_avg"),
-  spo2Avg: real("spo2_avg"),
-  skinTempNightlyC: real("skin_temp_nightly_c"),
-  skinTempDeviationC: real("skin_temp_deviation_c"),
-  readinessScore: integer("readiness_score"),
-  readinessLevel: text("readiness_level"),
-  acuteLoad: real("acute_load"),
-  vo2Max: real("vo2_max"),
+  /** In-sleep efficiency percentage (0–100). */
+  sleepEfficiency: real("sleep_efficiency"),
+  /** Sleep consistency percentage (0–100). */
+  sleepConsistency: integer("sleep_consistency"),
+  sleepNeedSeconds: integer("sleep_need_seconds"),
+  sleepDebtSeconds: integer("sleep_debt_seconds"),
   steps: integer("steps"),
-  activeKcal: real("active_kcal"),
-  totalKcal: real("total_kcal"),
-  /** WHOOP-style 0–21 strain computed from all-day HR + 1-second activity HR. */
-  strain: real("strain"),
+  /** Strain Coach contributors (`hrZones1To3`, `hrZones4To5`, `strengthTime`, `steps`). */
+  contributors: json("contributors"),
   syncedAt: text("synced_at").notNull(),
-  /** Calibrated WHOOP-style 0.0–3.0 stress monitor points as `[epochSec, value]`. */
+  /** True once the cycle is complete and settled (2+ days past end), so the Worker never re-polls WHOOP for it. */
+  settled: bool("settled").notNull().default(false),
+  /** Native WHOOP 0.0–3.0 Stress Monitor curve as `[epochSec, value]` (3-minute step). */
   stressSeries: json("stress_series").notNull().default([]),
-  /** All-day 1-minute (wellness FIT) or 2-minute (Personal API) heart rate as `[epochSec, bpm]`. */
+  /** 1-minute heart rate downsampled from WHOOP's 6-second stream as `[epochSec, bpm]`. */
   heartRateSeries: json("heart_rate_series").notNull().default([]),
-  /** Raw 1-minute Garmin stress (0–100) as `[epochSec, value]`. */
-  rawStressSeries: json("raw_stress_series").notNull().default([]),
-  /** Intraday Body Battery (0–100) as `[epochSec, value]`. */
-  bodyBatterySeries: json("body_battery_series").notNull().default([]),
-  /** Contiguous motion/walk windows detected from Garmin stress `-2` flags: `[{ start, end }]` (epochSec). */
-  motionSpans: json("motion_spans").notNull().default([]),
 });
 
 /**
- * One recorded Garmin activity (keyed by Garmin `activityId`), including its 1-second heart rate stream.
+ * One WHOOP workout activity (keyed by WHOOP `activity_id`), including its 6-second heart rate stream.
  */
-const garminActivities = sqliteTable("garmin_activities", {
+const whoopActivities = sqliteTable("whoop_activities", {
   id: text("id").primaryKey(),
+  cycleId: integer("cycle_id"),
+  /** Cycle calendar day (`YYYY-MM-DD`). */
+  day: text("day").notNull(),
   name: text("name").notNull(),
   activityType: text("activity_type").notNull(),
+  sportId: integer("sport_id"),
   startedAt: text("started_at").notNull(),
   endedAt: text("ended_at").notNull(),
   durationSeconds: real("duration_seconds").notNull().default(0),
+  strain: real("strain"),
+  rawIntensityScore: real("raw_intensity_score"),
+  cumulativeWorkoutIntensity: real("cumulative_workout_intensity"),
   calories: real("calories"),
-  distanceMeters: real("distance_meters"),
+  kilojoules: real("kilojoules"),
   averageHeartRate: real("average_heart_rate"),
   maxHeartRate: real("max_heart_rate"),
-  strain: real("strain"),
-  /** 1-second heart rate stream as `[epochSec, bpm]`. */
+  /** Heart rate zone durations in seconds (`zone_durations_v2`). */
+  zoneDurations: json("zone_durations"),
+  /** 6-second heart rate stream during the workout as `[epochSec, bpm]`. */
   heartRateSeries: json("heart_rate_series").notNull().default([]),
 });
 
@@ -689,8 +705,8 @@ export const SYNCED_TABLES = {
   health_activities: healthActivities,
   health_sleeps: healthSleeps,
   health_symptoms: healthSymptoms,
-  garmin_days: garminDays,
-  garmin_activities: garminActivities,
+  whoop_days: whoopDays,
+  whoop_activities: whoopActivities,
   places,
 } as const;
 
@@ -979,47 +995,53 @@ export const schema = defineSchema({
       sourceBundle: z.string().min(1),
       sources: z.array(z.string().min(1)),
     },
-    garmin_days: {
+    whoop_days: {
+      id: day,
+      cycleId: z.int(),
+      strain: amount,
+      rawDayStrain: amount,
+      strainTarget: amount,
+      strainTargetLow: amount,
+      strainTargetHigh: amount,
+      kilojoules: amount,
+      avgHeartRate: count,
+      maxHeartRate: count,
+      recoveryScore: count,
       restingHeartRate: count,
-      hrvLastNight: amount,
-      hrvWeeklyAvg: amount,
-      bodyBatteryWake: count,
-      bodyBatteryHigh: count,
-      bodyBatteryLow: count,
-      bodyBatteryCharged: count,
-      bodyBatteryDrained: count,
-      stressAvg: count,
-      stressMax: count,
+      hrvMs: amount,
+      spo2Avg: amount,
+      skinTempC: z.number(),
+      respiratoryRate: amount,
       sleepScore: count,
       sleepSeconds: count,
       deepSeconds: count,
       lightSeconds: count,
       remSeconds: count,
       awakeSeconds: count,
-      respirationAvg: amount,
-      spo2Avg: amount,
-      readinessScore: count,
-      acuteLoad: amount,
-      vo2Max: amount,
+      sleepEfficiency: amount,
+      sleepConsistency: count,
+      sleepNeedSeconds: count,
+      sleepDebtSeconds: count,
       steps: count,
-      activeKcal: amount,
-      totalKcal: amount,
-      strain: amount,
+      contributors: object,
       stressSeries: array,
       heartRateSeries: array,
-      rawStressSeries: array,
-      bodyBatterySeries: array,
-      motionSpans: array,
     },
-    garmin_activities: {
+    whoop_activities: {
+      cycleId: z.int(),
+      day,
       name: z.string().min(1),
       activityType: z.string().min(1),
+      sportId: z.int(),
       durationSeconds: amount,
+      strain: amount,
+      rawIntensityScore: amount,
+      cumulativeWorkoutIntensity: amount,
       calories: amount,
-      distanceMeters: amount,
+      kilojoules: amount,
       averageHeartRate: amount,
       maxHeartRate: amount,
-      strain: amount,
+      zoneDurations: object,
       heartRateSeries: array,
     },
   },

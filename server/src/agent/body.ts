@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { BODY_METRIC_KINDS } from "../../../shared/db/schema";
 import { ApiError } from "../http";
+import { buildStrainGraph } from "../whoop/strain-graph";
 import type { RowOf } from "./db";
+import { addDays, dayIn } from "./engine";
 import * as M from "./models";
 import {
   dayParam,
@@ -77,22 +79,63 @@ export const bodyRoutes: Route[] = [
   }),
   route({
     method: "GET",
-    path: "/garmin-days",
-    tag: "Garmin",
-    summary: "List Garmin daily telemetry, newest first",
+    path: "/whoop-days",
+    tag: "WHOOP",
+    summary: "List WHOOP daily cycle telemetry (strain, recovery, sleep, stress, 1-min HR), newest first",
     query: days.extend(page),
-    response: paged(M.GarminDay),
-    run: ({ db, query }) => pagedList(db, "garmin_days", dayRange("id", query), "id DESC", query),
+    response: paged(M.WhoopDay),
+    run: ({ db, query }) => pagedList(db, "whoop_days", dayRange("id", query), "id DESC", query),
   }),
   route({
     method: "GET",
-    path: "/garmin-activities",
-    tag: "Garmin",
-    summary: "List Garmin activities with 1-second heart rate streams, newest first",
+    path: "/whoop-activities",
+    tag: "WHOOP",
+    summary: "List WHOOP workout activities with 6-second heart rate streams, newest first",
     query: startedRange,
-    response: paged(M.GarminActivity),
+    response: paged(M.WhoopActivity),
     run: ({ db, query }) =>
-      pagedList(db, "garmin_activities", startedBetween(query), "started_at DESC, id", query),
+      pagedList(db, "whoop_activities", startedBetween(query), "started_at DESC, id", query),
+  }),
+  route({
+    method: "GET",
+    path: "/whoop-strain-graph",
+    tag: "WHOOP",
+    summary:
+      "Get cached WHOOP strain graph data (per-day strain, raw day_strain, targets/contributors, workouts, and continuous heart rate)",
+    query: days.extend({
+      days: z.coerce.number().int().min(1).max(90).default(7),
+      step: z.coerce
+        .number()
+        .int()
+        .refine((v): v is 6 | 60 | 600 => v === 6 || v === 60 || v === 600, "step must be 6, 60, or 600")
+        .default(60),
+      tz: M.timeZone,
+    }),
+    response: M.WhoopStrainGraph,
+    run({ db, query, now }) {
+      const today = dayIn(now, query.tz);
+      const to = query.to ?? today;
+      const from = query.from ?? addDays(to, -(query.days - 1));
+      if (from > to) {
+        throw new ApiError(400, "`from` must be on or before `to`");
+      }
+      const spanDays =
+        Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) +
+        1;
+      const maxSpan = query.step === 6 ? 14 : 90;
+      if (spanDays > maxSpan) {
+        throw new ApiError(
+          400,
+          `Requested range (${spanDays} days) exceeds the ${maxSpan}-day maximum for step=${query.step}`,
+        );
+      }
+      return buildStrainGraph(db, {
+        from,
+        to,
+        stepSeconds: query.step as 6 | 60 | 600,
+        nowMs: Date.parse(now),
+      });
+    },
   }),
   route({
     method: "GET",

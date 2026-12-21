@@ -147,6 +147,24 @@ const HOT_QUERIES: QueryCheck[] = [
     params: ["steps"],
     mustInclude: [/SEARCH body_metrics USING INDEX idx_body_metrics_kind_day/i],
   },
+  {
+    name: "whoop activities by day range",
+    sql: "SELECT * FROM whoop_activities WHERE day >= ? AND day <= ? ORDER BY day ASC, started_at ASC",
+    params: ["2026-12-14", "2026-12-21"],
+    mustInclude: [/SEARCH whoop_activities USING INDEX idx_whoop_activities_day/i],
+  },
+  {
+    name: "whoop activities newest first",
+    sql: "SELECT * FROM whoop_activities ORDER BY started_at DESC, id LIMIT 50",
+    mustInclude: [/SCAN whoop_activities USING INDEX idx_whoop_activities_started/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "whoop 6s heart rate lookup by UTC day",
+    sql: "SELECT day, runs FROM _whoop_hr_6s WHERE day IN (?, ?) ORDER BY day",
+    params: ["2026-12-20", "2026-12-21"],
+    mustInclude: [/SEARCH _whoop_hr_6s USING INDEX sqlite_autoindex__whoop_hr_6s_1/i],
+  },
 ];
 
 // Fresh database

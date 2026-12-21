@@ -27,8 +27,7 @@ type Environment = "development" | "production";
 
 type SpaceSetting = keyof typeof SPACE_SETTINGS;
 type OptionalServerSecret =
-  | "GARMIN_PERSONAL_API_KEY"
-  | "GARMIN_CONNECT_TOKENS"
+  | "WHOOP_APP_TOKENS"
   | "QUOTA_REVIEW_WEBHOOK_URL"
   | "QUOTA_REVIEW_HMAC_SECRET"
   | "QUOTA_TRIP_SECRET";
@@ -40,8 +39,7 @@ type TextSetting =
 
 /** Optional Worker secrets pushed alongside `REQUIRED_IN_PRODUCTION` when set in env-manager. */
 export const OPTIONAL_WORKER_SECRETS: readonly OptionalServerSecret[] = [
-  "GARMIN_PERSONAL_API_KEY",
-  "GARMIN_CONNECT_TOKENS",
+  "WHOOP_APP_TOKENS",
   "QUOTA_REVIEW_WEBHOOK_URL",
   "QUOTA_REVIEW_HMAC_SECRET",
   "QUOTA_TRIP_SECRET",
@@ -66,10 +64,8 @@ export type Config = {
   rambleScript: string | null;
   /** Files the Feedback editor's posts as issues (`feedback.ts`). Null in development without one, where it answers 503. */
   githubToken: string | null;
-  /** Garmin Personal API key (`garmin/sync.ts`). Null disables Personal API pulls. */
-  garminPersonalApiKey: string | null;
-  /** Initial Garmin Connect OAuth JSON (`garmin/sync.ts`). Rotated tokens persist in DO storage. */
-  garminConnectTokens: string | null;
+  /** Initial WHOOP app OAuth session JSON (`whoop/sync.ts`). Rotated tokens persist in DO storage. */
+  whoopAppTokens: string | null;
   quotaWebhook: { url: string; secret: string } | null;
   quotaTripSecret: string | null;
 };
@@ -122,8 +118,7 @@ export function parseConfig(settings: Settings): Config {
     xaiApiKey: read("XAI_API_KEY") ?? null,
     rambleScript: read("RAMBLE_SCRIPT") ?? null,
     githubToken: read("GITHUB_TOKEN") ?? null,
-    garminPersonalApiKey: read("GARMIN_PERSONAL_API_KEY") ?? null,
-    garminConnectTokens: read("GARMIN_CONNECT_TOKENS") ?? null,
+    whoopAppTokens: read("WHOOP_APP_TOKENS") ?? null,
     quotaWebhook: webhookUrl && webhookSecret ? { url: webhookUrl, secret: webhookSecret } : null,
     quotaTripSecret: read("QUOTA_TRIP_SECRET") ?? null,
   };

@@ -24,7 +24,8 @@ import { BACKUP_CRON, backup } from "./backup";
 import { parseConfig, type Config, type Settings } from "./config";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
 import { liveRambleSetup, serveLiveRamble } from "./food/ramble-live";
-import { GARMIN_CRON, GarminSyncer } from "./garmin/sync";
+import { handleWhoopRequest } from "./whoop/http";
+import { WHOOP_CRON, WhoopSyncer } from "./whoop/sync";
 import { errorResponse } from "./http";
 import { imagesRoute, listedImages, sweepImages } from "./images";
 import { SENTRY_DEFAULTS, withoutDedupe } from "./sentry";
@@ -41,7 +42,7 @@ type Env = Settings & { SPACE: DurableObjectNamespace; BACKUPS: R2Bucket; IMAGES
  */
 class OwnerSpace extends SpaceObject<Env> {
   private readonly agent;
-  private readonly garmin;
+  private readonly whoop;
 
   constructor(ctx: DurableObjectState, env: Env) {
     const config = configOf(env);
@@ -64,13 +65,10 @@ class OwnerSpace extends SpaceObject<Env> {
       geminiApiKey: config.geminiApiKey,
       publish,
     });
-    this.garmin = new GarminSyncer(
+    this.whoop = new WhoopSyncer(
       this.space,
       this.driver,
-      {
-        personalApiKey: config.garminPersonalApiKey,
-        connectTokensJson: config.garminConnectTokens,
-      },
+      config.whoopAppTokens,
       publish,
     );
   }
@@ -86,8 +84,7 @@ class OwnerSpace extends SpaceObject<Env> {
       this.quota?.assertAdmitted();
       this.ensureMigrated();
       if (pathname === "/dump") return Response.json(this.space.dump());
-      if (pathname === "/garmin/status") return Response.json(this.garmin.status());
-      if (pathname === "/garmin/sync") return await this.handleGarminSync(url);
+      if (pathname.startsWith("/whoop/")) return await handleWhoopRequest(this.whoop, request);
       if (pathname !== "/api" && !pathname.startsWith("/api/")) return await super.fetch(request);
       return await this.agent(request);
     } catch (error) {
@@ -125,18 +122,6 @@ class OwnerSpace extends SpaceObject<Env> {
       }
       throw error;
     }
-  }
-
-  private async handleGarminSync(url: URL): Promise<Response> {
-    const force = url.searchParams.get("force") === "1" || url.searchParams.get("force") === "true";
-    const daysParam = url.searchParams.get("days");
-    const tzParam = url.searchParams.get("tz") ?? undefined;
-    const outcome = await this.garmin.sync({
-      force,
-      days: daysParam ? Number(daysParam) : undefined,
-      timeZone: tzParam,
-    });
-    return Response.json(outcome);
   }
 
   /**
@@ -199,7 +184,7 @@ function sentryOptions(env: Env): Sentry.CloudflareOptions {
         monitorSlug: (cron) => {
           if (sentry.environment !== "production") return undefined;
           if (cron === BACKUP_CRON) return "a-better-me-backup";
-          if (cron === GARMIN_CRON) return "a-better-me-garmin-sync";
+          if (cron === WHOOP_CRON) return "a-better-me-whoop-sync";
           return undefined;
         },
       }),
@@ -251,7 +236,7 @@ async function fetch(request: Request, env: Env): Promise<Response> {
         url.pathname = "/ramble-live";
         return owner(env).fetch(new Request(url, request));
       },
-      garmin(request) {
+      whoop(request) {
         const url = new URL(request.url);
         url.pathname = url.pathname.slice("/api".length);
         return forwardToOwner(env, new Request(url, request));
@@ -264,20 +249,20 @@ async function fetch(request: Request, env: Env): Promise<Response> {
   }
 }
 
-/** Daily R2 backup (`0 9 * * *`) and hourly Garmin sync (`0 * * * *`). */
+/** Daily R2 backup (`0 9 * * *`) and hourly WHOOP sync (`0 * * * *`). */
 async function scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext) {
-  if (controller.cron === GARMIN_CRON) {
-    const res = await forwardToOwner(env, new Request("https://space/garmin/sync"));
+  if (controller.cron === WHOOP_CRON) {
+    const res = await forwardToOwner(env, new Request("https://space/whoop/sync", { method: "POST" }));
     if (res.headers.has(QUOTA_TRIPPED_HEADER)) {
-      console.log("Garmin hourly sync skipped: project quota tripped for today");
+      console.log("WHOOP hourly sync skipped: project quota tripped for today");
       return;
     }
     if (!res.ok)
       throw new Error(
-        `Garmin hourly sync answered ${res.status}: ${(await res.text()).slice(0, 200)}`,
+        `WHOOP hourly sync answered ${res.status}: ${(await res.text()).slice(0, 200)}`,
       );
     const outcome = await res.json();
-    console.log("Garmin hourly sync:", JSON.stringify(outcome));
+    console.log("WHOOP hourly sync:", JSON.stringify(outcome));
     return;
   }
   if (controller.cron !== BACKUP_CRON) throw new Error(`No job for cron ${controller.cron}`);

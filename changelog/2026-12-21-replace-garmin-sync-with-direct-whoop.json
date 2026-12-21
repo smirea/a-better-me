@@ -1,0 +1,4 @@
+{
+	"title": "Replace Garmin sync with direct WHOOP telemetry and stress curves",
+	"description": "Removed Garmin sync and tables in favor of periodic WHOOP collection on Cloudflare, feeding the Strain & Stress card, WHOOP biometrics, and the strain graph API."
+}

@@ -5,11 +5,23 @@ import type { ServerMigration } from "sync-engine/core";
  * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
  */
 export const ABM_SERVER_MIGRATION: ServerMigration = {
-  descriptor: "abm-server-v3",
+  descriptor: "abm-server-v4",
   apply(driver) {
     driver.exec("CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms (started_at DESC, id)");
+    driver.exec("DROP TABLE IF EXISTS _garmin_state");
+    driver.exec("DROP TABLE IF EXISTS garmin_days");
+    driver.exec("DROP TABLE IF EXISTS garmin_activities");
     driver.exec(
-      "CREATE TABLE IF NOT EXISTS _garmin_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS _whoop_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    );
+    driver.exec(
+      "CREATE TABLE IF NOT EXISTS _whoop_hr_6s (day TEXT PRIMARY KEY, runs TEXT NOT NULL, sample_count INTEGER NOT NULL DEFAULT 0, settled INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_whoop_activities_day ON whoop_activities (day, started_at)",
+    );
+    driver.exec(
+      "CREATE INDEX IF NOT EXISTS idx_whoop_activities_started ON whoop_activities (started_at DESC, id)",
     );
     driver.exec(
       "CREATE INDEX IF NOT EXISTS idx_body_weights_measured_at ON body_weights (measured_at)",

@@ -89,13 +89,13 @@ Built as a unified, data-owned replacement for MacroFactor and MacroFactor Worko
   </tr>
 </table>
 
-<sub>All screenshots and demo footage use synthetic mock data seeded locally (`DevSeed`, `HealthSeed`, and `GarminSeed`).</sub>
+<sub>All screenshots and demo footage use synthetic mock data seeded locally (`DevSeed`, `HealthSeed`, and `WhoopSeed`).</sub>
 
 ---
 
 ## Main Features
 
-- **Unified Dashboard & Biometrics**: Today's training volume heat map beside live macro targets, calibrated intraday Strain & Stress synced from Garmin CIRQA (resting HR, HRV, Body Battery, sleep score, readiness), deduplicated Apple Health mirroring (weigh-ins, steps, flights, distance, workouts, sleep), and scrollable historical metric charts.
+- **Unified Dashboard & Biometrics**: Today's training volume heat map beside live macro targets, native intraday Strain & Stress synced from WHOOP (recovery, resting HR, HRV, sleep stages, respiratory rate, Strain Coach target), deduplicated Apple Health mirroring (weigh-ins, steps, flights, distance, workouts, sleep), and scrollable historical metric charts.
 - **Food Log & Adaptive Nutrition Coach**: Synchronized day strip across tabs, meal sections or hour timeline, customizable top-4 nutrient columns, C:P meal ratings, collapsible recipe ingredient rows with in-place recipe **Alter** and **Explode**, on-device Apple Intelligence meal naming & short ingredient labels, dining **Places** grouping, **Supplements** stacks & check-in prompts, multi-mode Food Logger (Barcode Scan, Photo, Voice **Ramble**, USDA + Open Food Facts + branded search, Library, Quick Add), and an expenditure & weight-trend coaching engine.
 - **Workouts, Programs & Smart Progression**: 1,345-exercise catalog with custom exercises, multi-cycle periodized programs & Smart Generation, gym equipment profiles with loadable weight snapping, mid-session Smart Progression (`Auto` / `Previous` + comparable-lift starting weight estimation), warm-up automation, supersets/circuits, rest timers, RIR & partial-rep logging, visual barbell plate calculator, and `.xlsx` import/export.
 - **3D Metal Exercise Animation Engine (`exercise-motion/`)**: Inverse-dynamics biomechanical solver on a 47-DOF anatomical rig with 170 canonical Blender-built machines & props (239 GLBs), per-frame muscle/tendon activation shading, and baked binary exports rendered natively in Metal across 420+ exercises (inline, fullscreen interactive orbit/pan/zoom, thumbnails, and streamed frames to Apple Watch).
@@ -111,7 +111,7 @@ Built as a unified, data-owned replacement for MacroFactor and MacroFactor Worko
 | --- | --- |
 | `app-ios/` | Native SwiftUI iPhone app (`Sources/App`), Apple Watch app (`Sources/Watch`), Live Activity & widgets (`Sources/Widgets`), shared design tokens/models (`Sources/Shared`), and Mac-testable `Core` package (`Sources/Core`, `CoreTests/`) |
 | `server/` | Shared fetch API (`src/api.ts`) running locally on Bun (`src/index.ts`) and in production on Cloudflare Workers + SQLite Durable Objects (`src/worker.ts`) |
-| `shared/` | Shared Drizzle SQLite schema (`db/schema.ts`), validators, and Garmin metric helpers |
+| `shared/` | Shared Drizzle SQLite schema (`db/schema.ts`) and validators |
 | `exercise-motion/` | Bun + Three.js + Blender 3D exercise animation solver, QA validators, web viewer, and Metal export pipeline |
 | `app-web/` | React + Vite + TanStack Router web client scaffold |
 | `docs/decisions/` | Architecture and product decision log ([index](docs/decisions/README.md)) |

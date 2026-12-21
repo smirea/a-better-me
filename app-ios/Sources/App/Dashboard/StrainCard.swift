@@ -21,17 +21,17 @@ struct StrainDashboardCard: View {
                     Text("Strain & Stress")
                         .font(AppFont.headline(16))
                         .foregroundStyle(Theme.textPrimary)
-                    if let garmin = snapshot.garmin {
+                    if let whoop = snapshot.whoop {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Image(systemName: "arrow.triangle.2.circlepath")
-                            Text(garmin.syncedAt.formatted(date: .omitted, time: .shortened))
+                            Text(whoop.syncedAt.formatted(date: .omitted, time: .shortened))
                         }
                         .font(AppFont.rowDetail)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if let strain = snapshot.garmin?.strain {
+                    if let strain = snapshot.whoop?.strain {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(strain.formatted(.number.precision(.fractionLength(1))))
                                 .font(AppFont.number(20))
@@ -47,11 +47,11 @@ struct StrainDashboardCard: View {
                         .padding(.leading, 4)
                 }
 
-                if snapshot.garmin?.stressSeries.isEmpty ?? true {
+                if snapshot.whoop?.stressSeries.isEmpty ?? true {
                     HStack(spacing: 8) {
                         Image(systemName: "waveform.path.ecg")
                             .foregroundStyle(Theme.textTertiary)
-                        Text("Waiting for today's Garmin sync")
+                        Text("Waiting for today's WHOOP sync")
                             .font(AppFont.rowDetail)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -97,7 +97,7 @@ struct StrainTimelineChart: View {
     private static let bottomPad: CGFloat = 34
 
     var body: some View {
-        let points = snapshot.garmin?.stressSeries ?? []
+        let points = snapshot.whoop?.stressSeries ?? []
         let start = snapshot.windowStart.timeIntervalSince1970
         let end = max(start + 3600, snapshot.windowEnd.timeIntervalSince1970)
         let span = end - start
