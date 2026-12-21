@@ -471,6 +471,18 @@ const tags = sqliteTable("tags", {
   updatedAt: text("updated_at").notNull(),
 });
 
+/** HealthKit category samples. logId identifies an app-authored sample whose original is already in ping_logs. */
+const healthSymptoms = sqliteTable("health_symptoms", {
+  id: text("id").primaryKey(),
+  symptom: text("symptom").notNull(),
+  value: integer("value").notNull(),
+  startedAt: text("started_at").notNull(),
+  endedAt: text("ended_at").notNull(),
+  source: text("source").notNull(),
+  sourceBundle: text("source_bundle").notNull(),
+  logId: text("log_id"),
+});
+
 export const PING_KINDS = ["boolean", "range"] as const;
 export const PING_MAX_STEPS = 10;
 /** The swatches a ping's editor offers, by id. The app holds each one's color. */
@@ -501,6 +513,7 @@ const pings = sqliteTable("pings", {
   /** An SF Symbol name. */
   icon: text("icon").notNull().default("circle"),
   color: text("color", { enum: PING_COLORS }),
+  symptom: text("symptom"),
   kind: text("kind", { enum: PING_KINDS }).notNull().default("boolean"),
   steps: json("steps").notNull().default([]),
   position: integer("position").notNull().default(0),
@@ -509,12 +522,13 @@ const pings = sqliteTable("pings", {
 });
 
 /**
- * One time a ping was logged. `value` is the step of a range ping, from 1, and 1 for a boolean ping, so a day's
- * count is its rows. Deleting a ping deletes its logs on the device that deletes it.
+ * One time a ping was logged. `value` is the step of a range ping, from 1, or a categorical answer. Zero is explicit absence,
+ * 1 is present, 2–4 are symptom-specific. A missing row means no answer. Deleting a ping deletes its logs on the device that deletes it.
  */
 const pingLogs = sqliteTable("ping_logs", {
   id: text("id").primaryKey(),
   pingId: text("ping_id").notNull(),
+  symptom: text("symptom"),
   loggedAt: text("logged_at").notNull(),
   value: integer("value").notNull().default(1),
   note: text("note").notNull().default(""),
@@ -674,6 +688,7 @@ export const SYNCED_TABLES = {
   timeline_notes: timelineNotes,
   health_activities: healthActivities,
   health_sleeps: healthSleeps,
+  health_symptoms: healthSymptoms,
   garmin_days: garminDays,
   garmin_activities: garminActivities,
   places,
@@ -932,10 +947,17 @@ export const schema = defineSchema({
       icon: z.string().min(1),
       color: z.enum(PING_COLORS),
       kind: z.enum(PING_KINDS),
+      symptom: z.string().min(1),
       steps: z.array(z.string()).max(PING_MAX_STEPS),
       position: count,
     },
-    ping_logs: { value: z.number().int().min(1).max(PING_MAX_STEPS) },
+    ping_logs: { value: z.number().int().min(0).max(PING_MAX_STEPS), symptom: z.string().min(1) },
+    health_symptoms: {
+      symptom: z.string().min(1),
+      value: z.number().int().min(0).max(4),
+      source: z.string().min(1),
+      sourceBundle: z.string().min(1),
+    },
     timeline_notes: { text: z.string().min(1) },
     health_activities: {
       activityType: z.string().min(1),

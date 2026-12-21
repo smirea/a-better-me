@@ -27,6 +27,8 @@ final class HealthData {
 
     @ObservationIgnored let store = HealthStore.shared
     @ObservationIgnored private let localStore: LocalStore
+    @ObservationIgnored private var symptomRead: Task<Void, Never>?
+    @ObservationIgnored private var symptomWrite: Task<Void, Never>?
     @ObservationIgnored private var observation: AnyDatabaseCancellable?
 
     init(store localStore: LocalStore) {
@@ -84,6 +86,10 @@ final class HealthData {
     }
 
     func load() async {
+        symptomRead?.cancel()
+        symptomWrite?.cancel()
+        symptomRead = Task { [localStore] in await SymptomHealth.read(into: localStore) }
+        symptomWrite = Task { [localStore] in await SymptomHealth.write(from: localStore) }
         #if DEBUG
         do {
             try await HealthSeed.writeIfRequested(store)

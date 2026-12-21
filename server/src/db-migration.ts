@@ -5,8 +5,9 @@ import type { ServerMigration } from "sync-engine/core";
  * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
  */
 export const ABM_SERVER_MIGRATION: ServerMigration = {
-  descriptor: "abm-server-v2",
+  descriptor: "abm-server-v3",
   apply(driver) {
+    driver.exec("CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms (started_at DESC, id)");
     driver.exec(
       "CREATE TABLE IF NOT EXISTS _garmin_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     );

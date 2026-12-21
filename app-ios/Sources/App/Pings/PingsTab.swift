@@ -89,7 +89,7 @@ struct PingsTab: View {
 
     private func log(_ ping: Ping, value: Int) {
         let log = PingLog(pingID: ping.id, value: value, at: PingLog.instant(on: day))
-        store.insert(log)
+        store.logPings([log])
         added = log.id
     }
 

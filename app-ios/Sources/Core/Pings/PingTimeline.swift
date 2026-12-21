@@ -60,8 +60,9 @@ struct PingGroup: Hashable, Sendable {
     /// Whether `entry` joins `run`, the rows right before it.
     static func joins(_ entry: PingEntry, _ run: [PingEntry]) -> Bool {
         guard let first = run.first, entry.log.note.isEmpty, run.allSatisfy({ $0.log.note.isEmpty }) else { return false }
-        if run.allSatisfy({ $0.ping.id == entry.ping.id && $0.log.value == entry.log.value }) { return true }
-        return entry.ping.kind == .boolean && run.allSatisfy { $0.ping.kind == .boolean }
+        guard entry.log.isPositive, !entry.log.isImported, run.allSatisfy({ $0.log.isPositive && !$0.log.isImported }) else { return false }
+        if run.allSatisfy({ $0.ping.id == entry.ping.id && $0.log.value == entry.log.value && $0.log.symptom == entry.log.symptom }) { return true }
+        return entry.ping.kind == .boolean && entry.log.value == 1 && run.allSatisfy { $0.ping.kind == .boolean && $0.log.value == 1 }
             && entry.log.loggedAt.timeIntervalSince(first.log.loggedAt) <= window
     }
 }

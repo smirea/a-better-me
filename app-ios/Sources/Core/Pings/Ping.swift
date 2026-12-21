@@ -44,6 +44,8 @@ struct Ping: Stamped {
     /// Nil for a ping made before pings had colors, and for a swatch this app doesn't know.
     var color: PingColor?
     var kind: PingKind
+    var symptom: Symptom?
+    var answers: PingAnswers { symptom?.answers ?? .presence }
     /// Orders the pings everywhere they list, lowest first.
     var position: Int
     var createdAt: Date
@@ -66,6 +68,7 @@ struct Ping: Stamped {
         icon = row["icon"]
         color = (row["color"] as String?).flatMap(PingColor.init(rawValue:))
         kind = (row["kind"] as String?) == "range" ? .range(try row.json("steps")) : .boolean
+        symptom = (row["symptom"] as String?).flatMap(Symptom.init)
         position = row["position"]
         createdAt = try row.instant("created_at")
         updatedAt = try row.instant("updated_at")
@@ -81,14 +84,14 @@ struct Ping: Stamped {
         case .range: container["kind"] = "range"
         }
         container["steps"] = try RowJSON.text(kind.steps)
+        container["symptom"] = symptom?.rawValue
         container["position"] = position
         container["created_at"] = Instant.text(createdAt)
         container["updated_at"] = Instant.text(updatedAt)
     }
 }
 
-/// A row of the synced `ping_logs` table: one time a ping was logged. `value` is a range ping's step, from 1, and 1 for
-/// a boolean ping, so a day's count is its rows.
+/// A local answer, or a read-only projection of a linked Health sample.
 struct PingLog: SyncedRecord {
     static let table = "ping_logs"
 
@@ -97,6 +100,16 @@ struct PingLog: SyncedRecord {
     var loggedAt: Date
     var value: Int
     var note: String
+    /// Preserve what an answer meant even if the link later changes.
+    var symptom: Symptom?
+    var source: String?
+    var endedAt: Date?
+    var isImported: Bool { source != nil }
+    var isPositive: Bool { value > 0 }
+
+    func answer(for ping: Ping) -> String {
+        (symptom?.answers ?? ping.answers).label(value)
+    }
 
     init(id: UUID = UUID(), pingID: UUID, value: Int = 1, note: String = "", at date: Date = .now) {
         self.id = id
@@ -112,6 +125,11 @@ struct PingLog: SyncedRecord {
         loggedAt = try row.instant("logged_at")
         value = row["value"]
         note = row["note"]
+        symptom = (row["symptom"] as String?).flatMap(Symptom.init)
+        if row.hasColumn("source") {
+            source = row["source"]
+            endedAt = try row.instant("ended_at", optional: true)
+        }
     }
 
     func encode(to container: inout PersistenceContainer) throws {
@@ -120,6 +138,7 @@ struct PingLog: SyncedRecord {
         container["logged_at"] = Instant.text(loggedAt)
         container["value"] = value
         container["note"] = note
+        container["symptom"] = symptom?.rawValue
     }
 }
 
@@ -134,27 +153,30 @@ extension Ping {
 }
 
 extension PingLog {
-    /// Instants are UTC text of one width, so comparing the column as text compares the times.
+    /// Joining here makes a link reversible without copying or deleting Health history. The app's own
+    /// samples have a log_id and are already represented by their editable original.
+    static let readings = """
+        SELECT id, ping_id, logged_at, value, note, symptom, NULL AS source, NULL AS ended_at FROM ping_logs
+        UNION ALL
+        SELECT h.id, p.id, h.started_at, h.value, '', h.symptom, h.source, h.ended_at
+        FROM health_symptoms h JOIN pings p ON p.symptom = h.symptom WHERE h.log_id IS NULL
+        """
+
     static func since(_ date: Date, in db: Database) throws -> [PingLog] {
-        try PingLog.filter(Column("logged_at") >= Instant.text(date)).fetchAll(db)
+        try fetchAll(db, sql: "SELECT * FROM (\(readings)) WHERE logged_at >= ?", arguments: [Instant.text(date)])
     }
 
     static func on(_ day: CalendarDay, in db: Database, calendar: Calendar = .current) throws -> [PingLog] {
-        try during(day, calendar: calendar).fetchAll(db)
+        try fetchAll(db, sql: "SELECT * FROM (\(readings)) WHERE logged_at >= ? AND logged_at < ?",
+                     arguments: [Instant.text(day.date(in: calendar)), Instant.text(day.adding(days: 1).date(in: calendar))])
     }
 
-    /// How many different pings were logged on `day`, which fills its pill on the Pings tab.
+    /// A negative answer still completes a check-in.
     static func pingsLogged(on day: CalendarDay) -> DatabaseQuery<Int> {
         DatabaseQuery(0) { db in
-            try during(day, calendar: .current).select(Column("ping_id")).distinct().fetchCount(db)
+            try Int.fetchOne(db, sql: "SELECT COUNT(DISTINCT ping_id) FROM (\(readings)) WHERE logged_at >= ? AND logged_at < ?",
+                             arguments: [Instant.text(day.date(in: .current)), Instant.text(day.adding(days: 1).date(in: .current))]) ?? 0
         }
-    }
-
-    private static func during(_ day: CalendarDay, calendar: Calendar) -> QueryInterfaceRequest<PingLog> {
-        PingLog.filter(
-            Column("logged_at") >= Instant.text(day.date(in: calendar))
-                && Column("logged_at") < Instant.text(day.adding(days: 1).date(in: calendar))
-        )
     }
 
     /// When a ping picked on `day` is logged: now on today, and the clock's time of day on any other day, as the Food
@@ -176,7 +198,7 @@ extension PingLog {
     /// Every log of one ping, newest first.
     static func history(_ pingID: UUID) -> DatabaseQuery<[PingLog]> {
         DatabaseQuery([]) { db in
-            try PingLog.filter(Column("ping_id") == Ping.key(pingID)).fetchAll(db).sorted { $0.loggedAt > $1.loggedAt }
+            try fetchAll(db, sql: "SELECT * FROM (\(readings)) WHERE ping_id = ? ORDER BY logged_at DESC", arguments: [Ping.key(pingID)])
         }
     }
 }
@@ -185,6 +207,9 @@ extension LocalStore {
     /// Inserts a new ping after the last one, or updates an existing one in place.
     func savePing(_ ping: Ping) {
         write { db in
+            if let symptom = ping.symptom {
+                guard ping.kind == .boolean, try Ping.filter(Column("symptom") == symptom.rawValue && Column("id") != ping.key).isEmpty(db) else { return }
+            }
             var saved = ping
             saved.updatedAt = .now
             if try !Ping.exists(db, key: saved.key) {
@@ -217,7 +242,12 @@ extension LocalStore {
 
     func logPings(_ logs: [PingLog]) {
         write { db in
-            for log in logs { try log.insert(db) }
+            for var log in logs where !log.isImported {
+                guard let ping = try Ping.fetchOne(db, key: Ping.key(log.pingID)) else { continue }
+                log.symptom = ping.symptom
+                try log.insert(db)
+                try SymptomWrite.queue(log, in: db)
+            }
         }
     }
 }

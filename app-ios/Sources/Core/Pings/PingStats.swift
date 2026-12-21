@@ -14,6 +14,8 @@ struct PingCard: Identifiable, Hashable, Sendable {
     var chart: Chart
     /// Today's count for a boolean ping, and the average of the week's logs for a range ping, as its history shows.
     var value: Double?
+    var latest: String?
+    var negativeDays: Set<Int> = []
 
     var id: UUID { ping.id }
 
@@ -34,8 +36,12 @@ struct PingCard: Identifiable, Hashable, Sendable {
             let logs = byPing[ping.id] ?? []
             switch ping.kind {
             case .boolean:
-                let counts = PingStats.byDay(logs, days: habitDays, now: now, calendar: calendar).map(\.count)
-                return PingCard(ping: ping, chart: .days(PingStats.intensities(counts)), value: Double(counts.last ?? 0))
+                let days = PingStats.byDay(logs, days: habitDays, now: now, calendar: calendar)
+                let counts = days.map { $0.count(where: \.isPositive) }
+                let latest = days.last?.max(by: { $0.loggedAt < $1.loggedAt })
+                let label = latest.flatMap { ping.symptom != nil || !$0.isPositive ? $0.answer(for: ping) : nil }
+                return PingCard(ping: ping, chart: .days(PingStats.intensities(counts)), value: latest == nil ? nil : Double(counts.last ?? 0),
+                                latest: label, negativeDays: Set(days.indices.filter { counts[$0] == 0 && !days[$0].isEmpty }))
             case let .range(steps):
                 let week = PingStats.byDay(logs, days: weekDays, now: now, calendar: calendar)
                 return PingCard(
@@ -75,6 +81,7 @@ struct PingHistory: Equatable, Sendable {
     struct Day: Equatable, Sendable {
         var date: Date
         var count: Int
+        var latest: String?
         /// The day's average step; nil for a day without a log.
         var average: Double?
     }
@@ -95,16 +102,19 @@ struct PingHistory: Equatable, Sendable {
             let start = calendar.date(byAdding: .day, value: 1 - PingCard.habitDays, to: today)!
             // A log on a later day, which the Pings tab can write, is not part of the last 30 days yet.
             let end = calendar.date(byAdding: .day, value: 1, to: today)!
-            let logs = try PingLog.filter(
-                Column("ping_id") == Ping.key(id) && Column("logged_at") >= Instant.text(start) && Column("logged_at") < Instant.text(end)
-            ).fetchAll(db)
+            let logs = try PingLog.fetchAll(db, sql: "SELECT * FROM (\(PingLog.readings)) WHERE ping_id = ? AND logged_at >= ? AND logged_at < ?",
+                                            arguments: [Ping.key(id), Instant.text(start), Instant.text(end)])
+            let ping = try Ping.fetchOne(db, key: Ping.key(id))
+            let boolean = ping?.kind == .boolean
             let days = PingStats.byDay(logs, days: PingCard.habitDays, now: now, calendar: calendar).enumerated().map { index, logs in
-                Day(date: calendar.date(byAdding: .day, value: index, to: start)!, count: logs.count, average: PingStats.average(logs))
+                let latest = logs.max { $0.loggedAt < $1.loggedAt }
+                return Day(date: calendar.date(byAdding: .day, value: index, to: start)!, count: logs.count(where: \.isPositive),
+                           latest: latest.flatMap { log in ping.map { log.answer(for: $0) } }, average: boolean ? nil : PingStats.average(logs))
             }
             let weekStart = calendar.date(byAdding: .day, value: 1 - PingCard.weekDays, to: today)!
             return PingHistory(
-                ping: try Ping.fetchOne(db, key: Ping.key(id)), logs: logs.sorted { $0.loggedAt > $1.loggedAt }, days: days,
-                weekAverage: PingStats.average(logs.filter { $0.loggedAt >= weekStart }), monthAverage: PingStats.average(logs)
+                ping: ping, logs: logs.sorted { $0.loggedAt > $1.loggedAt }, days: days,
+                weekAverage: boolean ? nil : PingStats.average(logs.filter { $0.loggedAt >= weekStart }), monthAverage: boolean ? nil : PingStats.average(logs)
             )
         }
     }
