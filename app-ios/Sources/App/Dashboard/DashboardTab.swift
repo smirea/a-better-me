@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DashboardTab: View {
     @Binding var path: NavigationPath
+    @Environment(\.localToday) private var localToday
     @Environment(\.dayReset) private var dayReset
     @Environment(ExerciseCatalog.self) private var catalog
     @State private var nutrition = NutritionData()
@@ -13,6 +14,7 @@ struct DashboardTab: View {
     @Observe(BodyMetric.measurements, async: true) private var bodyMetrics
 
     var body: some View {
+        // A return can change the time zone without changing the local date.
         let _ = dayReset
         NavigationStack(path: $path) {
             DashboardHome(layout: settings.dashboard)
@@ -40,7 +42,7 @@ struct DashboardTab: View {
         .onTabReselect(atRoot: path.isEmpty) { path = NavigationPath() }
         .environment(nutrition)
         .environment(\.dashboardContext, DashboardContext(
-            unit: settings.weightUnit, today: Calendar.current.startOfDay(for: .now), calendar: .current, custom: catalog.custom
+            unit: settings.weightUnit, today: localToday.date(in: .current), calendar: .current, custom: catalog.custom
         ))
         .onChange(of: NutritionData.Inputs(
             log: foodLog, plans: plans, goals: goals, expenditure: settings.nutrition.expenditure, heightUnit: settings.nutrition.heightUnit,

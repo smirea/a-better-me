@@ -6,11 +6,13 @@ import SwiftUI
 /// ping's Dashboard card push it.
 struct PingHistoryView: View {
     let pingID: UUID
+    @Environment(\.localToday) private var localToday
     @Environment(\.dayReset) private var dayReset
 
     var body: some View {
+        // A return can change the time zone without changing the local date.
         let _ = dayReset
-        let today = Calendar.current.startOfDay(for: .now)
+        let today = localToday.date(in: .current)
         Content(pingID: pingID, now: today).id(today)
     }
 

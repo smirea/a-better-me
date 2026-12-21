@@ -169,7 +169,7 @@ struct RootView: View {
             inbox.pending = nil
             Task { await open(action) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
             if scenePhase == .active { today = .today }
         }
         .environment(\.localToday, today)
