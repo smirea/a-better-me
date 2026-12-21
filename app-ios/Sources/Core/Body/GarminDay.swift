@@ -491,9 +491,9 @@ struct StrainDaySnapshot: Equatable, Sendable {
             let logs = try PingLog.on(day, in: db, calendar: calendar)
             let pingsByID = Dictionary(uniqueKeysWithValues: try Ping.fetchAll(db).map { ($0.id, $0) })
             let pingMarks: [PingMark] = logs.compactMap { log in
-                guard let ping = pingsByID[log.pingID] else { return nil }
+                guard log.isPositive, let ping = pingsByID[log.pingID] else { return nil }
                 let valueText: String? = switch ping.kind {
-                case .boolean: nil
+                case .boolean: log.value > 1 ? log.answer(for: ping) : nil
                 case let .range(steps):
                     (log.value >= 1 && log.value <= steps.count && !steps[log.value - 1].isEmpty)
                         ? "\(log.value) (\(steps[log.value - 1]))"

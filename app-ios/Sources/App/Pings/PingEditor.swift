@@ -19,6 +19,8 @@ struct PingEditor: View {
     @State private var color: PingColor?
     @State private var suggestion: PingLook?
     @State private var kind: Kind
+    @State private var symptom: Symptom?
+    @Observe private var options: [SymptomOption]
     /// Kept at the most steps a range can have, so labels survive lowering and raising the count.
     @State private var labels: [String]
     @State private var stepCount: Int
@@ -28,11 +30,13 @@ struct PingEditor: View {
 
     init(ping: Ping? = nil) {
         editing = ping
+        _options = Observe(SymptomOption.catalog(excluding: ping?.id), async: true)
         _isLogged = Observe(PingLog.exists(for: ping?.id))
         let steps = ping?.kind.steps ?? []
         _name = State(initialValue: ping?.name ?? "")
         _icon = State(initialValue: ping?.icon)
         _color = State(initialValue: ping?.color)
+        _symptom = State(initialValue: ping?.symptom)
         _kind = State(initialValue: steps.isEmpty ? .boolean : .range)
         _stepCount = State(initialValue: steps.isEmpty ? 5 : steps.count)
         _labels = State(initialValue: steps + Array(repeating: "", count: PingKind.stepLimits.upperBound - steps.count))
@@ -63,11 +67,24 @@ struct PingEditor: View {
                         .font(AppFont.title(24))
                         .focused($nameFocused)
                         .accessibilityLabel("Ping Name")
-                    Picker("Type", selection: $kind) {
-                        ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    if let symptom {
+                        Label("Apple Health · \(symptom.name)", systemImage: "heart")
+                            .font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                    } else {
+                        Picker("Type", selection: $kind) {
+                            ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(isLogged)
+                        if editing == nil, kind == .boolean, !trimmedName.isEmpty,
+                           let option = options.first(where: { $0.id.matches(trimmedName) }) {
+                            Button(option.match == nil ? "Add with Apple Health" : "Link existing \(option.id.name) to Apple Health", systemImage: "heart") {
+                                let defaults = Ping(name: trimmedName, icon: icon ?? option.id.icon, color: shownColor, kind: .boolean)
+                                option.adopt(defaults: defaults, in: store, toasts: toasts)
+                                dismiss()
+                            }
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .disabled(isLogged)
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -122,6 +139,14 @@ struct PingEditor: View {
                         }
                     }
                 }
+                if kind == .boolean {
+                    // A blank form can adopt a preset directly. Once customized, the link belongs to this draft.
+                    if editing == nil, symptom == nil, trimmedName.isEmpty, icon == nil, color == nil {
+                        PingSymptoms(pings: pings, options: options) { dismiss() }
+                    } else if symptom != nil || !options.isEmpty {
+                        healthLink
+                    }
+                }
                 if editing != nil {
                     ThemedSection {
                         Button("Delete Ping", systemImage: "trash", role: .destructive) { delete() }
@@ -131,7 +156,7 @@ struct PingEditor: View {
             }
             .flatList()
             .contentMargins(.top, 0, for: .scrollContent)
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .detailTitle(editing != nil ? "Edit Ping" : "New Ping")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -141,15 +166,43 @@ struct PingEditor: View {
                     Button(role: .confirm) { save() }.disabled(trimmedName.isEmpty)
                 }
             }
-            .onAppear { nameFocused = editing == nil }
+            .onAppear { nameFocused = editing == nil && name.isEmpty }
             .task(id: trimmedName) { await suggest() }
         }
         .feedback(self)
     }
 
+    private var healthLink: some View {
+        ThemedSection("Apple Health", info: "Linking shows Health entries and shares new answers. Unlinking keeps your logs and leaves Health records in place.") {
+            if let symptom {
+                Button { self.symptom = nil } label: {
+                    HStack {
+                        RowLabel(title: symptom.name, detail: symptom.canWrite ? nil : "Allow writes in Settings → Privacy & Security → Health → A Better Me")
+                        Spacer()
+                        Text("Unlink")
+                    }
+                    .frame(minHeight: 44)
+                }
+            } else {
+                if editing != nil, let match = options.first(where: { $0.id.matches(trimmedName) }) {
+                    Button("Link \(match.id.name)", systemImage: "link") { symptom = match.id }
+                }
+                if !options.isEmpty {
+                    NavigationLink("Choose Symptom") {
+                        SymptomList(options: options, choosing: true) { option in
+                            symptom = option.id
+                            if trimmedName.isEmpty { name = option.id.name }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func save() {
         let steps = labels.prefix(stepCount).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         var ping = editing ?? Ping(name: "", icon: shownIcon, kind: .boolean)
+        ping.symptom = symptom
         ping.name = trimmedName
         ping.icon = shownIcon
         ping.color = shownColor

@@ -99,24 +99,22 @@ export const screens: Screen[] = [
   { name: "pings", steps: tapTab("Pings") },
   // "+" turns the tab bar into the drawer of pings.
   { name: "pings-drawer", steps: [...tapTab("Pings"), ...tapTab("New"), "wait 600"] },
-  // A boolean lands as a row with a note, and Mood's chip opens into its steps.
+  // The first short scales stay open. Longer scales expand on demand.
   {
     name: "pings-drawer-steps",
     steps: [
       ...tapTab("Pings"),
       ...tapTab("New"),
-      ...tap("Log Water"),
-      ...tap("Log Mood"),
+      ...tap("Log Pain"),
       "wait 600",
     ],
   },
-  // Mood's row lands open, with its steps and their labels.
+  // Mood logs in one tap without opening another control.
   {
     name: "pings-added",
     steps: [
       ...tapTab("Pings"),
       ...tapTab("New"),
-      ...tapButton("Log Mood"),
       ...tap("Mood 4, Good"),
       ...tap("Close"),
       "wait 800",
@@ -127,8 +125,9 @@ export const screens: Screen[] = [
     steps: [
       ...tapTab("Pings"),
       ...tapTab("New"),
-      ...tapButton("Log Mood"),
       ...tap("Mood 4, Good"),
+      ...tap("Close"),
+      ...tapButton("Mood"),
       ...tap("Mood history"),
       "wait 1000",
     ],
@@ -136,6 +135,17 @@ export const screens: Screen[] = [
   {
     name: "pings-manage",
     steps: [...tapTab("Pings"), ...tap("Ping Options"), ...tap("Edit Pings")],
+  },
+  {
+    name: "ping-symptoms",
+    steps: [
+      ...tapTab("Pings"),
+      ...tap("Ping Options"),
+      ...tap("Edit Pings"),
+      ...scrollTo("All Symptoms"),
+      ...tap("All Symptoms"),
+      "wait 800",
+    ],
   },
   {
     name: "ping-editor",

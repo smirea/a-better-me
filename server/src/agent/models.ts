@@ -1181,6 +1181,19 @@ export const HealthActivity = z
     description: `A workout another app recorded. The app's own workouts are sessions, never these. ${healthCopy}`,
   });
 
+export const HealthSymptom = z.object({
+  id: z.string(),
+  symptom: z.string(),
+  value: z.number().int().meta({
+    description: "0 absent or unchanged, 1 present or changed without a rating, 2/3/4 mild/moderate/severe. For appetiteChanges 2/3 mean decreased/increased.",
+  }),
+  startedAt: z.string(),
+  endedAt: z.string(),
+  source: z.string(),
+  sourceBundle: z.string(),
+  logId: z.string().nullable(),
+}).meta({ id: "HealthSymptom", description: "A symptom from Apple Health. logId identifies a linked ping log." });
+
 export const HealthSleep = z
   .object({
     id: z.string().meta({ description: "The Health UUID of its first asleep sample." }),

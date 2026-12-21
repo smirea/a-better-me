@@ -89,7 +89,7 @@ struct PingsTab: View {
 
     private func log(_ ping: Ping, value: Int) {
         let log = PingLog(pingID: ping.id, value: value, at: PingLog.instant(on: day))
-        store.insert(log)
+        store.logPings([log])
         added = log.id
     }
 
@@ -161,7 +161,7 @@ private struct PingDayPill: View {
         self.pings = pings
         self.isSelected = isSelected
         self.action = action
-        _logged = Observe(PingLog.pingsLogged(on: day))
+        _logged = Observe(PingLog.pingsLogged(on: day), async: true)
     }
 
     var body: some View {

@@ -72,6 +72,11 @@ enum HealthSeed {
                 }
             }
         }
+        if try await isEmpty(Symptom.headache.type, store) {
+            let start = today.addingTimeInterval(-86400 + 12 * 3600)
+            samples.append(HKCategorySample(type: Symptom.headache.type, value: HKCategoryValueSeverity.moderate.rawValue,
+                                            start: start, end: start.addingTimeInterval(3600)))
+        }
         if !samples.isEmpty { try await store.save(samples) }
     }
 

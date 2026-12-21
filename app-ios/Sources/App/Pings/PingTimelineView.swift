@@ -90,6 +90,11 @@ struct PingTimelinePage: View {
                         // A tap on the page around the rows ends editing, as one on another row does.
                         .contentShape(.rect)
                         .onTapGesture { PingTimelineList.endEditing(typing: $typing, editing: $editing) }
+                        .onChange(of: editing) { old, new in
+                            guard let id = new.subtracting(old).first, logs.contains(PingLog.key(id)) else { return }
+                            // A row expanded at the bottom can put every answer behind the tab bar.
+                            withAnimation(.snappy) { proxy.scrollTo(PingLog.key(id)) }
+                        }
                         .onChange(of: logs) { old, new in
                             guard let added = added.map(PingLog.key), new.contains(added), !old.contains(added) else { return }
                             reveal(added, drawnAs: nil, in: rows, proxy)
@@ -280,7 +285,7 @@ struct PingTimelineList: View {
     /// An open editor holds a text field, so only a closed ping or note row lifts.
     private func isMovable(_ row: PingTimelineRow) -> Bool {
         switch row {
-        case let .entry(entry): !editing.contains(entry.id)
+        case let .entry(entry): !entry.log.isImported && !editing.contains(entry.id)
         case let .note(note): !editing.contains(note.id) && newNote?.id != note.id
         case .group: true
         case .marker: false
@@ -336,7 +341,7 @@ struct PingTimelineList: View {
             .map(\.1)
         for log in moved {
             let time = log.loggedAt
-            store.modify(PingLog.self, id: log.id) { $0.loggedAt = time }
+            store.editPingLog(log.id) { $0.loggedAt = time }
         }
         return !moved.isEmpty
     }
@@ -483,11 +488,13 @@ private struct PingEntryRow: View {
     var body: some View {
         let log = entry.log
         HStack(alignment: .top, spacing: 0) {
-            TimelineTimeLabel(at: log.loggedAt, isEditing: isEditing, movingTo: movingTo) { time in
-                store.modify(PingLog.self, id: log.id) { $0.loggedAt = time }
+            TimelineTimeLabel(at: log.loggedAt, isEditing: isEditing && !log.isImported, movingTo: movingTo) { time in
+                store.editPingLog(log.id) { $0.loggedAt = time }
             }
+            .disabled(log.isImported)
             .frame(width: gutter, height: 44, alignment: .trailing)
-            Circle().fill(entry.ping.tint).frame(width: 9, height: 9)
+            Circle().fill(log.isPositive ? entry.ping.tint : Color.clear).frame(width: 9, height: 9)
+                .overlay { if !log.isPositive { Circle().stroke(entry.ping.tint, lineWidth: 1.5) } }
                 .padding(3).background(Theme.background, in: .circle)
                 .frame(width: PingTimelineMetrics.node, height: 44)
                 .accessibilityHidden(true)
@@ -495,17 +502,23 @@ private struct PingEntryRow: View {
                 HStack(spacing: 8) {
                     PingTitle(ping: entry.ping).layoutPriority(1)
                     Spacer(minLength: 8)
-                    if !isEditing { PingStepSquare(ping: entry.ping, value: log.value) }
+                    if !isEditing || log.isImported { PingStepSquare(ping: entry.ping, log: log) }
                 }
                 .frame(minHeight: 44)
                 if isEditing {
-                    if entry.ping.kind != .boolean {
+                    if let source = log.source {
+                        Text("Recorded by \(source) · Edit in Health").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                    } else if entry.ping.kind == .boolean {
+                        PingAnswerButtons(ping: entry.ping, picked: log.value, answers: log.symptom?.answers) { value in
+                            store.editPingLog(log.id) { $0.value = value }
+                        }
+                    } else {
                         PingSteps(ping: entry.ping, picked: log.value, layout: .labelled) { value in
-                            store.modify(PingLog.self, id: log.id) { $0.value = value }
+                            store.editPingLog(log.id) { $0.value = value }
                         }
                     }
                     HStack(spacing: 12) {
-                        PingNoteField(log: log, name: entry.ping.name, typing: typing)
+                        if !log.isImported { PingNoteField(log: log, name: entry.ping.name, typing: typing) }
                         Button("History", action: history).chipButton().accessibilityLabel("\(entry.ping.name) history")
                     }
                     .padding(.bottom, 8)
@@ -518,7 +531,7 @@ private struct PingEntryRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
         .onTapGesture(perform: tap)
-        .rowSwipeActions(trailing: [.destructive("Delete") { toasts.deleted("log", store.delete(PingLog.self, id: log.id), in: store) }], fullSwipe: true)
+        .rowSwipeActions(trailing: log.isImported ? [] : [.destructive("Delete") { store.deletePingLog(log, toasts: toasts) }], fullSwipe: true)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: isEditing ? "Collapse" : "Edit", toggle)
         .feedback(self)
@@ -526,14 +539,23 @@ private struct PingEntryRow: View {
 
 }
 
-/// A range's step as the square the editor fills, with its label before it. A boolean has none.
+/// Show a named answer or the chosen step. A plain affirmative needs no badge.
 private struct PingStepSquare: View {
     let ping: Ping
-    let value: Int
+    let log: PingLog
 
     var body: some View {
         let steps = ping.kind.steps
-        if steps.indices.contains(value - 1) {
+        let value = log.value
+        if steps.isEmpty {
+            if value != 1 || ping.symptom != nil || log.symptom != nil {
+                Text(log.answer(for: ping)).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+            }
+            if let end = log.endedAt, end > log.loggedAt {
+                Text(Duration.seconds(end.timeIntervalSince(log.loggedAt)).formatted(.units(allowed: [.hours, .minutes], width: .narrow)))
+                    .font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+            }
+        } else if steps.indices.contains(value - 1) {
             let label = steps[value - 1]
             if !label.isEmpty {
                 Text(label).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).lineLimit(1)
@@ -581,7 +603,7 @@ private struct PingGroupRow: View {
                 .padding(.vertical, 6)
                 .layoutPriority(1)
                 Spacer(minLength: 8)
-                if group.items.count == 1 { PingStepSquare(ping: first.ping, value: first.log.value).frame(height: 44) }
+                if group.items.count == 1 { PingStepSquare(ping: first.ping, log: first.log).frame(height: 44) }
             }
             .padding(.leading, 4)
         }

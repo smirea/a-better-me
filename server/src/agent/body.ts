@@ -47,6 +47,16 @@ const startedRange = z.object({
 export const bodyRoutes: Route[] = [
   route({
     method: "GET",
+    path: "/health-symptoms",
+    tag: "Apple Health",
+    summary: "List symptom samples from Apple Health, newest first",
+    query: startedRange,
+    response: paged(M.HealthSymptom),
+    run: ({ db, query }) =>
+      pagedList(db, "health_symptoms", startedBetween(query), "started_at DESC, id", query),
+  }),
+  route({
+    method: "GET",
     path: "/health-activities",
     tag: "Apple Health",
     summary: "List workouts other apps recorded, newest first",

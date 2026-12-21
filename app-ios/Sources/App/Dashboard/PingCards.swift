@@ -26,8 +26,8 @@ private struct PingCardView: View {
         NavigationLink(value: DashboardRoute.ping(card.id)) {
             switch card.chart {
             case let .days(levels):
-                DashboardCard(title: card.ping.name, period: "Last 30 Days", value: card.value?.wholeText, unit: "today") {
-                    DotGrid(levels: levels, color: card.ping.tint)
+                DashboardCard(title: card.ping.name, period: "Last 30 Days", value: card.latest ?? card.value?.wholeText, unit: "today") {
+                    DotGrid(levels: levels, color: card.ping.tint, outlined: card.negativeDays)
                 }
             case let .week(averages, steps):
                 DashboardCard(title: card.ping.name, period: "Last 7 Days", value: card.value?.niceText, unit: "of \(steps) avg") {

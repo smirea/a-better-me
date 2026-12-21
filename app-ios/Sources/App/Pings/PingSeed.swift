@@ -2,7 +2,7 @@
 import Foundation
 import GRDB
 
-/// Eight pings and 45 days of their logs: booleans logged from never to eight times a day, a labelled and an unlabelled
+/// Ten pings and 45 days of their logs: booleans logged from never to eight times a day, a labelled and an unlabelled
 /// range, one with ten steps, one whose labels are too long to sit side by side, one whose name and step labels compete
 /// for a timeline row, and one made before pings had colors.
 enum PingSeed {
@@ -10,6 +10,8 @@ enum PingSeed {
         let pings: [(name: String, icon: String, color: PingColor?, kind: PingKind, perDay: ClosedRange<Int>)] = [
             ("Mood", "face.smiling", .yellow, .range(["Terrible", "Bad", "Okay", "Good", "Great"]), 0...2),
             ("Energy", "bolt", .orange, .range(Array(repeating: "", count: 5)), 0...2),
+            ("Drive", "battery.75percent", .green, .range(["Low", "", "", "High"]), 0...2),
+            ("Headache", "brain.head.profile", .pink, .boolean, 0...1),
             ("Water", "drop", .sky, .boolean, 2...8),
             ("Bathroom", "toilet", .tan, .boolean, 0...3),
             ("Coffee", "cup.and.saucer", nil, .boolean, 0...2),
@@ -27,7 +29,7 @@ enum PingSeed {
                 for index in 0..<Int.random(in: seed.perDay, using: &random) {
                     let time = day.addingTimeInterval(TimeInterval(Int.random(in: 7 * 3600..<22 * 3600, using: &random)))
                     guard time <= now else { continue }
-                    let value = seed.kind.steps.isEmpty ? 1 : Int.random(in: 1...seed.kind.steps.count, using: &random)
+                    let value = seed.kind.steps.isEmpty ? (seed.name == "Headache" && ago % 3 == 0 ? 0 : 1) : Int.random(in: 1...seed.kind.steps.count, using: &random)
                     let note = seed.name == "Mood" && index == 0 && ago % 6 == 0 ? "Long day at work, skipped lunch" : ""
                     try PingLog(id: DevSeed.id("ping/\(seed.name)/\(ago)/\(index)"), pingID: ping.id, value: value, note: note, at: time).insert(db)
                 }

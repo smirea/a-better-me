@@ -21,7 +21,7 @@ struct PingStatus: Identifiable, Hashable, Sendable {
         let byPing = Dictionary(grouping: logs, by: \.pingID)
         return pings.map { ping in
             let logs = byPing[ping.id] ?? []
-            return PingStatus(ping: ping, count: logs.count, last: logs.max { $0.loggedAt < $1.loggedAt })
+            return PingStatus(ping: ping, count: logs.count(where: \.isPositive), last: logs.max { $0.loggedAt < $1.loggedAt })
         }
     }
 
@@ -29,6 +29,7 @@ struct PingStatus: Identifiable, Hashable, Sendable {
     /// log, and the count from two on. A range ping says nothing, since its row marks the latest step instead.
     var summary: String? {
         guard ping.kind == .boolean, let last else { return nil }
+        if last.value != 1 || ping.symptom != nil { return last.answer(for: ping) }
         return count == 1 ? last.loggedAt.formatted(date: .omitted, time: .shortened) : "\(count) times"
     }
 
