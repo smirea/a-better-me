@@ -142,6 +142,25 @@ final class HealthData {
         }
     }
 
+    /// Refresh just today while Steps is on screen. The regular Health copy still owns persistence.
+    func followSteps() async {
+        guard HealthStore.isAvailable else { return }
+        while !Task.isCancelled {
+            let now = Date.now
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: now)
+            async let phone = PhonePedometer.steps(from: today, to: now)
+            let daily = try? await store.dailySums(of: Self.stepCount, unit: .count(), from: today, through: now, calendar: calendar)
+            let latest = max(await phone ?? 0, daily?.first?.value ?? 0)
+            guard !Task.isCancelled else { return }
+            if latest > 0, latest > (steps.last(where: { $0.date == today })?.value ?? 0) {
+                steps = PhonePedometer.merge(latest, into: steps, today: today)
+                revision += 1
+            }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        }
+    }
+
     private func update(_ readings: BodyReadings) {
         guard readings != self.readings else { return }
         if readings.weighIns != self.readings.weighIns { weighIns = readings.weighIns }

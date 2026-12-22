@@ -42,7 +42,12 @@ enum HealthSeed {
         }
         let stepCount = HKQuantityType(.stepCount)
         if try await isEmpty(stepCount, store) {
-            for (offset, day) in days { samples.append(count(stepCount, steps(offset), at(day, hour: 12))) }
+            for (offset, day) in days {
+                // Match the morning walk in WhoopSeed, including a short count for tight bars.
+                let walk = offset == 4 ? 120.0 : 2_800
+                samples.append(count(stepCount, walk, at(day, hour: 10)))
+                samples.append(count(stepCount, steps(offset) - walk, at(day, hour: 12)))
+            }
         }
         let distance = HKQuantityType(.distanceWalkingRunning)
         if try await isEmpty(distance, store) {

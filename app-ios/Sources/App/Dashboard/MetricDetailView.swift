@@ -9,6 +9,9 @@ struct MetricDetailView: View {
     @Environment(\.dayReset) private var dayReset
     @Environment(ExerciseCatalog.self) private var catalog
     @Observe(AppSettings.current) private var settings
+    @Environment(HealthData.self) private var health
+    @Environment(\.scenePhase) private var phase
+    @State private var sections: [Date: [StepActivity]] = [:]
     private var values = DashboardValues()
     @State private var tabID: String?
     @State private var range = ChartRange.oneWeek
@@ -37,7 +40,6 @@ struct MetricDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if detail.tabs.count > 1 { tabs(detail.tabs, selected: tab) }
-                // Steps leads with the chart and labels its bars, so it drops the summary, the legend, and the list.
                 if let steps = window.steps {
                     VStack(spacing: 10) {
                         chart(tab, plot, window, key: key, footer: detail.footer)
@@ -61,7 +63,14 @@ struct MetricDetailView: View {
                 }
                 controls.padding(.horizontal, Theme.margin)
                 // A single series needs no key: the title already names it.
-                if case .steps = detail.footer {} else if legendItems(tab).count > 1 {
+                if case .steps = detail.footer {
+                    LiveWindow(plot: plot, key: key, viewport: viewport) { window in
+                        StepActivities(interval: window.interval, calendar: plot.calendar,
+                                       totals: Array(tab.points.within(window.interval)), sections: $sections)
+                            .id(window.interval)
+                    }
+                    .padding(.horizontal, Theme.margin)
+                } else if legendItems(tab).count > 1 {
                     ChartLegend(items: legendItems(tab)).padding(.horizontal, Theme.margin)
                 }
                 footer(detail.footer, plot, tab: tab).padding(.horizontal, Theme.margin)
@@ -70,6 +79,9 @@ struct MetricDetailView: View {
         }
         .background(Theme.background)
         .detailTitle(detail.title)
+        .task(id: phase) {
+            if route == .steps, phase == .active { await health.followSteps() }
+        }
         .toolbar {
             if route == .scaleWeight || route == .weightTrend {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -159,7 +171,7 @@ struct MetricDetailView: View {
         let pad = fit ? max((window.high - low) * 0.1, 0.5) : stepGoal == nil ? window.high * 0.1 : window.high / (1 - StepBarLabels.headroom) - window.high
         let yDomain = max(low - pad, fit ? -.infinity : 0)...(window.high + pad)
         return ChartScroller(plot: plot, key: key, viewport: viewport, settle: { scrolled = (key, $0) }) { page in
-            MetricChart(tab: tab, plot: plot, page: page, yDomain: yDomain, range: range, stepGoal: stepGoal, distanceUnit: settings.nutrition.distanceUnit)
+            MetricChart(tab: tab, plot: plot, page: page, yDomain: yDomain, range: range, stepGoal: stepGoal, sections: plot.drawnUnit == .day ? sections : [:], distanceUnit: settings.nutrition.distanceUnit)
                 .equatable()
         }
         .id(key)
@@ -286,7 +298,7 @@ private struct LiveWindow<Content: View>: View {
     var body: some View {
         let start = viewport.start(for: key) ?? plot.initialStart
         // The plot comes memoized, so comparing its arrays is a storage identity check until its data changes.
-        content(windows(WindowKey(key: key, start: start, drawn: plot.drawn, overlay: plot.overlay)) { plot.window(at: start) })
+        content(windows(WindowKey(key: key, start: start, drawn: plot.drawn, overlay: plot.overlay, steps: plot.steps, goal: plot.summaryGoal)) { plot.window(at: start) })
     }
 
     private struct WindowKey: Equatable {
@@ -294,6 +306,8 @@ private struct LiveWindow<Content: View>: View {
         var start: Date
         var drawn: [DatedValue]
         var overlay: [DatedValue]
+        var steps: StepsPlot?
+        var goal: Int?
     }
 }
 
@@ -356,6 +370,7 @@ private struct MetricChart: View, @MainActor Equatable {
     let yDomain: ClosedRange<Double>
     let range: ChartRange
     let stepGoal: Int?
+    let sections: [Date: [StepActivity]]
     let distanceUnit: NutritionSettings.DistanceUnit
 
     @State private var width: CGFloat = 0
@@ -364,7 +379,7 @@ private struct MetricChart: View, @MainActor Equatable {
     @State private var styles = ViewMemo<StepLabelKey, BarLabelStyle>()
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.page == rhs.page && lhs.yDomain == rhs.yDomain && lhs.tab.id == rhs.tab.id && lhs.tab.goal == rhs.tab.goal && lhs.range == rhs.range && lhs.stepGoal == rhs.stepGoal
+        lhs.sections == rhs.sections && lhs.page == rhs.page && lhs.yDomain == rhs.yDomain && lhs.tab.id == rhs.tab.id && lhs.tab.goal == rhs.tab.goal && lhs.range == rhs.range && lhs.stepGoal == rhs.stepGoal
             && lhs.distanceUnit == rhs.distanceUnit && lhs.plot.drawnUnit == rhs.plot.drawnUnit && lhs.plot.drawn == rhs.plot.drawn
             && lhs.plot.overlay == rhs.plot.overlay && lhs.plot.holding == rhs.plot.holding && lhs.plot.steps == rhs.plot.steps
     }
@@ -444,22 +459,18 @@ private struct MetricChart: View, @MainActor Equatable {
         let bar = BarMark(x: .value("Date", point.date, unit: plot.drawnUnit), y: .value(tab.title, point.value), width: .ratio(StepBarLabels.barRatio))
             .foregroundStyle(StepGoal.tier(point.value, goal: goal).color)
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8, style: .continuous))
-        if style == .hidden {
+        if style == .hidden && sections[point.date] == nil {
             bar
         } else {
             bar
                 .annotation(position: .top, spacing: 1, overflowResolution: .init(x: .disabled, y: .disabled)) {
-                    StepBarLabels.count(StepBarLabels.count(point.value, style: style, slot: slot), color: StepGoal.tier(point.value, goal: goal).color)
+                    if style != .hidden {
+                        StepBarLabels.count(StepBarLabels.count(point.value, style: style, slot: slot), color: StepGoal.tier(point.value, goal: goal).color)
+                    }
                 }
                 .annotation(position: .overlay, alignment: .bottom, spacing: 0) {
-                    let labels = stepBar(point)
-                    if style == .detailed, StepBarLabels.fitsInside(labels, slot: slot) {
-                        let detail = StepBarLabels.detail(labels)
-                        // Swift Charts hands an overlay annotation a zero target size, so the bar's height comes from the scale.
-                        if plotHeight * point.value / yDomain.upperBound >= detail.height + 10 {
-                            detail.view.padding(.bottom, 5)
-                        }
-                    }
+                    StepBarInterior(bar: stepBar(point), activities: sections[point.date] ?? [],
+                                    slot: slot, scale: plotHeight / yDomain.upperBound, detailed: style == .detailed)
                 }
         }
     }
@@ -585,6 +596,7 @@ struct MetricPlot {
     private(set) var calendar: Calendar
     private var summary: (tab: MetricTab, steps: (goal: Int, meters: [DatedValue])?)
 
+    var summaryGoal: Int? { summary.steps?.goal }
     var scrolls: Bool { visibleLength < xDomain.upperBound.timeIntervalSince(xDomain.lowerBound) - 1 }
     var initialStart: Date { xDomain.upperBound.addingTimeInterval(-visibleLength) }
 
