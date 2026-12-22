@@ -27,6 +27,7 @@ final class HealthData {
 
     @ObservationIgnored let store = HealthStore.shared
     @ObservationIgnored private let localStore: LocalStore
+    @ObservationIgnored private var refreshTask: Task<Bool, Never>?
     @ObservationIgnored private var symptomRead: Task<Void, Never>?
     @ObservationIgnored private var symptomWrite: Task<Void, Never>?
     @ObservationIgnored private var observation: AnyDatabaseCancellable?
@@ -73,6 +74,14 @@ final class HealthData {
             hasRead = true
             return false
         }
+        // Both launch and activation need the actual result to decide who asks for the remaining permissions.
+        if let refreshTask { return await refreshTask.value }
+        let task = Task { await refreshOnce() }
+        refreshTask = task
+        return await task.value
+    }
+
+    private func refreshOnce() async -> Bool {
         do {
             if try await store.statusForAuthorizationRequest(toShare: AppPermissions.healthShare, read: AppPermissions.healthRead) == .shouldRequest {
                 requestTrigger.toggle()
@@ -82,10 +91,12 @@ final class HealthData {
         } catch {
             Self.log.error("HealthKit authorization status failed: \(String(describing: error))")
         }
+        refreshTask = nil
         return false
     }
 
     func load() async {
+        defer { refreshTask = nil }
         symptomRead?.cancel()
         symptomWrite?.cancel()
         symptomRead = Task { [localStore] in await SymptomHealth.read(into: localStore) }
@@ -133,6 +144,25 @@ final class HealthData {
             hasRead = true
         } catch {
             Self.log.error("Copying HealthKit failed: \(String(describing: error))")
+        }
+    }
+
+    /// Refresh just today while Steps is on screen. The regular Health copy still owns persistence.
+    func followSteps() async {
+        guard HealthStore.isAvailable else { return }
+        while !Task.isCancelled {
+            let now = Date.now
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: now)
+            async let phone = PhonePedometer.steps(from: today, to: now)
+            let daily = try? await store.dailySums(of: Self.stepCount, unit: .count(), from: today, through: now, calendar: calendar)
+            let latest = max(await phone ?? 0, daily?.first?.value ?? 0)
+            guard !Task.isCancelled else { return }
+            if latest > 0, latest > (steps.last(where: { $0.date == today })?.value ?? 0) {
+                steps = PhonePedometer.merge(latest, into: steps, today: today)
+                revision += 1
+            }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
         }
     }
 

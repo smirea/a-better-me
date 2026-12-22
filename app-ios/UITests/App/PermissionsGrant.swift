@@ -61,6 +61,11 @@ final class PermissionsGrant: XCTestCase {
         }
         if !pickedRange, let range = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'All Recorded Data'")).firstMatch.read() {
             print("PermissionsGrant: Health, all recorded data")
+            // On the closed Duo the last choice can be behind the pinned Don’t Allow button.
+            if let allow = app.buttons["Allow"].read(), onScreen(range.frame).midY >= onScreen(allow.frame).minY {
+                app.swipeUp()
+                return
+            }
             tap(app, onScreen(range.frame))
             pickedRange = true
             return
