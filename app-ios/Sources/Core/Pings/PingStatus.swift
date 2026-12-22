@@ -5,23 +5,25 @@ import GRDB
 struct PingStatus: Identifiable, Hashable, Sendable {
     var ping: Ping
     var count = 0
-    /// The day's latest log.
+    /// The drawer favors the log a tap would correct, even on a day with later entries.
     var last: PingLog?
 
     var id: UUID { ping.id }
 
     /// Every ping in order with `day`'s logs.
-    static func on(_ day: CalendarDay) -> DatabaseQuery<[PingStatus]> {
+    static func on(_ day: CalendarDay, drawer: Bool = false) -> DatabaseQuery<[PingStatus]> {
         DatabaseQuery([]) { db in
-            statuses(try Ping.ordered(db), logs: try PingLog.on(day, in: db))
+            statuses(try Ping.ordered(db), logs: try PingLog.on(day, in: db), drawerTime: drawer ? PingLog.instant(on: day) : nil)
         }
     }
 
-    static func statuses(_ pings: [Ping], logs: [PingLog]) -> [PingStatus] {
+    static func statuses(_ pings: [Ping], logs: [PingLog], drawerTime: Date? = nil) -> [PingStatus] {
         let byPing = Dictionary(grouping: logs, by: \.pingID)
         return pings.map { ping in
             let logs = byPing[ping.id] ?? []
-            return PingStatus(ping: ping, count: logs.count(where: \.isPositive), last: logs.max { $0.loggedAt < $1.loggedAt })
+            let recent = drawerTime.flatMap { PingLog.correction(for: ping, at: $0, among: logs) }
+            let last = recent ?? logs.max { $0.loggedAt < $1.loggedAt }
+            return PingStatus(ping: ping, count: logs.count(where: \.isPositive), last: last)
         }
     }
 

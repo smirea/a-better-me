@@ -263,28 +263,39 @@ struct PingSteps: View {
     }
 }
 
-/// The same named answers in the Dashboard batch picker and in a timeline row.
+/// The same named answers in the drawer, Dashboard batch picker and timeline editor.
 struct PingAnswerButtons: View {
     let ping: Ping
     let picked: Int?
     var answers: PingAnswers?
+    var ringed: Int?
     let pick: (Int) -> Void
 
     var body: some View {
-        let labels = (answers ?? ping.answers).labels
+        let choices = answers ?? ping.answers
+        let labels = choices.labels
         FlowLayout(spacing: 4) {
             ForEach(labels.indices, id: \.self) { value in
                 Button { pick(value) } label: {
-                    Text(labels[value]).font(AppFont.chip)
-                        .foregroundStyle(picked == value ? Theme.onPrimary : Theme.textPrimary)
-                        .padding(.horizontal, 9)
-                        .frame(minWidth: 44, minHeight: 34)
-                        .background(picked == value ? Theme.textPrimary : Theme.surfaceRaised, in: .rect(cornerRadius: 8))
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
+                    HStack(spacing: 4) {
+                        if choices == .presence {
+                            Image(systemName: value == 0 ? "xmark" : "checkmark")
+                                .accessibilityHidden(true)
+                        }
+                        Text(labels[value])
+                    }
+                    .font(AppFont.chip)
+                    .foregroundStyle(picked == value ? Theme.onPrimary : Theme.textPrimary)
+                    .padding(.horizontal, 9)
+                    .frame(minWidth: 44, minHeight: 34)
+                    .background(picked == value ? Theme.textPrimary : Theme.surfaceRaised, in: .rect(cornerRadius: 8))
+                    .overlay { if ringed == value { RoundedRectangle(cornerRadius: 8).strokeBorder(ping.tint, lineWidth: 2) } }
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(ping.name) \(labels[value])")
+                .accessibilityValue(ringed == value ? "Logged" : "")
                 .accessibilityAddTraits(picked == value ? .isSelected : [])
             }
         }

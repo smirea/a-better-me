@@ -109,8 +109,7 @@ private struct DrawerShape: Shape {
     }
 }
 
-/// Keep up to three short scales open in manual order. A native menu leaves the full chip as the Yes
-/// target and doesn't move the other chips under the finger when picking a different answer.
+/// Keep up to three short scales open and expand one other ping in place.
 struct PingControls: View {
     let log: (Ping, Int) -> Void
     let write: () -> Void
@@ -118,13 +117,12 @@ struct PingControls: View {
 
     @Observe private var statuses: [PingStatus]
     @State private var open: UUID?
-    @AppStorage("pings.usedAnswerMenu") private var usedMenu = false
 
     init(day: CalendarDay, log: @escaping (Ping, Int) -> Void, write: @escaping () -> Void, create: (() -> Void)?) {
         self.log = log
         self.write = write
         self.create = create
-        _statuses = Observe(PingStatus.on(day))
+        _statuses = Observe(PingStatus.on(day, drawer: true))
     }
 
     var body: some View {
@@ -138,7 +136,7 @@ struct PingControls: View {
                 ForEach(statuses.filter { !ids.contains($0.id) }) { status in
                     let ping = status.ping
                     if ping.kind == .boolean {
-                        answerMenu(status)
+                        answerControl(status)
                     } else if open == ping.id {
                         steps(status)
                             .padding(.horizontal, 12)
@@ -161,11 +159,6 @@ struct PingControls: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Write a note")
             }
-            if !usedMenu, statuses.contains(where: { $0.ping.kind == .boolean && $0.ping.answers != .appetite }) {
-                Text(statuses.contains { $0.ping.answers == .severity } ? "Hold a ping for No or severity" : "Hold a ping for No")
-                    .font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity).padding(.top, 4)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.snappy(duration: 0.25), value: open)
@@ -179,31 +172,22 @@ struct PingControls: View {
         }
     }
 
-    private func answerMenu(_ status: PingStatus) -> some View {
+    @ViewBuilder private func answerControl(_ status: PingStatus) -> some View {
         let ping = status.ping
-        let badge = status.last.map { log in
-            ping.symptom != nil || log.value != 1 ? log.answer(for: ping) : String(status.count)
-        }
-        let label = chip(ping.icon, ping.tint, ping.name, badge)
-        return Group {
-            if ping.answers == .appetite {
-                Menu { choices(ping) } label: { label }
-            } else {
-                Menu { choices(ping) } label: { label } primaryAction: { log(ping, 1) }
-                    .accessibilityHint("Hold for more answers")
+        let expanded = open == ping.id
+        let last = status.last.flatMap { $0.isCompatible(with: ping) ? $0 : nil }
+        let badge = last.map { $0.answer(for: ping) }
+        FlowLayout(spacing: 4) {
+            Button { open = expanded ? nil : ping.id } label: {
+                chip(ping.icon, ping.tint, ping.name, expanded ? nil : badge)
             }
-        }
-        .menuOrder(.priority)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Log \(ping.name)")
-        .accessibilityValue(badge ?? "")
-    }
-
-    @ViewBuilder private func choices(_ ping: Ping) -> some View {
-        ForEach(ping.answers.labels.indices, id: \.self) { index in
-            Button(ping.answers.label(index)) {
-                log(ping, index)
-                if ping.answers != .appetite { usedMenu = true }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Log \(ping.name)")
+            .accessibilityValue(badge ?? "")
+            if expanded {
+                PingAnswerButtons(ping: ping, picked: nil, ringed: last?.value) { value in
+                    log(ping, value)
+                }
             }
         }
     }

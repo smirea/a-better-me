@@ -69,13 +69,17 @@ extension LocalStore {
         write { db in
             guard let old = try PingLog.fetchOne(db, key: PingLog.key(id)),
                   let ping = try Ping.fetchOne(db, key: Ping.key(old.pingID)) else { return }
-            var log = old
-            change(&log)
-            guard log != old else { return }
-            if log.symptom == nil { log.symptom = ping.symptom }
-            try log.updateChanges(db, from: old)
-            if log.symptom == ping.symptom { try SymptomWrite.queue(log, in: db) }
+            try Self.editPingLog(old, ping: ping, in: db, change)
         }
+    }
+
+    static nonisolated func editPingLog(_ old: PingLog, ping: Ping, in db: Database, _ change: (inout PingLog) -> Void) throws {
+        var log = old
+        change(&log)
+        guard log != old else { return }
+        if log.symptom == nil { log.symptom = ping.symptom }
+        try log.updateChanges(db, from: old)
+        if log.symptom == ping.symptom { try SymptomWrite.queue(log, in: db) }
     }
 
     func deletePingLog(_ log: PingLog, toasts: Toasts, onUndo: (@MainActor () -> Void)? = nil) {

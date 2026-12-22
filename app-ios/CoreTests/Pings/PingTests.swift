@@ -37,6 +37,15 @@ struct PingTests {
         #expect(selection.afterLogging.isEmpty)
     }
 
+    @Test("Backdating a late ping onto a short daylight-saving day keeps the selected day and hour")
+    func shortDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago")!
+        let now = day("2026-03-11", 4)
+        let logged = PingLog.instant(on: CalendarDay("2026-03-08")!, now: now, calendar: calendar)
+        #expect(logged == day("2026-03-09", 4))
+    }
+
     @Test func aPingLoggedOnAnotherDayLandsOnThatDayAtTheClocksTimeAndOnTodayAtNow() {
         let now = day("2026-11-19", 9).addingTimeInterval(25 * 60 + 20.5)
         #expect(PingLog.instant(on: CalendarDay("2026-11-17")!, now: now, calendar: utc) == day("2026-11-17", 9).addingTimeInterval(25 * 60 + 20.5))
