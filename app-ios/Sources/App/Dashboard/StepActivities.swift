@@ -1,15 +1,27 @@
 import HealthKit
 import SwiftUI
 
+/// Keep completed reads across viewport changes, including intervals with no samples.
+@MainActor
+final class StepActivityCounts {
+    struct Reading {
+        let total: Double?
+        let steps: Int?
+    }
+    var readings: [String: Reading] = [:]
+}
+
 struct StepActivities: View {
+    let counts: StepActivityCounts
     @Observe private var sessions: [StepActivity]?
     @Binding var sections: [Date: [StepActivity]]
     let totals: [DatedValue]
     let calendar: Calendar
     @Environment(\.scenePhase) private var phase
 
-    init(interval: DateInterval, calendar: Calendar, totals: [DatedValue], sections: Binding<[Date: [StepActivity]]>) {
+    init(interval: DateInterval, calendar: Calendar, totals: [DatedValue], sections: Binding<[Date: [StepActivity]]>, counts: StepActivityCounts) {
         _sessions = Observe(StepActivity.query(interval, calendar: calendar), async: true)
+        self.counts = counts
         _sections = sections
         self.totals = totals
         self.calendar = calendar
@@ -18,14 +30,17 @@ struct StepActivities: View {
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 12) {
             ForEach(sections.keys.sorted(by: >), id: \.self) { day in
-                Text(day, format: .dateTime.weekday(.wide).month().day()).font(.headline)
+                Text(day, format: .dateTime.weekday(.wide).month().day()).font(AppFont.headline(15))
                 ForEach(sections[day] ?? []) { activity in
                     HStack {
                         Image(systemName: activity.kind.systemImage).frame(width: 24)
-                        Text(activity.title)
-                        Text(activity.start, style: .time).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(activity.title).font(AppFont.rowTitle)
+                            Text(activity.start, style: .time).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                        }
                         Spacer(minLength: 4)
-                        Text(activity.steps.map { "\($0.formatted()) steps" } ?? "—").monospacedDigit()
+                        Text(activity.steps.map { "\($0.formatted()) steps" } ?? "—")
+                            .font(AppFont.number(15)).monospacedDigit().fixedSize().layoutPriority(1)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -33,20 +48,30 @@ struct StepActivities: View {
         }
         .task(id: Inputs(sessions: sessions, totals: totals, active: phase == .active)) {
             guard phase == .active, let sessions, !Task.isCancelled else { return }
-            // Neighbouring windows share almost all their days. Keep their labels while the new edge loads.
-            var counts: [String: Int] = [:]
-            for day in sections.values {
-                for activity in day { counts[activity.id] = activity.steps }
-            }
-            publish(sessions, counts: counts)
+            publish(sessions)
             guard HealthStore.isAvailable else { return }
-            for session in sessions {
-                if Task.isCancelled { return }
-                if counts[session.id] != nil && !calendar.isDateInToday(session.start) { continue }
-                do { counts[session.id] = try await Self.count(session) } catch { continue }
+            let daily = Dictionary(uniqueKeysWithValues: totals.map { ($0.date, $0.value) })
+            let pending = sessions.filter { session in
+                guard let reading = counts.readings[session.id] else { return true }
+                return reading.total != daily[calendar.startOfDay(for: session.start)]
             }
-            guard !Task.isCancelled else { return }
-            publish(sessions, counts: counts)
+            // Limit simultaneous Health queries. Each batch survives a live tick or a pan.
+            for start in stride(from: 0, to: pending.count, by: 6) {
+                guard !Task.isCancelled else { return }
+                let batch = pending[start..<min(start + 6, pending.count)]
+                await withTaskGroup(of: (StepActivity, Int?).self) { group in
+                    for session in batch {
+                        group.addTask { (session, try? await Self.count(session)) }
+                    }
+                    for await (session, value) in group {
+                        guard !Task.isCancelled else { return }
+                        let day = calendar.startOfDay(for: session.start)
+                        counts.readings[session.id] = .init(total: daily[day], steps: value)
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                if start == 0 || start + 6 >= pending.count { publish(sessions) }
+            }
         }
     }
 
@@ -56,12 +81,12 @@ struct StepActivities: View {
         var active: Bool
     }
 
-    private func publish(_ sessions: [StepActivity], counts: [String: Int]) {
+    private func publish(_ sessions: [StepActivity]) {
         var remaining = Dictionary(uniqueKeysWithValues: totals.map { ($0.date, Int($0.value.rounded())) })
         var result: [Date: [StepActivity]] = [:]
         for var session in sessions {
             let day = calendar.startOfDay(for: session.start)
-            if let count = counts[session.id], let available = remaining[day], count <= available {
+            if let count = counts.readings[session.id]?.steps, let available = remaining[day], count <= available {
                 session.steps = count
                 remaining[day] = available - count
             }
@@ -71,7 +96,7 @@ struct StepActivities: View {
     }
 
     // A statistics bucket clips samples that straddle a session edge and merges phone and watch sources.
-    private static func count(_ session: StepActivity) async throws -> Int? {
+    nonisolated private static func count(_ session: StepActivity) async throws -> Int? {
         let start = session.start
         let seconds = Int(session.end.timeIntervalSince(start))
         guard seconds > 0 else { return nil }

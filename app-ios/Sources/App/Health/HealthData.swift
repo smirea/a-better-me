@@ -27,7 +27,7 @@ final class HealthData {
 
     @ObservationIgnored let store = HealthStore.shared
     @ObservationIgnored private let localStore: LocalStore
-    @ObservationIgnored private var requestingAccess = false
+    @ObservationIgnored private var refreshTask: Task<Bool, Never>?
     @ObservationIgnored private var symptomRead: Task<Void, Never>?
     @ObservationIgnored private var symptomWrite: Task<Void, Never>?
     @ObservationIgnored private var observation: AnyDatabaseCancellable?
@@ -74,9 +74,14 @@ final class HealthData {
             hasRead = true
             return false
         }
-        // Launch and activation can both enter while the status check is suspended.
-        guard !requestingAccess else { return true }
-        requestingAccess = true
+        // Both launch and activation need the actual result to decide who asks for the remaining permissions.
+        if let refreshTask { return await refreshTask.value }
+        let task = Task { await refreshOnce() }
+        refreshTask = task
+        return await task.value
+    }
+
+    private func refreshOnce() async -> Bool {
         do {
             if try await store.statusForAuthorizationRequest(toShare: AppPermissions.healthShare, read: AppPermissions.healthRead) == .shouldRequest {
                 requestTrigger.toggle()
@@ -84,14 +89,14 @@ final class HealthData {
             }
             await load()
         } catch {
-            requestingAccess = false
             Self.log.error("HealthKit authorization status failed: \(String(describing: error))")
         }
+        refreshTask = nil
         return false
     }
 
     func load() async {
-        requestingAccess = false
+        defer { refreshTask = nil }
         symptomRead?.cancel()
         symptomWrite?.cancel()
         symptomRead = Task { [localStore] in await SymptomHealth.read(into: localStore) }

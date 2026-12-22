@@ -11,6 +11,7 @@ struct MetricDetailView: View {
     @Observe(AppSettings.current) private var settings
     @Environment(HealthData.self) private var health
     @Environment(\.scenePhase) private var phase
+    @State private var stepCounts = StepActivityCounts()
     @State private var sections: [Date: [StepActivity]] = [:]
     private var values = DashboardValues()
     @State private var tabID: String?
@@ -66,7 +67,7 @@ struct MetricDetailView: View {
                 if case .steps = detail.footer {
                     LiveWindow(plot: plot, key: key, viewport: viewport) { window in
                         StepActivities(interval: window.interval, calendar: plot.calendar,
-                                       totals: Array(tab.points.within(window.interval)), sections: $sections)
+                                       totals: Array(tab.points.within(window.interval)), sections: $sections, counts: stepCounts)
                             .id(window.interval)
                     }
                     .padding(.horizontal, Theme.margin)

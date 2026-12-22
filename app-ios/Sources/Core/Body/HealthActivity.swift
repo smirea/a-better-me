@@ -91,7 +91,7 @@ struct HealthActivity: SyncedRecord {
         }
         var kept: [(workout: HealthWorkout, activity: HealthActivity)] = []
         for workout in ordered {
-            if let index = kept.firstIndex(where: { $0.workout.source.bundle != workout.source.bundle && sameSession($0.workout, workout) }) {
+            if let index = kept.firstIndex(where: { $0.workout.source.bundle != workout.source.bundle && sameSession(($0.workout.start, $0.workout.end), (workout.start, workout.end)) }) {
                 kept[index].activity.fill(from: workout)
                 continue
             }
@@ -109,7 +109,7 @@ struct HealthActivity: SyncedRecord {
         maxHeartRate = maxHeartRate ?? other.maxHeartRate
     }
 
-    private static func sameSession(_ a: HealthWorkout, _ b: HealthWorkout) -> Bool {
+    static func sameSession(_ a: (start: Date, end: Date), _ b: (start: Date, end: Date)) -> Bool {
         if abs(a.start.timeIntervalSince(b.start)) < 60 { return true }
         let shared = min(a.end, b.end).timeIntervalSince(max(a.start, b.start))
         let shorter = min(a.end.timeIntervalSince(a.start), b.end.timeIntervalSince(b.start))
