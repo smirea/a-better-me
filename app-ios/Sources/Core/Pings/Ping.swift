@@ -188,7 +188,10 @@ extension PingLog {
     /// Log logs a food onto the day it shows. The time keeps its seconds, so two logs a moment apart keep their order.
     static func instant(on day: CalendarDay, now: Date = .now, calendar: Calendar = .current) -> Date {
         let today = CalendarDay(now, in: calendar)
-        return day == today ? now : day.date(in: calendar) + now.timeIntervalSince(today.date(in: calendar))
+        guard day != today else { return now }
+        // Elapsed seconds since midnight can spill into tomorrow on a short daylight-saving day.
+        let minute = day.date(atMinute: now.minuteOfDay(in: calendar), in: calendar)
+        return minute + now.timeIntervalSince(calendar.dateInterval(of: .minute, for: now)!.start)
     }
 
     /// Whether the ping was ever logged. A log's value means a step of the ping as it was, so the editor fixes the
