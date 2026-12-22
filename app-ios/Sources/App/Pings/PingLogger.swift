@@ -280,6 +280,7 @@ struct PingAnswerButtons: View {
                     HStack(spacing: 4) {
                         if choices == .presence {
                             Image(systemName: value == 0 ? "xmark" : "checkmark")
+                                .accessibilityHidden(true)
                         }
                         Text(labels[value])
                     }

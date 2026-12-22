@@ -175,7 +175,8 @@ struct PingControls: View {
     @ViewBuilder private func answerControl(_ status: PingStatus) -> some View {
         let ping = status.ping
         let expanded = open == ping.id
-        let badge = status.last.map { $0.answer(for: ping) }
+        let last = status.last.flatMap { $0.isCompatible(with: ping) ? $0 : nil }
+        let badge = last.map { $0.answer(for: ping) }
         FlowLayout(spacing: 4) {
             Button { open = expanded ? nil : ping.id } label: {
                 chip(ping.icon, ping.tint, ping.name, expanded ? nil : badge)
@@ -184,7 +185,7 @@ struct PingControls: View {
             .accessibilityLabel("Log \(ping.name)")
             .accessibilityValue(badge ?? "")
             if expanded {
-                PingAnswerButtons(ping: ping, picked: nil, ringed: status.last?.value) { value in
+                PingAnswerButtons(ping: ping, picked: nil, ringed: last?.value) { value in
                     log(ping, value)
                 }
             }

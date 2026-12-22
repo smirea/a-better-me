@@ -107,6 +107,10 @@ struct PingLog: SyncedRecord {
     var isImported: Bool { source != nil }
     var isPositive: Bool { value > 0 }
 
+    func isCompatible(with ping: Ping) -> Bool {
+        symptom == nil || symptom == ping.symptom
+    }
+
     func answer(for ping: Ping) -> String {
         (symptom?.answers ?? ping.answers).label(value)
     }
@@ -199,7 +203,7 @@ extension PingLog {
         let recent = logs.lazy.filter {
             !$0.isImported && $0.pingID == ping.id && (0...600).contains(time.timeIntervalSince($0.loggedAt))
         }.max { $0.loggedAt < $1.loggedAt }
-        guard let recent, recent.symptom == nil || recent.symptom == ping.symptom else { return nil }
+        guard let recent, recent.isCompatible(with: ping) else { return nil }
         return recent
     }
 
