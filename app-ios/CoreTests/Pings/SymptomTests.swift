@@ -3,6 +3,39 @@ import Testing
 @testable import Core
 
 struct SymptomTests {
+    @MainActor @Test("Drawer corrections keep one local Health identity and note within ten minutes on each logged day")
+    func drawerCorrections() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStore(unsyncedAt: folder.appending(path: "drawer.sqlite"))
+        var ping = Ping(name: "Headache", icon: "bolt", kind: .boolean)
+        ping.symptom = .headache
+        store.savePing(ping)
+        let start = day("2026-11-19", 12)
+        let sample = HealthSymptom(id: UUID(), symptom: .headache, value: 2, start: start, end: start,
+                                   source: HealthSource(bundle: "com.apple.Health", name: "Health"), logID: nil)
+        try await store.write { db in try HealthSymptom.apply([sample], deleted: [], in: db) }.value
+        let first = PingLog(pingID: ping.id, value: 1, at: start + 1)
+        let other = PingLog(pingID: ping.id, value: 0, at: start - 86400)
+        store.logFromDrawer(first)
+        store.editPingLog(first.id) { $0.note = "after lunch" }
+        store.logFromDrawer(other)
+        for offset in [2, 3, 601, 602] {
+            store.logFromDrawer(PingLog(pingID: ping.id, value: offset == 601 ? 4 : 0, at: start + Double(offset)))
+        }
+        let logs = try await store.write(PingLog.history(ping.id).fetch).value
+        #expect(logs.map(\.value) == [0, 4, 2, 0])
+        #expect(logs.dropFirst().map(\.id) == [first.id, sample.id, other.id])
+        let shown = PingStatus.statuses([ping], logs: logs, drawerTime: start + 601)
+        let corrected = try #require(shown.first?.last)
+        #expect(corrected.id == first.id)
+        #expect(corrected.note == "after lunch")
+        #expect(corrected.loggedAt == first.loggedAt)
+        let writes = try await store.read(SymptomWrite.pending)
+        #expect(writes.count == 3)
+        #expect(writes.first { $0.key == first.key }?.value == 4)
+    }
+
     @Test func healthsUnspecifiedPositiveAndExplicitAbsenceRoundTripWithoutSwappingOldYesLogs() {
         for symptom in Symptom.allCases {
             let values: [Int] = switch symptom {

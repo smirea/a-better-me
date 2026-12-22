@@ -194,6 +194,15 @@ extension PingLog {
         return minute + now.timeIntervalSince(calendar.dateInterval(of: .minute, for: now)!.start)
     }
 
+    /// Both the drawer ring and its write use the same candidate from the selected day's logs.
+    static func correction(for ping: Ping, at time: Date, among logs: [PingLog]) -> PingLog? {
+        let recent = logs.lazy.filter {
+            !$0.isImported && $0.pingID == ping.id && (0...600).contains(time.timeIntervalSince($0.loggedAt))
+        }.max { $0.loggedAt < $1.loggedAt }
+        guard let recent, recent.symptom == nil || recent.symptom == ping.symptom else { return nil }
+        return recent
+    }
+
     /// Whether the ping was ever logged. A log's value means a step of the ping as it was, so the editor fixes the
     /// kind and the number of steps from the first log on. Nil is a ping not made yet.
     static func exists(for pingID: UUID?) -> DatabaseQuery<Bool> {
@@ -251,14 +260,33 @@ extension LocalStore {
         }
     }
 
-    func logPings(_ logs: [PingLog]) {
+    func logFromDrawer(_ log: PingLog) {
         write { db in
-            for var log in logs where !log.isImported {
-                guard let ping = try Ping.fetchOne(db, key: Ping.key(log.pingID)) else { continue }
-                log.symptom = ping.symptom
-                try log.insert(db)
-                try SymptomWrite.queue(log, in: db)
+            guard let ping = try Ping.fetchOne(db, key: Ping.key(log.pingID)) else { return }
+            // Resolve against committed local rows inside the serial write. The drawer observer can be
+            // several taps behind, and its latest answer may be a read-only Health sample.
+            let logs = try PingLog.on(CalendarDay(log.loggedAt), in: db)
+            if let recent = PingLog.correction(for: ping, at: log.loggedAt, among: logs) {
+                try Self.editPingLog(recent, ping: ping, in: db) { $0.value = log.value }
+            } else {
+                try Self.insertPingLog(log, ping: ping, in: db)
             }
         }
+    }
+
+    func logPings(_ logs: [PingLog]) {
+        write { db in
+            for log in logs where !log.isImported {
+                guard let ping = try Ping.fetchOne(db, key: Ping.key(log.pingID)) else { continue }
+                try Self.insertPingLog(log, ping: ping, in: db)
+            }
+        }
+    }
+
+    private nonisolated static func insertPingLog(_ entry: PingLog, ping: Ping, in db: Database) throws {
+        var log = entry
+        log.symptom = ping.symptom
+        try log.insert(db)
+        try SymptomWrite.queue(log, in: db)
     }
 }
