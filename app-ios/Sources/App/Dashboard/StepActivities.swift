@@ -34,13 +34,22 @@ struct StepActivities: View {
                 ForEach(sections[day] ?? []) { activity in
                     HStack {
                         Image(systemName: activity.kind.systemImage).frame(width: 24)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(activity.title).font(AppFont.rowTitle)
-                            Text(activity.start, style: .time).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                        VStack(spacing: 2) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(activity.title).font(AppFont.rowTitle)
+                                Spacer(minLength: 4)
+                                Text(activity.steps.map { "\($0.formatted()) steps" } ?? "—")
+                                    .font(AppFont.number(15)).fixedSize()
+                            }
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(activity.start, style: .time)
+                                Spacer(minLength: 4)
+                                let elapsed = activity.end.timeIntervalSince(activity.start)
+                                Text(elapsed.hoursAndMinutes)
+                                    .accessibilityLabel(Duration.seconds(elapsed).formatted(.units(allowed: [.hours, .minutes], width: .wide)))
+                            }
+                            .font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).monospacedDigit()
                         }
-                        Spacer(minLength: 4)
-                        Text(activity.steps.map { "\($0.formatted()) steps" } ?? "—")
-                            .font(AppFont.number(15)).monospacedDigit().fixedSize().layoutPriority(1)
                     }
                     .accessibilityElement(children: .combine)
                 }
