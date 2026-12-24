@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { availableParallelism, getPriority, setPriority } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { analyze } from "../src/biomech";
@@ -17,7 +17,7 @@ import { validateQuality } from "../src/motion-quality";
 import { gate, runChecks, validateLoad, validateMotion } from "../src/validate";
 import { listedMuscles, loadAppCatalog, MOTION_ROOT, qualityContext, REPO_ROOT } from "./catalog-io";
 import { specReads } from "../src/machines/core";
-import { hasBuild, poseSlot, readBuild, readPose, writeBuild, writePose, type PosedRep } from "./motion-cache";
+import { buildSlot, hasBuild, readBuild, readPose, writeBuild, writePose, type PosedRep } from "./motion-cache";
 
 const dist = join(MOTION_ROOT, "dist");
 const libraryDir = join(dist, "library");
@@ -210,6 +210,11 @@ for (const spec of specsToBuild) {
     continue;
   }
 
+  // Held until this rep is posed and checked. If it throws, the process ends and the next build takes the slot over.
+  const release = await buildSlot();
+  // A build fills every core it gets for minutes, so it yields to the tests, compiles and simulators beside it.
+  // One started at a lower priority still keeps it: only root may raise it.
+  if (getPriority() < 10) setPriority(10);
   const posed = noCache ? null : readPose(spec);
   const body = createBody();
   const built = spec.build(body);
@@ -217,14 +222,9 @@ for (const spec of specsToBuild) {
   let seconds: number;
   if (posed) ({ sequence, seconds } = posed);
   else {
-    const release = await poseSlot();
     const started = performance.now();
-    let reads: string[];
-    try {
-      ({ value: { sequence }, reads } = specReads(() => generate(spec)));
-    } finally {
-      release();
-    }
+    const { value, reads } = specReads(() => generate(spec));
+    sequence = value.sequence;
     seconds = (performance.now() - started) / 1000;
     writePose(spec, { sequence, seconds }, reads);
   }
@@ -362,6 +362,7 @@ for (const spec of specsToBuild) {
     flagged: issues.length > 0 || loadIssues.length > 0 || checks.some((c) => !c.pass),
   };
   writeBuild(spec, result);
+  release();
   builtItems.push({ spec, data: itemData, summary });
   if (reported(result)) report.push(...section);
 }
