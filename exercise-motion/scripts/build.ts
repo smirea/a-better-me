@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism, setPriority } from "node:os";
+import { availableParallelism, getPriority, setPriority } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { analyze } from "../src/biomech";
@@ -213,7 +213,8 @@ for (const spec of specsToBuild) {
   // Held until this rep is posed and checked. If it throws, the process ends and the next build takes the slot over.
   const release = await buildSlot();
   // A build fills every core it gets for minutes, so it yields to the tests, compiles and simulators beside it.
-  setPriority(10);
+  // One started at a lower priority still keeps it: only root may raise it.
+  if (getPriority() < 10) setPriority(10);
   const posed = noCache ? null : readPose(spec);
   const body = createBody();
   const built = spec.build(body);
