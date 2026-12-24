@@ -5,7 +5,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { withBuildLock } from "./build-lock.ts";
-import { refreshOwnPackages } from "./own-packages.ts";
+import { refreshOwnPackages, savePackages } from "./own-packages.ts";
 import { ensureMetalToolchain } from "./metal-toolchain.ts";
 import { agentCommand, envValues } from "../../scripts/lib.ts";
 
@@ -159,14 +159,17 @@ async function deploy(target: Target, project: string) {
     const thisBoot = booting;
     await ensureMetalToolchain();
     try {
-        await withBuildLock(build, () => command([
-            "xcodebuild", "-quiet", "-project", project, "-scheme", basename(project, ".xcodeproj"),
-            "-configuration", "Debug", "-destination", target.destination, "-derivedDataPath", build,
-            "-clonedSourcePackagesDirPath", join(root, "DerivedData", "SourcePackages"),
-            // Ad hoc signing still embeds the entitlements, so the simulator grants HealthKit.
-            ...(target.kind === "device" ? ["-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"] : ["CODE_SIGN_IDENTITY=-"]),
-            ...(values.team ? [`DEVELOPMENT_TEAM=${values.team}`] : []), "build",
-        ], false, fd));
+        await withBuildLock(build, async () => {
+            await command([
+                "xcodebuild", "-quiet", "-project", project, "-scheme", basename(project, ".xcodeproj"),
+                "-configuration", "Debug", "-destination", target.destination, "-derivedDataPath", build,
+                "-clonedSourcePackagesDirPath", join(root, "DerivedData", "SourcePackages"),
+                // Ad hoc signing still embeds the entitlements, so the simulator grants HealthKit.
+                ...(target.kind === "device" ? ["-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"] : ["CODE_SIGN_IDENTITY=-"]),
+                ...(values.team ? [`DEVELOPMENT_TEAM=${values.team}`] : []), "build",
+            ], false, fd);
+            savePackages(join(root, "DerivedData", "SourcePackages"));
+        });
     } catch (error) {
         const output = readFileSync(log, "utf8");
         // The build lock refuses to start (low disk) before xcodebuild writes a line; its reason is the error itself.

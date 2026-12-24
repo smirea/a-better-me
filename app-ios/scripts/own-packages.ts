@@ -10,7 +10,7 @@ const resolvedFile = join(
 );
 const ownRepositories = "github.com/smirea/";
 
-/** The last packages directory a checkout resolved, which a new worktree starts from. */
+/** The packages of the last build on this Mac, which a new worktree starts from. */
 const seed = join(homedir(), "Library/Caches/a-better-me/SourcePackages");
 
 type Pin = { identity: string; location: string; state: { branch?: string; revision: string } };
@@ -19,12 +19,17 @@ type Pin = { identity: string; location: string; state: { branch?: string; revis
  * Clones a packages directory, which APFS does in about two seconds without using disk space. The package state and
  * each checkout's git alternates name the directory by absolute path, so both move to the new one: a worktree would
  * otherwise read another's packages, and break once that worktree is removed.
+ *
+ * Worktrees share the seed without a lock, so a finished copy is swapped in by renaming and nobody sees half of one.
+ * The seed only saves time: when a copy fails, or another worktree swaps first, the build goes on without it.
  */
 function clonePackages(from: string, to: string) {
   const partial = `${to}.${process.pid}.partial`;
-  mkdirSync(dirname(to), { recursive: true });
+  const replaced = `${to}.${process.pid}.replaced`;
   try {
-    if (Bun.spawnSync(["cp", "-cR", from, partial], { stderr: "ignore" }).exitCode) return;
+    mkdirSync(dirname(to), { recursive: true });
+    const copy = Bun.spawnSync(["cp", "-cR", from, partial], { stderr: "pipe" });
+    if (copy.exitCode) throw new Error(copy.stderr.toString().trim().split("\n")[0]);
     const checkouts = join(partial, "checkouts");
     for (const file of [
       join(partial, "workspace-state.json"),
@@ -36,20 +41,30 @@ function clonePackages(from: string, to: string) {
       rmSync(file);
       writeFileSync(file, text);
     }
-    rmSync(to, { recursive: true, force: true });
+    if (existsSync(to)) renameSync(to, replaced);
     renameSync(partial, to);
+  } catch (error) {
+    console.warn(`Didn't copy the Swift packages to ${to}: ${(error as Error).message}`);
   } finally {
-    rmSync(partial, { recursive: true, force: true });
+    for (const leftover of [partial, replaced]) rmSync(leftover, { recursive: true, force: true });
   }
 }
 
-/** Whether the seed holds other packages than `sourcePackages`, whose state differs only by its own path then. */
-function seedIsStale(sourcePackages: string) {
+/**
+ * Makes a built checkout's packages the seed when they differ from it. Called after a build, because only then has
+ * Xcode fetched the commits `refreshOwnPackages` moved the pins to.
+ */
+export function savePackages(sourcePackages: string) {
+  // Xcode writes the same packages in a different order each time, so the lines are compared sorted. The checkouts are
+  // listed too, so a seed that lost files is replaced.
   const state = (directory: string) => {
     const file = join(directory, "workspace-state.json");
-    return existsSync(file) ? readFileSync(file, "utf8").replaceAll(directory, "") : undefined;
+    const checkouts = join(directory, "checkouts");
+    if (!existsSync(file) || !existsSync(checkouts)) return undefined;
+    const lines = readFileSync(file, "utf8").replaceAll(directory, "").split("\n");
+    return [...lines.map((line) => line.replace(/,$/, "")), ...readdirSync(checkouts)].sort().join("\n");
   };
-  return state(seed) !== state(sourcePackages);
+  if (state(seed) !== state(sourcePackages)) clonePackages(sourcePackages, seed);
 }
 
 /**
@@ -64,7 +79,7 @@ function seedIsStale(sourcePackages: string) {
  * same packages directory the build uses, and its own pins are moved like any other.
  *
  * A new worktree has neither, and downloading and unzipping every package took 23 to 39 seconds of its first run, so it
- * starts from a clone of the last one resolved on this Mac.
+ * starts from a clone of the last one built on this Mac.
  */
 export async function refreshOwnPackages(sourcePackages: string) {
   if (!existsSync(sourcePackages) && existsSync(seed)) clonePackages(seed, sourcePackages);
@@ -83,8 +98,6 @@ export async function refreshOwnPackages(sourcePackages: string) {
       { cwd: app, stdout: "ignore", stderr: "inherit" },
     );
     if (resolution.exitCode) throw new Error("Resolving the Swift packages failed.");
-    // A CI runner is thrown away after its job.
-    if (!process.env.CI && seedIsStale(sourcePackages)) clonePackages(sourcePackages, seed);
   }
   const resolved: { pins: Pin[] } = JSON.parse(readFileSync(resolvedFile, "utf8"));
   const heads = await Promise.all(
