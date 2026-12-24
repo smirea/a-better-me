@@ -484,42 +484,25 @@ struct StrainDaySnapshot: Equatable, Sendable {
         pingHitRadius: Double = 10,
         activityHitRadius: Double = 6
     ) -> StrainChartSelection {
-        let start = windowStart.timeIntervalSince1970
-        let end = max(start + 3600, windowEnd.timeIntervalSince1970)
-        let span = end - start
-        let width = max(1, plotWidth)
-        let clampedX = min(width, max(0, x))
-        let frac = clampedX / width
-        let targetEpoch = start + frac * span
-        let targetDate = Date(timeIntervalSince1970: targetEpoch)
-        let pxPerSec = width / span
-        let activityRadiusSec = activityHitRadius / pxPerSec
-
+        let base = DayImpactEvents.select(
+            atX: x,
+            plotWidth: plotWidth,
+            windowStart: windowStart,
+            windowEnd: windowEnd,
+            activities: activities,
+            pings: pings,
+            pingHitRadius: pingHitRadius,
+            activityHitRadius: activityHitRadius
+        )
         let maxGap: TimeInterval = 15 * 60
-        let stress = whoop?.stressSeries
-            .min { abs($0.epochSec - targetEpoch) < abs($1.epochSec - targetEpoch) }
-            .flatMap { abs($0.epochSec - targetEpoch) <= maxGap ? $0 : nil }
-        let heartRate = whoop?.heartRateSeries
-            .min { abs($0.epochSec - targetEpoch) < abs($1.epochSec - targetEpoch) }
-            .flatMap { abs($0.epochSec - targetEpoch) <= maxGap ? $0 : nil }
-
-        let matchingActivities = activities.filter { band in
-            let bandStart = band.start.timeIntervalSince1970
-            let bandEnd = band.end.timeIntervalSince1970
-            return targetEpoch >= bandStart - activityRadiusSec && targetEpoch <= bandEnd + activityRadiusSec
-        }
-
-        let matchingPings = pings.filter { ping in
-            let pingX = min(1, max(0, (ping.at.timeIntervalSince1970 - start) / span)) * width
-            return abs(pingX - clampedX) <= pingHitRadius
-        }
-
+        let stress = DayImpactEvents.nearest(in: whoop?.stressSeries ?? [], epoch: \.epochSec, to: base.targetEpoch, maxGap: maxGap)
+        let heartRate = DayImpactEvents.nearest(in: whoop?.heartRateSeries ?? [], epoch: \.epochSec, to: base.targetEpoch, maxGap: maxGap)
         return StrainChartSelection(
-            date: targetDate,
+            date: base.date,
             stress: stress,
             heartRate: heartRate,
-            activities: matchingActivities,
-            pings: matchingPings
+            activities: base.activities,
+            pings: base.pings
         )
     }
 }

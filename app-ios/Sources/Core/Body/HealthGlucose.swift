@@ -63,6 +63,10 @@ enum GlucoseZone: Hashable, Sendable {
 struct HealthGlucoseDay: SyncedRecord {
     static let table = "health_glucose_days"
 
+    /// Overlapping samples from a secondary source within this window of a higher-priority source's reading are
+    /// suppressed so switching sensors (e.g. Lingo -> Stelo) or logging fingersticks never zigzags or double-counts.
+    static let crossSourceOverlapWindow: TimeInterval = 5 * 60
+
     var id: String
     var sampleCount: Int
     var avgMgDl: Double?
@@ -114,59 +118,114 @@ struct HealthGlucoseDay: SyncedRecord {
         container["readings"] = try RowJSON.text(readings)
     }
 
-    /// Groups raw Apple Health samples into one `HealthGlucoseDay` per local calendar day. Samples at the exact same
-    /// rounded second collapse to the best-ranked source so re-reading or overlapping apps never duplicate points.
+    /// Groups raw Apple Health samples into one `HealthGlucoseDay` per local calendar day. When multiple sources write
+    /// overlapping readings on the same day (e.g. wearing Lingo and Stelo together, or a fingerstick beside a CGM),
+    /// sources are ordered by `HealthSource.rank` then sample count; readings from a lower-priority source within 5
+    /// minutes of a kept reading from another source are dropped so the curve and stats never double-count.
     static func grouped(_ samples: [HealthGlucoseSample], calendar: Calendar) -> [HealthGlucoseDay] {
         let valid = samples.filter { $0.mgDl > 0 && $0.mgDl.isFinite }
         let byDay = Dictionary(grouping: valid) { CalendarDay($0.date, in: calendar) }
         return byDay.keys.sorted().compactMap { day in
             let daySamples = byDay[day]!
-            var bySecond: [Double: HealthGlucoseSample] = [:]
-            var sourceCounts: [String: Int] = [:]
-            for sample in daySamples {
-                let sec = sample.date.timeIntervalSince1970.rounded()
-                if let existing = bySecond[sec] {
-                    if HealthSource.ranked(sample.source, existing.source)
-                        || (sample.source == existing.source && sample.id.uuidString < existing.id.uuidString)
-                    {
-                        bySecond[sec] = sample
+            var countByBundle: [String: Int] = [:]
+            for sample in daySamples { countByBundle[sample.source.bundle, default: 0] += 1 }
+
+            let orderedSources = Dictionary(grouping: daySamples, by: \.source).keys.sorted { lhs, rhs in
+                if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+                let lc = countByBundle[lhs.bundle] ?? 0
+                let rc = countByBundle[rhs.bundle] ?? 0
+                if lc != rc { return lc > rc }
+                return lhs.bundle < rhs.bundle
+            }
+
+            let samplesBySource = Dictionary(grouping: daySamples, by: \.source)
+            var kept: [(sec: Double, mgDl: Double, source: HealthSource)] = []
+            var keptEpochsBySource: [String: [Double]] = [:]
+
+            for source in orderedSources {
+                let sourceSamples = (samplesBySource[source] ?? []).sorted {
+                    ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString)
+                }
+                // Collapse identical rounded seconds within the same source.
+                var deduped: [(sec: Double, mgDl: Double)] = []
+                for sample in sourceSamples {
+                    let sec = sample.date.timeIntervalSince1970.rounded()
+                    let value = (sample.mgDl * 10).rounded() / 10
+                    if deduped.last?.sec == sec { continue }
+                    deduped.append((sec, value))
+                }
+                let otherEpochs = keptEpochsBySource
+                    .filter { $0.key != source.bundle }
+                    .values
+                    .flatMap { $0 }
+                    .sorted()
+                var acceptedForSource: [Double] = []
+                var otherIdx = 0
+                for item in deduped {
+                    while otherIdx < otherEpochs.count, otherEpochs[otherIdx] < item.sec - crossSourceOverlapWindow {
+                        otherIdx += 1
                     }
-                } else {
-                    bySecond[sec] = sample
+                    if otherIdx < otherEpochs.count, otherEpochs[otherIdx] <= item.sec + crossSourceOverlapWindow {
+                        continue
+                    }
+                    kept.append((item.sec, item.mgDl, source))
+                    acceptedForSource.append(item.sec)
+                }
+                if !acceptedForSource.isEmpty {
+                    keptEpochsBySource[source.bundle, default: []].append(contentsOf: acceptedForSource)
                 }
             }
-            let kept = bySecond.values.sorted { $0.date < $1.date }
+
+            kept.sort { $0.sec < $1.sec }
             guard !kept.isEmpty else { return nil }
-            var points: [GlucosePoint] = []
-            points.reserveCapacity(kept.count)
-            var sum = 0.0
-            var lo = Double.greatestFiniteMagnitude
-            var hi = -Double.greatestFiniteMagnitude
-            for sample in kept {
-                let sec = sample.date.timeIntervalSince1970.rounded()
-                let value = (sample.mgDl * 10).rounded() / 10
-                points.append(GlucosePoint(epochSec: sec, mgDl: value))
-                sum += value
-                lo = min(lo, value)
-                hi = max(hi, value)
-                sourceCounts[sample.source.name, default: 0] += 1
-            }
+
+            var sourceCounts: [String: Int] = [:]
+            for item in kept { sourceCounts[item.source.name, default: 0] += 1 }
             let sources = sourceCounts.keys.sorted { lhs, rhs in
                 let lc = sourceCounts[lhs] ?? 0
                 let rc = sourceCounts[rhs] ?? 0
                 return lc != rc ? lc > rc : lhs < rhs
             }
-            let avg = ((sum / Double(points.count)) * 10).rounded() / 10
-            return HealthGlucoseDay(
-                id: day.description,
-                sampleCount: points.count,
-                avgMgDl: avg,
-                minMgDl: lo,
-                maxMgDl: hi,
-                sources: sources,
-                readings: points
-            )
+            let points = kept.map { GlucosePoint(epochSec: $0.sec, mgDl: $0.mgDl) }
+            return Self.make(id: day.description, readings: points, sources: sources)
         }
+    }
+
+    /// Merges newly read boundary-day readings into an existing row without dropping older readings that predated the
+    /// read window (prevents data loss when a time-zone change shifts readings across the 30-day cutoff).
+    static func merging(_ existing: HealthGlucoseDay, with incoming: HealthGlucoseDay) -> HealthGlucoseDay {
+        var bySec: [Double: Double] = Dictionary(uniqueKeysWithValues: existing.readings.map { ($0.epochSec, $0.mgDl) })
+        for pt in incoming.readings {
+            if bySec[pt.epochSec] == nil { bySec[pt.epochSec] = pt.mgDl }
+        }
+        let merged = bySec.keys.sorted().map { GlucosePoint(epochSec: $0, mgDl: bySec[$0]!) }
+        var sources = existing.sources
+        for name in incoming.sources where !sources.contains(name) { sources.append(name) }
+        return Self.make(id: existing.id, readings: merged, sources: sources)
+    }
+
+    private static func make(id: String, readings: [GlucosePoint], sources: [String]) -> HealthGlucoseDay {
+        guard !readings.isEmpty else {
+            return HealthGlucoseDay(id: id, sampleCount: 0, avgMgDl: nil, minMgDl: nil, maxMgDl: nil, sources: sources, readings: [])
+        }
+        var sum = 0.0
+        var lo = Double.greatestFiniteMagnitude
+        var hi = -Double.greatestFiniteMagnitude
+        for pt in readings {
+            sum += pt.mgDl
+            lo = min(lo, pt.mgDl)
+            hi = max(hi, pt.mgDl)
+        }
+        let avg = ((sum / Double(readings.count)) * 10).rounded() / 10
+        return HealthGlucoseDay(
+            id: id,
+            sampleCount: readings.count,
+            avgMgDl: avg,
+            minMgDl: lo,
+            maxMgDl: hi,
+            sources: sources,
+            readings: readings
+        )
     }
 
     static func dayRingSummary(on day: CalendarDay) -> DatabaseQuery<DayRingSummary?> {
@@ -179,11 +238,61 @@ struct HealthGlucoseDay: SyncedRecord {
     }
 }
 
-/// Shared day-level sleep, workout/activity, and ping marker builder used by both Strain & Stress and Blood Glucose.
+/// Shared day-level sleep, workout/activity, ping marker builder, and tap hit-testing used by both Strain & Stress and
+/// Blood Glucose.
 enum DayImpactEvents {
     struct Result {
         var activities: [StrainDaySnapshot.ActivityBand]
         var pings: [StrainDaySnapshot.PingMark]
+    }
+
+    struct BaseSelection: Equatable, Sendable {
+        var targetEpoch: Double
+        var date: Date
+        var activities: [StrainDaySnapshot.ActivityBand]
+        var pings: [StrainDaySnapshot.PingMark]
+    }
+
+    static func select(
+        atX x: Double,
+        plotWidth: Double,
+        windowStart: Date,
+        windowEnd: Date,
+        activities: [StrainDaySnapshot.ActivityBand],
+        pings: [StrainDaySnapshot.PingMark],
+        pingHitRadius: Double = 10,
+        activityHitRadius: Double = 6
+    ) -> BaseSelection {
+        let start = windowStart.timeIntervalSince1970
+        let end = max(start + 3600, windowEnd.timeIntervalSince1970)
+        let span = end - start
+        let width = max(1, plotWidth)
+        let clampedX = min(width, max(0, x))
+        let targetEpoch = start + (clampedX / width) * span
+        let pxPerSec = width / span
+        let activityRadiusSec = activityHitRadius / pxPerSec
+
+        let matchingActivities = activities.filter { band in
+            let bandStart = band.start.timeIntervalSince1970
+            let bandEnd = band.end.timeIntervalSince1970
+            return targetEpoch >= bandStart - activityRadiusSec && targetEpoch <= bandEnd + activityRadiusSec
+        }
+        let matchingPings = pings.filter { ping in
+            let pingX = min(1, max(0, (ping.at.timeIntervalSince1970 - start) / span)) * width
+            return abs(pingX - clampedX) <= pingHitRadius
+        }
+        return BaseSelection(
+            targetEpoch: targetEpoch,
+            date: Date(timeIntervalSince1970: targetEpoch),
+            activities: matchingActivities,
+            pings: matchingPings
+        )
+    }
+
+    static func nearest<P>(in points: [P], epoch: (P) -> Double, to targetEpoch: Double, maxGap: TimeInterval) -> P? {
+        points
+            .min { abs(epoch($0) - targetEpoch) < abs(epoch($1) - targetEpoch) }
+            .flatMap { abs(epoch($0) - targetEpoch) <= maxGap ? $0 : nil }
     }
 
     static func fetch(
@@ -354,6 +463,10 @@ struct GlucoseDaySnapshot: Equatable, Sendable {
         }
     }
 
+    /// Consecutive food entries within this gap (minutes) merge into one meal event on the glucose chart so a 12:00
+    /// lunch and 14:30 snack become distinct markers, and a 00:30 late snack stays separate from 19:00 dinner.
+    static let mealClusterGapMinutes = 30
+
     var day: CalendarDay
     var readings: [GlucosePoint] = []
     var sources: [String] = []
@@ -398,6 +511,66 @@ struct GlucoseDaySnapshot: Equatable, Sendable {
         return GlucoseDaySnapshot(day: day, windowStart: start, windowEnd: start.addingTimeInterval(86_400))
     }
 
+    /// Clusters food entries on `day` by actual eating time (`mealClusterGapMinutes`) rather than meal sections.
+    static func clusterMeals(
+        _ entries: [FoodEntry],
+        on day: CalendarDay,
+        sections: [MealSection],
+        calendar: Calendar
+    ) -> [MealMark] {
+        let sorted = entries.sorted { ($0.minute, $0.key) < ($1.minute, $1.key) }
+        guard !sorted.isEmpty else { return [] }
+
+        var clusters: [[FoodEntry]] = []
+        for entry in sorted {
+            if let lastMinute = clusters.last?.last?.minute, entry.minute - lastMinute <= mealClusterGapMinutes {
+                clusters[clusters.count - 1].append(entry)
+            } else {
+                clusters.append([entry])
+            }
+        }
+
+        let firstSectionStart = sections.first?.start ?? 0
+        var usedSectionNames: Set<String> = []
+        return clusters.enumerated().map { index, cluster in
+            let first = cluster[0]
+            var calories = 0.0, carbs = 0.0, protein = 0.0, fat = 0.0, fiber = 0.0
+            for entry in cluster {
+                let a = entry.amounts
+                calories += a[.energy] ?? 0
+                carbs += a[.carbs] ?? 0
+                protein += a[.protein] ?? 0
+                fat += a[.fat] ?? 0
+                fiber += a[.fiber] ?? 0
+            }
+            let title: String
+            if first.minute < firstSectionStart {
+                // Minutes before the first daytime section (e.g. 00:30) belong to late night, not evening Dinner.
+                title = cluster.count == 1 ? first.food.name : "Late Snack"
+            } else if !sections.isEmpty {
+                let section = sections.section(at: first.minute)
+                if usedSectionNames.insert(section.name).inserted {
+                    title = section.name
+                } else {
+                    title = cluster.count == 1 ? first.food.name : section.name
+                }
+            } else {
+                title = cluster.count == 1 ? first.food.name : "Meal"
+            }
+            return MealMark(
+                id: "meal-\(first.minute)-\(index)",
+                at: day.date(atMinute: first.minute, in: calendar),
+                title: title,
+                calories: calories,
+                carbs: carbs,
+                protein: protein,
+                fat: fat,
+                fiber: fiber,
+                foodCount: cluster.count
+            )
+        }
+    }
+
     static func query(for day: CalendarDay, calendar: Calendar = .current) -> DatabaseQuery<GlucoseDaySnapshot> {
         DatabaseQuery(.empty(for: day, calendar: calendar)) { db in
             let dayStart = day.date(in: calendar)
@@ -407,30 +580,7 @@ struct GlucoseDaySnapshot: Equatable, Sendable {
 
             let settings = try AppSettings.current.fetch(db)
             let foodEntries = try FoodEntry.filter(Column("day") == day.description).fetchAll(db)
-            let mealMarks: [MealMark] = FoodLog.sections(foodEntries, sections: settings.nutrition.mealSections, hideEmpty: true).compactMap { group -> MealMark? in
-                guard let first = group.rows.first else { return nil }
-                let id: String
-                let title: String
-                switch group.slot {
-                case let .section(section):
-                    id = "meal-\(section.id)"
-                    title = section.name
-                case let .hour(hour):
-                    id = "meal-hour-\(hour)"
-                    title = group.rows.count == 1 ? first.entry.food.name : "Meal"
-                }
-                return MealMark(
-                    id: id,
-                    at: day.date(atMinute: first.entry.minute, in: calendar),
-                    title: title,
-                    calories: group.totals[.energy] ?? 0,
-                    carbs: group.totals[.carbs] ?? 0,
-                    protein: group.totals[.protein] ?? 0,
-                    fat: group.totals[.fat] ?? 0,
-                    fiber: group.totals[.fiber] ?? 0,
-                    foodCount: group.rows.count
-                )
-            }.sorted { $0.at < $1.at }
+            let allMeals = clusterMeals(foodEntries, on: day, sections: settings.nutrition.mealSections, calendar: calendar)
 
             let isToday = day == CalendarDay(.now, in: calendar)
             let sleepStart = impact.activities.first(where: { $0.kind == .sleep })?.start
@@ -486,17 +636,22 @@ struct GlucoseDaySnapshot: Equatable, Sendable {
             }
 
             let lastData = points.last?.date ?? dayStart.addingTimeInterval(3600)
-            let windowEnd = isToday ? max(Date.now, lastData) : dayEnd
+            let windowEnd = max(windowStart.addingTimeInterval(3600), isToday ? max(Date.now, lastData) : dayEnd)
+
+            // Exclude markers after `windowEnd` so pre-logged future meals never clamp onto today's right edge.
+            let visibleMeals = allMeals.filter { $0.at >= windowStart && $0.at <= windowEnd }
+            let visiblePings = impact.pings.filter { $0.at >= windowStart && $0.at <= windowEnd }
+            let visibleActivities = impact.activities.filter { $0.end >= windowStart && $0.start <= windowEnd }
 
             return GlucoseDaySnapshot(
                 day: day,
                 readings: points,
                 sources: dayRow?.sources ?? [],
-                meals: mealMarks,
-                activities: impact.activities,
-                pings: impact.pings,
+                meals: visibleMeals,
+                activities: visibleActivities,
+                pings: visiblePings,
                 windowStart: windowStart,
-                windowEnd: max(windowStart.addingTimeInterval(3600), windowEnd),
+                windowEnd: windowEnd,
                 avgMgDl: avg,
                 minMgDl: lo,
                 maxMgDl: hi,
@@ -516,44 +671,32 @@ struct GlucoseDaySnapshot: Equatable, Sendable {
         pingHitRadius: Double = 10,
         activityHitRadius: Double = 6
     ) -> GlucoseChartSelection {
+        let base = DayImpactEvents.select(
+            atX: x,
+            plotWidth: plotWidth,
+            windowStart: windowStart,
+            windowEnd: windowEnd,
+            activities: activities,
+            pings: pings,
+            pingHitRadius: pingHitRadius,
+            activityHitRadius: activityHitRadius
+        )
         let start = windowStart.timeIntervalSince1970
-        let end = max(start + 3600, windowEnd.timeIntervalSince1970)
-        let span = end - start
+        let span = max(3600, windowEnd.timeIntervalSince1970 - start)
         let width = max(1, plotWidth)
         let clampedX = min(width, max(0, x))
-        let frac = clampedX / width
-        let targetEpoch = start + frac * span
-        let targetDate = Date(timeIntervalSince1970: targetEpoch)
-        let pxPerSec = width / span
-        let activityRadiusSec = activityHitRadius / pxPerSec
 
-        let maxGap: TimeInterval = 20 * 60
-        let reading = readings
-            .min { abs($0.epochSec - targetEpoch) < abs($1.epochSec - targetEpoch) }
-            .flatMap { abs($0.epochSec - targetEpoch) <= maxGap ? $0 : nil }
-
+        let reading = DayImpactEvents.nearest(in: readings, epoch: \.epochSec, to: base.targetEpoch, maxGap: 20 * 60)
         let matchingMeals = meals.filter { meal in
             let mealX = min(1, max(0, (meal.at.timeIntervalSince1970 - start) / span)) * width
             return abs(mealX - clampedX) <= mealHitRadius
         }
-
-        let matchingActivities = activities.filter { band in
-            let bandStart = band.start.timeIntervalSince1970
-            let bandEnd = band.end.timeIntervalSince1970
-            return targetEpoch >= bandStart - activityRadiusSec && targetEpoch <= bandEnd + activityRadiusSec
-        }
-
-        let matchingPings = pings.filter { ping in
-            let pingX = min(1, max(0, (ping.at.timeIntervalSince1970 - start) / span)) * width
-            return abs(pingX - clampedX) <= pingHitRadius
-        }
-
         return GlucoseChartSelection(
-            date: targetDate,
+            date: base.date,
             reading: reading,
             meals: matchingMeals,
-            activities: matchingActivities,
-            pings: matchingPings
+            activities: base.activities,
+            pings: base.pings
         )
     }
 }

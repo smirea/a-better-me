@@ -121,7 +121,7 @@ final class HealthData {
             async let weights = readWeights()
             async let workouts = HealthSessions.workouts(from: workoutsFrom, in: store)
             async let sleep = HealthSessions.sleep(from: sleepFrom.addingTimeInterval(-86400), in: store)
-            async let glucose = HealthSessions.glucose(from: glucoseFrom, in: store)
+            async let glucose = HealthSessions.glucose(from: glucoseFrom.addingTimeInterval(-86400), in: store)
             async let phoneSteps = PhonePedometer.steps(from: today, to: .now)
             let days = try await withThrowingTaskGroup(of: (BodyMetricKind, HealthRead.Days).self) { group in
                 for (kind, type, unit) in Self.activity {
