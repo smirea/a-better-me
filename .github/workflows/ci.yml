@@ -124,7 +124,6 @@ jobs:
     env:
       SWIFT_DIRECTORY: app-ios
       CI: "true"
-      LEFTHOOK: "0"
     steps:
       - name: Verify change detection
         env:
@@ -141,17 +140,7 @@ jobs:
         if: needs.changes.outputs.swift == 'true'
         with:
           bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.changes.outputs.swift == 'true' && matrix.task == 'app'
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('.bun-version') }}-${{ hashFiles('bun.lock', 'bun.lockb') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('.bun-version') }}-
-      - name: Install dependencies
-        if: needs.changes.outputs.swift == 'true' && matrix.task == 'app'
-        run: bun install --frozen-lockfile
-
+      # No `bun install`: the scripts both tasks run, build phases included, import only what Bun has built in.
       - name: Identify Xcode and Swift toolchain
         if: needs.changes.outputs.swift == 'true'
         id: toolchain
