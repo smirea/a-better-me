@@ -26,20 +26,24 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
         run: |
-          stuck=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0 and (.runner_name // "") == "")] | length')
-          if [ "$stuck" -eq 0 ]; then
-            echo "Every job got a runner, so this is a real failure."
-            exit 0
-          fi
-          # Rerunning an older commit would deploy its Worker over a newer one, or cancel a newer TestFlight build.
-          newest=$(gh run list --workflow "$WORKFLOW" --branch "$BRANCH" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # A rerun repeats every failed job, so one real failure leaves the whole run alone.
+          read -r stuck failed < <(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+              | .conclusion == "cancelled" and (.steps | length) == 0 and (.runner_name // "") == ""]
+            | "\(map(select(.)) | length) \(map(select(. | not)) | length)"')
+          echo "$stuck job(s) got no runner, $failed failed for another reason."
+          if [ "$stuck" -eq 0 ] || [ "$failed" -gt 0 ]; then exit 0; fi
+          # Rerunning an older push would deploy its Worker over a newer one. Only a push deploys, so a manual CI run
+          # doesn't replace one. TestFlight runs cancel each other across branches, so there any newer run counts.
+          scope=(--branch "$BRANCH" --event "$EVENT")
+          if [ "$WORKFLOW" = TestFlight ]; then scope=(); fi
+          newest=$(gh run list --workflow "$WORKFLOW" "${scope[@]}" --limit 1 --json databaseId --jq '.[0].databaseId')
           if [ "$newest" != "$RUN" ]; then
-            echo "Run $newest is newer and covers this commit."
+            echo "Run $newest is newer, so this one stays as it is."
             exit 0
           fi
-          echo "$stuck job(s) got no runner: rerunning."
           gh run rerun "$RUN" --failed
