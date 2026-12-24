@@ -278,11 +278,13 @@ const slotIsStale = (slot: string) => {
 };
 
 /**
- * Waits for one of the machine's posing slots, as many as there are cores to spare, and returns what gives it back.
+ * Waits for one of the machine's build slots, as many as there are cores to spare, and returns what gives it back.
  * A build starts a process per uncached exercise, and several builds at once (a watcher's, a script's, each agent's
  * checkout) knew nothing of each other: seven of them ran a load of 350 on this machine and every build crawled.
+ * The process that does the work holds the slot, so a worker that outlives its build still counts, and holds it while
+ * checking too: that takes seconds of a core, and a validator edit checks every rep again.
  */
-export async function poseSlot() {
+export async function buildSlot() {
   mkdirSync(SLOT_DIR, { recursive: true });
   const count = Math.max(1, availableParallelism() - 1);
   for (;;) {
