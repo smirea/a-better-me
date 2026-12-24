@@ -7,7 +7,6 @@ if (!directory) throw new Error("Missing SWIFT_DIRECTORY");
 switch (Bun.argv[2]) {
   // Core's tests on the Mac: no simulator and no app build (app-ios/Package.swift).
   case "package":
-    await $`bun app-ios/scripts/lint-swift.ts`;
     await $`swift test`.cwd(directory);
     break;
   case "app":

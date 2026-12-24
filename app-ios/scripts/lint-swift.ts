@@ -1,6 +1,6 @@
 /**
  * Fails on Swift source patterns the design system replaces, naming the replacement, and on a framework import in
- * `Core` beyond the ones `swift test` builds on the Mac. Runs in CI's Swift checks and in pre-commit.
+ * `Core` beyond the ones `swift test` builds on the Mac. Runs in `lint:ci` and in pre-commit.
  * Usage: `bun app-ios/scripts/lint-swift.ts [file ...]`. Without arguments, scans all of `app-ios/Sources`.
  */
 import { Glob } from "bun";

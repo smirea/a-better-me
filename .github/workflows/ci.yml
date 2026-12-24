@@ -110,9 +110,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `package` lints and runs Core's tests with `swift test`; `app` builds the app, watch app and widgets. Neither
-        # boots a simulator.
-        task: [package, app]
+        # `package` runs Core's tests with `swift test`; `app` builds the app, watch app and widgets. Neither boots a
+        # simulator. Each caches only the packages its own tool reads: under one shared key, whichever job finished
+        # first saved for both, so `package` moved the app's 1.4 GB both ways or `app` started without its packages.
+        include:
+          - task: package
+            packages: |
+              app-ios/.build/repositories
+              app-ios/.build/checkouts
+              app-ios/.build/artifacts
+          - task: app
+            packages: app-ios/.build/SourcePackages
     env:
       SWIFT_DIRECTORY: app-ios
       CI: "true"
@@ -134,14 +142,14 @@ jobs:
         with:
           bun-version-file: .bun-version
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.changes.outputs.swift == 'true'
+        if: needs.changes.outputs.swift == 'true' && matrix.task == 'app'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('.bun-version') }}-${{ hashFiles('bun.lock', 'bun.lockb') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('.bun-version') }}-
       - name: Install dependencies
-        if: needs.changes.outputs.swift == 'true'
+        if: needs.changes.outputs.swift == 'true' && matrix.task == 'app'
         run: bun install --frozen-lockfile
 
       - name: Identify Xcode and Swift toolchain
@@ -160,14 +168,10 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.changes.outputs.swift == 'true'
         with:
-          path: |
-            ${{ env.SWIFT_DIRECTORY }}/.build/repositories
-            ${{ env.SWIFT_DIRECTORY }}/.build/checkouts
-            ${{ env.SWIFT_DIRECTORY }}/.build/artifacts
-            ${{ env.SWIFT_DIRECTORY }}/.build/SourcePackages
-          key: ${{ runner.os }}-${{ runner.arch }}-spm-${{ steps.toolchain.outputs.key }}-${{ github.run_id }}
+          path: ${{ matrix.packages }}
+          key: ${{ runner.os }}-${{ runner.arch }}-spm-${{ matrix.task }}-${{ steps.toolchain.outputs.key }}-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-spm-${{ steps.toolchain.outputs.key }}-
+            ${{ runner.os }}-${{ runner.arch }}-spm-${{ matrix.task }}-${{ steps.toolchain.outputs.key }}-
       - name: Run Swift task
         if: needs.changes.outputs.swift == 'true'
         run: bun .github/scripts/swift.ts "${{ matrix.task }}"
