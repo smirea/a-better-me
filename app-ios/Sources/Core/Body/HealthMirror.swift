@@ -28,6 +28,7 @@ struct HealthRead: Sendable {
     var phoneStepsToday: DatedValue?
     var workouts: Window<HealthWorkout>?
     var sleep: Window<HealthSleepSample>?
+    var glucose: Window<HealthGlucoseSample>?
 }
 
 /// Copies Apple Health into the synced tables, so the phone's screens, the server, and the agent API all read one
@@ -140,6 +141,26 @@ enum HealthMirror {
             let changes = follow(fresh, stored: stored, read: !read.samples.isEmpty)
             for row in changes.puts { try LocalStore.put(row, in: db) }
             for key in changes.deletes { _ = try HealthSleep.deleteOne(db, key: key) }
+        }
+        if let read = read.glucose {
+            let fromDay = CalendarDay(read.from, in: calendar)
+            let grouped = HealthGlucoseDay.grouped(read.samples, calendar: calendar)
+            let fresh = grouped.filter { $0.id >= fromDay.description }
+            let stored = try HealthGlucoseDay.filter(Column("id") >= fromDay.description).fetchAll(db)
+            let changes = follow(fresh, stored: stored, read: !read.samples.isEmpty)
+            for row in changes.puts { try LocalStore.put(row, in: db) }
+            for key in changes.deletes { _ = try HealthGlucoseDay.deleteOne(db, key: key) }
+
+            // Preserve readings shifted across the 30-day cutoff by a time-zone change: merge samples landing on the
+            // boundary day just before `fromDay` into that stored row without deleting anything earlier on that day.
+            let boundaryDay = fromDay.adding(days: -1).description
+            if let boundaryFresh = grouped.first(where: { $0.id == boundaryDay }) {
+                if let boundaryStored = try HealthGlucoseDay.fetchOne(db, key: boundaryDay) {
+                    try LocalStore.put(HealthGlucoseDay.merging(boundaryStored, with: boundaryFresh), in: db)
+                } else {
+                    try LocalStore.put(boundaryFresh, in: db)
+                }
+            }
         }
     }
 }

@@ -434,112 +434,9 @@ struct StrainDaySnapshot: Equatable, Sendable {
             let dayEnd = day.adding(days: 1).date(in: calendar)
             let whoop = try WhoopDay.fetchOne(db, key: day.description)
 
-            let startText = Instant.text(dayStart)
-            let endText = Instant.text(dayEnd)
-            let whoopActs = try WhoopActivity
-                .filter(Column("day") == day.description)
-                .order(Column("started_at").asc)
-                .fetchAll(db)
-            let healthActs = try HealthActivity
-                .filter(Column("started_at") >= startText && Column("started_at") < endText)
-                .fetchAll(db)
-            let workouts = try WorkoutSession
-                .filter(Column("started_at") >= startText && Column("started_at") < endText)
-                .fetchAll(db)
-
-            var bands: [ActivityBand] = []
-
-            if let sStart = whoop?.sleepStartAt, let sEnd = whoop?.sleepEndAt, sEnd > sStart {
-                let mins = Int(sEnd.timeIntervalSince(sStart) / 60)
-                bands.append(ActivityBand(
-                    id: "sleep-\(day.description)",
-                    title: "Sleep",
-                    kind: .sleep,
-                    start: max(sStart, dayStart.addingTimeInterval(-3 * 3600)),
-                    end: sEnd,
-                    detail: "\(mins / 60)h \(mins % 60)m" + (whoop?.sleepScore.map { " · \($0)%" } ?? ""),
-                    strain: nil
-                ))
-            }
-
-            func overlapsExisting(_ start: Date, _ end: Date) -> Bool {
-                bands.contains { band in
-                    band.kind != .sleep && min(band.end, end).timeIntervalSince(max(band.start, start)) > 60
-                }
-            }
-
-            for session in workouts {
-                let end = session.endedAt ?? max(session.startedAt.addingTimeInterval(1800), .now)
-                let mins = max(1, Int(end.timeIntervalSince(session.startedAt) / 60))
-                bands.append(ActivityBand(
-                    id: "workout-\(session.key)",
-                    title: session.name,
-                    kind: .workout,
-                    start: session.startedAt,
-                    end: end,
-                    detail: "\(mins)m",
-                    strain: nil
-                ))
-            }
-
-            for act in whoopActs {
-                if overlapsExisting(act.startedAt, act.endedAt) { continue }
-                let mins = max(1, Int(act.durationSeconds / 60))
-                var parts = ["\(mins)m"]
-                if let strain = act.strain { parts.append("\(strain.formatted(.number.precision(.fractionLength(1)))) strain") }
-                if let kcal = act.calories { parts.append("\(Int(kcal.rounded())) kcal") }
-                if let hr = act.averageHeartRate { parts.append("\(Int(hr.rounded())) bpm") }
-                bands.append(ActivityBand(
-                    id: "whoop-\(act.id)",
-                    title: act.name,
-                    kind: Self.classify(act.activityType),
-                    start: act.startedAt,
-                    end: act.endedAt,
-                    detail: parts.joined(separator: " · "),
-                    strain: act.strain
-                ))
-            }
-
-            for act in healthActs {
-                if overlapsExisting(act.startedAt, act.endedAt) { continue }
-                let mins = max(1, Int(act.endedAt.timeIntervalSince(act.startedAt) / 60))
-                var parts = ["\(mins)m"]
-                if let kcal = act.activeKcal { parts.append("\(Int(kcal.rounded())) kcal") }
-                if let hr = act.averageHeartRate { parts.append("\(Int(hr.rounded())) bpm") }
-                bands.append(ActivityBand(
-                    id: "health-\(act.key)",
-                    title: act.title,
-                    kind: Self.classify(act.activityType),
-                    start: act.startedAt,
-                    end: act.endedAt,
-                    detail: parts.joined(separator: " · "),
-                    strain: nil
-                ))
-            }
-
-            bands.sort { $0.start < $1.start }
-
-            let logs = try PingLog.on(day, in: db, calendar: calendar)
-            let pingsByID = Dictionary(uniqueKeysWithValues: try Ping.fetchAll(db).map { ($0.id, $0) })
-            let pingMarks: [PingMark] = logs.compactMap { log in
-                guard log.isPositive, let ping = pingsByID[log.pingID] else { return nil }
-                let valueText: String? = switch ping.kind {
-                case .boolean: log.value > 1 ? log.answer(for: ping) : nil
-                case let .range(steps):
-                    (log.value >= 1 && log.value <= steps.count && !steps[log.value - 1].isEmpty)
-                        ? "\(log.value) (\(steps[log.value - 1]))"
-                        : "\(log.value)/\(steps.count)"
-                }
-                return PingMark(
-                    id: log.id,
-                    at: log.loggedAt,
-                    name: ping.name,
-                    icon: ping.icon,
-                    color: ping.color ?? .fallback,
-                    valueText: valueText,
-                    note: log.note
-                )
-            }.sorted { $0.at < $1.at }
+            let impact = try DayImpactEvents.fetch(on: day, dayStart: dayStart, dayEnd: dayEnd, whoop: whoop, in: db, calendar: calendar)
+            let bands = impact.activities
+            let pingMarks = impact.pings
 
             let points = whoop?.stressSeries ?? []
             var low = 0, med = 0, high = 0
@@ -581,57 +478,31 @@ struct StrainDaySnapshot: Equatable, Sendable {
         }
     }
 
-    private static func classify(_ rawType: String) -> ActivityBand.Kind {
-        let lower = rawType.lowercased()
-        if lower.contains("walk") || lower.contains("hik") { return .walk }
-        if lower.contains("run") { return .run }
-        if lower.contains("strength") || lower.contains("weight") || lower.contains("training") { return .workout }
-        if lower.contains("cycl") || lower.contains("swim") || lower.contains("cardio") || lower.contains("row") { return .cardio }
-        return .other
-    }
-
     func selection(
         atX x: Double,
         plotWidth: Double,
         pingHitRadius: Double = 10,
         activityHitRadius: Double = 6
     ) -> StrainChartSelection {
-        let start = windowStart.timeIntervalSince1970
-        let end = max(start + 3600, windowEnd.timeIntervalSince1970)
-        let span = end - start
-        let width = max(1, plotWidth)
-        let clampedX = min(width, max(0, x))
-        let frac = clampedX / width
-        let targetEpoch = start + frac * span
-        let targetDate = Date(timeIntervalSince1970: targetEpoch)
-        let pxPerSec = width / span
-        let activityRadiusSec = activityHitRadius / pxPerSec
-
+        let base = DayImpactEvents.select(
+            atX: x,
+            plotWidth: plotWidth,
+            windowStart: windowStart,
+            windowEnd: windowEnd,
+            activities: activities,
+            pings: pings,
+            pingHitRadius: pingHitRadius,
+            activityHitRadius: activityHitRadius
+        )
         let maxGap: TimeInterval = 15 * 60
-        let stress = whoop?.stressSeries
-            .min { abs($0.epochSec - targetEpoch) < abs($1.epochSec - targetEpoch) }
-            .flatMap { abs($0.epochSec - targetEpoch) <= maxGap ? $0 : nil }
-        let heartRate = whoop?.heartRateSeries
-            .min { abs($0.epochSec - targetEpoch) < abs($1.epochSec - targetEpoch) }
-            .flatMap { abs($0.epochSec - targetEpoch) <= maxGap ? $0 : nil }
-
-        let matchingActivities = activities.filter { band in
-            let bandStart = band.start.timeIntervalSince1970
-            let bandEnd = band.end.timeIntervalSince1970
-            return targetEpoch >= bandStart - activityRadiusSec && targetEpoch <= bandEnd + activityRadiusSec
-        }
-
-        let matchingPings = pings.filter { ping in
-            let pingX = min(1, max(0, (ping.at.timeIntervalSince1970 - start) / span)) * width
-            return abs(pingX - clampedX) <= pingHitRadius
-        }
-
+        let stress = DayImpactEvents.nearest(in: whoop?.stressSeries ?? [], epoch: \.epochSec, to: base.targetEpoch, maxGap: maxGap)
+        let heartRate = DayImpactEvents.nearest(in: whoop?.heartRateSeries ?? [], epoch: \.epochSec, to: base.targetEpoch, maxGap: maxGap)
         return StrainChartSelection(
-            date: targetDate,
+            date: base.date,
             stress: stress,
             heartRate: heartRate,
-            activities: matchingActivities,
-            pings: matchingPings
+            activities: base.activities,
+            pings: base.pings
         )
     }
 }

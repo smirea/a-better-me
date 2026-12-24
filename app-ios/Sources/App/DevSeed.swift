@@ -50,6 +50,7 @@ enum DevSeed {
         if try Supplement.fetchCount(db) == 0 { try SupplementSeed.insert(in: db) }
         if try Ping.fetchCount(db) == 0 { try PingSeed.insert(in: db) }
         if try WhoopDay.fetchCount(db) == 0 { try WhoopSeed.insert(in: db) }
+        if try HealthGlucoseDay.fetchCount(db) == 0 { try GlucoseSeed.insert(in: db) }
     }
 }
 #endif

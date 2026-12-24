@@ -22,6 +22,7 @@ struct DashboardTab: View {
                     switch route {
                     case .settings: SettingsView()
                     case .strain: StrainDetailView { path.append(DashboardRoute.ping($0.id)) }
+                    case .glucose: GlucoseDetailView { path.append(DashboardRoute.ping($0.id)) }
                     case let .ping(id): PingHistoryView(pingID: id)
                     case .allMuscles: AllMusclesView()
                     case .allExercises: AllExercisesView()
@@ -66,7 +67,9 @@ private struct DashboardHome: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.columnWidth), spacing: 24, alignment: .top)], spacing: 30) {
                     OverviewFocus()
                     StrainDashboardCard(day: CalendarDay(context.today, in: context.calendar))
-                        .id(context.today)
+                        .id("strain-\(context.today)")
+                    GlucoseDashboardCard(day: CalendarDay(context.today, in: context.calendar))
+                        .id("glucose-\(context.today)")
                 }
                 .padding(.horizontal, Theme.margin)
                 ForEach(layout.sections, id: \.self) { section in

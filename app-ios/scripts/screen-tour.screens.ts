@@ -70,6 +70,10 @@ export const screens: Screen[] = [
     name: "dashboard-strain-detail",
     steps: [...scrollTo("Strain and Stress"), ...tap("Strain and Stress"), "wait 800"],
   },
+  {
+    name: "dashboard-glucose-detail",
+    steps: [...scrollTo("Blood Glucose"), ...tap("Blood Glucose"), "wait 800"],
+  },
   { name: "dashboard-customize", steps: settings("Dashboard") },
   { name: "dashboard-levels", steps: [...tap("Levels"), "wait 1000"] },
   {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum DashboardRoute: Hashable {
-    case workouts, weightTrend, scaleWeight, steps, strain
+    case workouts, weightTrend, scaleWeight, steps, strain, glucose
     case muscle(Muscle, MuscleMetric)
     case exercise(ExerciseID, ExerciseChartMetric)
     case allMuscles, allExercises, settings, levels, muscleLevels(Muscle)
@@ -12,7 +12,7 @@ enum DashboardRoute: Hashable {
 
     var usesHealth: Bool {
         switch self {
-        case .weightTrend, .scaleWeight, .steps: true
+        case .weightTrend, .scaleWeight, .steps, .glucose: true
         default: usesNutrition
         }
     }
@@ -211,7 +211,7 @@ extension DashboardData {
             return macrosDetail
         case let .bodyMetric(card):
             return bodyMetricDetail(card)
-        case .allMuscles, .allExercises, .settings, .strain, .ping, .goalProgress, .foodLogging, .nutritionData, .allNutrition, .allBodyMetrics, .levels, .muscleLevels:
+        case .allMuscles, .allExercises, .settings, .strain, .glucose, .ping, .goalProgress, .foodLogging, .nutritionData, .allNutrition, .allBodyMetrics, .levels, .muscleLevels:
             preconditionFailure("\(route) is not a metric detail")
         }
     }

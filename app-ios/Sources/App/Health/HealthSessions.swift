@@ -4,10 +4,12 @@ import HealthKit
 /// Reads the workouts and sleep samples of every app that writes to Apple Health, for `HealthMirror`.
 enum HealthSessions {
     static let sleepType = HKCategoryType(.sleepAnalysis)
-    static let readTypes = Set<HKObjectType>([sleepType, .workoutType(), heartRate, activeEnergy]).union(distanceTypes)
+    static let glucoseType = HKQuantityType(.bloodGlucose)
+    static let readTypes = Set<HKObjectType>([sleepType, glucoseType, .workoutType(), heartRate, activeEnergy]).union(distanceTypes)
 
     private static let heartRate = HKQuantityType(.heartRate)
     private static let activeEnergy = HKQuantityType(.activeEnergyBurned)
+    private static let mgPerDeciliter = HKUnit.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci))
     private static let distanceTypes: Set<HKQuantityType> = [
         HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceCycling), HKQuantityType(.distanceSwimming),
         HKQuantityType(.distanceWheelchair), HKQuantityType(.distanceDownhillSnowSports), HKQuantityType(.distanceRowing),
@@ -69,6 +71,21 @@ enum HealthSessions {
             return stage.map {
                 HealthSleepSample(id: sample.uuid, start: sample.startDate, end: sample.endDate, stage: $0, source: HealthSource(sample.sourceRevision.source))
             }
+        }
+    }
+
+    static func glucose(from: Date, in store: HKHealthStore) async throws -> [HealthGlucoseSample] {
+        let query = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: glucoseType, predicate: HKQuery.predicateForSamples(withStart: from, end: nil))],
+            sortDescriptors: [SortDescriptor(\.startDate)]
+        )
+        return try await query.result(for: store).map { sample in
+            HealthGlucoseSample(
+                id: sample.uuid,
+                date: sample.startDate,
+                mgDl: sample.quantity.doubleValue(for: mgPerDeciliter),
+                source: HealthSource(sample.sourceRevision.source)
+            )
         }
     }
 }

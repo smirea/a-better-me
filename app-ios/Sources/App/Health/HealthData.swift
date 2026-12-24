@@ -45,7 +45,7 @@ final class HealthData {
     }
     static let readTypes: Set<HKObjectType> = [bodyMass, stepCount, flightsClimbed, distanceWalkingRunning]
     #if DEBUG
-    static let shareTypes: Set<HKSampleType> = HealthSeed.isRequested ? [bodyMass, stepCount, flightsClimbed, distanceWalkingRunning, HealthSessions.sleepType] : []
+    static let shareTypes: Set<HKSampleType> = HealthSeed.isRequested ? [bodyMass, stepCount, flightsClimbed, distanceWalkingRunning, HealthSessions.sleepType, HealthSessions.glucoseType] : []
     #else
     static let shareTypes: Set<HKSampleType> = []
     #endif
@@ -117,9 +117,11 @@ final class HealthData {
             let sessionsRecent = calendar.date(byAdding: .day, value: -Self.sessionsReach, to: today)!
             let workoutsFrom = UserDefaults.standard.bool(forKey: Self.historyCopiedKey("workoutsWithHeartRate")) ? sessionsRecent : whole
             let sleepFrom = UserDefaults.standard.bool(forKey: Self.historyCopiedKey("sleep")) ? sessionsRecent : whole
+            let glucoseFrom = UserDefaults.standard.bool(forKey: Self.historyCopiedKey("bloodGlucose")) ? sessionsRecent : whole
             async let weights = readWeights()
             async let workouts = HealthSessions.workouts(from: workoutsFrom, in: store)
             async let sleep = HealthSessions.sleep(from: sleepFrom.addingTimeInterval(-86400), in: store)
+            async let glucose = HealthSessions.glucose(from: glucoseFrom.addingTimeInterval(-86400), in: store)
             async let phoneSteps = PhonePedometer.steps(from: today, to: .now)
             let days = try await withThrowingTaskGroup(of: (BodyMetricKind, HealthRead.Days).self) { group in
                 for (kind, type, unit) in Self.activity {
@@ -135,12 +137,14 @@ final class HealthData {
             let read = HealthRead(
                 weights: try await weights, days: days, phoneStepsToday: await phoneSteps.map { DatedValue(date: today, value: $0) },
                 workouts: HealthRead.Window(samples: try await workouts, from: workoutsFrom),
-                sleep: HealthRead.Window(samples: try await sleep, from: sleepFrom)
+                sleep: HealthRead.Window(samples: try await sleep, from: sleepFrom),
+                glucose: HealthRead.Window(samples: try await glucose, from: glucoseFrom)
             )
             try await localStore.write { try HealthMirror.apply(read, to: $0, calendar: calendar) }.value
             for (kind, read) in days where !read.totals.isEmpty { UserDefaults.standard.set(true, forKey: Self.historyCopiedKey(kind)) }
             if read.workouts?.samples.isEmpty == false { UserDefaults.standard.set(true, forKey: Self.historyCopiedKey("workoutsWithHeartRate")) }
             if read.sleep?.samples.isEmpty == false { UserDefaults.standard.set(true, forKey: Self.historyCopiedKey("sleep")) }
+            if read.glucose?.samples.isEmpty == false { UserDefaults.standard.set(true, forKey: Self.historyCopiedKey("bloodGlucose")) }
             hasRead = true
         } catch {
             Self.log.error("Copying HealthKit failed: \(String(describing: error))")
