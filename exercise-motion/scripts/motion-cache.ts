@@ -6,7 +6,7 @@ import { createBody } from "../src/body";
 import { generate, type ExerciseSpec, type Generated } from "../src/exercise";
 import { EXERCISES } from "../src/exercises";
 import { SPECS } from "../src/machines/core";
-import { loadAppCatalog, MOTION_ROOT } from "./catalog-io";
+import { loadAppCatalog, MOTION_ROOT, readInstructionMarkdown } from "./catalog-io";
 
 export const CACHE_DIR = join(MOTION_ROOT, ".cache", "motion-build");
 export const POSE_DIR = join(MOTION_ROOT, ".cache", "motion-pose");
@@ -49,7 +49,7 @@ const POSE_CORE = digest(engineFiles.filter((f) => !AFTER_POSING.has(f)).map((f)
 /** What turns a posed rep into a build: the checks, the build script, the camera framing, and the lifter's skin. */
 const CHECK_CORE = digest([
   ...engineFiles.filter((f) => AFTER_POSING.has(f)).map((f) => fileHash(join(SRC, f))),
-  ...["build.ts", "catalog-io.ts", "motion-cache.ts"].map((f) => fileHash(join(import.meta.dir, f))),
+  ...["build.ts", "check-rep.ts", "catalog-io.ts", "motion-cache.ts"].map((f) => fileHash(join(import.meta.dir, f))),
   ...["viewer/figure.ts", "viewer/lifter-asset.ts", "viewer/look.ts", "viewer/assets/lifter.bin"].map((f) =>
     fileHash(join(MOTION_ROOT, f)),
   ),
@@ -188,10 +188,12 @@ function poseKey(spec: ExerciseSpec, source: string, reads: string[]) {
   ]);
 }
 
-function buildKey(pose: string, reads: string[]) {
+function buildKey(spec: ExerciseSpec, pose: string, reads: string[]) {
   return digest([
     pose,
     CHECK_CORE,
+    // The posture rules read stance and elbow cues from the instructions.
+    readInstructionMarkdown(spec.catalogId) ?? "",
     ...reads.map((id) => {
       const glb = join(MOTION_ROOT, "models", "machines", `${id}.glb`);
       return `${id} ${existsSync(glb) ? fileHash(glb) : "none"}`;
@@ -206,7 +208,7 @@ function cachePaths(spec: ExerciseSpec, reads = readsOf(spec)): { pose: string; 
   const pose = poseKey(spec, source, reads);
   return {
     pose: join(POSE_DIR, `${spec.id}.${pose}.json`),
-    build: join(CACHE_DIR, `${spec.id}.${buildKey(pose, reads)}.json`),
+    build: join(CACHE_DIR, `${spec.id}.${buildKey(spec, pose, reads)}.json`),
   };
 }
 
@@ -239,7 +241,7 @@ function prune(keep: string) {
 export const hasPose = (spec: ExerciseSpec) => existsSync(cachePaths(spec)?.pose ?? "");
 export const hasBuild = (spec: ExerciseSpec) => existsSync(cachePaths(spec)?.build ?? "");
 export const readPose = (spec: ExerciseSpec) => readJson<PosedRep>(cachePaths(spec)?.pose);
-export const readBuild = <T>(spec: ExerciseSpec) => readJson<T>(cachePaths(spec)?.build);
+export const readBuild = <T>(spec: ExerciseSpec) => (cacheable(spec) ? readJson<T>(cachePaths(spec)?.build) : null);
 
 /** Caches a posed rep with the canonical machines and props posing it read (`specReads()` from `src/machines/core`). */
 export function writePose(spec: ExerciseSpec, rep: PosedRep, reads: string[]) {
@@ -301,11 +303,15 @@ export async function buildSlot() {
   }
 }
 
-const cacheable = (spec: ExerciseSpec) => EXERCISES.some((exercise) => exercise.id === spec.id) && specSource(spec) !== null;
+/** The caches are keyed by id, so a draft that shares a registered exercise's id must not read or write them. */
+const cacheable = (spec: ExerciseSpec) => EXERCISES.includes(spec) && specSource(spec) !== null;
 
-/** Poses the specs not posed yet, in parallel, by the build script, so their builds land in the cache too. */
-export async function warm(specs: ExerciseSpec[]) {
-  const missing = specs.filter((spec) => cacheable(spec) && !hasPose(spec));
+/**
+ * Builds the specs not posed yet, in parallel, by the build script. A caller that reads the checks too passes
+ * `hasBuild`, so a rep posed before a validator changed is checked again here instead of by the caller.
+ */
+export async function warm(specs: ExerciseSpec[], ready: (spec: ExerciseSpec) => boolean = hasPose) {
+  const missing = specs.filter((spec) => cacheable(spec) && !ready(spec));
   if (missing.length) {
     const proc = Bun.spawn(["bun", join(import.meta.dir, "build.ts"), "--cache-only", ...missing.map((spec) => spec.id)], {
       stdout: "inherit",
