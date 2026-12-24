@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -21,15 +21,19 @@ type Pin = { identity: string; location: string; state: { branch?: string; revis
  * otherwise read another's packages, and break once that worktree is removed.
  *
  * Worktrees share the seed without a lock, so a finished copy is swapped in by renaming and nobody sees half of one.
- * The seed only saves time: when a copy fails, or another worktree swaps first, the build goes on without it.
+ * The seed only saves time: when a copy fails, or another worktree swaps first, the build goes on without it. Without
+ * `replace`, packages that appeared at `to` during the copy stay, since they may be newer.
  */
-function clonePackages(from: string, to: string) {
+function clonePackages(from: string, to: string, { replace }: { replace: boolean }) {
   const partial = `${to}.${process.pid}.partial`;
   const replaced = `${to}.${process.pid}.replaced`;
   try {
     mkdirSync(dirname(to), { recursive: true });
+    const source = statSync(from).ino;
     const copy = Bun.spawnSync(["cp", "-cR", from, partial], { stderr: "pipe" });
     if (copy.exitCode) throw new Error(copy.stderr.toString().trim().split("\n")[0]);
+    // A swap during the copy could mix files of two versions.
+    if (statSync(from).ino !== source) throw new Error(`${from} was replaced during the copy.`);
     const checkouts = join(partial, "checkouts");
     for (const file of [
       join(partial, "workspace-state.json"),
@@ -41,7 +45,8 @@ function clonePackages(from: string, to: string) {
       rmSync(file);
       writeFileSync(file, text);
     }
-    if (existsSync(to)) renameSync(to, replaced);
+    // Renaming onto a directory that has files fails.
+    if (replace && existsSync(to)) renameSync(to, replaced);
     renameSync(partial, to);
   } catch (error) {
     console.warn(`Didn't copy the Swift packages to ${to}: ${(error as Error).message}`);
@@ -58,13 +63,17 @@ export function savePackages(sourcePackages: string) {
   // Xcode writes the same packages in a different order each time, so the lines are compared sorted. The checkouts are
   // listed too, so a seed that lost files is replaced.
   const state = (directory: string) => {
-    const file = join(directory, "workspace-state.json");
-    const checkouts = join(directory, "checkouts");
-    if (!existsSync(file) || !existsSync(checkouts)) return undefined;
-    const lines = readFileSync(file, "utf8").replaceAll(directory, "").split("\n");
-    return [...lines.map((line) => line.replace(/,$/, "")), ...readdirSync(checkouts)].sort().join("\n");
+    try {
+      const text = readFileSync(join(directory, "workspace-state.json"), "utf8");
+      const lines = text.replaceAll(directory, "").split("\n").map((line) => line.replace(/,$/, ""));
+      return [...lines, ...readdirSync(join(directory, "checkouts"))].sort().join("\n");
+    } catch {
+      // Missing or incomplete, or another worktree is swapping the seed right now.
+      return undefined;
+    }
   };
-  if (state(seed) !== state(sourcePackages)) clonePackages(sourcePackages, seed);
+  const built = state(sourcePackages);
+  if (built && built !== state(seed)) clonePackages(sourcePackages, seed, { replace: true });
 }
 
 /**
@@ -82,7 +91,7 @@ export function savePackages(sourcePackages: string) {
  * starts from a clone of the last one built on this Mac.
  */
 export async function refreshOwnPackages(sourcePackages: string) {
-  if (!existsSync(sourcePackages) && existsSync(seed)) clonePackages(seed, sourcePackages);
+  if (!existsSync(sourcePackages) && existsSync(seed)) clonePackages(seed, sourcePackages, { replace: false });
   if (!existsSync(resolvedFile)) {
     const resolution = Bun.spawnSync(
       [
