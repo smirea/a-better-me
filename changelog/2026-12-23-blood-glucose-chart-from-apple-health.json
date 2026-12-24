@@ -1,0 +1,4 @@
+{
+	"title": "Blood Glucose chart from Apple Health with meal, activity, and ping impact markers",
+	"description": "Mirrors Apple Health blood glucose into synced daily curves, shows a Blood Glucose overview on the Dashboard, and opens an interactive detail view with meal/workout/sleep/ping markers, Time-in-Range stats, and the day's timeline."
+}

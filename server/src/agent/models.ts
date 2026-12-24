@@ -1194,6 +1194,25 @@ export const HealthSymptom = z.object({
   logId: z.string().nullable(),
 }).meta({ id: "HealthSymptom", description: "A symptom from Apple Health. logId identifies a linked ping log." });
 
+export const HealthGlucoseDay = z
+  .object({
+    id: z.string().meta({ description: "Local calendar day (`YYYY-MM-DD`)." }),
+    sampleCount: z.number().int(),
+    avgMgDl: z.number().nullable(),
+    minMgDl: z.number().nullable(),
+    maxMgDl: z.number().nullable(),
+    sources: z
+      .array(z.string())
+      .meta({ description: "Every app or device that wrote glucose samples on this day." }),
+    readings: z
+      .array(z.tuple([z.number(), z.number()]))
+      .meta({ description: "Intraday `[epochSec, mgDl]` pairs, oldest first." }),
+  })
+  .meta({
+    id: "HealthGlucoseDay",
+    description: `One calendar day of blood glucose readings mirrored from Apple Health (e.g. Lingo, Stelo). ${healthCopy}`,
+  });
+
 export const HealthSleep = z
   .object({
     id: z.string().meta({ description: "The Health UUID of its first asleep sample." }),

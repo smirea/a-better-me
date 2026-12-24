@@ -28,6 +28,7 @@ struct HealthRead: Sendable {
     var phoneStepsToday: DatedValue?
     var workouts: Window<HealthWorkout>?
     var sleep: Window<HealthSleepSample>?
+    var glucose: Window<HealthGlucoseSample>?
 }
 
 /// Copies Apple Health into the synced tables, so the phone's screens, the server, and the agent API all read one
@@ -140,6 +141,14 @@ enum HealthMirror {
             let changes = follow(fresh, stored: stored, read: !read.samples.isEmpty)
             for row in changes.puts { try LocalStore.put(row, in: db) }
             for key in changes.deletes { _ = try HealthSleep.deleteOne(db, key: key) }
+        }
+        if let read = read.glucose {
+            let fromDay = CalendarDay(read.from, in: calendar)
+            let fresh = HealthGlucoseDay.grouped(read.samples, calendar: calendar).filter { $0.id >= fromDay.description }
+            let stored = try HealthGlucoseDay.filter(Column("id") >= fromDay.description).fetchAll(db)
+            let changes = follow(fresh, stored: stored, read: !read.samples.isEmpty)
+            for row in changes.puts { try LocalStore.put(row, in: db) }
+            for key in changes.deletes { _ = try HealthGlucoseDay.deleteOne(db, key: key) }
         }
     }
 }

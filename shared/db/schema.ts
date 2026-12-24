@@ -589,6 +589,23 @@ const healthSleeps = sqliteTable("health_sleeps", {
 });
 
 /**
+ * One calendar day (`YYYY-MM-DD`) of Apple Health blood glucose readings (`HKQuantityType(.bloodGlucose)`), copied by
+ * the phone from whichever CGM or meter wrote to Health (e.g. Lingo, Stelo). Intraday readings are compact
+ * `[epochSec, mgDl]` pairs sorted by time, keeping each synced day a few KB instead of hundreds of individual rows.
+ */
+const healthGlucoseDays = sqliteTable("health_glucose_days", {
+  id: text("id").primaryKey(),
+  sampleCount: integer("sample_count").notNull().default(0),
+  avgMgDl: real("avg_mg_dl"),
+  minMgDl: real("min_mg_dl"),
+  maxMgDl: real("max_mg_dl"),
+  /** Every app or device that wrote samples on this day, most samples first. */
+  sources: json("sources").notNull().default([]),
+  /** Intraday readings in mg/dL as `[epochSec, mgDl]`, oldest first. */
+  readings: json("readings").notNull().default([]),
+});
+
+/**
  * One WHOOP cycle / calendar day (`YYYY-MM-DD`), pulled by the Worker cron and foreground sync from WHOOP's app API.
  * Intraday series are compact `[epochSec, value]` pairs so each synced row stays ~15–25 KB on iOS; full lossless
  * 6-second heart rate lives server-side in `_whoop_hr_6s` for `GET /api/whoop-strain-graph` and `whoop-pull`.
@@ -705,6 +722,7 @@ export const SYNCED_TABLES = {
   health_activities: healthActivities,
   health_sleeps: healthSleeps,
   health_symptoms: healthSymptoms,
+  health_glucose_days: healthGlucoseDays,
   whoop_days: whoopDays,
   whoop_activities: whoopActivities,
   places,
@@ -994,6 +1012,15 @@ export const schema = defineSchema({
       source: z.string().min(1),
       sourceBundle: z.string().min(1),
       sources: z.array(z.string().min(1)),
+    },
+    health_glucose_days: {
+      id: day,
+      sampleCount: count,
+      avgMgDl: positive,
+      minMgDl: positive,
+      maxMgDl: positive,
+      sources: z.array(z.string().min(1)),
+      readings: array,
     },
     whoop_days: {
       id: day,

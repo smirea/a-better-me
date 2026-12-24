@@ -82,6 +82,19 @@ enum HealthSeed {
             samples.append(HKCategorySample(type: Symptom.headache.type, value: HKCategoryValueSeverity.moderate.rawValue,
                                             start: start, end: start.addingTimeInterval(3600)))
         }
+        if try await isEmpty(HealthSessions.glucoseType, store) {
+            let unit = HKUnit.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci))
+            for (offset, day) in days.prefix(7) {
+                for point in GlucoseSeed.series(dayStart: day, offset: offset, now: .now) {
+                    samples.append(HKQuantitySample(
+                        type: HealthSessions.glucoseType,
+                        quantity: HKQuantity(unit: unit, doubleValue: point.mgDl),
+                        start: point.date,
+                        end: point.date
+                    ))
+                }
+            }
+        }
         if !samples.isEmpty { try await store.save(samples) }
     }
 

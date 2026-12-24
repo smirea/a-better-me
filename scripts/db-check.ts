@@ -165,6 +165,13 @@ const HOT_QUERIES: QueryCheck[] = [
     params: ["2026-12-20", "2026-12-21"],
     mustInclude: [/SEARCH _whoop_hr_6s USING INDEX sqlite_autoindex__whoop_hr_6s_1/i],
   },
+  {
+    name: "blood glucose days by range newest first",
+    sql: "SELECT * FROM health_glucose_days WHERE id >= ? AND id <= ? ORDER BY id DESC LIMIT 30",
+    params: ["2026-12-01", "2026-12-23"],
+    mustInclude: [/SEARCH health_glucose_days USING PRIMARY KEY/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
 ];
 
 // Fresh database

@@ -79,6 +79,16 @@ export const bodyRoutes: Route[] = [
   }),
   route({
     method: "GET",
+    path: "/health-glucose",
+    tag: "Apple Health",
+    summary: "List daily blood glucose series mirrored from Apple Health, newest first",
+    query: days.extend(page),
+    response: paged(M.HealthGlucoseDay),
+    run: ({ db, query }) =>
+      pagedList(db, "health_glucose_days", dayRange("id", query), "id DESC", query),
+  }),
+  route({
+    method: "GET",
     path: "/whoop-days",
     tag: "WHOOP",
     summary: "List WHOOP daily cycle telemetry (strain, recovery, sleep, stress, 1-min HR), newest first",
