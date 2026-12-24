@@ -1,11 +1,11 @@
 name: Rerun jobs that got no runner
 
 # When GitHub has no xcode-27 runner free, it gives up after 15 minutes: "The job was not acquired by Runner of type
-# hosted". Nothing ran, so nothing is wrong with the code, but on master the Worker deploy and the TestFlight build
-# are skipped with it. Such a run ends as a failure with a job cancelled before its first step. Copied from tinybar.
+# hosted". Nothing ran, so nothing is wrong with the code, but the build never reaches TestFlight. Such a run ends as a
+# failure with a job cancelled before its first step. Copied from tinybar.
 on:
   workflow_run:
-    workflows: [CI, TestFlight]
+    workflows: [TestFlight]
     types: [completed]
 
 permissions: {}
@@ -26,9 +26,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          WORKFLOW: ${{ github.event.workflow_run.name }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
-          EVENT: ${{ github.event.workflow_run.event }}
         run: |
           # A rerun repeats every failed job, so one real failure leaves the whole run alone.
           read -r stuck failed < <(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
@@ -37,11 +34,8 @@ jobs:
             | "\(map(select(.)) | length) \(map(select(. | not)) | length)"')
           echo "$stuck job(s) got no runner, $failed failed for another reason."
           if [ "$stuck" -eq 0 ] || [ "$failed" -gt 0 ]; then exit 0; fi
-          # Rerunning an older push would deploy its Worker over a newer one. Only a push deploys, so a manual CI run
-          # doesn't replace one. TestFlight runs cancel each other across branches, so there any newer run counts.
-          scope=(--branch "$BRANCH" --event "$EVENT")
-          if [ "$WORKFLOW" = TestFlight ]; then scope=(); fi
-          newest=$(gh run list --workflow "$WORKFLOW" "${scope[@]}" --limit 1 --json databaseId --jq '.[0].databaseId')
+          # TestFlight runs cancel each other across branches, so any newer run replaces this one.
+          newest=$(gh run list --workflow TestFlight --limit 1 --json databaseId --jq '.[0].databaseId')
           if [ "$newest" != "$RUN" ]; then
             echo "Run $newest is newer, so this one stays as it is."
             exit 0

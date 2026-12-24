@@ -32,10 +32,10 @@ pre-commit:
             glob: "*.swift"
             run: bun app-ios/scripts/lint-swift.ts {staged_files}
           # Core's tests run on the Mac with no simulator (app-ios/Package.swift). The first run in a new worktree also
-          # resolves and compiles the packages.
+          # resolves and compiles the packages. CI has no Mac job, so nothing else runs them.
           - name: swift-test
             root: app-ios/
-            glob: "*.swift"
+            glob: ["*.swift", "app-ios/Sources/CoreResources/**"]
             run: unset $(git rev-parse --local-env-vars); swift test --quiet
 
 pre-push:
