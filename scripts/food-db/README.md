@@ -50,5 +50,5 @@ Columns (`\t`-separated, header required):
 ## Publishing a Release
 
 1. Run `bun scripts/food-db/release.ts` and check the printed release name (`<date>-<hash>`; the hash covers `curation.tsv` too).
-2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; uploads barcodes, `curation.tsv.gz`, then `names.tsv.gz`, and keeps the last three whole releases including `RELEASE`).
+2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; uploads barcodes, `curation.tsv.gz`, then `names.tsv.gz`, and keeps the last three whole releases uploaded, including `RELEASE`).
 3. Update `RELEASE` in [database.ts](../../server/src/food/database.ts), test scans and searches locally, then merge and deploy. Changes to [words.ts](../../server/src/food/words.ts) also require a new release.

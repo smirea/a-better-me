@@ -65,15 +65,16 @@ export async function bucket(): Promise<Bun.S3Client> {
   });
 }
 
-export async function existing(client: Bun.S3Client, prefix: string): Promise<Set<string>> {
-  const keys = new Set<string>();
+/** The files that are in the bucket, and when each was written. */
+export async function existing(client: Bun.S3Client, prefix: string): Promise<Map<string, Date>> {
+  const files = new Map<string, Date>();
   let continuationToken: string | undefined;
   do {
     const page = await client.list({ prefix, continuationToken });
-    for (const object of page.contents ?? []) keys.add(object.key);
+    for (const { key, lastModified } of page.contents ?? []) files.set(key, new Date(lastModified!));
     continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
   } while (continuationToken);
-  return keys;
+  return files;
 }
 
 /** Three tries, since the bucket now and then answers one of 10,000 requests with an internal error. */

@@ -88,12 +88,14 @@ export function pack(lines: Iterable<string>): { names: string; unscanned: strin
   const barcodes = new Map<string, string[]>();
   const seen = new Set<string>();
   const wrong: string[] = [];
-  /** The most scanned products of each name, or of each plain food they are called, no two of which count the same. */
+  /** The products that are shown as themselves, by name or by the plain food they are called. */
   const kept = new Map<string, Product[]>();
   /** The most scanned products of each brand+canonical name, so old vs current labels don't clutter search. */
   const keptBrand = new Map<string, Product[]>();
   /** The same products by their `subBrandKeys`, which only match another's own brand. */
   const keptSubBrand = new Map<string, Product[]>();
+  /** The products shown as each of those by brand, any two of which must be the same: a search for the brand shows only one. */
+  const shownAs = new Map<Product, Map<string, Product[]>>();
   let last = Infinity;
   for (const line of lines) {
     const { product, error } = checkRecord(JSON.parse(line));
@@ -114,19 +116,23 @@ export function pack(lines: Iterable<string>): { names: string; unscanned: strin
     let same: Product | undefined;
     if (!plain) {
       const key = like ?? nameKey(name, null);
+      const maker = words(brand ?? "").join("");
+      const hidesNone = (one: Product) => !maker || (shownAs.get(one)?.get(maker) ?? []).every((other) => sameBrandedProduct(product, other));
       const alike = kept.get(key) ?? [];
-      same = alike.find((one) => [product, one].every((either) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(either))));
+      same = alike.find((one) => [product, one].every((either) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(either))) && hidesNone(one));
       if (!same && brand) {
         const bk = brandSearchKey(brand, name);
         const sub = subBrandKeys(name);
         const bAlike = [keptBrand, keptSubBrand].flatMap((by) => by.get(bk) ?? []).concat(sub.flatMap((key) => keptBrand.get(key) ?? []));
-        same = bAlike.find((one) => sameBrandedProduct(product, one));
+        same = bAlike.find((one) => sameBrandedProduct(product, one) && hidesNone(one));
         if (!same) {
           keptBrand.set(bk, [...(keptBrand.get(bk) ?? []), product]);
           for (const key of sub) keptSubBrand.set(key, [...(keptSubBrand.get(key) ?? []), product]);
         }
       }
       if (!same) kept.set(key, [...alike, product]);
+      const shown = shownAs.getOrInsertComputed(same ?? product, () => new Map<string, Product[]>());
+      shown.set(maker, [...(shown.get(maker) ?? []), product]);
     }
     (scans ? names : unscanned).push(namesLine(product.barcodes, plain ?? same?.barcodes[0] ?? "", name, brand));
   }
@@ -167,6 +173,16 @@ export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
   return { release, local, keys: [...endings.map((ending) => barcodesKey(release, ending)), unscannedKey(release), curationKey(release)] };
 }
 
+/** The whole releases among these files of the bucket by when each got whole, which its names say: a day can have several. */
+export const newestFirst = (files: Map<string, Date>) =>
+  [...new Set([...files.keys()].map((key) => key.split("/")[1]!))]
+    .flatMap((release) => {
+      const whole = files.get(namesKey(release));
+      return whole ? [{ release, whole }] : [];
+    })
+    .toSorted((a, b) => b.whole.getTime() - a.whole.getTime())
+    .map(({ release }) => release);
+
 async function upload() {
   const { release, local, keys } = await write();
   const client = await bucket();
@@ -179,10 +195,9 @@ async function upload() {
     await send(namesKey(release));
   }
   // The server reads one of the older ones until the deploy that names the new one: `RELEASE`, or in a checkout that is
-  // behind, the newest. One without its names never got whole.
-  const whole = [...new Set([...there].map((key) => key.split("/")[1]!))].filter((one) => there.has(namesKey(one))).toSorted().toReversed();
-  const kept = [...new Set([release, RELEASE, ...whole])].slice(0, 3);
-  const old = [...there].filter((key) => !kept.includes(key.split("/")[1]!));
+  // behind, the newest.
+  const kept = [...new Set([release, RELEASE, ...newestFirst(there)])].slice(0, 3);
+  const old = [...there.keys()].filter((key) => !kept.includes(key.split("/")[1]!));
   await inParallel(old, (key) => client.delete(key), 64);
   console.log(`Uploaded ${release}${old.length ? ` and deleted ${old.length} files of older ones` : ""}`);
   if (release !== RELEASE) console.log(`Now set RELEASE in server/src/food/database.ts to "${release}" and deploy`);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { pack } from "./release";
+import { newestFirst, pack } from "./release";
 
 test("a release takes no record the server can't use: a food it doesn't know, a barcode of another record, or numbers no food has", () => {
   const nuts = { barcodes: ["00011110000001"], name: "Walnuts", per: { quantity: 28, unit: "g" }, nutrients: { k: 180, p: 4, f: 18, c: 4 }, source: "usda" };
@@ -18,4 +18,20 @@ test("a search shows both of two that differ in a serving of either", () => {
   expect(shownAs(dip("00011110000001", 30, 30), dip("00011110000002", 90, 95))).toEqual(["", "00011110000001"]);
   expect(shownAs(dip("00011110000001", 90, 90, { "307": 840 }), dip("00011110000002", 90, 90, { "307": 96 }))).toEqual(["", ""]);
   expect(shownAs(dip("00011110000001", 90, 90, { "307": 840 }), dip("00011110000002", 90, 90, { "307": 560 }))).toEqual(["", "00011110000001"]);
+});
+
+test("a search for a brand shows both of its products that differ, also when each counts the same as another brand's", () => {
+  const yogurt = (barcode: string, brand: string, k: number, scans: number) => JSON.stringify({ barcodes: [barcode], name: "Greek Yogurt", brand, per: { quantity: 170, unit: "g" }, nutrients: { k }, serving: { quantity: 170, unit: "g" }, source: "usda", scans });
+  const shownAs = (...lines: string[]) => pack(lines).names.split("\n").map((line) => line.split("\t")[1]);
+  const maker = [yogurt("00011110000002", "Maker", 102, 2), yogurt("00011110000003", "Maker", 129, 1)];
+  expect(shownAs(...maker)).toEqual(["", ""]);
+  expect(shownAs(yogurt("00011110000001", "Other", 116, 3), ...maker)).toEqual(["", "00011110000001", ""]);
+});
+
+test("the releases kept are the last ones uploaded, not the last ones by name", () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 12, minute));
+  const files = { "2026-12-25-ffdc652b": at(1), "2026-12-25-6bf10aed": at(2), "2026-12-24-99999999": at(0) };
+  const there = new Map(Object.entries(files).map(([release, when]) => [`food/${release}/names.tsv.gz`, when]));
+  there.set("food/2026-12-25-half/barcodes/0000.ndjson.gz", at(3));
+  expect(newestFirst(there)).toEqual(["2026-12-25-6bf10aed", "2026-12-25-ffdc652b", "2026-12-24-99999999"]);
 });
