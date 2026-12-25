@@ -253,6 +253,14 @@ test("a search lists the food asked for before what only holds it or starts like
   expect(await found("egg")).toEqual(["Brown Eggs", "Bagel with Egg", "Eggplant Dip"]);
 });
 
+test("a half-typed plural finds what the whole word does", async () => {
+  const server = serverIn({ products: ["Blueberries", "French Fries", "Fried Rice", "Peach"].map((name, at) => made(`0007225210090${at}`, name, "Clif", 100, BAR, { scans: 9 - at })) });
+  const found = async (query: string) => (await server.search(query)).map((one) => one.food.name);
+  for (const typed of ["blueberr", "blueberri", "blueberrie", "blueberries"]) expect(await found(typed)).toContain("Blueberries");
+  expect(await found("peache")).toContain("Peach");
+  expect(await found("frie")).toEqual(expect.arrayContaining(["French Fries", "Fried Rice"]));
+});
+
 test("one container of a four-pack of yogurts weighs one yogurt", async () => {
   const photo = {
     name: "Flip Yogurt", brand: "Chobani", barcode: "818290019608", package: { grams: 512 },

@@ -1,7 +1,7 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { nutrientAmounts } from "../../../shared/db/schema";
-import { stems } from "./words";
+import { asked, stems } from "./words";
 
 /**
  * The release of our own food database that scans and searches read: Open Food Facts' and USDA's US products, each once,
@@ -89,14 +89,13 @@ export function foodDatabase(bucket: R2Bucket) {
      * barcode. The best match comes first, then the most scanned, and of what is the same food only the first.
      */
     async search(query: string, limit: number): Promise<string[]> {
-      const asked = stems(query);
-      if (!asked.length) return [];
       names ??= read(namesKey(RELEASE)).catch((error: unknown) => {
         names = undefined;
         throw error;
       });
-      const hits = [...linesWith(await names, asked)]
-        .map(([barcode, same, name, brand]) => ({ barcode, same, rank: rank(asked, name.split(" ").slice(1), brand.split(" ").slice(1)) }))
+      const all = await names;
+      const hits = asked(query)
+        .flatMap((words) => [...linesWith(all, words)].map(([barcode, same, name, brand]) => ({ barcode, same, rank: rank(words, name.split(" ").slice(1), brand.split(" ").slice(1)) })))
         .toSorted((a, b) => b.rank - a.rank);
       const found = new Map<string, string>();
       for (const { barcode, same } of hits) if (!found.has(same || barcode)) found.set(same || barcode, same.startsWith("usda-") ? same : barcode);
@@ -110,11 +109,11 @@ export function foodDatabase(bucket: R2Bucket) {
  * food and doesn't only hold some: "Chunk Chicken Breast" before "Breaded Chicken Breast Nuggets", and "Extra Virgin Olive
  * Oil" before "Sardines in Olive Oil". What the brand says is left out of that, so a brand's own foods rank by the rest.
  */
-function rank(asked: string[], name: string[], brand: string[]) {
-  const whole = asked.every((word) => name.includes(word) || brand.includes(word));
-  const rest = asked.filter((word) => !brand.includes(word));
+function rank(words: string[], name: string[], brand: string[]) {
+  const whole = words.every((word) => name.includes(word) || brand.includes(word));
+  const rest = words.filter((word) => !brand.includes(word));
   const held = name.findIndex((word) => word === "with" || word === "in");
   const food = held < 0 ? name : name.slice(0, held);
-  const isIt = (words: string[]) => words.length === rest.length && words.every((one) => rest.some((word) => one.startsWith(word)));
+  const isIt = (some: string[]) => some.length === rest.length && some.every((one) => rest.some((word) => one.startsWith(word)));
   return Number(whole) * 2 + Number(isIt(food.slice(0, rest.length)) || isIt(food.slice(-rest.length)));
 }
