@@ -32,13 +32,8 @@ export type Resolved = { nutrients: Nutrients } & Size;
 export class FoodError extends Error {}
 
 const WEIGHTS: Record<string, number> = { g: 1, kg: 1000, oz: 28.349523125, lb: 453.59237 };
-const VOLUMES: Record<string, number> = {
-  mL: 1,
-  "fl oz": 29.5735295625,
-  tsp: 4.92892159375,
-  tbsp: 14.78676478125,
-  cup: 236.5882365,
-};
+/** What US nutrition labels mean by them (21 CFR 101.9(b)(5)(viii)), so "1 cup (240 mL)" is one cup. */
+const VOLUMES: Record<string, number> = { mL: 1, "fl oz": 30, tsp: 5, tbsp: 15, cup: 240 };
 /** What every food that weighs something can be measured in, volumes only once a spoon or cup of it has a weight. */
 export const MEASURES = [...Object.keys(WEIGHTS), ...Object.keys(VOLUMES)];
 /** `cup`, `tbsp-ground`: a volume, and what was done to the food in it, which decides what the volume weighs. */

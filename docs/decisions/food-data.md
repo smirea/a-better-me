@@ -27,7 +27,7 @@ Two people use this. The owner tracks a day, wants it accurate, and does not wan
 
 An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "unit": "large" }`. A unit is one of:
 
-- a weight or a volume: `g`, `kg`, `oz`, `lb`, `mL`, `fl oz`, `tsp`, `tbsp`, `cup`
+- a weight or a volume: `g`, `kg`, `oz`, `lb`, `mL`, `fl oz`, `tsp`, `tbsp`, `cup`. The last four are what [US nutrition labels](https://www.law.cornell.edu/cfr/text/21/101.9) mean by them: 30, 5, 15, and 240 mL.
 - the id of one of the food's `sizes`, which are readable words: `scoop`, `container`, `medium`. A spoon or cup whose contents matter says so: `cup-packed`, `tbsp-ground`.
 - `serving`, for a version whose `per` is in servings (a recipe, a dish with no published weight, a quick add)
 

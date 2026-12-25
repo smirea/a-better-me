@@ -14,17 +14,18 @@ enum SizeUnit: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    /// Grams or milliliters in one of the unit.
+    /// Grams or milliliters in one of the unit. Volumes are what US nutrition labels mean by them (21 CFR
+    /// 101.9(b)(5)(viii)), so "1 cup (240 mL)" is one cup.
     var size: Double {
         switch self {
         case .g, .mL: 1
         case .kg: 1000
         case .oz: 28.349523125
         case .lb: 453.59237
-        case .flOz: 29.5735295625
-        case .tsp: 4.92892159375
-        case .tbsp: 14.78676478125
-        case .cup: 236.5882365
+        case .flOz: 30
+        case .tsp: 5
+        case .tbsp: 15
+        case .cup: 240
         }
     }
 

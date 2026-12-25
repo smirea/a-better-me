@@ -227,7 +227,7 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 
 const SPOONS: Record<string, number> = { tsp: 1, tbsp: 3, cup: 48 };
 /** In teaspoons too, and offered as a cup. */
-const POURED: Record<string, number> = { 'fl oz': 6, ml: 1 / 4.92892159375 };
+const POURED: Record<string, number> = { 'fl oz': 6, ml: 1 / 5 };
 const SPOON = /^(tsp|teaspoon|tbsp|tablespoon|cup)s?\b/;
 /** Weights are calculated, so a portion that is only a weight ("oz, boneless", "3 oz") is no size. */
 const WEIGHT = /^(g|gram|kg|oz|ounce|lb|pound)s?\b/;

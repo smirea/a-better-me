@@ -30,7 +30,7 @@ struct FoodDraftTests {
         draft.servingWeightUnit = .cup
         draft.servingName = "bottle"
         #expect(draft.valid?.per == FoodAmount(2, .cup))
-        #expect(draft.valid?.sizes == [FoodSize("bottle", milliliters: 473.176473)])
+        #expect(draft.valid?.sizes == [FoodSize("bottle", milliliters: 480)])
         #expect(draft.sizeUnit == .mL)
 
         draft.servingWeightUnit = .lb
@@ -66,7 +66,7 @@ struct FoodDraftTests {
 
     /// Fields show three decimals, so a rename once rounded the numbers and read as a change to every logged day.
     @Test func savingAFoodWithOnlyANewNameLeavesItsNumbersExactlyAsTheyWere() throws {
-        let kefir = food("Kefir", per: FoodAmount(236.5882365, .mL), [.energy: 100.0 / 3, .protein: 1.23456], sizes: [FoodSize("cup", milliliters: 236.5882365), FoodSize("spoon", milliliters: 14.78676478125)])
+        let kefir = food("Kefir", per: FoodAmount(240, .mL), [.energy: 100.0 / 3, .protein: 1.23456], sizes: [FoodSize("cup", milliliters: 240), FoodSize("spoon", milliliters: 15)])
         var draft = FoodDraft(try #require(kefir.helping()))
         draft.name = "Lowfat kefir"
         let edited = try #require(book([kefir]).applying(draft.valid!.edit(of: kefir.food.id), .fromNowOn))

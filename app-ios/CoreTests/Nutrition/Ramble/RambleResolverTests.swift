@@ -99,7 +99,7 @@ struct RambleResolverTests {
         #expect(describe(rows) == [
             "Oats: 0.5 cup",
             "Blueberries: 50 g",
-            // Only weighed, so water's density stands in: 2 tbsp is 29.57 mL, shown to the gram.
+            // Only weighed, so water's density stands in: 2 tbsp is 30 mL, shown to the gram.
             "Chia seeds: 30 g",
             // A volume the food has no size for stays in the spoken unit, weighed from its cup.
             "Kefir: 200 mL",
