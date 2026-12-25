@@ -15,10 +15,10 @@ Proposal from 2026-12-24 by claude-code/claude-opus-5-6 (high), argued through w
 |---|---|---|
 | `foods` | something that can be eaten: a plain food, a branded one, the owner's own, a recipe, or a quick add | name, optional short name, brand, icon, photo, place, current version, steps and notes for a recipe |
 | `food_versions` (new) | what is known about a food for a stretch of time | any of: measured numbers, components, the ingredients statement; and one source |
-| `food_products` (new) | one package, keyed by its barcode | the food it is, brand, package name, photo, its own serving sizes |
+| `food_products` (new) | one package, keyed by its barcode, or by store and item code for a store's own label | the food it is, brand, package name, photo, its own serving sizes |
 | `food_entries` | one time something was eaten | version, package if scanned, amount, changes to the recipe |
 
-Favorites and recipe components point at a food the same way an entry does: version, package, amount, changes. Recipes move into `foods` under their existing ids. A quick add is a food that search and the library skip, so every entry has a version and nothing needs a second path.
+Favorites and recipe components point at a food the same way an entry does: version, package, amount, changes. Recipes move into `foods` under their existing ids. A quick add is a food that search and the library skip, so every entry has a version and nothing needs a second path. Each quick add gets its own, and renaming one entry makes a new one, so two never share a title by accident.
 
 An entry does not store the food's id. Its version knows its food, so merging two foods moves their versions and packages and touches no entry. The package on an entry is the only record of what was actually scanned, and what lets a wrong merge be split again.
 
@@ -41,14 +41,15 @@ Calculating is cheap: totalling all logged days on a Mac took 5.3 ms with recipe
 1. **A food is one set of numbers at a time.** Raw and cooked, or 93% and 96% lean, are different foods.
 2. **A package joins the plain food when its label agrees.** One that disagrees (a fattier smoked salmon) is its own food with a clean name and its brand.
 3. **A renamed food, a new icon, or new steps make no version.** Changed numbers or ingredients do.
-4. **Saving changed numbers asks once,** when the current version was logged: "New version from now on" or "Fix past entries".
-   - A fix edits the version itself. Every day, favorite, and recipe using it follows from that one write, and Undo restores the row.
+4. **Saving changed numbers asks once,** when the current version was logged, on its own or inside a recipe: "New version from now on" or "Fix past entries".
+   - A fix edits the version itself. Every day, favorite, and recipe using it follows from that one write, and Undo restores the row. Component lines keep their ids, so an entry's own changes still apply; a change to a line the fix removes no longer does.
    - A change adds a version and moves the food's current version to it. Older versions are never touched.
+   - The question says how many days move, counted through recipes: Liquid Egg Whites was never logged alone in the 2026-12-01 backup, but was in eight Morning Pancakes.
    - A menu item starts on "Fix past entries", anything else on "New version".
 5. **A new version of an ingredient gives each current recipe using it a new version,** in the app and the agent API alike. Today at most three recipes share one.
 6. **A fix keeps the version's base weight.** Numbers typed for a different weight are converted before saving, so no logged amount changes meaning. 73 foods changed theirs, and 586 entries have a base of 1 g.
 7. **Deleting hides.** A logged food's versions stay.
-8. **Everything enters through one find-or-create step:** scan, label photo, search, Ramble, import, agent API. Barcodes are padded to one length first (129 stored ones have 12 digits, 83 have 13) and are the package's id, so two devices make one row. Catalog foods have fixed ids.
+8. **Everything enters through one find-or-create step:** scan, label photo, search, Ramble, import, agent API. Barcodes are padded to one length first (129 stored ones have 12 digits, 83 have 13) and are the package's id, so two devices make one row. A store's own label keeps its short item code with the store, since stores reuse those codes. Catalog foods have fixed ids.
 
 ## Matching
 
@@ -72,7 +73,7 @@ Identical entries are not duplicates: 12 pairs with the same food, amount, and m
 | Cut | Why it is not needed |
 |---|---|
 | "Corrected by" links between versions, and the pointer to the version replaced | A fix edits the version. Order comes from the dates. |
-| The follow flag and the Linked switch on an entry | A fix already moves every entry. Of 38 menu item entries 5 do not follow, and all 5 hold the item's exact numbers. This reverses part of the owner's 2026-12-10 decision, so it needs a yes. |
+| The follow flag and the Linked switch on an entry | A fix already moves every entry. Of 38 menu item entries 5 do not follow, and all 5 hold the item's exact numbers. What is lost: correcting a menu item can no longer leave one chosen visit alone. This reverses part of the owner's 2026-12-10 decision, so it needs a yes. |
 | Four levels of sources looked up for each nutrient | One rule with two steps. |
 | A source, link, and date for each kind of information | One source on the version. |
 | "At least" on totals | None of 20 real recipes has magnesium for every ingredient, so it would show nearly everywhere. |
@@ -94,6 +95,7 @@ Two suggestions were turned down. Storing a recipe's total next to its component
 - **`GenericSpices.swift`** (115 lines). Its owner-approved spice list becomes rows of the plain food catalog.
 - **The short name table** and its hashed keys, replaced by one field on the food. Plain foods already have short names; the model names only long branded ones.
 - **The `recipes` table** and the paired food-or-recipe branches in search, places, library, and the agent API. The recipe editor and Prepare stay.
+- **`FoodSearch.cache`,** which only a test calls, and the separate save-before-logging calls in the logger, favorites, and ingredient swap: the find-or-create step does it. The indexes on `linked_id` and `recipes.place_id` go too.
 - **Two barcode lookups,** one of them a text scan for store codes, become one lookup in `food_products`.
 - **The MacroFactor food importer,** its check, and its tests (about 1,400 lines). It last created entries on 2026-10-27, would write the old copies, and is the source of the "Other ingredients (MacroFactor totals)" line in 32 places. The workout importer takes a few helpers from it, which move.
 
