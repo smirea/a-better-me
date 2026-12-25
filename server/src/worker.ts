@@ -21,7 +21,7 @@ import type { SqlDriver } from "sync-engine/core";
 import { schema } from "../../shared/db/schema";
 import { agentApi } from "./agent";
 import { handle } from "./api";
-import { BACKUP_CRON, backup } from "./backup";
+import { BACKUP_CRON, backup, dump } from "./backup";
 import { parseConfig, type Config, type Settings } from "./config";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
 import { foodKeeper } from "./food/keeper";
@@ -91,7 +91,7 @@ class OwnerSpace extends SpaceObject<Env> {
     try {
       this.quota?.assertAdmitted();
       this.ensureMigrated();
-      if (pathname === "/dump") return Response.json(this.space.dump());
+      if (pathname === "/dump") return Response.json(dump(this.space, this.driver));
       if (pathname.startsWith("/whoop/")) return await handleWhoopRequest(this.whoop, request);
       if (pathname !== "/api" && !pathname.startsWith("/api/")) return await super.fetch(request);
       return await this.agent(request);
@@ -117,7 +117,7 @@ class OwnerSpace extends SpaceObject<Env> {
     if (!skipped) return;
     try {
       this.ensureMigrated();
-      const tables = this.space.dump();
+      const tables = dump(this.space, this.driver);
       const at = new Date();
       console.log(`Ran deferred backup to ${await backup(tables, this.env.BACKUPS, at)}`);
       const swept = await sweepImages(this.env.IMAGES, listedImages(tables), at);

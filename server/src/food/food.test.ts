@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { carriedId } from "../../../shared/food/carry";
+import { dump, restore } from "../backup";
 import { testServer } from "../testing";
 
 /**
@@ -792,6 +793,15 @@ describe("an agent that runs the log", () => {
     const cup = (version: string) => ({ day: "2026-12-10", items: [{ version, barcode, amount: { quantity: 1, unit: "container" } }] });
     expect((await server.ok("POST", "/food-entries", cup("oats-v1"))).entries[0].amounts.k).toBeCloseTo(304, 9);
     expect((await refused(server, "POST", "/food-entries", cup("rice-v1"))).status).toBe(422);
+  });
+
+  test("a restored backup can still undo, and gives no change's id out again", async () => {
+    const [server, copy] = [await kitchen(), testServer()];
+    const { change } = await server.ok("PATCH", "/foods/oats", { name: "Rolled Oats" });
+    restore(JSON.parse(JSON.stringify(dump(server.space, server.driver))), copy.space, copy.driver);
+    expect((await copy.ok("PATCH", "/foods/oats", { brand: "Acme" })).change).toBe(change + 1);
+    await copy.ok("POST", `/food-changes/${change}/undo`, {});
+    expect((await copy.ok("GET", "/foods/oats")).name).toBe("Oats");
   });
 
   test("every unit a food lists can be logged", async () => {
