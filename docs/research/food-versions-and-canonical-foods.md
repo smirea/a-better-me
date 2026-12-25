@@ -14,11 +14,13 @@ Proposal from 2026-12-24 by claude-code/claude-opus-5-6 (high), argued through w
 | Table | One row is | Holds |
 |---|---|---|
 | `foods` | something that can be eaten: a plain food, a branded one, the owner's own, a recipe, or a quick add | name, optional short name, brand, icon, photo, place, current version, steps and notes for a recipe |
-| `food_versions` (new) | what is known about a food for a stretch of time | any of: measured numbers, components, the ingredients statement; and one source |
+| `food_versions` (new) | what is known about a food for a stretch of time | any of: measured numbers, components, the ingredients statement; its serving sizes; and one source |
 | `food_products` (new) | one package, keyed by its barcode, or by store and item code for a store's own label | the food it is, brand, package name, photo, its own serving sizes |
 | `food_entries` | one time something was eaten | version, package if scanned, amount, changes to the recipe |
 
 Favorites and recipe components point at a food the same way an entry does: version, package, amount, changes. Recipes move into `foods` under their existing ids. A quick add is a food that search and the library skip, so every entry has a version and nothing needs a second path. Each quick add gets its own, and renaming one entry makes a new one, so two never share a title by accident.
+
+An amount is a number and a unit: grams, mL, or one of the serving sizes on the version or package. Today every entry also copies what that serving size weighed, so correcting a recipe's cooked weight in place would change the grams already logged. Of 2,894 entries, 2,888 fit this as they are and 6 need a one-off conversion.
 
 An entry does not store the food's id. Its version knows its food, so merging two foods moves their versions and packages and touches no entry. The package on an entry is the only record of what was actually scanned, and what lets a wrong merge be split again.
 
@@ -30,7 +32,7 @@ Settled with the owner on 2026-12-24: "always use the highest quality level of i
 - **Components:** foods with amounts, each pointing at an exact version. Nutrition from components is calculated, never stored.
 - **Ingredients statement:** the text printed on the package. It has no amounts, so it is shown and searched but never counted. Today 472 of the 480 prepared meals keep their source in that field, and only 5 have a real statement there.
 
-One rule reads all of it: **a version's own number for a nutrient if it has one, otherwise the sum of its components.** The owner's correction is an own number, a recipe has only components, and a restaurant dish can have both.
+One rule reads all of it: **a version's own number for a nutrient if it has one, otherwise the sum of its components.** The owner's correction is an own number, a recipe has only components, and a restaurant dish can have both. So can an imported MacroFactor recipe, whose total is known but only some of its ingredients. A changed ingredient adds or subtracts its difference from the total.
 
 **A restaurant or prepared dish never merges with a plain food.** A restaurant's steak carries butter the supermarket's does not, so without published numbers it is an estimate from components, butter included.
 
@@ -47,7 +49,7 @@ Calculating is cheap: totalling all logged days on a Mac took 5.3 ms with recipe
    - The question says how many days move, counted through recipes: Liquid Egg Whites was never logged alone in the 2026-12-01 backup, but was in eight Morning Pancakes.
    - A menu item starts on "Fix past entries", anything else on "New version".
 5. **A new version of an ingredient gives each current recipe using it a new version,** in the app and the agent API alike. Today at most three recipes share one.
-6. **A fix keeps the version's base weight.** Numbers typed for a different weight are converted before saving, so no logged amount changes meaning. 73 foods changed theirs, and 586 entries have a base of 1 g.
+6. **An amount means what was typed.** After a fix, 200 g stays 200 g, and one scoop stays one scoop at its corrected size.
 7. **Deleting hides.** A logged food's versions stay.
 8. **Everything enters through one find-or-create step:** scan, label photo, search, Ramble, import, agent API. Barcodes are padded to one length first (129 stored ones have 12 digits, 83 have 13) and are the package's id, so two devices make one row. A store's own label keeps its short item code with the store, since stores reuse those codes. Catalog foods have fixed ids.
 
@@ -78,17 +80,20 @@ Identical entries are not duplicates: 12 pairs with the same food, amount, and m
 | A source, link, and date for each kind of information | One source on the version. |
 | "At least" on totals | None of 20 real recipes has magnesium for every ingredient, so it would show nearly everywhere. |
 | Merging old numbers that differ only by rounding (894 to 690) | It saves 204 small rows and costs a tolerance, a drift limit, and an approval. Keeping them makes the check "nothing changed". |
+| The serving size copied into every amount, and converting amounts between base weights | An amount names its unit, and the version knows what that unit weighs. |
 | Redirects for merged foods | Merging moves the versions and packages. |
 | Special numbers on the entry for quick adds | A quick add is a food like any other. |
 | Hiding search results with no scan and no photo | Showing each food once already removes the repeats. |
 | Fetching ingredients statements from store websites | A separate job on data, with no code in the app. The field is ready for it. |
 
-Two suggestions were turned down. Storing a recipe's total next to its components would bring back a second copy that a fix has to chase. Dropping the package from an entry would lose what was scanned for good.
+Three suggestions were turned down. Storing a recipe's total next to its components would bring back a second copy that a fix has to chase. Dropping the package from an entry would lose what was scanned for good. Letting a version hold numbers or components but not both would leave the imported recipes without their ingredients.
 
 ## What the app can drop
 
 **Goes with this work:**
 
+- **Recalculating a changed recipe entry's nutrition** and storing it (`FoodEntry.altered`), and `Serving.fitted` and `kept`, which convert copied serving sizes.
+- **Filling in missing icons** on ingredients (`IngredientList.setIcon`, the icon query in `NutritionQueries.swift`).
 - **The copies and everything that maintains them:** `FoodSnapshot` in stored rows; `setSnapshots`, `setSnapshotIcons`, `setSnapshotPictures`, `withFoodIcon`, and the favorite and recipe rewriting in `correctFood` (`NutritionStore.swift`); `relink`, `linkable`, and `LinkableItem` (`PlaceStore.swift`); `relinked` (`server/src/agent/nutrition.ts`); the search through every copy for photos (`SNAPSHOT_COLUMNS`, `server/src/images.ts`).
 - **Matching foods by name and brand** (`FoodSearchResult.keySQL` and `key`, 28 uses).
 - **Replacement foods:** `CurrentFoods.swift` (74 lines), `Food.replaces` (3 rows), `FoodUpdate`, and the editor's separate Update mode.
@@ -97,7 +102,7 @@ Two suggestions were turned down. Storing a recipe's total next to its component
 - **The `recipes` table** and the paired food-or-recipe branches in search, places, library, and the agent API. The recipe editor and Prepare stay.
 - **`FoodSearch.cache`,** which only a test calls, and the separate save-before-logging calls in the logger, favorites, and ingredient swap: the find-or-create step does it. The indexes on `linked_id` and `recipes.place_id` go too.
 - **Two barcode lookups,** one of them a text scan for store codes, become one lookup in `food_products`.
-- **The MacroFactor food importer,** its check, and its tests (about 1,400 lines). It last created entries on 2026-10-27, would write the old copies, and is the source of the "Other ingredients (MacroFactor totals)" line in 32 places. The workout importer takes a few helpers from it, which move.
+- **The MacroFactor food importer,** its check, and its tests (about 1,400 lines). It last created entries on 2026-10-27, would write the old copies, and invented the "Other ingredients (MacroFactor totals)" line found in 32 recipes of the 2026-11-25 backup, which a version with a total and partial components replaces. The workout importer takes a few helpers from it, which move.
 
 **Refactored:**
 
