@@ -189,18 +189,49 @@ const usdaToSource = (r: UsdaRow, brand: string): SourceRecord => {
   };
 };
 
-const ZERO_CAL_OK_RE = /\b(water|sparkling|seltzer|club\s+soda|tonic|coffee|espresso|tea\b|matcha|diet|zero\s+sugar|sugar\s+free|unsweetened|vinegar|salt|pepper|spice|seasoning|herb|cinnamon|garlic\s+powder|onion\s+powder|paprika|cumin|oregano|basil|thyme|turmeric|ginger|stevia|monk\s+fruit|splenda|sweetener|sucralose|aspartame|erythritol|allulose|extract|mustard|hot\s+sauce|cooking\s+spray|la\s*croix|bubly|waterloo|spindrift|perrier|topo\s+chico|san\s+pellegrino|liquid\s+death|poland\s+spring|dasani|aquafina|smartwater|evian|fiji|folgers|maxwell|starbucks|dunkin|lavazza|peet'?s|nescafe|lipton|twining|celestial|tazo|bigelow|yogi|harney|zero|calorie\s+free|no\s+calorie|cola|soda|root\s+beer|energy|electrolyte|hydration|creatine|amino|aminos|bcaa|eaa|glutamine|carnitine|pre-?workout|ketone|skinny|walden|pickles?|gherkins?|relish|sauerkraut|kimchi|radish(?:es)?|cucumbers?|celery|lettuce|konjac|shirataki|gelatin)\b/i;
-/** What has calories, so that nothing but zeros is an empty form, except where it says that it has none. */
-const FEEDS_RE = /\b(oil|milk|juice|smoothie|shake|soup|syrup|wine|beer|ale|lager|ipa|stout|cider|sake|vodka|rum|gin|tequila|mezcal|whiske?y|bourbon|liqueur|brandy|cognac)\b/i;
-const NOTHING_IN_IT_RE = /\b(vinegar|spray|bitters|seltzer|diet|na|zero|0\.0|0\s+cal|calorie[\s-]+free|sugar[\s-]+free|skinny|walden|non-?\s*alcoholic|alcohol[\s-]+free|root\s+beer|ginger\s+(?:ale|beer)|soda|sparkling|water|tea)\b/i;
-/** Whether these are a label's numbers. Nothing but zeros is one only for a pinch, a drink with nothing in it, or a food that has next to none. */
-export const hasNutrients = (n: Nutrients, unit: "g" | "mL", serv: number | null, name = "", brand = "") => {
-  const vals = Object.values(n), text = `${brand} ${name}`;
-  if (!vals.length) return false;
-  if (vals.some((v) => v > 0) || (serv && serv < 15)) return true;
-  if (n.k === undefined) return Boolean(serv);
-  return NOTHING_IN_IT_RE.test(text) || (unit === "mL" ? !FEEDS_RE.test(text) : ZERO_CAL_OK_RE.test(text));
-};
+/** Servings of up to so much are taken for one amount, in g or mL. */
+const AMOUNTS = [0.5, 1.5, 5, 15, 30, 100, Infinity];
+const amountClass = (p: InternalProduct) => AMOUNTS.findIndex((most) => (p.serving?.quantity ?? 100) <= most);
+/**
+ * Whether a product's numbers are a form left empty, when they are nothing but zeros: some fill it in so, and noodles that
+ * count nothing would be logged as that. The other names tell: every word and pair of words says how much likelier it is on
+ * what has less than 5 kcal in as much, which prints as 0, than on what has more. "Seltzer" and "vinegar" nearly always are,
+ * "chips" hardly ever, and "olive oil" is in a spray of 0.25 g but not in a spoon. A zero says nothing about more than its
+ * own serving. Forms with something in them are left empty about once in 1,000, so a zero is believed unless by its name it is
+ * 10 times likelier to have something: then it is right 99 times in 100. A wrong zero is logged unseen, while a product
+ * without numbers only asks for a photo.
+ */
+export function emptyForms(all: InternalProduct[]): (p: InternalProduct) => boolean {
+  const words = (p: InternalProduct) => {
+    const name = stems(p.name);
+    return new Set([...name, ...name.slice(1).map((word, at) => `${name[at]} ${word}`), `by ${brandCollapseKey(p.brand)}`, p.perUnit]);
+  };
+  /** For each amount, how many have nothing in it, and how many something. */
+  type Counts = [nothing: number, something: number][];
+  const none = (): Counts => AMOUNTS.map(() => [0, 0]);
+  const total = none(), counts = new Map<string, Counts>();
+  for (const p of all) {
+    const { k } = p.nutrients100;
+    if (k === undefined || (!k && !p.serving)) continue;
+    const own = amountClass(p), prints = (k * (p.serving?.quantity ?? 100)) / 100;
+    const says = AMOUNTS.map((most, at) => (prints >= 5 ? Number(k * most >= 500) : at <= own ? 0 : undefined) as 0 | 1 | undefined);
+    for (const to of [total, ...[...words(p)].map((word) => counts.get(word) ?? counts.set(word, none()).get(word)!)])
+      says.forEach((kind, at) => { if (kind !== undefined) to[at]![kind]++; });
+  }
+  return (p) => {
+    const { k, ...rest } = p.nutrients100;
+    if (k || Object.values(rest).some((amount) => amount > 0)) return false;
+    if (k === undefined) return !p.serving;
+    const at = amountClass(p);
+    const [nothing, something] = total[at]!, usual = (nothing + 1) / (nothing + something + 2), before = Math.log(usual / (1 - usual));
+    // A word nobody else uses says what is usual, so nothing.
+    const odds = [...words(p)].reduce((sum, word) => {
+      const [zeros, others] = counts.get(word)?.[at] ?? [0, 0];
+      return sum + Math.log((zeros + usual) / (others + 1 - usual)) - before;
+    }, before);
+    return odds < -Math.log(10);
+  };
+}
 
 function pickPackage(off: OffRow | null, usda: UsdaRow | null, unit: "g" | "mL", serv: number | null): { grams?: number; milliliters?: number } | undefined {
   const raw = usda?.package_weight || off?.quantity || "";
@@ -446,7 +477,7 @@ function isStrictlyMoreSpecific(current: string, proposed: string, seenName: str
   return novel.length >= 1;
 }
 
-const ADOPT_DROPS = new Set(["no_numbers_and_no_ingredients", "stale"]);
+const ADOPT_DROPS = new Set(["stale"]);
 
 /**
  * Applies settled per-package curation to `records`:
@@ -584,6 +615,11 @@ export function buildProducts(
   droppedBarcodes: Map<string, string> = new Map(),
   drop: (reason: DropReason, row: Record<string, unknown>) => void = () => {},
 ) {
+  const isEmpty = emptyForms(singleProducts);
+  for (const p of singleProducts) {
+    if (p.other && isEmpty({ ...p, perUnit: p.other.perUnit, nutrients100: p.other.nutrients })) delete p.other;
+    if (isEmpty(p)) p.nutrients100 = {};
+  }
   const { records: readProducts, nameDecisions, counts: curationCounts } = applyCuration(singleProducts, curation, droppedBarcodes, drop);
 
   // Collapse branded duplicates: compare brands without spaces/punctuation/accents; a curated spelling wins, then the most common
@@ -630,6 +666,7 @@ export function buildProducts(
       c = contradiction({ per, nutrients });
       if (c) { nutrients = undefined; per = { quantity: 100, unit: p.perUnit }; finalStrippedNutrients++; }
     }
+    // A plain food has numbers, so a package of one needs none.
     if (!nutrients && !p.ingredients && !PLAIN.has(p.plainCand ?? "")) { drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand }); continue; }
 
     const exactOk = p.scans === 0 && Boolean(nutrients) && !NON_PLAIN_BRAND_RE.test(p.brand ?? "");
@@ -708,8 +745,6 @@ async function main() {
 
   const allBarcodes = [...new Set([...offMap.keys(), ...usdaMap.keys()])].sort();
   const singleProducts: InternalProduct[] = [];
-  /** A plain food has numbers, so a package of one needs none. */
-  const readAsPlain = new Set(curation.flatMap((c) => (c.plain && c.plain !== "none" ? c.barcode : [])));
 
   for (const bc of allBarcodes) {
     const off = offMap.get(bc) ?? null, usdaRevs = usdaMap.get(bc) ?? [], usda = usdaRevs[0] ?? null;
@@ -728,8 +763,7 @@ async function main() {
     if (!hasUsableName(name, brand ?? "")) { drop("no_usable_name", { barcode: bc, rawName: off?.name || usda?.description }); continue; }
     if (isNonFood(name, brand ?? "", off?.categories ?? "", usda?.category ?? "", usda?.ingredients || off?.ingredients || "")) { drop("non_food", { barcode: bc, name, brand }); continue; }
     if (isSupplement(name, off?.categories ?? "", usda?.category ?? "", brand ?? "", merged.nutrients, merged.servingQty)) { drop("supplement", { barcode: bc, name, brand }); continue; }
-    const usableN = hasNutrients(merged.nutrients, merged.perUnit, merged.servingQty, name, brand ?? ""), ingredients = pickCleanIngredients(off?.ingredients, usda?.ingredients);
-    if (!usableN && !ingredients && !readAsPlain.has(bc)) { drop("no_numbers_and_no_ingredients", { barcode: bc, name, brand }); continue; }
+    const ingredients = pickCleanIngredients(off?.ingredients, usda?.ingredients);
     const fallbackServOk = merged.servingQty != null && (merged.primarySource === "off"
       ? (usda?.serving_size != null && Math.abs(usda.serving_size - merged.servingQty) <= 0.05 * merged.servingQty)
       : (off?.serving_quantity != null && Math.abs(off.serving_quantity - merged.servingQty) <= 0.05 * merged.servingQty));
@@ -742,7 +776,7 @@ async function main() {
     const pkg = pickPackage(off, usda, merged.perUnit, merged.servingQty), count = parseServingCount(servText);
     const containers = serving && count?.unit === "container" ? { [bc]: { [merged.perUnit === "mL" ? "milliliters" : "grams"]: tidy(serving.quantity / count.quantity) } } : undefined;
     const source: "open_food_facts" | "usda" = merged.primarySource === "off" ? "open_food_facts" : merged.primarySource === "usda" ? "usda" : usda ? "usda" : "open_food_facts";
-    singleProducts.push({ barcodes: [bc], name, brand, perUnit: merged.perUnit, nutrients100: usableN ? merged.nutrients : {}, macrosRescaled: Boolean(merged.macrosRescaled), other: merged.other, serving, packages: pkg ? { [bc]: pkg } : {}, containers, ingredients, source, scans, hasImage, date: lastChange });
+    singleProducts.push({ barcodes: [bc], name, brand, perUnit: merged.perUnit, nutrients100: merged.nutrients, macrosRescaled: Boolean(merged.macrosRescaled), other: merged.other, serving, packages: pkg ? { [bc]: pkg } : {}, containers, ingredients, source, scans, hasImage, date: lastChange });
   }
 
   const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProducts(singleProducts, curation, droppedBarcodes, drop);

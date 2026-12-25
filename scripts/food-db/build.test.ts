@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAIN } from "../../server/src/food/find";
 import { isWeighed } from "./clean";
-import { buildProducts, CURATION_HEADER, hasNutrients, loadCuration, parseCuration, type InternalProduct } from "./build";
+import { buildProducts, CURATION_HEADER, emptyForms, loadCuration, parseCuration, type InternalProduct } from "./build";
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
   return {
@@ -164,10 +164,21 @@ test("a serving in mL is a weight when the package says so", () => {
   expect([weighed("1 cup", 240, "Milk"), weighed("1 can (355 g)", 355, "Cola"), weighed("1 tbsp", 15, "Olive Oil")]).toEqual([false, false, false]);
 });
 
-test("nothing but zeros is a label only where there can be nothing", () => {
-  const says = (name: string, serving: number, unit: "g" | "mL") => hasNutrients({ k: 0, p: 0, f: 0, c: 0 }, unit, serving, name);
-  expect([says("Lime Seltzer", 355, "mL"), says("Creatine", 100, "g"), says("Olive Oil Spray", 0.25, "g"), says("Red Wine Vinegar", 15, "mL")]).toEqual([true, true, true, true]);
-  expect([says("Rice Noodles", 45, "g"), says("Olive Oil", 15, "mL"), says("Spiced Rum", 44, "mL")]).toEqual([false, false, false]);
+test("nothing but zeros is a label where such names count nothing, and an empty form elsewhere", () => {
+  const zeros = { k: 0, p: 0, f: 0, c: 0 };
+  const known = [["Lime Seltzer", 0], ["Diet Cola", 0], ["Red Wine Vinegar", 2], ["Sea Salt", 0], ["Olive Oil", 884], ["Potato Chips", 540], ["Walnut Pieces", 650], ["Red Wine", 85]] as const;
+  const others = known.flatMap(([name, k], kind) => Array.from({ length: 30 }, (_, at) => pkg(`0002${kind}${String(at).padStart(9, "0")}`, { name, brand: `Maker ${at}`, nutrients100: { ...zeros, k } })));
+  const isEmpty = emptyForms(others);
+  const says = (name: string, quantity: number) => !isEmpty(pkg("00011110000070", { name, nutrients100: zeros, serving: { quantity, unit: "g" } }));
+  expect(["Cherry Seltzer", "White Wine Vinegar", "Kosher Salt"].map((name) => says(name, 15))).toEqual([true, true, true]);
+  expect([says("Virgin Olive Oil", 14), says("Salt and Vinegar Potato Chips", 28), says("Walnut Halves", 100)]).toEqual([false, false, false]);
+});
+
+test("a barcode that is another product now isn't what it was, also when nothing but its name is known", () => {
+  const { finalRecords } = buildProducts([pkg("00011110000080"), pkg("00011110000081", { name: "Walnut Halves", brand: "Other", nutrients100: {}, ingredients: undefined })], curate(
+    ["00011110000081", { same: "!00011110000080", seenName: "Granola Bar", seenMacros: "400/10/12/64/?/?" }],
+  ));
+  expect(finalRecords.map((r) => r.barcodes)).toEqual([["00011110000080"]]);
 });
 
 test("a missing curation file stops the build", () => {
