@@ -108,7 +108,8 @@ test("a decision about another product that had the barcode isn't applied", () =
   const seen = { seenName: "Diet Cola", seenMacros: "0/0/0/0/0/12" };
   const { finalRecords } = buildProducts([pkg("00011110000030"), pkg("00011110000031", { brand: "Other" })], curate(
     ["00011110000030", { drop: "notfood", ...seen }],
-    ["00011110000031", { same: "!00011110000030", ...seen }],
+    // It had no numbers then, so its name is all there is to go by.
+    ["00011110000031", { same: "!00011110000030", seenName: "Diet Cola" }],
   ));
   expect(finalRecords.map((r) => r.barcodes)).toEqual([["00011110000030"], ["00011110000031"]]);
 });

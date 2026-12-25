@@ -422,9 +422,9 @@ function stillMatchesSeen(n: Nutrients, snap: SeenMacros | undefined): boolean {
   return checked > 0;
 }
 
-/** Whether the package isn't the one a decision was about any more: neither its name nor its numbers are what was seen. */
+/** Whether the package isn't the one a decision was about any more: neither its name nor its numbers, if it had any, are what was seen. */
 function isAnother(rec: InternalProduct, { seenName, seenMacros }: CurationEntry): boolean {
-  if (!seenName || !seenMacros || stillMatchesSeen(rec.nutrients100, seenMacros)) return false;
+  if (!seenName || (seenMacros && stillMatchesSeen(rec.nutrients100, seenMacros))) return false;
   const [now, then] = [rec.name, seenName].map((name) => new Set(stems(name))) as [Set<string>, Set<string>];
   return [...now].filter((word) => then.has(word)).length * 2 < Math.min(now.size, then.size);
 }
