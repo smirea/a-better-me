@@ -537,7 +537,7 @@ function applyReadingFacts(
     }
     const rawK = rec.nutrients100.k;
     const hasMacros = rec.nutrients100.p !== undefined || rec.nutrients100.f !== undefined || rec.nutrients100.c !== undefined;
-    if (serv >= 5 && serv <= 95 && rawK !== undefined && rawK >= 10 && hasMacros) {
+    if (!f.round2 && serv >= 5 && serv <= 95 && rawK !== undefined && rawK >= 10 && hasMacros) {
       const factor = 100 / serv;
       const scaledAll = Object.fromEntries(Object.entries(rec.nutrients100).map(([id, v]) => [id, tidy(v * factor)]));
       const scaledK = scaledAll.k!;
@@ -610,7 +610,7 @@ function applyReadingFacts(
       refuse(f, `unknown target barcode ${otherBc}`);
       continue;
     }
-    tryMerge(a, b, f, f.field === "same_force", f.field === "same_force" ? b : undefined);
+    tryMerge(a, b, f, f.field === "same_force", f.round2 ? b : undefined);
   }
   // Merge live barcodes that shared a dropped stale/empty hub and adopt that hub barcode so scanning it works.
   for (const [hubBc, members] of droppedHubMembers) {
@@ -736,17 +736,21 @@ async function main() {
   for (const bc of allBarcodes) {
     const off = offMap.get(bc) ?? null, usdaRevs = usdaMap.get(bc) ?? [], usda = usdaRevs[0] ?? null;
     const brand = cleanBrand(usda?.brand_name || usda?.subbrand_name || off?.brand || usda?.brand_owner || off?.brand_owner || "", usda?.brand_owner || off?.brand_owner || "") || null;
-    const name = chooseBestName(off?.name ?? "", off?.generic_name ?? "", usda?.description ?? "", brand ?? "");
-    if (off && !usda && isForeignOffTaggedUs(bc, off.countries_tags, off.name || off.generic_name, brand ?? off.brand, off.ingredients, off.scans, off.serving_size, off.quantity)) { drop("not_us", { barcode: bc, name: off.name, brand }); continue; }
-    if (!hasUsableName(name, brand ?? "")) { drop("no_usable_name", { barcode: bc, rawName: off?.name || usda?.description }); continue; }
-    if (isNonFood(name, brand ?? "", off?.categories ?? "", usda?.category ?? "", usda?.ingredients || off?.ingredients || "")) { drop("non_food", { barcode: bc, name, brand }); continue; }
-    if (isSupplement(name, off?.categories ?? "", usda?.category ?? "")) { drop("supplement", { barcode: bc, name, brand }); continue; }
     const scans = off?.scans ?? 0, hasImage = Boolean(off?.has_image);
+    let name = chooseBestName(off?.name ?? "", off?.generic_name ?? "", usda?.description ?? "", brand ?? "", off?.brand ?? "");
+    if (off && !usda && isForeignOffTaggedUs(bc, off.countries_tags, off.name || off.generic_name || name, brand ?? off.brand, off.ingredients, off.scans, off.serving_size, off.quantity)) { drop("not_us", { barcode: bc, name: off.name || name, brand }); continue; }
     const offDate = (off?.modified_at || off?.created_at || "").slice(0, 10), usdaDate = (usda?.modified_date || usda?.available_date || usda?.publication_date || "").slice(0, 10);
     const lastChange = offDate >= usdaDate ? offDate : usdaDate;
     if (usda && !off && usda.discontinued_date) { drop("discontinued", { barcode: bc, name, brand }); continue; }
     if (isStaleProduct(scans, hasImage, lastChange, off && !usda ? { createdAt: off.created_at, modifiedAt: off.modified_at, modifiedBy: off.modified_by } : undefined)) { drop("stale", { barcode: bc, name, brand }); continue; }
     const merged = mergeNutrition(off ? offToSource(off, brand ?? "") : null, usdaRevs.map((r) => usdaToSource(r, brand ?? "")));
+    // Scanned products with valid numbers whose OFF name is blank/barcode-only fall back to a clean non-store brand so readers can identify or merge them.
+    if (!hasUsableName(name, brand ?? "") && scans > 0 && brand && Object.keys(merged.nutrients).length > 0 && hasUsableName(brand, brand)) {
+      name = brand;
+    }
+    if (!hasUsableName(name, brand ?? "")) { drop("no_usable_name", { barcode: bc, rawName: off?.name || usda?.description }); continue; }
+    if (isNonFood(name, brand ?? "", off?.categories ?? "", usda?.category ?? "", usda?.ingredients || off?.ingredients || "")) { drop("non_food", { barcode: bc, name, brand }); continue; }
+    if (isSupplement(name, off?.categories ?? "", usda?.category ?? "", brand ?? "", merged.nutrients, merged.servingQty)) { drop("supplement", { barcode: bc, name, brand }); continue; }
     const usableN = hasNutrients(merged.nutrients, merged.servingQty, name, brand ?? ""), ingredients = pickCleanIngredients(off?.ingredients, usda?.ingredients);
     if (!usableN && !ingredients) { drop("no_numbers_and_no_ingredients", { barcode: bc, name, brand }); continue; }
     const fallbackServOk = merged.servingQty != null && (merged.primarySource === "off"

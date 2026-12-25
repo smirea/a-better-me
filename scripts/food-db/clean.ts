@@ -52,7 +52,7 @@ export function normalizeLiquidUnit(
 ): "g" | "mL" {
   if (perUnit === "mL") return "mL";
   const text = `${brand} ${name}`;
-  if (NOT_LIQUID_RE.test(text)) return "g";
+  if (NOT_LIQUID_RE.test(text) || /\ben:(?:chips|crisps|salty-snacks|sweet-snacks|crackers|cookies|biscuits|bars|cereals|chocolates|candies|cheeses|yogurts|meats|breads)\b/i.test(cats)) return "g";
   if (/\b(yogurt|oatgurt|skyr)\b/i.test(text) && !/\b(drink|shake|smoothie|kefir)\b/i.test(text)) return "g";
   if (/\b(cake|cookie|cookies|brownie)\b/i.test(text) && !/\b(shake|drink|milk|latte|coffee|smoothie|beverage|creamer|premier\s+protein|core\s+power|fairlife|owyn)\b/i.test(text)) return "g";
   const isYogurtDrink = /\byogurt\b/i.test(text) && /\b(drink|shake|smoothie|kefir)\b/i.test(text);
@@ -392,7 +392,7 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
 // --- Filters, text & serving cleaning ---
 
 const PLACEHOLDERS = new Set("unknown test testing n/a na none null undefined product food item placeholder asdf xxx xxxx delete deleted error sample misc miscellaneous grocery groceries other unnamed no name noname temp tbd pending keto wavy deli site umm lab body like love mom baby core fuel flow reds ace eggd spag ready".split(" "));
-const SHORT_OK_NO_VOWEL = new Set("bbq tvp mrp pb pb2 mct msg ipa v8 a1 7up".split(" "));
+const SHORT_OK_NO_VOWEL = new Set("bbq tvp mrp pb pb2 mct msg ipa v8 a1 7up mm mms".split(" "));
 const SHORT_FOOD_NOUN = new Set("milk egg eggs tuna rice cola pea peas cake soda beer tofu ghee guac chia pear crab ham lamb beef ziti orzo okra kale oat oats feta skyr udon pita roti soup corn mayo pie wrap dip nut nuts ice whey evoo taco chex nido nuun ag1 tuc lomo gyro yuca maiz puri kvas mylk gob lomi brie jam tea rum gin rye yam yams cod eel fig figs plum date bean pork duck veal".split(" "));
 const STORE_ONLY_BRAND_RE = /^(?:trader\s+joe'?s?|great\s+value|kirkland(?:\s+signature)?|member'?s\s+mark|good\s*&\s*gather|simple\s+truth|365(?:\s+by\s+whole\s+foods\s+market)?|whole\s+foods\s+market|kroger|publix|meijer|wegmans|h-?e-?b|aldi|walmart|target|costco|sprouts|save\s+on\s+foods|our\s+family|giant\s+eagle|redner'?s?|wawa|food\s+lion|winco|signature\s+select|marketside|essential\s+everyday|nature'?s\s+promise|bowl\s*&\s*basket|hy-?vee|safeway|albertsons|shoprite|stop\s*&\s*shop|hannaford|giant|food\s+city|schnucks|frys|ralphs|fred\s+meyer|smith'?s?|king\s+soopers)$/i;
 
@@ -400,7 +400,7 @@ export function hasUsableName(name: string, brand = ""): boolean {
   const s = name.trim(), lower = s.toLowerCase().replaceAll(/[^a-z0-9\s/]/g, "").trim();
   const letters = s.match(/[a-zA-Z]/g);
   if (!lower || PLACEHOLDERS.has(lower) || !letters || letters.length < 2 || (/^\d{6,}/.test(s) && letters.length < 4)) return false;
-  if (/(.)\1\1\1/.test(lower)) return false;
+  if (/^(.)\1{2,}$/.test(lower)) return false;
   if (lower.length <= 4 && !SHORT_FOOD_NOUN.has(lower) && !SHORT_OK_NO_VOWEL.has(lower)) {
     if (/(.)\1\1/.test(lower) || !/[aeiouy]/.test(lower)) return false;
     if (brand) {
@@ -411,28 +411,50 @@ export function hasUsableName(name: string, brand = ""): boolean {
   if (brand) {
     const bw = words(brand).join(" "), nw = words(s).join(" ");
     if (STORE_ONLY_BRAND_RE.test(brand.trim()) && nw === bw) return false;
-    if (bw.length > nw.length && bw.startsWith(`${nw} `) && nw.split(" ").length <= 2 && !SHORT_FOOD_NOUN.has(nw) && !/\b(milk|bread|cheese|yogurt|butter|oil|sauce|chips?|crackers?|cookies?|cereal|pasta|rice|soup|beans?|juice|water|tea|coffee|soda|bar|shake|meat|chicken|beef|pork|fish|salad|fruit|nuts?|seeds?|honey|sugar|flour|oats?|eggs?)\b/i.test(nw)) return false;
+    if (/\bby\s+/i.test(brand) && bw.length > nw.length && bw.startsWith(`${nw} `) && nw.split(" ").length <= 2) return false;
   }
   return true;
 }
 
-const FOOD_OVERRIDE_RE = /\b(protein\s*(powder|bar|shake|drink|smoothie|cookie|wafer|puff|chip|crisp|pancake|waffle|oatmeal|oats|cereal|granola|water|coffee|milk|brownie|bite|ball|mug cake|mix)|whey\s*(protein|isolate|concentrate)|casein\s*protein|plant\s*protein|pea\s*protein|soy\s*protein|collagen\s*(peptides?|protein|creamer|powder|bar|drink)|meal\s*replacement|nutrition(al)?\s*(shake|drink|bar)|energy\s*(bar|drink|gel|chew|waffle)|granola\s*bar|snack\s*bar|electrolyte\s*(drink|mix|powder|beverage|water)|hydration\s*(drink|mix|powder|multiplier)|sports?\s*drink|coffee\s*capsule|espresso\s*capsule|k-?cup|herbal\s*tea|green\s*tea|black\s*tea|mineral\s*water|sparkling\s*water|kombucha|bone\s*broth|oatmeal|cereal|milk|yogurt|juice|smoothie|chocolate|candy|cookie|cracker|chip|bread|pasta|sauce|soup|bar\b)\b/i;
 const USDA_SUPP_CATS = new Set(["Vitamins", "Minerals", "Herbal Supplements", "Digestive & Fiber Supplements", "Fatty Acid Supplements", "Antioxidant Supplements", "Amino Acid Supplements", "Ayurvedic Supplements", "Green Supplements", "Health Supplements and Vitamins", "Vitamins/Minerals/Nutritional Supplements", "Health Care", "Nutritional Supplements", "Children's Nutritional Supplements"]);
 const OFF_SUPP_RE = /\b(en:dietary-supplements|en:vitamin-supplements|en:vitamins|en:mineral-supplements|en:multivitamin-and-mineral-supplements|en:vitamin-and-mineral-supplements|en:vitamin-supplement|en:vitamin-mineral-combinations|en:supplement|en:supplements|en:appetite-control|en:herbal-supplements|en:probiotics|en:fish-oil-supplements|en:omega-3-supplements|en:food-supplements)\b/i;
-const DOSAGE_RE = /\b(softgels?|caplets?|lozenges?|tinctures?|veg\s*caps?|veggie\s*caps?|vcaps?|sublingual|dietary\s*supplement|multivitamin|multi-vitamin|prenatal\s*(?:vitamin|multi|1-?daily)|pre-?workout|supergreens|power\s+greens|(?:latte|colon|detox)\s+cleanse|cough\s*drops?|throat\s*drops?|adabolic|ada\s+bolic|collagen\s*\+\s*aloe|amino\s+k\.?e\.?m\.?)\b/i;
-const PILL_RE = /\b(capsules?|tablets?|tabs|gummies|gummy|chewables?|chews|pills?|drops|liquid\s*extract|extract|powder\s*supplement|supplement)\b/i;
-const ACTIVE_RE = /\b(vitamin\s*[a-ek0-9]|vit\.?\s*[a-ek0-9]|magnesium|zinc|calcium|iron|selenium|chromium|biotin|folate|folic\s*acid|niacin|thiamin|riboflavin|b-?12|b-?6|b-?complex|d-?3|k-?2|omega-?3|fish\s*oil|krill\s*oil|cod\s*liver|flaxseed\s*oil|evening\s*primrose|probiotic|prebiotic|acidophilus|lactobacillus|melatonin|ashwagandha|turmeric|curcumin|coq-?10|ubiquinol|elderberry|echinacea|glucosamine|chondroitin|msm|berberine|quercetin|resveratrol|l-?theanine|gaba|5-?htp|valerian|saw\s*palmetto|milk\s*thistle|ginseng|ginkgo|maca\s*root|st\.?\s*john|digestive\s*enzyme|lactase|psyllium|metamucil|benefiber|creatine|bcaa|eaa|l-?carnitine|l-?glutamine|l-?arginine|l-?lysine|l-?tyrosine|n-?acetyl|nac|alpha\s*lipoic|lecithin|garcinia|tongkat|shilajit|rhodiola|astragalus|lion'?s?\s*mane|reishi|cordyceps|chlorella|chlorophyll|apple\s*cider\s*vinegar\s*(gumm|caps|tab)|garlic\s*(oil|extract|caps|tab)|cranberry\s*(extract|caps|tab)|green\s*tea\s*extract|immune\s*support|sleep\s*support|joint\s*support|hair\s*skin\s*(and|&)\s*nails|men'?s\s*one\s*a\s*day|women'?s\s*one\s*a\s*day|daily\s*multi)\b/i;
-const PURE_VIT_RE = /^(?:[a-z0-9'&.-]+\s+){0,3}(vitamin\s*[a-ek0-9]|multivitamin|magnesium|zinc|biotin|melatonin|ashwagandha|probiotic|fish\s*oil|omega-?3|coq-?10|glucosamine|turmeric\s*curcumin|elderberry|iron\s*\d|calcium\s*\d|folic\s*acid|b-?complex|vitamin\s*d3|vitamin\s*b12|vitamin\s*c\s*\d|bcaa|eaa\b)/i;
+const PILL_FORM_RE = /\b(softgels?|caplets?|lozenges?|tinctures?|veg\s*caps?|veggie\s*caps?|vcaps?|sublingual|capsules?|tablets?|tabs\b|pills?|cough\s*drops?|throat\s*drops?)\b/i;
+const FISH_OIL_RE = /\b(fish\s*oil|krill\s*oil|cod\s*liver\s*oil|omega-?3\s*(?:fish|krill|algae|oil|epa|dha|triple|ultra|softgel|caps?|gumm|supplement)?|flaxseed\s*oil\s*(?:softgel|caps?|supplement)|evening\s*primrose\s*oil)\b/i;
+const PURE_SUPP_NAME_RE = /\b(multivitamin|multi-?vitamin|daily\s+multi|prenatal\s*(?:vitamin|multi|1-?daily)|men'?s\s+one\s+a\s+day|women'?s\s+one\s+a\s+day|one\s+a\s+day|centrum\s+silver|vitamin\s+[a-ek0-9]\b|vit(?:\.\s*|\s+)[a-ek0-9]\b|d3\s*\+\s*k2|b-?12\b|b-?complex|magnesium|zinc\b|melatonin|ashwagandha|coq-?10|ubiquinol|glucosamine|chondroitin|berberine|quercetin|resveratrol|l-?theanine|gaba\b|5-?htp|valerian|saw\s*palmetto|milk\s*thistle|st\.?\s*john|lactase|biotin|folic\s*acid|folate|selenium|chromium|iron\s*\d|calcium\s*\d|turmeric\s*curcumin|propolis|elderberry\s*(?:gumm|syrup|extract|caps?|lozenge)|hair\s*skin\s*(?:and|&)\s*nails|immune\s*support|sleep\s*support|joint\s*support|apple\s*cider\s*vinegar\s*(?:gumm|caps?|tab)|detox\s+cleanse|colon\s+cleanse|latte\s+cleanse|adabolic|ada\s+bolic|collagen\s*\+\s*aloe|amino\s+k\.?e\.?m\.?)\b/i;
+const REAL_FOOD_NAME_RE = /\b(protein|whey|casein|collagen|creatine|bar\b|bars\b|puff\b|puffs\b|shake\b|shakes\b|milkshake|smoothie|milk\b|yogurt|yoggies|cottage\s+cheese|cheese\b|granola|cereal|oatmeal|oats\b|chips?\b|crackers?|cookies?|brownie|wafer|pancake|waffle|bread|pasta|biscotti|soda\b|kombucha|tea\b|coffee|espresso|water\b|juice\b|lemonade|drink\b|beverage|electrolyte|hydration|peanut\s+powder|pbfit|pb2|salt\b|seasoning|spice|cinnamon|cacao|chocolate|candy|trail\s+mix|deluxe\s+mix|nuts?\b|seeds?\b|flax|chia|hemp|broth|soup|sauce|liquid\s+aminos|coconut\s+aminos|honey|syrup|greens?\b|supergreens?|superfoods?|fiber|psyllium|metamucil|benefiber|meal\s+replacement|pre-?workout|bcaa|eaa|amino)\b/i;
+const REAL_FOOD_CAT_RE = /\b(en:protein-bars|en:protein-shakes|en:protein-powders|en:bars|en:cereal-bars|en:milks|en:yogurts|en:fermented-milk-products|en:fermented-drinks|en:kombuchas|en:sodas|en:chips-and-fries|en:breakfast-cereals|en:granolas|en:cheeses|en:beverages|en:plant-based-foods)\b/i;
+const ACTIVE_RE = /\b(vitamin\s+[a-ek0-9]\b|vit(?:\.\s*|\s+)[a-ek0-9]\b|magnesium|zinc|calcium|iron|selenium|chromium|biotin|folate|folic\s*acid|niacin|thiamin|riboflavin|b-?12\b|b-?6\b|b-?complex|d-?3\b|k-?2\b|omega-?3|fish\s*oil|krill\s*oil|cod\s*liver|flaxseed\s*oil|evening\s*primrose|probiotic|prebiotic|acidophilus|lactobacillus|melatonin|ashwagandha|turmeric|curcumin|coq-?10|ubiquinol|elderberry|echinacea|glucosamine|chondroitin|msm|berberine|quercetin|resveratrol|l-?theanine|gaba|5-?htp|valerian|saw\s*palmetto|milk\s*thistle|ginseng|ginkgo|maca\s*root|st\.?\s*john|digestive\s*enzyme|lactase|chlorella|chlorophyll|garcinia|tongkat|shilajit|rhodiola|astragalus|lion'?s?\s*mane|reishi|cordyceps)\b/i;
 
-export function isSupplement(name: string, offCats: string, usdaCat: string): boolean {
-  const n = name.trim();
-  if (DOSAGE_RE.test(n) && !/\b(coffee|espresso|k-?cup|tea)\b/i.test(n)) return true;
-  if (FOOD_OVERRIDE_RE.test(n)) return false;
-  return USDA_SUPP_CATS.has(usdaCat) || OFF_SUPP_RE.test(offCats) || ((PILL_RE.test(n) || /\b\d[\d,]*\s*(iu|mcg|mg)\b/i.test(n)) && ACTIVE_RE.test(n)) || PURE_VIT_RE.test(n);
+const FOOD_USDA_CAT_RE = /\b(candy|chocolate|cookies|biscuits|milk|cheese|yogurt|snacks|cereal|bread|pasta|seasoning|drinks|beverages|juices|tea|coffee|soup|broth|sauces|meat|poultry|seafood|fruits|vegetables|nuts|seeds)\b/i;
+
+/** Drops non-food supplements (vitamins, minerals, fish oil, pills, herbal extracts) while keeping real food, drinks, protein/collagen, and creatine. */
+export function isSupplement(
+  name: string, offCats: string, usdaCat: string, brand = "", nutrients?: Nutrients, servQty?: number | null,
+): boolean {
+  const txt = `${brand} ${name}`.trim();
+  const isFoodTablet = /\b(coffee|espresso|k-?cup|tea|nespresso|keurig|hot\s+chocolate|chocolate\s+tablet|bouillon|broth|electrolyte|hydration|nuun)\b/i.test(txt) || (Boolean(usdaCat) && !USDA_SUPP_CATS.has(usdaCat) && FOOD_USDA_CAT_RE.test(usdaCat));
+  const isCreatine = /\bcreatine\b/i.test(txt);
+  if (PILL_FORM_RE.test(txt) && !isFoodTablet) return true;
+  if (FISH_OIL_RE.test(txt) && !/(?:milk\b|\bmix\b|\bgranola\b|\bbars?\b|\byogurt\b|\bbread\b|\begg|\bsalmon\b|\bsardine|\btuna\b|\bwalnut|\bchia\b|\bflaxseed\s+meal)/i.test(txt)) return true;
+  const isVitGummy = /\bgumm(?:y|ies)\b/i.test(txt) && (PURE_SUPP_NAME_RE.test(txt) || /\b(probiotic|prebiotic|vitamin|multivitamin|daily\s+multi|fiber|greens\b|supergreens?|superfoods?|sleep|calm|stress|immune|collagen|acv|apple\s+cider|elderberry)\b/i.test(txt)) && !isCreatine;
+  if (isVitGummy) return true;
+  if (isCreatine) return false;
+  const isFortifiedFood = /\b(with|plus|\+|added|enriched|fortified|good\s+source\s+of)\s+(?:calcium|vitamin|iron|zinc|probiotic|prebiotic|omega|fiber|protein|immune\s+support)\b/i.test(txt);
+  const isTeaOrDrinkCat = /\b(en:teas|en:herbal-teas|en:beverages|en:sodas|en:kombuchas|en:milks|en:yogurts|en:candies)\b/i.test(offCats) || /\b(traditional\s+medicinals|pedialyte|propel)\b/i.test(txt);
+  const hasRealFoodWord = isFortifiedFood || isTeaOrDrinkCat || /(?:milk\b|\bprotein\b|\bwhey\b|\bbars?\b|\bpuffs?\b|\bshakes?\b|\bmilkshake\b|\byogurt\b|\bcereal\b|\bgranola\b|\bbread\b|\bbiscotti\b|\bjuice\b|\borange\b|\bapple\b|\bfruit\b|\bveggie\b|\bprunes?\b|\btea\b|\bcoffee\b|\bsoda\b|\bkombucha\b|\bwater\b|\bdrink\b|\bbeverage\b|\bchips?\b|\bcrackers?\b|\bcookies?\b|\bcheese\b|\boatmeal\b|\bsmoothie\b|\bcollagen\b|\bliquid\s+aminos\b|\bcoconut\s+aminos\b|\bsalt\b|\bseasoning\b|\bcinnamon\b|\bcacao\b|\btrail\s+mix\b|\bdeluxe\s+mix\b)/i.test(txt);
+  if (PURE_SUPP_NAME_RE.test(txt) && !hasRealFoodWord) return true;
+  const k = nutrients?.k ?? 0, p = nutrients?.p ?? 0;
+  const hasFoodMacros = servQty && servQty > 0
+    ? ((k * servQty) / 100 >= 30 || (p * servQty) / 100 >= 3)
+    : (k >= 100 || p >= 8);
+  if (hasFoodMacros) return false;
+  if (REAL_FOOD_NAME_RE.test(txt) || REAL_FOOD_CAT_RE.test(offCats)) return false;
+  if (usdaCat && !USDA_SUPP_CATS.has(usdaCat)) return false;
+  return USDA_SUPP_CATS.has(usdaCat) || OFF_SUPP_RE.test(offCats) || (/\b(drops|liquid\s+extract|extract|chewables?|chews|supplement|\d[\d,]*\s*(?:iu|mcg|mg))\b/i.test(txt) && ACTIVE_RE.test(txt));
 }
 
 const NON_FOOD_CAT_RE = /\b(en:non-food-products|en:cosmetics|en:personal-care|en:pet-food|en:dog-food|en:cat-food|en:medicines|en:over-the-counter-drugs|en:tobacco|Other Pet Food)\b/i;
-const NON_FOOD_NAME_RE = /\b(pain\s*(&|and)\s*fever|acetaminophen|ibuprofen|naproxen|aspirin|allergy\s*relief|cold\s*(&|and)\s*flu|cough\s*syrup|antacid|laxative|hand\s*cream|crema\s*manos|body\s*lotion|body\s*wash|shampoo|hair\s*conditioner|hydrating\s*conditioner|hand\s*soap|krems[aå]pe|toothpaste|mouthwash|deodorant|antiperspirant|laundry\s*detergent|dish\s*soap|all\s+free\s+clear|tide\s+pods?|gain\s+flings?|downy|fabric\s+softener|dryer\s+sheets?|clorox|lysol|windex|dawn\s+dish|cascade\s+dish|palmolive|cigarettes?|tobacco|marlboro|dog\s*(food|treats?|biscuits?|chews?)|cat\s*(food|treats?|litter)|puppy\s*food|kitten\s*food|pet\s*food|gift\s*card|waxed\s*floss|dental\s*floss|candylicious\s*bubbles)\b/i;
+const NON_FOOD_NAME_RE = /\b(pain\s*(&|and)\s*fever|acetaminophen|ibuprofen|naproxen|aspirin|allergy\s*relief|cold\s*(&|and)\s*flu|cough\s*syrup|antacid|laxative|hand\s*cream|crema\s*manos|body\s*lotion|body\s*wash|shampoo|hair\s*conditioner|hydrating\s*conditioner|hand\s*soap|krems[aå]pe|toothpaste|mouthwash|deodorant|antiperspirant|laundry\s*detergent|dish\s*soap|all\s+free\s+clear|tide\s+pods?|gain\s+flings?|downy|fabric\s+softener|dryer\s+sheets?|clorox|lysol|windex|dawn\s+dish|cascade\s+dish|palmolive|cigarettes?|tobacco|marlboro|dog\s*(food|treats?|biscuits?|chews?)|cat\s*(food|treats?|litter)|puppy\s*food|kitten\s*food|pet\s*food|gift\s*card|waxed\s*floss|dental\s*floss|candylicious\s*bubbles|cbd\s+oil|\bconditioner\b)\b/i;
 const NON_FOOD_ING_RE = /\b(behentrimonium|cetyl\s+alcohol|sodium\s+lauryl\s+sulfate|sodium\s+laureth\s+sulfate|cocamidopropyl|dimethicone|hair\s+conditioner|hydrating\s+conditioner|arthritis\s+pain)\b/i;
 export const isNonFood = (name: string, brand: string, offCats: string, usdaCat: string, ingredients = "") =>
   NON_FOOD_CAT_RE.test(offCats) || NON_FOOD_CAT_RE.test(usdaCat) || NON_FOOD_NAME_RE.test(`${brand} ${name}`) || (Boolean(ingredients) && NON_FOOD_ING_RE.test(ingredients));
@@ -535,7 +557,7 @@ const BRAND_ALIASES: [RegExp, string][] = [
   [/^kirkland(\s+(signature|fresh|organic))?$/i, "Kirkland Signature"], [/^great\s+value$/i, "Great Value"], [/^member'?s\s+mark$/i, "Member's Mark"],
   [/^good\s*(&|and)\s*gather$/i, "Good & Gather"], [/^simple\s+truth$/i, "Simple Truth"], [/^simple\s+truth\s+organic$/i, "Simple Truth Organic"],
   [/^nature'?s\s+promise$/i, "Nature's Promise"], [/^iq\s*bar$/i, "IQBAR"], [/^rx\s*bar$/i, "RXBAR"], [/^fage(\s+total)?$/i, "Fage"],
-  [/^fa!rlife$/i, "Fairlife"], [/^purely\s+elizabeth\.?$/i, "Purely Elizabeth"], [/^dave'?s\s+killer\s+bread$/i, "Dave's Killer Bread"], [/^nature\s+valley\s+protein$/i, "Nature Valley"],
+  [/^fa!rlife$/i, "Fairlife"], [/^core\s+power-ko$/i, "Core Power"], [/^health-ade\s+kombucha$/i, "Health-Ade"], [/^purely\s+elizabeth\.?$/i, "Purely Elizabeth"], [/^dave'?s\s+killer\s+bread$/i, "Dave's Killer Bread"], [/^nature\s+valley\s+protein$/i, "Nature Valley"],
   [/^(?:coca[- ]cola(?:\s+(?:zero(?:\s+sugar)?|light\/diet\s+coke|classic|original))?|diet\s+coke|coke)$/i, "Coca-Cola"],
   [/^monster(\s+energy)?$/i, "Monster Energy"], [/^st[o0]k$|^stk$/i, "SToK"], [/^better\s*goods?$/i, "Better Goods"],
   [/^quaker\s+oats$/i, "Quaker"], [/^quest(?:\s+(?:nutrition|bar))?$/i, "Quest"], [/^think\s*thin!?$|^think!?$/i, "think!"],
@@ -593,13 +615,26 @@ export function cleanProductName(rawName: string, brand: string): string {
 }
 
 const SLOGAN_WORDS = new Set("flavored flavor organic natural original classic brain body bars bar protein high non fat nonfat".split(" "));
-export function chooseBestName(offName: string, offGeneric: string, usdaDesc: string, brand: string): string {
+export function chooseBestName(offName: string, offGeneric: string, usdaDesc: string, brand: string, rawOffBrand = ""): string {
   const oRaw = offName.trim() || offGeneric.trim(), uRaw = usdaDesc.trim();
+  // When OFF put the full product description into `brand` (e.g. "Miss Vickies Made With Avocado Oil Sea Salt And Vinegar" with name "Miss Vickies" or "N/a"), recover it.
+  const brandTitle = (() => {
+    const rb = rawOffBrand.split(",")[0]?.trim() ?? "";
+    if (!rb || CORP_RE.test(rb) || STORE_ONLY_BRAND_RE.test(rb) || /\bby\s+/i.test(rb)) return "";
+    const rw = words(rb);
+    if (rw.length < 3) return "";
+    const oClean = cleanProductName(oRaw, brand);
+    if (!hasUsableName(oClean, brand)) return cleanProductName(rb, "");
+    const ow = words(oClean);
+    if (ow.length <= 2 && rw.join(" ").startsWith(`${ow.join(" ")} `)) return cleanProductName(rb, "");
+    return "";
+  })();
+  if (!oRaw && !uRaw) return brandTitle;
   if (!oRaw) return cleanProductName(uRaw, brand);
-  if (!uRaw) return cleanProductName(oRaw, brand);
-  const oC = cleanProductName(oRaw, brand), uC = cleanProductName(uRaw, brand);
-  if (!hasUsableName(oC)) return uC;
-  if (!hasUsableName(uC)) return oC;
+  if (!uRaw) return brandTitle || cleanProductName(oRaw, brand);
+  const oC = brandTitle || cleanProductName(oRaw, brand), uC = cleanProductName(uRaw, brand);
+  if (!hasUsableName(oC, brand)) return uC;
+  if (!hasUsableName(uC, brand)) return oC;
   const bw = new Set(words(brand).map(stem));
   const ows = [...new Set(words(oC).map(stem).filter((w) => !bw.has(w)))];
   const uws = [...new Set(words(uC).map(stem).filter((w) => !bw.has(w)))];
