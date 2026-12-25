@@ -266,8 +266,11 @@ export async function scan(db: Db, text: string, database: FoodDatabase, now: st
 /** The foods our own database finds by name, each once, whether they are saved or not. */
 export async function searchBranded(db: Db, query: string, limit: number, database: FoodDatabase, now: string): Promise<FoundFood[]> {
   const [packages, foods] = [lookup(db, "packages"), lookup(db, "foods")];
-  const savedAs = (barcode: string) => packages[barcode] && homeOf(foods, packages[barcode].foodId);
-  const hits = await Promise.all((await database.search(query, limit, savedAs)).map((id) => (PLAIN.has(id) || savedAs(id) ? id : database.product(id))));
+  const saved = (barcode: string) => {
+    const food = packages[barcode] && homeOf(foods, packages[barcode].foodId);
+    return food && foods[food]?.kind === "dish" ? null : food;
+  };
+  const hits = await Promise.all((await database.search(query, limit, saved)).map((id) => (PLAIN.has(id) || packages[id] ? id : database.product(id))));
   const found = new Map<string, FoundFood>();
   for (const hit of hits) {
     const one = typeof hit === "string" ? (knownPackage(db, hit) ?? plainFood(db, hit, now)) : hit && fromDatabase(db, hit, now);

@@ -292,6 +292,17 @@ test("a package the owner split off is that food in a search, whatever our datab
   expect((await server.search("365 oats")).map((one) => one.food.id)).toEqual([id]);
 });
 
+test("a product whose packages were saved as two foods is both in a search, and never a dish made with one", async () => {
+  const [first, second, third] = ["00057000032463", "00057000032470", "00057000032487"] as const;
+  const server = serverIn({ products: [made(first, "Tomato Ketchup", "Heinz", 17, { k: 20, p: 0, f: 0, c: 5 }, { barcodes: [first, second, third] })] });
+  const save = async (barcode: string, name: string, k: number, more = {}) =>
+    (await server.call("POST", "/foods", { kind: "product", name, brand: "Heinz", version: { per: { quantity: 17, unit: "g" }, nutrients: { k, p: 0, f: 0, c: k / 4 }, source: "label" }, package: { barcode }, ...more })).body.food;
+  const dish = await save(first, "Fries with ketchup", 300, { kind: "dish", brand: undefined });
+  expect((await server.search("heinz ketchup")).map((one) => [one.food.id === dish.id, one.food.name])).toEqual([[false, "Tomato Ketchup"]]);
+  const [ordinary, light] = [await save(second, "Ketchup", 20), await save(third, "Reduced Sugar Ketchup", 5)];
+  expect((await server.search("heinz ketchup")).map((one) => one.food.id)).toEqual([ordinary.id, light.id]);
+});
+
 test("a drink with nothing in it is found by its barcode and by its name", async () => {
   const water = made("00073360771422", "Lime Sparkling Water", "LaCroix", 100, { k: 0, p: 0, f: 0, c: 0 }, { per: { quantity: 100, unit: "mL" }, serving: { quantity: 355, unit: "mL" } });
   const server = serverIn({ products: [water] });

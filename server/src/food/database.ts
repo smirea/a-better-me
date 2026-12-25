@@ -109,9 +109,10 @@ export function foodDatabase(bucket: R2Bucket) {
      * The foods whose name and brand have every word asked for, or a word it begins: a plain food by its id, a product by a
      * barcode. The best match comes first, then the most scanned, and of what is the same food only the first. When those
      * are few, what nobody has scanned follows, read from its file each time: its names would take 23 MB to keep. A product
-     * with a package that was saved is the food that was saved as (`savedAs`), as in a scan, and is answered by that barcode.
+     * with packages that were saved is each food they were saved as, and is answered by a barcode of each. `saved` says which
+     * food that is, or null for a dish, which is only its own package, as in a scan.
      */
-    async search(query: string, limit: number, savedAs: (barcode: string) => string | undefined = () => undefined): Promise<string[]> {
+    async search(query: string, limit: number, saved: (barcode: string) => string | null | undefined = () => undefined): Promise<string[]> {
       names ??= read(namesKey(RELEASE)).catch((error: unknown) => {
         names = undefined;
         throw error;
@@ -123,12 +124,18 @@ export function foodDatabase(bucket: R2Bucket) {
       /** The saved food of each product that has one, by its first barcode, which is what another names as the same. */
       const homes = new Map<string, string>();
       const add = (hits: ReturnType<typeof hitsIn>) => {
-        const each = hits.map((hit) => ({ ...hit, saved: hit.barcodes.find(savedAs) }));
-        for (const { barcodes, saved } of each) if (saved) homes.set(barcodes[0]!, savedAs(saved)!);
-        for (const { barcodes, same, saved } of each.toSorted((a, b) => b.rank - a.rank || a.at - b.at)) {
-          const [barcode] = barcodes as [string];
-          const food = saved ? savedAs(saved)! : same ? (homes.get(same) ?? savedAs(same) ?? same) : barcode;
-          if (!found.has(food)) found.set(food, saved ?? (same.startsWith("usda-") ? same : barcode));
+        const each = hits.map((hit) => ({
+          ...hit,
+          foods: hit.barcodes.flatMap((barcode) => {
+            const food = saved(barcode);
+            return food ? { food, barcode } : [];
+          }),
+        }));
+        for (const { barcodes, foods } of each) if (foods.length) homes.set(barcodes[0]!, foods[0]!.food);
+        for (const { barcodes, same, foods } of each.toSorted((a, b) => b.rank - a.rank || a.at - b.at)) {
+          const [first] = barcodes as [string];
+          const unsaved = { food: same ? (homes.get(same) ?? same) : first, barcode: same.startsWith("usda-") ? same : (barcodes.find((barcode) => saved(barcode) !== null) ?? first) };
+          for (const { food, barcode } of foods.length ? foods : [unsaved]) if (!found.has(food)) found.set(food, barcode);
         }
       };
       add(hitsIn(all));
