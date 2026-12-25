@@ -14,14 +14,26 @@ enum ShoppingLines {
     /// ShopALotl's limit for an item's amount.
     static let maxQuantity = 40
 
-    /// The recipe's ingredients as shopping lines, one per name: two lines that shorten to the same name keep the first
-    /// one's amount, as ShopALotl itself merges names that share a key.
+    /// The recipe's ingredients as shopping lines, one per name since ShopALotl itself merges names that share a key.
+    /// Ingredients that shorten to the same name add up, and different measures are listed side by side: "17 g + 1 tbsp".
     static func lines(_ ingredients: [RecipeIngredient], shortNames: [String: String]) -> [ShoppingLine] {
-        var seen = Set<String>()
-        return ingredients.compactMap { ingredient in
+        var order: [String] = []
+        var amounts: [String: (name: String, servings: [Serving])] = [:]
+        for ingredient in ingredients {
             let name = shortNames[FoodShortName.rowID(for: ingredient.food)] ?? FoodShortName.fallback(ingredient.food)
-            let line = ShoppingLine(name: name, quantity: String(NutritionFormat.shortServing(ingredient.serving).prefix(maxQuantity)))
-            return seen.insert(line.id).inserted ? line : nil
+            let key = name.lowercased()
+            if amounts[key] == nil { order.append(key) }
+            var line = amounts[key] ?? (name, [])
+            if let same = line.servings.firstIndex(where: { $0.measure == ingredient.serving.measure }) {
+                line.servings[same].quantity += ingredient.serving.quantity
+            } else {
+                line.servings.append(ingredient.serving)
+            }
+            amounts[key] = line
+        }
+        return order.compactMap { amounts[$0] }.map { line in
+            let quantity = line.servings.map(NutritionFormat.shortServing).joined(separator: " + ")
+            return ShoppingLine(name: line.name, quantity: String(quantity.prefix(maxQuantity)))
         }
     }
 
