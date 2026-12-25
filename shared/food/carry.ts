@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { foodMath, FoodError, type FoodSource, type VersionRow } from "./food";
+import { isDeepStrictEqual } from "node:util";
+import { foodMath, FoodError, type Amount, type FoodSource, type Portion, type Resolved, type VersionRow } from "./food";
 
 /** What `carry` needs of every food: its current version, and where it went. */
 export type CurrentFood = { id: string; versionId?: string | null; mergedInto?: string | null; archived?: boolean };
@@ -11,7 +12,8 @@ export type Carried = { version: VersionRow; replaces: string };
  * Always new ones: a phone that is offline may have eaten the old one already. `stuck` are the foods it leaves as they
  * are, because they contain themselves or the new version can't be added up (an amount in a unit its ingredient no
  * longer has). The phone runs the same when a food changes (`Core/Nutrition/Model/FoodCarry`), so both must make the
- * same rows: the id follows from the version replaced and what is in the new one. `carry-cases.json` is run by both.
+ * same rows: the id follows from the food, the version replaced, and what is in the new one. `carry-cases.json` is run
+ * by both.
  */
 export function carry(foods: Iterable<CurrentFood>, source: FoodSource): { carried: Carried[]; stuck: string[] } {
   const all = new Map([...foods].map((food) => [food.id, food]));
@@ -33,15 +35,23 @@ export function carry(foods: Iterable<CurrentFood>, source: FoodSource): { carri
     if (!food?.versionId || settled.has(id)) return settled.get(id);
     const old = version(food.versionId);
     const components = old?.components?.map((line) => {
-      const of = version(line.version)?.foodId;
-      const next = of && current(of, [...path, id]);
-      return next && next !== line.version ? { ...line, version: next } : line;
+      const was = version(line.version);
+      const next = was && current(was.foodId, [...path, id]);
+      if (!next || next === line.version) return line;
+      // Sizes of its own came with it from a food merged into this one, whose units may weigh something else.
+      const amount = was.sizes ? sameAmount(line, attempt(() => math.resolve(line)), (amount) => attempt(() => math.resolve({ ...line, version: next, amount }))) : line.amount;
+      if (!amount) stuck.add(id);
+      return amount ? { ...line, version: next, amount } : line;
     });
     let now = food.versionId;
     if (old && components?.some((line, index) => line !== old.components![index]) && !stuck.has(id)) {
-      const next = { ...old, id: carriedId(old.id, components.map((line) => line.version)), components };
+      const next = { ...old, components };
+      // The id may be taken by contents that were corrected since.
+      do next.id = carriedId(old.foodId, next.id, components.map((line) => line.version));
+      while (version(next.id) && !isDeepStrictEqual(version(next.id), next));
       made.set(next.id, next);
-      if (addsUp(next.id)) {
+      const extras = components.filter((line) => line.optional === "extra");
+      if (attempt(() => [math.whole(next.id), ...extras.map(math.resolve)])) {
         carried.push({ version: next, replaces: old.id });
         now = next.id;
       } else stuck.add(id);
@@ -50,22 +60,37 @@ export function carry(foods: Iterable<CurrentFood>, source: FoodSource): { carri
     return now;
   }
 
-  function addsUp(id: string) {
-    try {
-      math.whole(id);
-      return true;
-    } catch (error) {
-      if (error instanceof FoodError) return false;
-      throw error;
-    }
-  }
-
   for (const food of all.values()) if (!food.archived && !food.mergedInto) current(food.id, []);
   return { carried, stuck: [...stuck].toSorted() };
 }
 
-/** A lowercase UUID from the SHA-256 of `carry|<replaced>|<component versions in order>`. */
-export function carriedId(replaced: string, components: string[]): string {
-  const hash = createHash("sha256").update(["carry", replaced, ...components].join("|")).digest("hex");
+/** Undefined when it can't be added up. */
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof FoodError) return undefined;
+    throw error;
+  }
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(a, b);
+
+/**
+ * The amount of a portion once it goes on with a version whose units may weigh something else: as it is where that is
+ * what it `was`, else that weight. Undefined when the version, asked with `read`, can't be measured so.
+ */
+export function sameAmount({ amount }: Pick<Portion, "amount">, was: Resolved | undefined, read: (amount: Amount) => Resolved | undefined): Amount | undefined {
+  if (!was) return undefined;
+  const keys = (["grams", "milliliters"] as const).filter((key) => was[key] !== undefined);
+  const now = read(amount);
+  const both = keys.filter((key) => now?.[key] !== undefined);
+  if (now && both.every((key) => near(was[key]!, now[key]!)) && (both.length || !keys.length)) return amount;
+  return keys.map((key) => ({ quantity: was[key]!, unit: key === "grams" ? "g" : "mL" })).find(read);
+}
+
+/** A lowercase UUID from the SHA-256 of `carry|<food>|<replaced>|<component versions in order>`. */
+export function carriedId(foodId: string, replaced: string, components: string[]): string {
+  const hash = createHash("sha256").update(["carry", foodId, replaced, ...components].join("|")).digest("hex");
   return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join("-");
 }

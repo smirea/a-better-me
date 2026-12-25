@@ -9,8 +9,9 @@ private struct Cases: Decodable {
         let version: String
         var archived = false
         var mergedInto: String?
+        var sizes: [String: Double] = [:]
 
-        private enum Key: String, CodingKey { case version, archived, mergedInto }
+        private enum Key: String, CodingKey { case version, archived, mergedInto, sizes }
 
         init(from decoder: any Decoder) throws {
             if let version = try? decoder.singleValueContainer().decode(String.self) {
@@ -21,6 +22,7 @@ private struct Cases: Decodable {
             version = try container.decode(String.self, forKey: .version)
             archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
             mergedInto = try container.decodeIfPresent(String.self, forKey: .mergedInto)
+            sizes = try container.decodeIfPresent([String: Double].self, forKey: .sizes) ?? [:]
         }
     }
 
@@ -28,6 +30,20 @@ private struct Cases: Decodable {
         let made: [String: String]?
         let food: String?
         let unit: String?
+        let sizes: [String: Double]?
+    }
+
+    static func sizes(_ weights: [String: Double]) -> [FoodSize] { weights.map { FoodSize(id: $0.key, $0.key, grams: $0.value) } }
+
+    /// `egg-1`, or `extra 2 scoop egg-1`.
+    static func component(_ id: String, _ said: String) -> FoodComponent {
+        let words = said.split(separator: " ").map(String.init)
+        let amount = words.count > 1 ? FoodAmount(Double(words[words.count - 3])!, words[words.count - 2]) : FoodAmount(servings: 1)
+        return FoodComponent(id: id, FoodPortion(version: words.last!, amount: amount), optional: words.first == "extra" ? .extra : nil)
+    }
+
+    static func says(_ amount: FoodAmount, _ version: String) -> String {
+        amount == FoodAmount(servings: 1) ? version : "\(amount.quantity.formatted(.number.locale(Locale(identifier: "en_US")))) \(amount.unit) \(version)"
     }
 
     struct Case: Decodable {
@@ -41,8 +57,9 @@ private struct Cases: Decodable {
         var book: FoodBook {
             let versions = versions.map { id, row in
                 let per = FoodAmount(1, row.unit ?? "serving")
-                let lines = (row.made ?? [:]).sorted { $0.key < $1.key }.map { FoodComponent(id: $0.key, FoodPortion(version: $0.value, amount: FoodAmount(servings: 1))) }
-                let contents = FoodContents(per: per, nutrients: lines.isEmpty ? [.energy: 100] : nil, components: lines)
+                let lines = (row.made ?? [:]).sorted { $0.key < $1.key }.map { Cases.component($0.key, $0.value) }
+                var contents = FoodContents(per: per, nutrients: lines.isEmpty ? [.energy: 100] : nil, components: lines)
+                contents.sizes = Cases.sizes(row.sizes ?? [:])
                 return FoodVersion(id: id, of: row.food ?? id.replacing(#/-\d+$/#, with: ""), contents)
             }
             let names = Set(versions.map(\.foodID)).union(foods.keys)
@@ -51,6 +68,7 @@ private struct Cases: Decodable {
                 food.versionID = foods[id]?.version
                 food.isArchived = foods[id]?.archived ?? true
                 food.mergedInto = foods[id]?.mergedInto
+                food.sizes = Cases.sizes(foods[id]?.sizes ?? [:])
                 return food
             }, versions: versions)
         }
@@ -67,7 +85,7 @@ struct FoodCarryTests {
             let (versions, stuck) = one.book.carried()
             let names = Dictionary(uniqueKeysWithValues: versions.map { ($0.id, "=\($0.foodID)") })
             let contents = versions.map { version in
-                (version.foodID, Dictionary(uniqueKeysWithValues: version.contents.components.map { ($0.id, names[$0.portion.version] ?? $0.portion.version) }))
+                (version.foodID, Dictionary(uniqueKeysWithValues: version.contents.components.map { ($0.id, Cases.says($0.portion.amount, names[$0.portion.version] ?? $0.portion.version)) }))
             }
             #expect(contents.count == one.carried.count, "\(one.name)")
             #expect(Dictionary(contents) { $1 } == one.carried, "\(one.name)")

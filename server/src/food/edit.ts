@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import { carriedId } from "../../../shared/food/carry";
 import type { FoodComponent, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import { stableJson, type Change, type Db, type RowOf } from "../agent/db";
@@ -167,12 +166,12 @@ function moveSince(db: Db, foodId: string, since: string, renamed: Map<string, s
   const followed = new Map<string, string>();
   const copies: Version[] = [];
 
-  function copy(of: Version, contents: Contents, made: string[]) {
+  function copy(of: Version, contents: Contents) {
     const there = [...db.all("food_versions", "food_id = ?", [of.foodId]), ...copies].find(
       (row) => row.foodId === of.foodId && stableJson(row.contents) === stableJson(contents),
     );
     if (there) return there.id;
-    const row = { ...of, id: carriedId(of.id, made), contents, createdAt: now, updatedAt: now };
+    const row = { ...of, id: M.newId(), contents, createdAt: now, updatedAt: now };
     copies.push(row);
     return row.id;
   }
@@ -187,10 +186,10 @@ function moveSince(db: Db, foodId: string, since: string, renamed: Map<string, s
     if (older.has(id)) {
       // Sizes it brought from a food merged into this one stay what they were.
       const { sizes } = row.contents;
-      next = !sizes || stableJson(sizes) === stableJson(target.contents.sizes) ? current! : copy(target, { ...target.contents, sizes }, [id]);
+      next = !sizes || stableJson(sizes) === stableJson(target.contents.sizes) ? current! : copy(target, { ...target.contents, sizes });
     } else {
       const lines = row.contents.components!.map((line) => ({ ...line, version: follow(line.version) }));
-      next = copy(row, { ...row.contents, components: lines }, lines.map((line) => line.version));
+      next = copy(row, { ...row.contents, components: lines });
     }
     followed.set(id, next);
     return next;

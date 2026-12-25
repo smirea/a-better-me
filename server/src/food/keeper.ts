@@ -10,7 +10,7 @@ import { ownSizes } from "./sizes";
  * every change is written down with the rows before and after. `docs/decisions/food-data.md` has the rules.
  */
 
-export const FOOD_TABLES = ["foods", "food_versions", "food_products", "food_entries", "food_favorites"] as const;
+const FOOD_TABLES = ["foods", "food_versions", "food_products", "food_entries", "food_favorites"] as const;
 export type FoodTable = (typeof FOOD_TABLES)[number];
 const isFood = (table: string): table is FoodTable => (FOOD_TABLES as readonly string[]).includes(table);
 /** Rows others point at, which are archived or pointed away from instead. */
@@ -24,6 +24,9 @@ const KEPT: Record<string, string> = {
 export type Author = { by: string; reason?: string; change?: number };
 
 type Touched = { table: FoodTable; id: string; before: Row | null; after: Row | null };
+/** The row as it was, on the write itself: the engine copies a write with all it carries from `admit` to `landed`. */
+const BEFORE = Symbol("before");
+type Admitted = Write & { [BEFORE]?: Row | null };
 export type Keeper = ReturnType<typeof foodKeeper>;
 
 /** What this change wrote down about a row already. `scripts/db-check.ts` checks it. */
@@ -35,8 +38,6 @@ const joined = (last: string | null, other: string | null) =>
 /** `driver` is asked for on first use, since a Durable Object has none until its space is made. */
 export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => new Date()) {
   let author: Author | undefined;
-  /** Each food write's row as it was, in the order they were admitted. */
-  let admitted: Touched[] = [];
 
   const rowOf = (table: FoodTable, id: string): Row | null =>
     driver().exec(`SELECT ${columnNames(table).join(", ")} FROM ${table} WHERE id = ?`, [id])[0] ?? null;
@@ -46,24 +47,22 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
       if (!isFood(write.table)) return write;
       if (write.op === "delete" && KEPT[write.table]) return KEPT[write.table]!;
       const before = rowOf(write.table, write.id);
-      admitted.push({ table: write.table, id: write.id, before, after: null });
-      // A phone that never saw the merge makes the food again under its fixed id. It stays merged.
-      if (write.op === "put" && write.table === "foods" && before?.merged_into) {
-        const { merged_into, archived, version_id } = before;
-        return { ...write, values: { ...write.values, merged_into, archived, version_id } as Values };
+      const admitted: Admitted = { ...write, [BEFORE]: before };
+      // A phone that never saw the merge edits the food, or makes it again under its fixed id. It stays merged, and its
+      // sizes are what the versions that still arrive for it were made with. Only an agent's undo brings it back.
+      if (write.table === "foods" && write.op !== "delete" && before?.merged_into && !author) {
+        const { merged_into, archived, version_id, sizes } = before;
+        return { ...admitted, op: write.op, values: { ...write.values, merged_into, archived, version_id, sizes } as Values };
       }
-      return write;
+      return admitted;
     },
     landed(writes, _context, server) {
       const landed = writes.filter((write) => isFood(write.table));
-      // Every admitted write lands, so the last ones are this request's. Any before them were rolled back.
-      const before = landed.length ? admitted.slice(-landed.length) : [];
-      admitted = [];
-      if (landed.length) settle(landed, before, server);
+      if (landed.length) settle(landed, server);
     },
   };
 
-  function settle(landed: Write[], before: Touched[], server: ServerWriter) {
+  function settle(landed: Admitted[], server: ServerWriter) {
     const now = clock().toISOString();
     const rows = new Map<string, Touched>();
     const touch = (table: FoodTable, id: string, was: () => Row | null, op: Write["op"], values: Values) => {
@@ -73,9 +72,11 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
       row.after = op === "delete" ? null : { ...(op === "patch" ? row.after : { id }), ...values };
       rows.set(key, row);
     };
-    landed.forEach((write, index) =>
-      touch(write.table as FoodTable, write.id, () => before[index]!.before, write.op, write.op === "delete" ? {} : write.values),
-    );
+    const was = (write: Admitted) => {
+      if (write[BEFORE] === undefined) throw new Error("The engine dropped what a write was admitted with");
+      return write[BEFORE];
+    };
+    for (const write of landed) touch(write.table as FoodTable, write.id, () => was(write), write.op, write.op === "delete" ? {} : write.values);
     /** A row of the keeper's own, which belongs to the same change. */
     const write = <T extends FoodTable>(op: "put" | "patch", table: T, id: string, values: Partial<RowOf<T>>) => {
       const encoded = encode(table, values);
@@ -85,7 +86,7 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
 
     const tables = openTables(driver());
     moveStragglers();
-    if (recipesMayBeBehind()) carryVersions();
+    if (movedFoods().size) carryVersions();
     writeDown();
 
     function moveStragglers() {
@@ -107,18 +108,21 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
       }
     }
 
-    /** Whether anything a recipe is made of may have moved. Logging, sizes, names, and a new quick add can't. */
-    function recipesMayBeBehind() {
-      return [...rows.values()].some(({ table, before, after }) => {
-        if (!after) return false;
-        if (table === "foods")
-          return (
-            after.kind !== "quick_add" &&
-            ["version_id", "merged_into", "archived"].some((name) => (before?.[name] ?? null) !== (after[name] ?? null))
-          );
-        if (table !== "food_versions") return false;
-        return (before && before.food_id !== after.food_id) || Boolean(decode(table, after).contents.components);
-      });
+    /** The foods that are at another version now, or may be measured otherwise. A log, a name, or a quick add moves none. */
+    function movedFoods() {
+      const moved = new Set<string>();
+      for (const { table, id, before, after } of rows.values()) {
+        const differs = (...names: string[]) => names.some((name) => (before?.[name] ?? null) !== (after?.[name] ?? null));
+        if (!after) continue;
+        if (table === "foods" && after.kind !== "quick_add" && differs("version_id", "merged_into", "archived", "sizes")) {
+          moved.add(id);
+          if (after.merged_into) moved.add(String(after.merged_into));
+        }
+        const of = String(after.food_id);
+        if (table === "food_products" && differs("grams", "milliliters")) moved.add(of);
+        if (table === "food_versions" && differs("food_id", "contents") && tables.get("foods", of)?.kind !== "quick_add") moved.add(of);
+      }
+      return moved;
     }
 
     function carryVersions() {
@@ -126,7 +130,7 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
       for (const { version, replaces } of carry(foods.values(), source).carried) {
         // A phone wrote a pointer to another food's version. That food isn't the one to move.
         if (foods.get(version.foodId)?.versionId !== replaces) continue;
-        // It is there when a phone carried the same change, or this one was undone. It may have been corrected since.
+        // It is there when a phone carried the same change, or this one was undone.
         if (!tables.get("food_versions", version.id)) {
           const { id, foodId, ...contents } = version;
           const old = tables.get("food_versions", replaces)!;

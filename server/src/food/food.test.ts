@@ -88,7 +88,7 @@ describe("a phone's changes", () => {
       version("milk-v2", "milk", 60), patch("foods", "milk", { version_id: "milk-v2" }),
     );
     const dough = await current(server, "dough");
-    expect(dough.id).toBe(carriedId("dough-v1", ["flour-v2", "milk-v2"]));
+    expect(dough.id).toBe(carriedId("dough", "dough-v1", ["flour-v2", "milk-v2"]));
     expect((await server.phone("food_versions")).filter((row) => row.food_id === "dough").length).toBe(2);
   });
 
@@ -124,7 +124,21 @@ describe("a phone's changes", () => {
     );
     expect((await rowOf(server, "food_versions", "protein-v2")).food_id).toBe("whey");
     expect((await rowOf(server, "food_products", "00000000000017")).food_id).toBe("whey");
-    expect(await rowOf(server, "foods", "protein")).toMatchObject({ merged_into: "whey", archived: 1 });
+    // Nor does an edit that never saw the merge, or a recipe that comes after it, change what the merge settled.
+    const merged = await rowOf(server, "foods", "protein");
+    await push(
+      server,
+      patch("foods", "protein", { version_id: "protein-v2", merged_into: null, archived: 0, sizes: [] }),
+      food("shake", "shake-v1", { kind: "recipe" }),
+      put("food_versions", "shake-v1", {
+        food_id: "shake", contents: { per: { quantity: 1, unit: "serving" }, components: [{ id: "a", version: "protein-v1", amount: { quantity: 1, unit: "scoop" } }] },
+        created_at: AT, updated_at: AT,
+      }),
+    );
+    const { merged_into, archived, version_id, sizes } = merged;
+    expect(await rowOf(server, "foods", "protein")).toMatchObject({ merged_into: "whey", archived: 1, version_id, sizes });
+    expect([merged_into, archived]).toEqual(["whey", 1]);
+    expect((await server.ok("GET", "/foods/shake")).nutrients.k).toBeCloseTo(100, 9);
     expect(await kcal(server, "2026-12-02")).toBeCloseTo(90, 9);
   });
 
@@ -266,6 +280,17 @@ describe("an agent's changes", () => {
     const same = (rows: any[]) => rows.map((row) => ({ ...row, updated_at: null })).toSorted((a, b) => String(a.id).localeCompare(String(b.id)));
     expect(same(await server.phone("foods"))).toEqual(same(foods));
     expect(await totals()).toEqual(days);
+  });
+
+  test("the two foods of a split recipe each keep a version of their own", async () => {
+    const server = await kitchen();
+    await server.ok("PATCH", "/foods/oats", { version: { nutrients: { k: 400 } }, apply: "from_now_on" });
+    const carried = (await current(server, "bowl")).id;
+    const { food: made } = await server.ok("POST", "/foods/bowl/split", { name: "Other Bowl", versions: [carried] });
+    for (const id of ["bowl", made.id]) {
+      const { version_id } = await rowOf(server, "foods", id);
+      expect((await rowOf(server, "food_versions", version_id)).food_id).toBe(id);
+    }
   });
 
   test("a dish never merges with a plain food, nor a food with one made of it", async () => {
