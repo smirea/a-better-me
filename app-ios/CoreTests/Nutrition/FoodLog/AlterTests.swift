@@ -155,6 +155,15 @@ struct AlterTests {
         draft.setIngredients(list)
         #expect(draft.rows.suffix(2).map(\.ingredient.helping.food.name) == ["Tomato", "Basil"])
         #expect(draft.altered.amounts[.energy] == 455.0)
+
+        // One with numbers of its own keeps what was added to it: 170 g of beef and 30 g of basil on a plate of 200 g.
+        var plate = beef.portion(200, "g")
+        plate.changes = [.amount(id: "more", FoodAmount(30, .g), version: basil.version.id)]
+        list = draft.ingredientList
+        list.add(LoggerPick(try book([beef, basil]).helping(plate)))
+        draft.setIngredients(list)
+        #expect(draft.rows.suffix(2).map(\.ingredient.helping.food.name) == ["Beef", "Basil"])
+        #expect(draft.altered.amounts[.energy]?.rounded() == (455 + 340 + 7.5).rounded())
     }
 
     /// Its own ingredients held none of the plate: the server refuses an entry of 0 g.

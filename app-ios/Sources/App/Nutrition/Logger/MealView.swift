@@ -130,7 +130,7 @@ struct MealView: View {
                 HStack(spacing: 12) {
                     FoodIcon(food: helping.food)
                     RowLabel(title: helping.name, detail: detail(helping))
-                        .lineLimit(2)
+                        .lineLimit(helping.differences == nil ? 2 : 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(.rect)

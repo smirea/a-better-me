@@ -295,11 +295,16 @@ extension Helping {
     /// As it is made, without what was different about it.
     var unchanged: Helping { portion.changes.isEmpty ? self : with([]) ?? self }
 
-    /// What it is as foods without changes: itself, or what was eaten of each thing it is made of. A dish with numbers of
-    /// its own has no such foods, so it is taken as it is made.
+    /// What it is as foods without changes: itself, or what was eaten of each thing it is made of. A food with numbers of
+    /// its own can't be taken apart, so it is taken as it is made, beside what was added to it.
     var plainLines: [Helping] {
         if portion.changes.isEmpty { return [self] }
-        return canExplode ? lines.compactMap(\.eaten).flatMap(\.plainLines) : [unchanged]
+        if canExplode { return lines.compactMap(\.eaten).flatMap(\.plainLines) }
+        let added = lines.filter { $0.change == .added }.compactMap(\.eaten)
+        guard !added.isEmpty, amount.isWeighed, let made = try? book.made(portion) else { return [unchanged] + added.flatMap(\.plainLines) }
+        // The plate had what was added on it, which is weighed on its own now.
+        let own = made < 1e-9 ? nil : unchanged.at(version.contents.per.scaled(by: made))
+        return [own].compactMap(\.self) + added.flatMap(\.plainLines)
     }
 
     /// `asLines`, worked out.
