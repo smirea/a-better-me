@@ -1,20 +1,16 @@
 #!/usr/bin/env bun
 /**
- * Builds `products.ndjson` (matching `contract.md`) from `stage/work.sqlite` and `reading/done/*.tsv`.
- * Defaults to `out/next/` so yesterday's `out/` stays untouched.
+ * Builds `out/products.ndjson` (matching `contract.md` and `Product` in `database.ts`) from `stage/work.sqlite` and `reading/`.
  * Flags: `--out <dir>`, `--no-reading`, `--reading-dir <dir>`.
  */
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { density, type FoodSize } from "../../shared/food/food";
+import { density } from "../../shared/food/food";
 import type { Nutrients } from "../../shared/food/nutrients";
-import plainFoodsJson from "../../shared/food/plain-foods.json";
-import { packageId } from "../../server/src/food/find";
-import type { Identity } from "../../server/src/food/identify";
-import { contradiction, differences } from "../../server/src/food/label";
-import { foodReader } from "../../server/src/food/reader";
-import type { Serving } from "../../server/src/food/sizes";
+import { Product } from "../../server/src/food/database";
+import { PLAIN, packageId, type PlainFood } from "../../server/src/food/find";
+import { contradiction, type Label } from "../../server/src/food/label";
 import { stems, words } from "../../server/src/food/words";
 import {
   brandCollapseKey, checkLabelContradiction, chooseBestName, cleanBrand, hasUsableName, isForeignOffTaggedUs,
@@ -24,19 +20,13 @@ import {
 } from "./clean";
 import { inferOffUnit } from "./ingest";
 import {
-  DROPPED_NOT_US_GZ, OUT_DIR, READING_DONE_DIR, READING_TODO_DIR, SALT_TWINS_FILE, STAGE_DIR, WORK_DB,
+  DROPPED_NOT_US_GZ, NEW_NAMES_FILE, OUT_DIR, READING_DONE_DIR, READING_TODO_DIR, SALT_TWINS_FILE, STAGE_DIR, WORK_DB,
   openGzipWriter, openNdjsonWriter, parsePackageSize, tidy,
 } from "./lib";
+import { countsTheSame, problem } from "./release";
 
-type PlainEntry = { id: string; name: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
-const PLAIN_LIST = plainFoodsJson as unknown as PlainEntry[];
-const PLAIN_BY_ID = new Map(PLAIN_LIST.map((p) => [p.id, { ...p, density: density(p.sizes, "") ?? 1 }]));
-const STUB_TABLES = { all: () => [], byIds: () => [], exec: () => [] } as unknown as Parameters<typeof foodReader>[0];
-const PLAIN_READER = foodReader(STUB_TABLES);
-for (const pf of PLAIN_LIST) {
-  PLAIN_READER.foods.set(pf.id, { id: pf.id, name: pf.name, versionId: pf.id, sizes: pf.sizes } as never);
-  PLAIN_READER.versions.set(pf.id, { id: pf.id, foodId: pf.id, per: { quantity: 100, unit: "g" }, nutrients: pf.nutrients, sizes: [] } as never);
-}
+type PlainEntry = PlainFood & { density: number };
+const PLAIN_BY_ID = new Map<string, PlainEntry>([...PLAIN.values()].map((p) => [p.id, { ...p, density: density(p.sizes, "") ?? 1 }]));
 const SALT_TWINS = new Map<string, string>();
 if (existsSync(SALT_TWINS_FILE)) {
   for (const raw of readFileSync(SALT_TWINS_FILE, "utf8").split("\n")) {
@@ -46,12 +36,21 @@ if (existsSync(SALT_TWINS_FILE)) {
     if (a && b && PLAIN_BY_ID.has(a) && PLAIN_BY_ID.has(b)) { SALT_TWINS.set(a, b); SALT_TWINS.set(b, a); }
   }
 }
+const NEW_NAMES = new Map<string, string>();
+if (existsSync(NEW_NAMES_FILE)) {
+  for (const raw of readFileSync(NEW_NAMES_FILE, "utf8").split("\n").slice(1)) {
+    const line = raw.replace(/\r$/, "").trim();
+    if (!line || line.startsWith("#")) continue;
+    const [name, id] = line.split("\t").map((s) => s.trim());
+    if (name && id && (id === "none" || PLAIN_BY_ID.has(id))) NEW_NAMES.set(name, id);
+  }
+}
 
 /** Mirrors `isCalled` in `server/src/food/label.ts` as an O(1) lookup table. */
 const SAME_WORDS = new Set(["organic", "pure", "large"]);
 const plainly = (text: string) => stems(text).filter((w) => !SAME_WORDS.has(w)).join(" ");
 const EXACT_PLAIN = new Map<string, string | null>();
-for (const pf of PLAIN_LIST) for (const label of [pf.name, ...pf.aliases]) {
+for (const pf of PLAIN_BY_ID.values()) for (const label of [pf.name, ...pf.aliases]) {
   const k = plainly(label);
   if (!k) continue;
   const prev = EXACT_PLAIN.get(k);
@@ -65,21 +64,12 @@ function exactPlainId(name: string, brand: string | null): string | undefined {
   return hits.size === 1 ? [...hits][0] : undefined;
 }
 
-export type ContractProduct = {
-  barcodes: string[]; name: string; shortName?: string; brand?: string;
-  per: { quantity: number; unit: "g" | "mL" }; nutrients?: Nutrients;
-  serving?: { quantity: number; unit: "g" | "mL"; text?: string }; size?: Serving;
-  packages?: Record<string, { grams?: number; milliliters?: number }>;
-  ingredients?: string; plain?: string; like?: string; parts?: Identity["parts"];
-  source: "open_food_facts" | "usda"; scans?: number;
-};
-
 type InternalProduct = {
   barcodes: string[]; name: string; shortName?: string; brand: string | null;
   perUnit: "g" | "mL"; nutrients100: Nutrients; macrosRescaled: boolean;
   serving: { quantity: number; unit: "g" | "mL"; text?: string } | null;
   packages: Record<string, { grams?: number; milliliters?: number }>;
-  ingredients?: string; parts?: Identity["parts"]; plainCand?: string;
+  ingredients?: string; parts?: Product["parts"]; plainCand?: string; fromNewName?: string;
   source: "open_food_facts" | "usda"; scans: number; hasImage: boolean; date: string;
   droppedReason?: DropReason;
 };
@@ -92,38 +82,41 @@ const NON_PLAIN_BRAND_RE = /\b(goldfish|chex\s*mix|m&m'?s?|nutella|hi-?chew|nutr
 const BENIGN_WORDS = new Set("boneless skinless all natural fresh frozen chewy energy premium gourmet authentic traditional select choice prime grade usda certified kosher individually wrapped pack style brand".split(" "));
 const COLLAPSE_FILLERS = new Set([...BENIGN_WORDS, "the", "pure", "origin", "classic", "bar", "drink", "beverag", "bottl", "can"]);
 const MODIFIER_WORDS = new Set("0% 1% 2% whole skim nonfat lowfat reduced light lite zero free diet unsweetened sweetened unsalted salted spicy mild hot mini thin thick decaf roasted raw cooked smoked vanilla chocolate strawberry blueberry raspberry banana honey maple cinnamon garlic bbq ranch buffalo teriyaki plain crunchy creamy smooth chunky extra dark milk white lemon lime orange peach mango coconut almond peanut caramel mint mocha espresso".split(" "));
-const SERVING_LIMITS = [["k", 15, 0.1], ["p", 2, 0.1], ["f", 2, 0.1], ["c", 2, 0.1], ["269", 3, 0.15], ["291", 3, 0.15], ["606", 1.5, 0.2], ["307", 100, 0.25]] as const;
 
-/** Per `contract.md`: failing nutrient ids for one serving, allowing `differences()` label rounding. */
-export function vetoReasons(nutrients100: Nutrients, perUnit: "g" | "mL", servingQty: number | null, ref100: Nutrients, refDensity = 1, pf?: PlainEntry & { density: number }): string[] {
-  const first = pf?.sizes[0]?.grams ? pf.sizes[0].grams / (perUnit === "mL" ? pf.density : 1) : 100;
-  const q = pf
-    ? (!servingQty || servingQty <= 0 || (servingQty < 15 && servingQty < first / 2) ? first : servingQty)
-    : (servingQty && servingQty > 0 ? servingQty : 100);
-  const pScale = q / 100, rScale = (perUnit === "mL" ? q * refDensity : q) / 100;
-  const over: string[] = [];
-  for (const [id, absTol, pct] of SERVING_LIMITS) {
-    const a = nutrients100[id], b = ref100[id];
-    if (a === undefined || b === undefined) continue;
-    const va = a * pScale, vb = b * rScale;
-    if (Math.abs(va - vb) > Math.max(absTol, pct * Math.max(va, vb)) + 0.01) over.push(id);
+/** A product's emitted label (`per` + printed nutrients), used by `countsTheSame` and `contradiction`. */
+function productLabel(p: Pick<InternalProduct, "barcodes" | "source" | "perUnit" | "serving" | "nutrients100">): Label {
+  const perServing = Boolean(p.serving && p.serving.quantity > 0 && (p.source === "usda" || p.barcodes.some((b) => PRINTS_SERVINGS.test(b) || !/^\d+$/.test(b))));
+  const per = perServing ? { quantity: p.serving!.quantity, unit: p.serving!.unit } : { quantity: 100, unit: p.perUnit };
+  const nutrients = perServing
+    ? Object.fromEntries(Object.entries(p.nutrients100).map(([id, v]) => [id, printedNum((v * per.quantity) / 100)]))
+    : p.nutrients100;
+  return { per, nutrients };
+}
+
+/** Per `contract.md`: serving amount for comparing a product against a plain food. */
+function plainServingAmount(pf: PlainEntry, perUnit: "g" | "mL", servingQty: number | null): number {
+  const first = pf.sizes[0]?.grams ? pf.sizes[0].grams / (perUnit === "mL" ? pf.density : 1) : 100;
+  return !servingQty || servingQty <= 0 || (servingQty < 15 && servingQty < first / 2) ? first : servingQty;
+}
+
+const plainLabel = (pf: PlainEntry, unit: "g" | "mL"): Label =>
+  ({ per: { quantity: unit === "mL" ? 100 / pf.density : 100, unit }, nutrients: pf.nutrients });
+
+/** Matches a product label against a plain food via `countsTheSame`, retrying its salt twin when only sodium fails. */
+function matchPlainWithTwin(lbl: Label | null, servingQty: number | null, plainCand: string): { plain?: string; like?: string; twinSwapped?: boolean } {
+  const pf = PLAIN_BY_ID.get(plainCand)!;
+  if (!lbl) return { plain: plainCand };
+  const unit = lbl.per.unit as "g" | "mL", q = plainServingAmount(pf, unit, servingQty), pfLbl = plainLabel(pf, unit);
+  if (countsTheSame(lbl, pfLbl, q)) return { plain: plainCand };
+  const twinId = SALT_TWINS.get(plainCand);
+  if (twinId && lbl.nutrients["307"] !== undefined) {
+    const noNa = { ...lbl.nutrients }; delete noNa["307"];
+    if (countsTheSame({ per: lbl.per, nutrients: noNa }, pfLbl, q)) {
+      const twin = PLAIN_BY_ID.get(twinId)!;
+      if (countsTheSame(lbl, plainLabel(twin, unit), plainServingAmount(twin, unit, servingQty))) return { plain: twinId, twinSwapped: true };
+    }
   }
-  if (!over.length) return over;
-  const atQ: Nutrients = {};
-  for (const [id] of SERVING_LIMITS) if (nutrients100[id] !== undefined) atQ[id] = nutrients100[id]! * pScale;
-  let diffs: ReturnType<typeof differences>;
-  if (pf) {
-    diffs = differences(PLAIN_READER, pf.id, { per: { quantity: q, unit: perUnit }, nutrients: atQ });
-    if (typeof diffs === "string" && perUnit === "mL") diffs = differences(PLAIN_READER, pf.id, { per: { quantity: q * pf.density, unit: "g" }, nutrients: atQ });
-  } else {
-    const r = foodReader(STUB_TABLES);
-    r.foods.set("r", { id: "r", name: "r", versionId: "r", sizes: [] } as never);
-    r.versions.set("r", { id: "r", foodId: "r", per: { quantity: q, unit: perUnit }, nutrients: Object.fromEntries(Object.entries(ref100).map(([k, v]) => [k, v * pScale])), sizes: [] } as never);
-    diffs = differences(r, "r", { per: { quantity: q, unit: perUnit }, nutrients: atQ });
-  }
-  if (!Array.isArray(diffs)) return over;
-  const fail = new Set(diffs.map((d) => d.nutrient));
-  return over.filter((id) => fail.has(id));
+  return { like: plainCand };
 }
 
 const offToSource = (r: OffRow): SourceRecord => ({
@@ -167,7 +160,7 @@ function canCollapse(a: InternalProduct, b: InternalProduct): boolean {
   if (!Object.keys(a.nutrients100).length || !Object.keys(b.nutrients100).length) return true;
   const sa = a.serving?.quantity && a.serving.quantity >= 15 ? a.serving.quantity : 100;
   const sb = b.serving?.quantity && b.serving.quantity >= 15 ? b.serving.quantity : 100;
-  return vetoReasons(a.nutrients100, a.perUnit, Math.min(100, sa, sb), b.nutrients100, 1).length === 0;
+  return countsTheSame(productLabel(a), productLabel(b), Math.min(100, sa, sb));
 }
 
 function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null): InternalProduct {
@@ -177,22 +170,31 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null): In
   );
   const p = list[0]!;
   const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
-  const numList = list.filter((x) => Object.keys(x.nutrients100).length > 0).sort((a, b) =>
+  const numOk = (x: InternalProduct) => Object.keys(x.nutrients100).length > 0 && !contradiction(productLabel(x));
+  const numList = list.filter(numOk).sort((a, b) =>
     freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) || Number(b.source === "usda") - Number(a.source === "usda") || b.scans - a.scans || a.barcodes[0]!.localeCompare(b.barcodes[0]!),
   );
-  const nWin = numList[0] ?? p;
+  const nWin = numList[0] ?? list.find((x) => Object.keys(x.nutrients100).length > 0) ?? p;
   const barcodes = [...new Set(list.flatMap((x) => x.barcodes))].sort();
   const packages: Record<string, { grams?: number; milliliters?: number }> = {};
   const nutrients100: Nutrients = { ...nWin.nutrients100 };
+  const serv = (nWin.serving?.unit === nWin.perUnit ? nWin.serving : null) ?? p.serving ?? list.find((x) => x.serving)?.serving ?? null;
   for (const x of list) Object.assign(packages, x.packages);
-  for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit)
-    for (const [id, v] of Object.entries(x.nutrients100)) if (nutrients100[id] === undefined) nutrients100[id] = v;
+  for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
+    for (const [id, v] of Object.entries(x.nutrients100)) {
+      if (nutrients100[id] !== undefined) continue;
+      if ((id === "606" && (nutrients100.f ?? 0) === 0) || ((id === "269" || id === "291") && (nutrients100.c ?? 0) === 0) || (id === "539" && (nutrients100["269"] ?? 0) === 0)) continue;
+      const cand = { ...nutrients100, [id]: v };
+      if (!checkLabelContradiction(cand, nWin.perUnit, serv?.quantity ?? null, p.name)) nutrients100[id] = v;
+    }
+  }
+  const plainHolder = list.find((x) => x.plainCand && x.plainCand !== "none") ?? list.find((x) => x.plainCand);
   return {
     barcodes, name: p.name, shortName: p.shortName ?? list.find((x) => x.shortName)?.shortName,
     brand: canonicalBrand !== undefined ? canonicalBrand : p.brand, perUnit: nWin.perUnit, nutrients100, macrosRescaled: nWin.macrosRescaled,
-    serving: (nWin.serving?.unit === nWin.perUnit ? nWin.serving : null) ?? p.serving ?? list.find((x) => x.serving)?.serving ?? null, packages,
+    serving: serv, packages,
     ingredients: list.find((x) => x.source === "usda" && x.ingredients)?.ingredients ?? p.ingredients ?? list.find((x) => x.ingredients)?.ingredients,
-    parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: p.plainCand ?? list.find((x) => x.plainCand)?.plainCand,
+    parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: plainHolder?.plainCand, fromNewName: plainHolder?.fromNewName,
     source: nWin.source, scans: list.reduce((s, x) => s + x.scans, 0),
     hasImage: list.some((x) => x.hasImage), date: list.reduce((d, x) => (x.date > d ? x.date : d), p.date),
   };
@@ -201,11 +203,11 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null): In
 type ReadingFact = { file: string; line: number; barcode: string; field: string; value: string };
 const VALID_FIELDS = new Set(["plain", "new", "name", "short", "brand", "same", "drop", "numbers", "parts"]);
 
-function parseParts(raw: string): Identity["parts"] | string {
+function parseParts(raw: string): Product["parts"] | string {
   let arr: unknown;
   try { arr = JSON.parse(raw); } catch { return "invalid JSON"; }
   if (!Array.isArray(arr)) return "parts must be an array";
-  const out: Identity["parts"] = [];
+  const out: NonNullable<Product["parts"]> = [];
   for (const item of arr) {
     if (!item || typeof item !== "object") return "part must be an object";
     const o = item as Record<string, unknown>;
@@ -213,7 +215,7 @@ function parseParts(raw: string): Identity["parts"] | string {
     if (typeof o.grams !== "number" || !Number.isFinite(o.grams) || o.grams <= 0) return "part invalid grams";
     if (typeof o.counted !== "boolean") return "part missing boolean counted";
     if (o.closest !== undefined && (typeof o.closest !== "string" || !PLAIN_BY_ID.has(o.closest))) return `unknown part closest id: ${String(o.closest)}`;
-    out.push({ name: o.name.trim(), ...(typeof o.printed === "number" && { printed: o.printed }), ...(typeof o.closest === "string" && { closest: o.closest }), grams: tidy(o.grams), counted: o.counted });
+    out.push({ name: o.name.trim(), ...(typeof o.closest === "string" && { closest: o.closest }), grams: tidy(o.grams), counted: o.counted });
   }
   return out;
 }
@@ -255,9 +257,9 @@ function applyReadingFacts(
   drop: (reason: DropReason, row: Record<string, unknown>) => void,
 ) {
   const report = {
-    files: [] as string[], lines: 0, applied: {} as Record<string, number>, ignoredNew: 0, alreadyDropped: 0, alreadyMerged: 0, readSilent: 0,
+    files: [] as string[], lines: 0, applied: {} as Record<string, number>, newMappedNone: 0, unmappedNew: {} as Record<string, number>, alreadyDropped: 0, alreadyMerged: 0, readSilent: 0,
     refused: [] as { file: string; line: number; barcode: string; field: string; value: string; reason: string }[],
-    sameContradictions: [] as { a: string; b: string; reason: string; nameA: string; nameB: string }[],
+    sameContradictions: [] as { a: string; b: string; nameA: string; nameB: string }[],
     numbersActions: [] as { barcode: string; name: string; flag: string; action: string; rawK?: number; scaledK?: number; medianK?: number; serving?: number }[],
   };
   if (!existsSync(readingDir)) return { records, nameDecisions: new Map<string, string>(), barcodeDecisions: new Map<string, string>(), report };
@@ -287,10 +289,10 @@ function applyReadingFacts(
       let bc: string;
       try { bc = packageId(rawBc); } catch { refuse(f, "invalid barcode"); continue; }
       f.barcode = bc;
-      if (field === "new") { report.ignoredNew++; continue; }
       if (!byBc.has(bc)) {
         const why = droppedBarcodes.get(bc);
-        if (field === "drop" && why) { report.alreadyDropped++; continue; }
+        if ((field === "drop" || field === "new") && why) { report.alreadyDropped++; continue; }
+        if (field === "new") continue;
         refuse(f, why ? `barcode already dropped by build (${why})` : "unknown barcode");
         continue;
       }
@@ -375,11 +377,8 @@ function applyReadingFacts(
     if (a.droppedReason || b.droppedReason) continue;
     if (a === b) { report.alreadyMerged++; continue; }
     if (Object.keys(a.nutrients100).length && Object.keys(b.nutrients100).length && !canCollapse(a, b)) {
-      const sa = a.serving?.quantity && a.serving.quantity >= 15 ? a.serving.quantity : 100;
-      const sb = b.serving?.quantity && b.serving.quantity >= 15 ? b.serving.quantity : 100;
-      const why = vetoReasons(a.nutrients100, a.perUnit, Math.min(100, sa, sb), b.nutrients100, 1).join(",");
-      report.sameContradictions.push({ a: f.barcode, b: otherBc, reason: why, nameA: a.name, nameB: b.name });
-      console.warn(`[reading] SAME CONTRADICTION ${f.barcode} (${a.name}) vs ${otherBc} (${b.name}) -> ${why}`);
+      report.sameContradictions.push({ a: f.barcode, b: otherBc, nameA: a.name, nameB: b.name });
+      console.warn(`[reading] SAME CONTRADICTION ${f.barcode} (${a.name}) vs ${otherBc} (${b.name})`);
       continue;
     }
     const merged = mergeGroup([a, b]);
@@ -389,10 +388,10 @@ function applyReadingFacts(
     inc("same");
   }
 
-  // 4. name, short, brand, parts, plain
+  // 4. name, short, brand, parts, plain, new (via reading/new-names.tsv)
   const barcodeDecisions = new Map<string, string>(), nameDecisions = new Map<string, string>();
   for (const f of facts) {
-    if (f.field === "drop" || f.field === "numbers" || f.field === "same") continue;
+    if (f.field === "drop" || f.field === "numbers" || f.field === "same" || f.field === "new") continue;
     const rec = byBc.get(f.barcode)!;
     if (rec.droppedReason) continue;
     if (f.field === "name") { if (!f.value) refuse(f, "empty name"); else { rec.name = f.value; inc("name"); } }
@@ -404,6 +403,18 @@ function applyReadingFacts(
       else { rec.plainCand = f.value; barcodeDecisions.set(f.barcode, f.value); inc("plain"); }
     }
   }
+  for (const f of facts.filter((x) => x.field === "new")) {
+    const rec = byBc.get(f.barcode)!;
+    if (rec.droppedReason) continue;
+    const mapped = NEW_NAMES.get(f.value);
+    if (mapped === undefined) { report.unmappedNew[f.value] = (report.unmappedNew[f.value] ?? 0) + 1; continue; }
+    if (mapped === "none") { report.newMappedNone++; continue; }
+    if (!rec.plainCand || rec.plainCand === "none") {
+      rec.plainCand = mapped; rec.fromNewName = f.value; barcodeDecisions.set(f.barcode, mapped); inc("new:plain");
+    }
+  }
+  const unmapped = Object.entries(report.unmappedNew).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (unmapped.length) console.warn(`[reading] UNMAPPED new names (${unmapped.length}):\n${unmapped.map(([n, c]) => `  ${c}\t${n}`).join("\n")}`);
   // Mark every barcode in a finished packet's todo file without an explicit `plain` line as decided "none"
   for (const file of files) {
     const m = /^(\d+)-(\d+)\.tsv$/.exec(file);
@@ -547,35 +558,38 @@ async function main() {
     ? applyReadingFacts(collapsed, droppedBarcodes, readingDir, drop)
     : { records: collapsed, nameDecisions: new Map<string, string>(), barcodeDecisions: new Map<string, string>(), report: null };
 
-  // Plain-food matching: reading decision (incl. silent "none") > carried name decision > O(1) exact-name (unscanned only), then serving rule + salt twin
-  let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0;
-  const finalRecords: ContractProduct[] = liveRecords.map((p) => {
+  // Plain-food matching + contract validation (same `Product` & `problem` check as `release.ts`, so release refuses 0)
+  let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0, plainFromNew = 0, likeFromNew = 0, finalStrippedNutrients = 0;
+  const finalRecords: Product[] = [];
+  for (const p of liveRecords) {
     const hasN = Object.keys(p.nutrients100).length > 0;
-    const exactOk = p.scans === 0 && hasN && !NON_PLAIN_BRAND_RE.test(p.brand ?? "");
+    const lbl = hasN ? productLabel(p) : { per: { quantity: 100, unit: p.perUnit }, nutrients: undefined as Nutrients | undefined };
+    let nutrients = lbl.nutrients;
+    let per = lbl.per as { quantity: number; unit: "g" | "mL" };
+    if (nutrients) {
+      let c = contradiction({ per, nutrients });
+      if (c?.includes("saturated fat") && nutrients["606"] !== undefined) { const t = { ...nutrients }; delete t["606"]; if (!contradiction({ per, nutrients: t })) nutrients = t; }
+      else if (c?.includes("sugar") && nutrients["269"] !== undefined) { const t = { ...nutrients }; delete t["269"]; if (!contradiction({ per, nutrients: t })) nutrients = t; }
+      c = contradiction({ per, nutrients });
+      if (c) { nutrients = undefined; per = { quantity: 100, unit: p.perUnit }; finalStrippedNutrients++; }
+    }
+    if (!nutrients && !p.ingredients) { drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand }); continue; }
+
+    const exactOk = p.scans === 0 && Boolean(nutrients) && !NON_PLAIN_BRAND_RE.test(p.brand ?? "");
     const plainCand = p.plainCand ?? nameDecisions.get(decisionKey(p.name, p.brand)) ?? (exactOk ? exactPlainId(p.name, p.brand) : undefined);
     let plain: string | undefined, like: string | undefined;
     if (plainCand && plainCand !== "none" && PLAIN_BY_ID.has(plainCand)) {
-      const pf = PLAIN_BY_ID.get(plainCand)!;
-      const vetos = hasN ? vetoReasons(p.nutrients100, p.perUnit, p.serving?.quantity ?? null, pf.nutrients, pf.density, pf) : [];
-      if (!vetos.length) { plain = plainCand; plainMatched++; }
-      else if (vetos.length === 1 && vetos[0] === "307" && SALT_TWINS.has(plainCand)) {
-        const twinId = SALT_TWINS.get(plainCand)!, twin = PLAIN_BY_ID.get(twinId)!;
-        if (!vetoReasons(p.nutrients100, p.perUnit, p.serving?.quantity ?? null, twin.nutrients, twin.density, twin).length) { plain = twinId; plainMatched++; plainTwinSwapped++; }
-        else { like = plainCand; plainLiked++; }
-      } else { like = plainCand; plainLiked++; }
+      const m = matchPlainWithTwin(nutrients ? { per, nutrients } : null, p.serving?.quantity ?? null, plainCand);
+      plain = m.plain; like = m.like;
+      if (plain) { plainMatched++; if (m.twinSwapped) plainTwinSwapped++; if (p.fromNewName) plainFromNew++; }
+      else if (like) { plainLiked++; if (p.fromNewName) likeFromNew++; }
     }
     const size = parseServingCount(p.serving?.text);
-    const perServing = Boolean(hasN && p.serving && p.serving.quantity > 0 && (p.source === "usda" || p.barcodes.some((b) => PRINTS_SERVINGS.test(b) || !/^\d+$/.test(b))));
-    const per: { quantity: number; unit: "g" | "mL" } = perServing ? { quantity: p.serving!.quantity, unit: p.serving!.unit } : { quantity: 100, unit: p.perUnit };
-    const nutrients = !hasN ? undefined : perServing
-      ? Object.fromEntries(Object.entries(p.nutrients100).map(([id, v]) => [id, printedNum((v * per.quantity) / 100)]))
-      : p.nutrients100;
-
-    return {
+    const rec: Product = {
       barcodes: p.barcodes, name: p.name,
       ...(p.shortName && p.shortName !== p.name && { shortName: p.shortName }),
       ...(p.brand && { brand: p.brand }),
-      per, ...(nutrients && { nutrients }),
+      per, ...(nutrients && Object.keys(nutrients).length > 0 && { nutrients }),
       ...(p.serving && { serving: p.serving }), ...(size && { size }),
       ...(Object.keys(p.packages).length > 0 && { packages: p.packages }),
       ...(p.ingredients && { ingredients: p.ingredients }),
@@ -583,7 +597,11 @@ async function main() {
       ...(p.parts?.length && { parts: p.parts }),
       source: p.source, ...(p.scans > 0 && { scans: p.scans }),
     };
-  });
+    const parsed = Product.safeParse(rec);
+    const why = !parsed.success ? parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ") : problem(parsed.data);
+    if (why) { console.warn(`[build] REFUSED FINAL ${rec.barcodes[0]} (${rec.name}): ${why}`); continue; }
+    finalRecords.push(parsed.data!);
+  }
 
   finalRecords.sort((a, b) => (b.scans ?? 0) - (a.scans ?? 0) || Number(Boolean(b.nutrients)) - Number(Boolean(a.nutrients)) || a.barcodes[0]!.localeCompare(b.barcodes[0]!));
 
@@ -608,12 +626,12 @@ async function main() {
     singleProducts: singleProducts.length, collapsedByName, finalProducts: finalRecords.length,
     scannedProducts: finalRecords.filter((r) => (r.scans ?? 0) > 0).length, withNutrients: finalRecords.filter((r) => Boolean(r.nutrients)).length,
     withIngredients: finalRecords.filter((r) => Boolean(r.ingredients)).length, withSize: finalRecords.filter((r) => Boolean(r.size)).length,
-    withParts: finalRecords.filter((r) => Boolean(r.parts?.length)).length, plainMatched, plainLiked, plainTwinSwapped, contradictions, repairs: repairCounts,
+    withParts: finalRecords.filter((r) => Boolean(r.parts?.length)).length, plainMatched, plainLiked, plainTwinSwapped, plainFromNew, likeFromNew, finalStrippedNutrients, contradictions, repairs: repairCounts,
     ...(readingReport && { reading: { ...readingReport, refusedCount: readingReport.refused.length, refused: readingReport.refused.slice(0, 50) } }),
   };
   writeFileSync(join(outDir, "stats.json.tmp"), JSON.stringify(stats, null, 2) + "\n");
   renameSync(join(outDir, "stats.json.tmp"), join(outDir, "stats.json"));
-  console.log("[build] Complete:", JSON.stringify({ ...stats, reading: readingReport ? { files: readingReport.files.length, lines: readingReport.lines, applied: readingReport.applied, ignoredNew: readingReport.ignoredNew, alreadyDropped: readingReport.alreadyDropped, alreadyMerged: readingReport.alreadyMerged, readSilent: readingReport.readSilent, refused: readingReport.refused.length, sameContradictions: readingReport.sameContradictions.length, numbersActions: readingReport.numbersActions.length } : null }, null, 2));
+  console.log("[build] Complete:", JSON.stringify({ ...stats, reading: readingReport ? { files: readingReport.files.length, lines: readingReport.lines, applied: readingReport.applied, newMappedNone: readingReport.newMappedNone, unmappedNewCount: Object.keys(readingReport.unmappedNew).length, alreadyDropped: readingReport.alreadyDropped, alreadyMerged: readingReport.alreadyMerged, readSilent: readingReport.readSilent, refused: readingReport.refused.length, sameContradictions: readingReport.sameContradictions.length, numbersActions: readingReport.numbersActions.length } : null }, null, 2));
 }
 
 if (import.meta.main) await main();

@@ -37,7 +37,7 @@ export function countsTheSame(one: Label, other: Label, amount: number): boolean
 const amountOf = ({ per, serving }: Product) => (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100);
 
 /** What is wrong with a record that its shape doesn't say. */
-function problem({ barcodes, per, nutrients, packages = {}, plain, like, parts = [] }: Product): string | undefined {
+export function problem({ barcodes, per, nutrients, packages = {}, plain, like, parts = [] }: Product): string | undefined {
   const foreign = [plain, like, ...parts.map((part) => part.closest)].find((id) => id && !PLAIN.has(id));
   if (foreign) return `${foreign} is not a plain food`;
   if (plain && like) return "it has both `plain` and `like`";

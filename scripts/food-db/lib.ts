@@ -1,14 +1,16 @@
 import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { inStore, packageId } from "../../server/src/food/find";
+import { FOOD_DIR } from "../../server/src/data-file";
+import { itemCode, packageId } from "../../server/src/food/find";
 
-export const DATA_DIR = "/Users/stefan/code/a-better-me/.data/food-db";
+export const DATA_DIR = FOOD_DIR;
 export const SOURCES_DIR = join(DATA_DIR, "sources");
 export const STAGE_DIR = join(DATA_DIR, "stage");
-export const OUT_DIR = join(DATA_DIR, "out", "next");
+export const OUT_DIR = join(DATA_DIR, "out");
 export const READING_DONE_DIR = join(DATA_DIR, "reading", "done");
 export const READING_TODO_DIR = join(DATA_DIR, "reading", "todo");
 export const SALT_TWINS_FILE = join(DATA_DIR, "reading", "salt-twins.tsv");
+export const NEW_NAMES_FILE = join(DATA_DIR, "reading", "new-names.tsv");
 export const USER_AGENT = "food-db-build/1.0";
 export const OFF_URL = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz";
 export const OFF_FILE = join(SOURCES_DIR, "en.openfoodfacts.org.products.csv.gz");
@@ -31,10 +33,8 @@ export function parseBarcode(raw: string): ParsedBarcode {
   if (!/^\d{6,14}$/.test(cleaned) || /^0+$/.test(cleaned)) return { kind: "invalid", raw };
   let padded: string;
   try { padded = packageId(cleaned); } catch { return { kind: "invalid", raw }; }
-  if (inStore(padded)) {
-    const itemCode = padded.startsWith("002") ? padded.slice(2, 8) : padded.startsWith("02") ? padded.slice(1, 8) : padded.replace(/^0+/, "");
-    return { kind: "store_packed", id: `unknown-${itemCode}`, itemCode, raw: cleaned };
-  }
+  const item = itemCode(padded);
+  if (item !== undefined) return { kind: "store_packed", id: `unknown-${item}`, itemCode: item, raw: cleaned };
   return { kind: "gtin", id: padded, raw: cleaned };
 }
 

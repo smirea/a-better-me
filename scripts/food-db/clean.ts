@@ -22,7 +22,7 @@ function roundSlackK(n: Nutrients, serv: number | null): number {
   return (((n.k ?? 0) * s < 50 ? 2.5 : 5) + 4 * ((n.p ?? 0) * s === 0 ? 1 : 0.5) + 9 * ((n.f ?? 0) * s === 0 ? 0.5 : 0.25) + 4 * ((n.c ?? 0) * s === 0 ? 1 : 0.5)) * (100 / serv);
 }
 
-/** Reuses `label.ts`'s `contradiction()`, adding a non-alcoholic upper bound so k >> 4p+9f+4c fails. */
+/** Reuses `label.ts`'s `contradiction()`, checking both per-100 and per-serving (so >100 mL/g servings can't slip past). */
 export function checkLabelContradiction(n: Nutrients, perUnit: "g" | "mL", serv: number | null, name = "", cats = ""): string | undefined {
   if (!Object.keys(n).length) return undefined;
   if (n.k !== undefined && n.p !== undefined && n.f !== undefined && n.c !== undefined && !isAlcoholic(n, name, cats)) {
@@ -31,8 +31,9 @@ export function checkLabelContradiction(n: Nutrients, perUnit: "g" | "mL", serv:
     if (n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv)) return `${tidy(n.k)} kcal exceeds ${tidy(macroK)} kcal from macros`;
   }
   const c100 = contradiction({ per: { quantity: 100, unit: perUnit }, nutrients: n });
-  if (!c100 || !serv || serv <= 0 || serv >= 100) return c100;
-  const cServ = contradiction({ per: { quantity: serv, unit: perUnit }, nutrients: scaled(n, serv / 100) });
+  const cServ = serv && serv > 0 ? contradiction({ per: { quantity: serv, unit: perUnit }, nutrients: scaled(n, serv / 100) }) : undefined;
+  if (serv && serv >= 100) return cServ ?? c100;
+  if (!c100 || !serv || serv <= 0) return c100;
   if (cServ) return cServ;
   const pfc = (n.p ?? 0) + (n.f ?? 0) + (n.c ?? 0), maxPfc = perUnit === "mL" ? 151.5 : 106.5;
   return (serv >= 5 && pfc > maxPfc) || pfc > maxPfc + 10 || (n.k ?? 0) > 955 ? c100 : undefined;
@@ -153,7 +154,11 @@ function cleanSingleSource(src: SourceRecord, repairs: RepairAction[]): Nutrient
   for (const ids of byVal.values()) if (ids.length >= 3) for (const id of ids) { delete n[id]; repairs.push({ nutrient: id, rule: "duplicate_mineral", action: "dropped", via: "3_identical" }); }
 
   if (n["606"] && n["606"] > 0) {
-    if (n.f === 0 && n["606"] > 0.5) { delete n.f; repairs.push({ nutrient: "f", rule: "fat_missing_beside_sat_fat", action: "dropped", via: "zero_with_sat" }); }
+    if (n.f === 0 && n["606"] > 0.5) {
+      const kExplained = n.k !== undefined && 4 * (n.p ?? 0) + 4 * (n.c ?? 0) >= n.k - 10;
+      if (kExplained) { delete n["606"]; repairs.push({ nutrient: "606", rule: "sat_fat_exceeds_zero_fat", action: "dropped", via: "zero_fat_fits_k" }); }
+      else { delete n.f; repairs.push({ nutrient: "f", rule: "fat_missing_beside_sat_fat", action: "dropped", via: "zero_with_sat" }); }
+    }
     if (n.f === undefined && n["645"] !== undefined && n["646"] !== undefined) {
       const sum = tidy(n["606"] + n["645"] + n["646"] + (n["693"] ?? 0));
       if (!checkLabelContradiction({ ...n, f: sum }, unit, serv, src.name, src.categories)) { n.f = sum; repairs.push({ nutrient: "f", rule: "fat_missing_beside_sat_fat", action: "repaired", via: "fatty_acid_sum" }); }
