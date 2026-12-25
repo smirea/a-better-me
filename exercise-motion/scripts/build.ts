@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { availableParallelism, getPriority, setPriority } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { analyze } from "../src/biomech";
@@ -10,14 +10,14 @@ import { groupsOf } from "../src/catalog";
 import { generate, kinematics, type ExerciseSpec } from "../src/exercise";
 import { EXERCISES } from "../src/exercises";
 import { FAULTS } from "../src/faults";
-import { resolveGlbPath, validateGlbMotion } from "../src/glb-collision";
-import { validateSkinMotion } from "../src/skin-collision";
+import { resolveGlbPath } from "../src/glb-collision";
 import { MUSCLES, type Muscle } from "../src/muscles";
 import { validateQuality } from "../src/motion-quality";
-import { gate, runChecks, validateLoad, validateMotion } from "../src/validate";
-import { listedMuscles, loadAppCatalog, MOTION_ROOT, qualityContext, REPO_ROOT } from "./catalog-io";
+import { runChecks, validateLoad, validateMotion } from "../src/validate";
+import { loadAppCatalog, MOTION_ROOT, qualityContext, REPO_ROOT } from "./catalog-io";
 import { specReads } from "../src/machines/core";
-import { hasBuild, poseSlot, readBuild, readPose, writeBuild, writePose, type PosedRep } from "./motion-cache";
+import { checkRep, type RepFindings } from "./check-rep";
+import { buildSlot, hasBuild, readBuild, readPose, writeBuild, writePose, type PosedRep } from "./motion-cache";
 
 const dist = join(MOTION_ROOT, "dist");
 const libraryDir = join(dist, "library");
@@ -160,12 +160,11 @@ interface BuiltItem {
   };
 }
 
-/** What one exercise's build leaves in the cache: everything the library and the report need from it. */
-interface Built {
+/** What one exercise's build leaves in the cache: everything the library, the report and `batch-qa.ts` need from it. */
+export interface Built {
   data: BuiltItem["data"];
   summary: BuiltItem["summary"];
-  motionIssues: number;
-  loadIssues: number;
+  found: RepFindings;
   report: string[];
   flagged: boolean;
 }
@@ -200,8 +199,8 @@ for (const spec of specsToBuild) {
   if (cached) {
     cacheHits++;
     if (reported(cached)) report.push(...cached.report);
-    totalMotionIssues += cached.motionIssues;
-    totalLoadIssues += cached.loadIssues;
+    totalMotionIssues += cached.found.motion.length;
+    totalLoadIssues += cached.found.load.length;
     totalChecks += cached.summary.checksTotal;
     passedChecks += cached.summary.checksPass;
     writeFileSync(join(seqDir, `${spec.id}.json`), JSON.stringify(cached.data));
@@ -210,6 +209,11 @@ for (const spec of specsToBuild) {
     continue;
   }
 
+  // Held until this rep is posed and checked. If it throws, the process ends and the next build takes the slot over.
+  const release = await buildSlot();
+  // A build fills every core it gets for minutes, so it yields to the tests, compiles and simulators beside it.
+  // One started at a lower priority still keeps it: only root may raise it.
+  if (getPriority() < 10) setPriority(10);
   const posed = noCache ? null : readPose(spec);
   const body = createBody();
   const built = spec.build(body);
@@ -217,27 +221,17 @@ for (const spec of specsToBuild) {
   let seconds: number;
   if (posed) ({ sequence, seconds } = posed);
   else {
-    const release = await poseSlot();
     const started = performance.now();
-    let reads: string[];
-    try {
-      ({ value: { sequence }, reads } = specReads(() => generate(spec)));
-    } finally {
-      release();
-    }
+    const { value, reads } = specReads(() => generate(spec));
+    sequence = value.sequence;
     seconds = (performance.now() - started) / 1000;
     writePose(spec, { sequence, seconds }, reads);
   }
   const kin = kinematics(body, sequence);
   const analysis = analyze(body, sequence, kin);
   const quality = qualityContext(spec, built);
-  const issues = gate([
-    ...validateMotion(body, sequence, kin),
-    ...(await validateGlbMotion(body, sequence, kin)),
-    ...(await validateSkinMotion(body, sequence, kin)),
-    ...(await validateQuality(body, sequence, kin, quality)),
-  ]);
-  const loadIssues = gate(validateLoad(sequence, analysis, listedMuscles(spec)));
+  const found = await checkRep(spec, built, body, sequence, kin, analysis);
+  const { motion: issues, load: loadIssues } = found;
   const checks = runChecks(body, built, sequence, kin);
   const stretched = groupsOf(entry.selection?.stretchedMuscles ?? []);
 
@@ -356,12 +350,12 @@ for (const spec of specsToBuild) {
   const result: Built = {
     data: itemData,
     summary,
-    motionIssues: issues.length,
-    loadIssues: loadIssues.length,
+    found,
     report: section,
     flagged: issues.length > 0 || loadIssues.length > 0 || checks.some((c) => !c.pass),
   };
   writeBuild(spec, result);
+  release();
   builtItems.push({ spec, data: itemData, summary });
   if (reported(result)) report.push(...section);
 }
