@@ -21,7 +21,7 @@ struct FoodRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 title.font(AppFont.rowTitle).foregroundStyle(titleColor)
                 if showsDetail {
-                    let amount = Text(helping.amountText).foregroundStyle(amountColor)
+                    let amount = amount.foregroundStyle(amountColor)
                     let macros = MacroColumns(amounts: helping.amounts, columns: columns)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
@@ -43,6 +43,19 @@ struct FoodRow: View {
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .feedback(self)
+    }
+
+    /// On a tile a recipe's weight often has no room, and half of it would read as another number.
+    @ViewBuilder private var amount: some View {
+        let (text, tight) = (helping.amountText, helping.tightAmountText)
+        if text == tight {
+            Text(text)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(text)
+                Text(tight)
+            }
+        }
     }
 
     private var title: Text {

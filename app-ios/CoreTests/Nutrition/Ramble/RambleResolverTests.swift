@@ -202,6 +202,11 @@ struct RambleResolverTests {
         #expect(describe(rows) == ["Oats: 0.75 cup", "Oats: 2 cup"])
     }
 
+    @Test func aSizeSaidWithTheFoodPicksTheSizeAndNotAnotherFood() async throws {
+        let rows = try await resolver().rows([RambleItem(name: "large egg", amount: 2)], previous: [], choices: [:])
+        #expect(describe(rows) == ["Egg: 2 large"])
+    }
+
     @Test func theOwnersLatestFoodHoldingEverySpokenWordBeatsGenericOnesUnlessABrandOrKindIsSaid() async throws {
         let generic = try fixtureCatalog(rambleCatalog).foods([1, 7])
         let oats = food("Organic Old-Fashioned Rolled Oats", kind: .product, brand: "365", [.energy: 375], sizes: [FoodSize("serving", grams: 40)], source: .openFoodFacts)

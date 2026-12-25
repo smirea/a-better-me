@@ -263,6 +263,18 @@ struct RambleResolver: Sendable {
         }
     }
 
+    private static let sizeWords: Set<String> = ["small", "medium", "large", "extra", "jumbo"]
+
+    /// The local matches for a spoken name. "Large eggs" finds eggs: a size is no part of a food's name, and
+    /// `RambleAmount` still reads it from the item.
+    private func local(_ name: String) throws -> [FoodSearchResult] {
+        let found = try index.spoken(name)
+        guard found.isEmpty else { return found }
+        let words = name.split(separator: " ")
+        let bare = words.filter { !Self.sizeWords.contains($0.lowercased()) }
+        return bare.isEmpty || bare.count == words.count ? [] : try index.spoken(bare.joined(separator: " "))
+    }
+
     /// What was logged, as its food is now, with all that was different about it: "the same as yesterday".
     private func again(_ logged: LoggedFood) -> Helping { index.library.book.now(logged.entry.portion) ?? logged.helping }
 
@@ -303,7 +315,7 @@ struct RambleResolver: Sendable {
                 food.pick.helping = RambleAmount.heard(item, in: food.pick.helping)
                 return .food(food)
             }
-            let local = try index.spoken(item.name)
+            let local = try local(item.name)
             options = Array((local.isEmpty ? online[item.name.lowercased()] ?? [] : local).prefix(Self.optionLimit))
             spoken = nil
         }

@@ -38,6 +38,17 @@ struct RambleContextTests {
         #expect(context.mealEntries["2026-10-28-breakfast"] == [entries[0], entries[1]])
     }
 
+    @Test func aChangedFoodIsNamedAsASearchFindsIt() {
+        let dressing = cup("Dressing")
+        var salad = food("Salad", kind: .dish, per: FoodAmount(servings: 1), nil)
+        salad.version.contents.components = [FoodComponent(id: "leaves", cup("Leaves").portion()), FoodComponent(id: "dressing", dressing.portion(), optional: .included)]
+        var eaten = salad.portion()
+        eaten.changes = [.part(id: "dressing", 0)]
+        let entry = LoggedFood(salad, eaten, day: today, minute: 480, made: [cup("Leaves"), dressing])
+        #expect(entry.helping.name == "Salad, no dressing")
+        #expect(RambleContext(entries: [entry], today: today).usual.map(\.name) == ["Salad"])
+    }
+
     @Test func usualFoodsAreTheOnesLoggedOnTheMostDaysAtTheirLatestEntry() {
         let coffee = cup("Cold Brew"), eggs = cup("Eggs"), toast = cup("Toast"), old = cup("Old Cereal")
         var entries: [LoggedFood] = []

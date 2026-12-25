@@ -70,7 +70,8 @@ struct RambleContext: Sendable {
 
     init() {}
 
+    /// The food's own name, without what was different about it: the model answers with it, and a search has to find it.
     private static func logged(_ entry: LoggedFood) -> RambleLogged {
-        RambleLogged(id: entry.entry.key, name: String(entry.helping.name.prefix(200)), serving: String(entry.helping.amountText.prefix(80)))
+        RambleLogged(id: entry.entry.key, name: String(entry.food.displayName.prefix(200)), serving: String(entry.helping.amountText.prefix(80)))
     }
 }

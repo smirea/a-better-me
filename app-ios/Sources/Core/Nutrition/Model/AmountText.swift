@@ -54,10 +54,12 @@ enum AmountText {
 extension Helping {
     /// A recipe's serving is whatever share of the pot its yield makes, so it says what that weighs: "1 serving (365 g)".
     var amountText: String {
-        let text = AmountText.text(amount.quantity, unitName)
-        guard food.kind == .recipe, amount.unit == FoodAmount.servingUnit, let grams else { return text }
-        return "\(text) (\(AmountText.number(grams.rounded())) g)"
+        guard food.kind == .recipe, amount.unit == FoodAmount.servingUnit, let grams else { return tightAmountText }
+        return "\(tightAmountText) (\(AmountText.number(grams.rounded())) g)"
     }
+
+    /// It without that weight, for a row too tight to show it whole.
+    var tightAmountText: String { AmountText.text(amount.quantity, unitName) }
 
     /// The unit beside the amount's field, "large • 136 g": its whole name and, unless it is a weight, what it weighs.
     var unitText: String {
