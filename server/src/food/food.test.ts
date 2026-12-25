@@ -183,7 +183,6 @@ describe("an agent's changes", () => {
         { day: "2026-12-02", before: { k: 380 }, after: { k: 400 } },
         { day: "2026-12-01", before: { k: 304 }, after: { k: 320 } },
       ],
-      largest: { day: "2026-12-02", nutrient: "k", before: 380, after: 400 },
     });
     expect(body.impact.foods.map((one: any) => one.id).toSorted()).toEqual(["bowl", "oats"]);
     expect(await kcal(server, "2026-12-01")).toBeCloseTo(304, 9);
@@ -253,7 +252,7 @@ describe("an agent's changes", () => {
     const entries = await server.phone("food_entries");
     const [days, foods] = [await totals(), await server.phone("foods")];
 
-    await server.ok("POST", "/foods/oats/merge", { from: ["rolled"], reason: "one oat" });
+    const { change } = await server.ok("POST", "/foods/oats/merge", { from: ["rolled"], reason: "one oat" });
     expect(await totals()).toEqual(days);
     expect(await server.phone("food_entries")).toEqual(entries);
     expect((await server.ok("GET", "/foods?q=rolled")).items.map((one: any) => one.id)).toEqual(["oats"]);
@@ -261,9 +260,9 @@ describe("an agent's changes", () => {
     expect((await server.ok("GET", "/food-favorites"))[0]).toMatchObject({ portion: { version: "oats-v1", amount: grams(30) } });
     expect((await current(server, "mix")).contents.components[0]).toMatchObject({ version: "oats-v1", amount: grams(30) });
 
-    const [change] = await server.ok("GET", "/food-changes?foodId=rolled");
-    expect(change).toMatchObject({ by: "owner", reason: "one oat" });
-    await server.ok("POST", `/food-changes/${change.id}/undo`, {});
+    const [found] = await server.ok("GET", "/food-changes?foodId=rolled");
+    expect(found).toMatchObject({ id: change, by: "owner", reason: "one oat" });
+    await server.ok("POST", `/food-changes/${change}/undo`, {});
     const same = (rows: any[]) => rows.map((row) => ({ ...row, updated_at: null })).toSorted((a, b) => String(a.id).localeCompare(String(b.id)));
     expect(same(await server.phone("foods"))).toEqual(same(foods));
     expect(await totals()).toEqual(days);
@@ -359,16 +358,16 @@ describe("an agent's changes", () => {
   test("changing only an amount scales what was measured and leaves shares alone", async () => {
     const server = await kitchen();
     await push(server, food("oil", "oil-v1", { name: "Oil" }), version("oil-v1", "oil", 900));
-    const [logged] = await server.ok("POST", "/food-entries", {
+    const { entries: [logged] } = await server.ok("POST", "/food-entries", {
       day: "2026-12-07",
       items: [{ foodId: "bowl", amount: grams(110), changes: [{ foodId: "oil", amount: grams(10) }] }],
     });
     expect(logged.amounts.k).toBeCloseTo(380 + 90, 9);
-    const half = await server.ok("PATCH", `/food-entries/${logged.id}`, { amount: grams(55) });
+    const { entry: half } = await server.ok("PATCH", `/food-entries/${logged.id}`, { amount: grams(55) });
     expect(half.portion.changes).toEqual([{ id: "oil", version: "oil-v1", amount: grams(5) }]);
     expect(half.amounts.k).toBeCloseTo(235, 9);
-    const without = await server.ok("PATCH", `/food-entries/${logged.id}`, { changes: [{ id: "oats", part: 0.5 }], amount: grams(50) });
-    expect((await server.ok("PATCH", `/food-entries/${logged.id}`, { amount: grams(25) })).portion.changes).toEqual(without.portion.changes);
+    const { entry: without } = await server.ok("PATCH", `/food-entries/${logged.id}`, { changes: [{ id: "oats", part: 0.5 }], amount: grams(50) });
+    expect((await server.ok("PATCH", `/food-entries/${logged.id}`, { amount: grams(25) })).entry.portion.changes).toEqual(without.portion.changes);
   });
 
   test("the health check names duplicates, guessed sizes that count, and packages that aren't their food", async () => {
@@ -392,5 +391,169 @@ describe("an agent's changes", () => {
       ["duplicate", "oats", "whole-oats"],
       ["label_disagrees", "egg"],
     ]);
+  });
+});
+
+describe("an agent that runs the log", () => {
+  const id = (n: number) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+  const serving = { quantity: 1, unit: "serving" };
+
+  test("a log that can't mean what it says is refused, and nothing of it is kept", async () => {
+    const server = await kitchen();
+    await push(server, food("oil", "oil-v1"), version("oil-v1", "oil", 900));
+    const oats = { foodId: "oats", amount: grams(100) };
+    const quickAdd = { nutrients: { k: 100 } };
+    const cases: [number, unknown[]][] = [
+      [400, [{ ...oats, id: id(1) }, { foodId: "bowl", amount: grams(100), id: id(1) }]],
+      [400, [{ quickAdd, amount: { ...serving, quantity: 2 } }]],
+      [400, [{ quickAdd, changes: [{ id: "oats", part: 0 }] }]],
+      // The bowl has no such part, so this is neither a replacement nor an addition.
+      [422, [oats, { foodId: "bowl", amount: grams(100), changes: [{ id: "milk", foodId: "oil", amount: grams(10) }] }]],
+      // A package is needed to know what a container of it holds.
+      [422, [oats, { foodId: "oats", amount: { quantity: 1, unit: "container" } }]],
+    ];
+    for (const [status, items] of cases) expect((await refused(server, "POST", "/food-entries", { day: "2026-12-10", items })).status).toBe(status);
+    expect((await server.ok("GET", "/food-log/2026-12-10")).entries).toEqual([]);
+  });
+
+  test("an id sent again for another version, meal, or place is refused and says what differs", async () => {
+    const server = await kitchen();
+    await server.ok("PATCH", "/foods/oats", { version: { nutrients: { k: 400 } }, apply: "from_now_on" });
+    const place = await server.ok("POST", "/places", { name: "Here" });
+    const item = { id: id(1), foodId: "oats", amount: grams(100) };
+    const meal = { day: "2026-12-10", minute: 540, items: [item] };
+    await server.ok("POST", "/food-entries", meal);
+    expect((await server.ok("POST", "/food-entries", meal)).change).toBeNull();
+    const { foodId: _, ...old } = { ...item, version: "oats-v1" };
+    for (const other of [{ ...meal, items: [old] }, { ...meal, section: "dinner" }, { ...meal, placeId: place.id }, { ...meal, minute: 541 }]) {
+      const { status, body } = await refused(server, "POST", "/food-entries", other);
+      expect([status, body.differs.length]).toEqual([409, 1]);
+    }
+  });
+
+  test("numbers sent for a version change only themselves, and null takes one out", async () => {
+    const server = await kitchen();
+    await server.ok("PATCH", "/foods/oats", { version: { nutrients: { p: 13, f: 7 }, source: "label" }, apply: "fix" });
+    const { food } = await server.ok("PATCH", "/foods/oats", { version: { nutrients: { k: 370, f: null } }, apply: "fix" });
+    expect(food.nutrients).toEqual({ k: 370, p: 13 });
+    expect(food.versions[0].source).toBe("label");
+    // At another amount, what isn't sent is unknown.
+    expect((await refused(server, "PATCH", "/foods/oats", { version: { per: grams(40), nutrients: { k: 150 } }, apply: "fix" })).status).toBe(422);
+  });
+
+  test("each change answers with the id that takes it back, and its undo says what it moves", async () => {
+    const server = await kitchen();
+    const quick = await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [{ quickAdd: { nutrients: { k: 72 } } }] });
+    const preview = await server.ok("POST", `/food-changes/${quick.change}/undo`, { dryRun: true });
+    expect(preview).toMatchObject({ change: null, impact: { entryCount: 1, days: [{ day: "2026-12-10", before: { k: 72 }, after: {} }] } });
+    expect(await kcal(server, "2026-12-10")).toBe(72);
+    await server.ok("POST", `/food-changes/${quick.change}/undo`, {});
+    expect((await server.ok("GET", "/food-log/2026-12-10")).entries).toEqual([]);
+
+    const moved = await server.ok("PATCH", "/food-entries/plain", { day: "2026-12-11" });
+    const deleted = await server.ok("DELETE", "/food-entries/plain");
+    await server.ok("POST", `/food-changes/${deleted.change}/undo`, {});
+    expect(await kcal(server, "2026-12-11")).toBeCloseTo(304, 9);
+    const back = await server.ok("POST", `/food-changes/${moved.change}/undo`, {});
+    expect(back.impact.days.map((one: any) => one.day)).toEqual(["2026-12-11", "2026-12-01"]);
+    expect(await kcal(server, "2026-12-01")).toBeCloseTo(304, 9);
+    // The undo is a change like any other.
+    await server.ok("POST", `/food-changes/${back.change}/undo`, {});
+    expect(await kcal(server, "2026-12-11")).toBeCloseTo(304, 9);
+  });
+
+  test("the history is found by who and when, and says what an entry ate", async () => {
+    let now = "2026-12-10T12:00:00.000Z";
+    const server = testServer({ clock: () => new Date(now) });
+    await push(server, food("oats", "oats-v1", { name: "Oats" }), version("oats-v1", "oats", 380), entry("late", "2026-12-10", { version: "oats-v1", amount: grams(100) }));
+    now = "2026-12-12T04:30:00.000Z";
+    const { change } = await server.ok("PATCH", "/food-entries/late", { minute: 600 });
+    const found = async (query: string) => (await server.ok("GET", `/food-changes?${query}`)).map((one: any) => one.id);
+    expect(await found("by=owner")).toEqual([change]);
+    expect(await found("by=app")).toEqual([change - 1]);
+    // 04:30 UTC is still the evening before in New York.
+    expect(await found("from=2026-12-11&to=2026-12-11&tz=America/New_York")).toEqual([change]);
+    expect(await found("from=2026-12-12&tz=America/New_York")).toEqual([]);
+    expect((await server.ok("GET", "/food-changes?entryId=late"))[0].rows[0].name).toBe("Oats");
+  });
+
+  test("a query field nothing reads is refused on every route", async () => {
+    const server = testServer();
+    for (const path of ["/foods?name=oats", "/food-log/2026-12-10?day=1", "/sessions?nope=1", "?nope=1", "/openapi.json?nope=1"])
+      expect((await refused(server, "GET", path)).status).toBe(400);
+  });
+
+  test("undoing a merge takes along what was logged from the other food's package since", async () => {
+    const server = testServer();
+    const whey = (brand: string, scoop: number, barcode: string) => ({
+      kind: "product", name: "Whey", brand, sizes: [{ name: "scoop", grams: scoop }],
+      version: { per: grams(100), nutrients: { k: 400 }, source: "label" }, package: { barcode, grams: 900 },
+    });
+    const a = (await server.ok("POST", "/foods", whey("A", 40, "111111111117"))).food;
+    const b = (await server.ok("POST", "/foods", whey("B", 50, "222222222224"))).food;
+    const { change } = await server.ok("POST", `/foods/${a.id}/merge`, { from: [b.id] });
+    await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [{ barcode: "222222222224", amount: { quantity: 1, unit: "scoop" } }] });
+    expect(await kcal(server, "2026-12-10")).toBeCloseTo(160, 9);
+    const { impact } = await server.ok("POST", `/food-changes/${change}/undo`, {});
+    expect(impact.days).toEqual([{ day: "2026-12-10", entryCount: 1, before: { k: 160 }, after: { k: 200 } }]);
+    expect((await server.ok("GET", `/food-entries?foodId=${b.id}`)).items[0].grams).toBe(50);
+  });
+
+  test("from now on with an earlier day moves what was eaten since, in recipes too, and says so first", async () => {
+    const server = await kitchen();
+    await push(server, entry("before", "2026-11-30", { version: "bowl-v1", amount: grams(100) }));
+    const change = { version: { nutrients: { k: 400 } }, sizes: [{ id: "scoop", name: "scoop", grams: 50 }], apply: "from_now_on", since: "2026-12-01" };
+    const preview = await server.ok("PATCH", "/foods/oats", { ...change, dryRun: true });
+    expect(preview.impact.days.map((one: any) => [one.day, one.before.k, one.after.k])).toEqual([
+      ["2026-12-02", 380, 400],
+      ["2026-12-01", 304, 400],
+    ]);
+    const done = await server.ok("PATCH", "/foods/oats", change);
+    expect(done.impact).toEqual(preview.impact);
+    expect([await kcal(server, "2026-11-30"), await kcal(server, "2026-12-01"), await kcal(server, "2026-12-02")]).toEqual([380, 400, 400]);
+    await server.ok("POST", `/food-changes/${done.change}/undo`, {});
+    expect(await kcal(server, "2026-12-01")).toBeCloseTo(304, 9);
+    expect(await kcal(server, "2026-12-02")).toBeCloseTo(380, 9);
+  });
+
+  test("a plain food is found before anyone used it, and using it saves it", async () => {
+    const server = testServer();
+    const [butter] = (await server.ok("GET", "/foods?q=butter")).items;
+    expect(butter).toMatchObject({ kind: "plain", saved: false, nutrients: { k: expect.any(Number) } });
+    const toast = (await server.ok("GET", "/foods?q=toast")).items[0];
+    expect((await server.ok("GET", `/foods/${toast.id}`)).saved).toBe(false);
+    expect(await server.phone("foods")).toEqual([]);
+
+    const { food: recipe } = await server.ok("POST", "/foods", {
+      kind: "recipe", name: "Buttered Toast",
+      version: { per: serving, components: [{ foodId: toast.id, amount: grams(30) }, { foodId: butter.id, amount: grams(10) }] },
+    });
+    expect(recipe.nutrients.k).toBeCloseTo(toast.nutrients.k * 0.3 + butter.nutrients.k * 0.1, 6);
+    await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [{ foodId: butter.id, amount: grams(5) }] });
+    const found = (await server.ok("GET", "/foods?q=butter")).items.filter((one: any) => one.id === butter.id);
+    expect(found).toMatchObject([{ saved: true, timesEaten: 1 }]);
+    expect((await server.phone("foods")).length).toBe(3);
+  });
+
+  test("a food gives the portion last eaten as a log takes it, at its current numbers", async () => {
+    const server = await kitchen();
+    await push(server, food("milk", "milk-v1", { name: "Milk" }), version("milk-v1", "milk", 60));
+    const usual = { foodId: "bowl", amount: grams(150), changes: [{ id: "oats", part: 0.5 }, { foodId: "milk", amount: grams(100) }] };
+    await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [usual] });
+    await server.ok("PATCH", "/foods/oats", { version: { nutrients: { k: 400 } }, apply: "from_now_on" });
+    const [{ lastPortion }] = (await server.ok("GET", "/foods?q=bowl")).items;
+    expect(lastPortion).toEqual(usual);
+    const { entries } = await server.ok("POST", "/food-entries", { day: "2026-12-11", items: [lastPortion] });
+    expect(entries[0].portion.version).toBe((await current(server, "bowl")).id);
+    expect(entries[0].amounts.k).toBeCloseTo(200 + 60, 9);
+  });
+
+  test("every unit a food lists can be logged", async () => {
+    const server = await kitchen();
+    await push(server, put("food_products", "00000000000024", { food_id: "oats", name: "Bag", grams: 500, created_at: AT, updated_at: AT }));
+    const { units } = await server.ok("GET", "/foods/oats");
+    expect(units).toContain("container");
+    for (const unit of units)
+      await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [{ ...(unit === "container" ? { barcode: "00000000000024" } : { foodId: "oats" }), amount: { quantity: 1, unit } }] });
   });
 });

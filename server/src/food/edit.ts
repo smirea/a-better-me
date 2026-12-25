@@ -1,27 +1,36 @@
 import type { z } from "zod";
+import { carriedId } from "../../../shared/food/carry";
 import type { FoodComponent, Portion } from "../../../shared/food/food";
+import type { Nutrients } from "../../../shared/food/nutrients";
 import { stableJson, type Change, type Db, type RowOf } from "../agent/db";
 import * as M from "../agent/models";
 import { ApiError } from "../http";
-import { editable, live, named, packageId } from "./find";
+import { checkParts, editable, foodRow, live, named, packageId } from "./find";
 import { attempt, counted, movesNothing, type Impact } from "./impact";
 import { differences, listed } from "./label";
 import { entriesEating, foodReader, holding, MADE, type FoodReader } from "./reader";
+import { newVersion, repointed } from "./rows";
 import { editedSizes, joinedSizes, ownSizes } from "./sizes";
 import { freeSlug } from "./words";
 
 type Food = RowOf<"foods">;
 type Version = RowOf<"food_versions">;
 type Contents = Version["contents"];
-type VersionInput = z.output<typeof M.FoodVersionInput>;
+type VersionInput = z.output<typeof M.FoodVersionPatch>;
+
+/*
+ * Everything here runs inside the request's transaction (`atomic` in `agent/route.ts`), so what throws after a
+ * write takes it back, and a dry run keeps nothing.
+ */
 
 /** The first version of a food with a fixed id has a fixed one too, so two devices that save the food make one row. */
 export const versionId = (foodId: string, first: boolean) =>
   first && /^(usda|gtin)-/.test(foodId) ? `${foodId}-v1` : M.newId();
 
 /** The lines a request gives as a version holds them. One of a food that was there keeps that line's id. */
-function components(db: Db, inputs: NonNullable<VersionInput["components"]>, old: FoodComponent[]): FoodComponent[] {
-  const asked = inputs.map(({ foodId, version, barcode, ...line }) => ({ ...line, ...named(db, { foodId, version, barcode }) }));
+function components(db: Db, inputs: NonNullable<VersionInput["components"]>, old: FoodComponent[], now: string): FoodComponent[] {
+  const asked = inputs.map(({ foodId, version, barcode, ...line }) => ({ ...line, ...named(db, { foodId, version, barcode }, now) }));
+  for (const { version, changes } of asked) if (changes) checkParts(foodReader(db), version, changes.map((change) => change.id));
   const foodOf = new Map(db.byIds("food_versions", old.map((line) => line.version)).map((row) => [row.id, live(db, row.foodId).id]));
   const taken = new Set(asked.flatMap((line) => line.id ?? []));
   return asked.map(({ food, id: given, version, product, ...line }) => {
@@ -32,17 +41,36 @@ function components(db: Db, inputs: NonNullable<VersionInput["components"]>, old
   });
 }
 
+/** The version's own numbers with the ones a request gives in place of theirs, `null` taking one out, or null for none. */
+function ownNumbers(old: Contents, { per, nutrients }: VersionInput): Nutrients | null {
+  const was = old.nutrients;
+  if (nutrients === null) return null;
+  const resized = was && per && stableJson(per) !== stableJson(old.per);
+  const missing = resized ? Object.keys(was).filter((id) => nutrients?.[id] === undefined) : [];
+  if (missing.length)
+    throw new ApiError(
+      422,
+      `Its numbers are for ${old.per.quantity} ${old.per.unit}, so another \`per\` needs all of them again. Missing: ${missing.join(", ")} (null takes one out). Or leave \`per\` out and give the numbers for ${old.per.quantity} ${old.per.unit}`,
+    );
+  const all = Object.entries({ ...was, ...nutrients }).filter((one): one is [string, number] => one[1] !== null);
+  return all.length ? Object.fromEntries(all) : null;
+}
+
 /** A version's row with what a request changes, `null` clearing a field. */
-function withInput(db: Db, old: Version, input: VersionInput): Version {
+function withInput(db: Db, old: Version, input: VersionInput, now: string): Version {
   const { ingredients, source, sourceUrl, sourceNote, components: lines, ...numbers } = input;
+  const nutrients = ownNumbers(old.contents, input);
+  if (nutrients && !old.contents.nutrients && !source) throw new ApiError(422, "It had no numbers of its own, so say the `source` of these");
   const given = {
     ...numbers,
-    // What was a guess about the old numbers says nothing about new ones.
-    ...(numbers.nutrients !== undefined && numbers.estimated === undefined && { estimated: null }),
-    ...(lines !== undefined && { components: lines?.length ? components(db, lines, old.contents.components ?? []) : null }),
+    nutrients,
+    // What was a guess about an old number says nothing about its new one.
+    estimated: (numbers.estimated ?? (numbers.estimated === null ? [] : old.contents.estimated?.filter((id) => numbers.nutrients?.[id] === undefined)))?.filter(
+      (id) => nutrients?.[id] !== undefined,
+    ),
+    ...(lines !== undefined && { components: lines?.length ? components(db, lines, old.contents.components ?? [], now) : null }),
   };
-  const merged = { ...old.contents, ...given };
-  if (!merged.estimated?.length) merged.estimated = null;
+  const merged = { ...old.contents, ...given, estimated: given.estimated?.length ? given.estimated : null };
   return {
     ...old,
     contents: Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== null && value !== undefined)) as Contents,
@@ -53,21 +81,11 @@ function withInput(db: Db, old: Version, input: VersionInput): Version {
   };
 }
 
-const blank = (foodId: string, now: string): Version => ({
-  id: "",
-  foodId,
-  contents: {} as Contents,
-  ingredients: null,
-  source: "owner",
-  sourceUrl: null,
-  sourceNote: null,
-  createdAt: now,
-  updatedAt: now,
-});
+const blank = (foodId: string, now: string): Version => newVersion({ id: "", foodId, contents: {} as Contents }, now);
 
 /** The first version of a food. */
 export const firstVersion = (db: Db, foodId: string, input: VersionInput, now: string): Version => ({
-  ...withInput(db, blank(foodId, now), input),
+  ...withInput(db, blank(foodId, now), input, now),
   id: versionId(foodId, true),
 });
 
@@ -90,56 +108,107 @@ export function checkVersion(db: Db, id: string, food: Pick<Food, "id" | "name">
 const APPLY = { fix: "it was wrong: past days follow", from_now_on: "it changed: past days stay" };
 
 /** `PATCH /foods/{id}`: everything about one food in one request. */
-export function editFood<T>(db: Db, id: string, body: z.output<typeof M.FoodPatch>, now: string, answer: (impact: Impact) => T): T {
-  const { sizes, version, versionId: asked, apply, dryRun, reason: _, ...fields } = body;
-  const food = editable(db, id);
+export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>, now: string): Impact {
+  const { sizes, version, versionId: asked, apply, since, dryRun, reason: _, ...fields } = body;
+  const food = editable(db, id, now);
   if (fields.placeId && !db.get("places", fields.placeId)) throw new ApiError(422, `No place with id ${fields.placeId}`);
   const fromNowOn = apply === "from_now_on";
   if (asked && !version) throw new ApiError(400, "`versionId` says which version `version` fixes. Send both");
   if (asked && fromNowOn) throw new ApiError(400, "An older version can only be corrected: send `apply: \"fix\"`");
+  if (since && !fromNowOn) throw new ApiError(400, "`since` is the day a change began, so it goes with `apply: \"from_now_on\"`. A fix reaches every day");
   const target = asked ?? food.versionId;
   const old = target ? db.find("food_versions", target, "food version") : undefined;
   if (old && old.foodId !== food.id) throw new ApiError(422, `Version ${old.id} is not of ${food.name}`);
   if (version && !old && !version.per)
     throw new ApiError(422, `${food.name} has no current version, so \`version\` needs \`per\`, and \`nutrients\` or \`components\``);
 
-  const next = version && withInput(db, old ?? blank(food.id, now), version);
+  const next = version && withInput(db, old ?? blank(food.id, now), version, now);
+  const own = db.all("food_versions", "food_id = ?", [food.id]).map((row) => row.id);
   const added = next && (!old || (fromNowOn && stableJson(next.contents) !== stableJson(old.contents)));
-  if (added) {
-    const first = !db.count("food_versions", "food_id = ?", [food.id]);
-    Object.assign(next, { id: versionId(food.id, first), createdAt: now });
-  }
-  const values: Partial<Food> = {
-    ...fields,
-    ...(sizes && { sizes: editedSizes(food.sizes, sizes, fromNowOn) }),
-    ...(added && { versionId: next.id }),
-    updatedAt: now,
-  };
-  const touches = sizes ? db.all("food_versions", "food_id = ?", [food.id]).map((row) => row.id) : old && version ? [old.id] : [];
-  return attempt(
-    db,
-    { versions: touches },
-    dryRun,
-    () => {
-      db.commit(...(next ? [db.put("food_versions", { ...next, updatedAt: now })] : []), db.patch("foods", food.id, values));
-      if (next) checkVersion(db, next.id, food);
-    },
-    (impact) => {
-      if (!impact.entryCount || apply === "fix" || dryRun) return;
-      throw new ApiError(
-        409,
-        fromNowOn
-          ? `Even from now on this moves ${counted(impact)}, because a size that was missing now has a weight. Send \`apply: "fix"\` if that is right`
-          : `This would move ${counted(impact)}. Send \`apply: "fix"\` if ${APPLY.fix}, or \`"from_now_on"\` if ${APPLY.from_now_on}`,
-        { impact, apply: APPLY },
-      );
-    },
-    answer,
+  if (added) Object.assign(next, { id: versionId(food.id, !own.length), createdAt: now });
+  const resized = sizes && editedSizes(food.sizes, sizes, fromNowOn);
+  const { impact, days } = attempt(db, { versions: sizes || since ? own : old && version ? [old.id] : [] }, () => {
+    db.commit(
+      ...(next ? [db.put("food_versions", { ...next, updatedAt: now })] : []),
+      db.patch("foods", food.id, {
+        ...fields,
+        ...(resized && { sizes: resized.sizes }),
+        ...(added && { versionId: next.id }),
+        updatedAt: now,
+      }),
+    );
+    if (next) checkVersion(db, next.id, food);
+    if (since) moveSince(db, food.id, since, resized?.renamed ?? new Map(), now);
+  });
+  const early = days.filter((one) => !since || one.day < since);
+  if (!early.length || apply === "fix" || dryRun) return impact;
+  const what = counted({ entryCount: early.reduce((sum, one) => sum + one.entryCount, 0), dayCount: early.length });
+  throw new ApiError(
+    409,
+    fromNowOn
+      ? `Even from ${since ?? "now"} on this moves ${what}${since ? " before it" : ""}, because a size that was missing now has a weight. Send \`apply: "fix"\` if that is right`
+      : `This would move ${what}. Send \`apply: "fix"\` if ${APPLY.fix}, or \`"from_now_on"\` if ${APPLY.from_now_on}. With \`since\`, from that day on`,
+    { impact, apply: APPLY },
   );
 }
 
+/**
+ * Points the entries from `since` on at what the food is now, inside whatever they ate it in: each version made with an
+ * older one of the food gets a copy with the current one in its place, unless its food has one like that already.
+ * `renamed` are the food's sizes that are another weight now, under a new id.
+ */
+function moveSince(db: Db, foodId: string, since: string, renamed: Map<string, string>, now: string) {
+  const current = db.get("foods", foodId)?.versionId;
+  if (!current) return;
+  const target = db.get("food_versions", current)!;
+  const older = new Set(db.all("food_versions", "food_id = ?", [foodId]).flatMap((row) => (row.id === current ? [] : [row.id])));
+  const holds = holding(db, older);
+  const entries = entriesEating(db, holds).filter((row) => row.day >= since);
+  const followed = new Map<string, string>();
+  const copies: Version[] = [];
+
+  function copy(of: Version, contents: Contents, made: string[]) {
+    const there = [...db.all("food_versions", "food_id = ?", [of.foodId]), ...copies].find(
+      (row) => row.foodId === of.foodId && stableJson(row.contents) === stableJson(contents),
+    );
+    if (there) return there.id;
+    const row = { ...of, id: carriedId(of.id, made), contents, createdAt: now, updatedAt: now };
+    copies.push(row);
+    return row.id;
+  }
+  function follow(id: string): string {
+    if (!holds.has(id)) return id;
+    const known = followed.get(id);
+    if (known) return known;
+    // Foods that contain each other have no version to go to.
+    followed.set(id, id);
+    const row = db.get("food_versions", id)!;
+    let next: string;
+    if (older.has(id)) {
+      // Sizes it brought from a food merged into this one stay what they were.
+      const { sizes } = row.contents;
+      next = !sizes || stableJson(sizes) === stableJson(target.contents.sizes) ? current! : copy(target, { ...target.contents, sizes }, [id]);
+    } else {
+      const lines = row.contents.components!.map((line) => ({ ...line, version: follow(line.version) }));
+      next = copy(row, { ...row.contents, components: lines }, lines.map((line) => line.version));
+    }
+    followed.set(id, next);
+    return next;
+  }
+
+  const moved = entries.flatMap(({ id, portion }) => {
+    const next = repointed(portion!, ({ version, amount }) => {
+      if (!version || !holds.has(version)) return undefined;
+      const unit = older.has(version) && amount && renamed.get(amount.unit);
+      return { version: follow(version), ...(unit && { amount: { ...amount, unit } }) };
+    });
+    return next === portion ? [] : [db.patch("food_entries", id, { portion: next, updatedAt: now })];
+  });
+  db.commit(...copies.map((row) => db.put("food_versions", row)), ...moved);
+}
+
 /** The version with its lines rewritten as a new current one, and the food pointed at it. */
-function replacing(db: Db, food: Food, old: Version, lines: FoodComponent[], now: string): Change[] {
+export function replacing(db: Db, food: Food, old: Version, lines: FoodComponent[], now: string): Change[] {
   const id = M.newId();
   return [
     db.put("food_versions", { ...old, id, contents: { ...old.contents, components: lines }, createdAt: now, updatedAt: now }),
@@ -148,7 +217,7 @@ function replacing(db: Db, food: Food, old: Version, lines: FoodComponent[], now
 }
 
 /** The foods made of others that a new log would use, with their current versions. */
-function currentRecipes(db: Db) {
+export function currentRecipes(db: Db) {
   const made = new Map(db.all("food_versions", MADE).map((row) => [row.id, row]));
   const foods = db.byIds("foods", [...made.values()].map((row) => row.foodId));
   return foods.flatMap((food) => {
@@ -161,13 +230,13 @@ const DISH = (food: Food) => food.kind === "dish";
 const RECIPE = (food: Food) => food.kind === "recipe";
 
 /** `POST /foods/{id}/merge`: the foods in `from` are this one. Their versions and packages move, and no entry does. */
-export function mergeFoods<T>(db: Db, id: string, body: z.output<typeof M.FoodMerge>, now: string, answer: (impact: Impact) => T): T {
-  const target = editable(db, id);
+export function mergeFoods(db: Db, id: string, body: z.output<typeof M.FoodMerge>, now: string): Impact {
+  const target = editable(db, id, now);
   const from = [...new Set(body.from)]
-    .map((one) => db.find("foods", one, "food"))
+    .map((one) => foodRow(db, one, now))
     // Merged already, by the request this one retries.
     .filter((food) => food.mergedInto !== target.id)
-    .map((food) => editable(db, food.id));
+    .map((food) => editable(db, food.id, now));
   for (const food of from) {
     const no = (why: string) => new ApiError(422, `${food.name} and ${target.name} can't be one food: ${why}`);
     if (food.id === target.id) throw no("they already are");
@@ -205,69 +274,58 @@ export function mergeFoods<T>(db: Db, id: string, body: z.output<typeof M.FoodMe
     throw new ApiError(422, `${food.name} is used by the ${portion.amount.unit}, which has no weight: ${now.error}`);
   }
 
-  return attempt(
-    db,
-    { versions: [...own, ...versions].map((row) => row.id) },
-    body.dryRun,
-    () => {
-      if (!from.length) return;
-      const reader = foodReader(db);
-      const recipes = currentRecipes(db);
-      reader.load(recipes.map(({ version }) => version.id));
-      const lines = recipes.flatMap(({ food, version }) => {
-        const next = version.contents.components!.map((line) => {
-          const { version, product, amount } = line;
-          const other = restated(reader, { version, product, amount });
-          return other ? { ...line, amount: other, version: target.versionId! } : line;
-        });
-        return next.some((line, index) => line !== version.contents.components![index]) ? replacing(db, food, version, next, now) : [];
+  const { impact } = attempt(db, { versions: [...own, ...versions].map((row) => row.id) }, () => {
+    if (!from.length) return;
+    const reader = foodReader(db);
+    const recipes = currentRecipes(db);
+    reader.load(recipes.map(({ version }) => version.id));
+    const lines = recipes.flatMap(({ food, version }) => {
+      const next = version.contents.components!.map((line) => {
+        const { version, product, amount } = line;
+        const other = restated(reader, { version, product, amount });
+        return other ? { ...line, amount: other, version: target.versionId! } : line;
       });
-      const favorites = db.all("food_favorites");
-      reader.loadPortions(favorites.map((row) => row.portion));
-      const kept = favorites.flatMap(({ id, portion }) => {
-        const food = portion && reader.foodOf(portion.version);
-        if (!portion || !food?.versionId) return [];
-        // A favorite logs its food's current version, whichever it names.
-        const { product, amount } = portion;
-        const other = restated(reader, { version: food.versionId, product, amount });
-        return other ? [db.patch("food_favorites", id, { portion: { ...portion, amount: other } })] : [];
-      });
-      const sizesOf = new Map(from.map((food) => [food.id, food.sizes]));
-      db.commit(
-        ...lines,
-        ...kept,
-        ...versions.map((row) => {
-          const contents = ownSizes(row.contents, sizesOf.get(row.foodId)!, sizes);
-          return db.patch("food_versions", row.id, { foodId: target.id, ...(contents !== row.contents && { contents }), updatedAt: now });
-        }),
-        ...db
-          .all("food_products", "food_id IN (SELECT value FROM json_each(?))", [JSON.stringify([...sources])])
-          .map((row) => db.patch("food_products", row.id, { foodId: target.id, updatedAt: now })),
-        ...from.map((food) => db.patch("foods", food.id, { archived: true, mergedInto: target.id, updatedAt: now })),
-        db.patch("foods", target.id, {
-          sizes,
-          versionId: target.versionId ?? from.find((food) => food.versionId)?.versionId ?? null,
-          updatedAt: now,
-        }),
-      );
-    },
-    movesNothing("This merge"),
-    answer,
-  );
+      return next.some((line, index) => line !== version.contents.components![index]) ? replacing(db, food, version, next, now) : [];
+    });
+    const favorites = db.all("food_favorites");
+    reader.loadPortions(favorites.map((row) => row.portion));
+    const kept = favorites.flatMap(({ id, portion }) => {
+      const food = portion && reader.foodOf(portion.version);
+      if (!portion || !food?.versionId) return [];
+      // A favorite logs its food's current version, whichever it names.
+      const { product, amount } = portion;
+      const other = restated(reader, { version: food.versionId, product, amount });
+      return other ? [db.patch("food_favorites", id, { portion: { ...portion, amount: other } })] : [];
+    });
+    const sizesOf = new Map(from.map((food) => [food.id, food.sizes]));
+    db.commit(
+      ...lines,
+      ...kept,
+      ...versions.map((row) => {
+        const contents = ownSizes(row.contents, sizesOf.get(row.foodId)!, sizes);
+        return db.patch("food_versions", row.id, { foodId: target.id, ...(contents !== row.contents && { contents }), updatedAt: now });
+      }),
+      ...db
+        .all("food_products", "food_id IN (SELECT value FROM json_each(?))", [JSON.stringify([...sources])])
+        .map((row) => db.patch("food_products", row.id, { foodId: target.id, updatedAt: now })),
+      ...from.map((food) => db.patch("foods", food.id, { archived: true, mergedInto: target.id, updatedAt: now })),
+      db.patch("foods", target.id, {
+        sizes,
+        versionId: target.versionId ?? from.find((food) => food.versionId)?.versionId ?? null,
+        updatedAt: now,
+      }),
+    );
+  });
+  movesNothing("This merge", impact);
+  return impact;
 }
 
 /**
  * `POST /foods/{id}/split`: these versions and packages are another food. An entry of a package keeps its numbers, so
  * the versions it was eaten as are copied for the new food.
  */
-export function splitFood<T>(
-  db: Db,
-  id: string,
-  body: z.output<typeof M.FoodSplit>,
-  now: string,
-  answer: (impact: Impact, madeId: string) => T,
-): T {
-  const source = editable(db, id);
+export function splitFood(db: Db, id: string, body: z.output<typeof M.FoodSplit>, now: string): { impact: Impact; madeId: string } {
+  const source = editable(db, id, now);
   const all = db.all("food_versions", "food_id = ? ORDER BY created_at DESC, id", [source.id]);
   const moving = body.versions.map((one) => {
     const row = all.find((version) => version.id === one);
@@ -293,62 +351,55 @@ export function splitFood<T>(
     copies.set(version, copy);
     return copy.id;
   };
-  type Ref = { id?: string; version?: string; product?: string };
   /** The same portion, naming the new food where it is eaten from one of the packages. */
-  function repointed<P extends { version?: string; product?: string; changes?: Ref[] }>(portion: P): P {
-    const version = portion.version && portion.product && packages.has(portion.product) ? copyOf(portion.version) : undefined;
-    const changes = portion.changes?.map((change) => repointed(change));
-    const same = !version && (changes ?? []).every((change, index) => change === portion.changes![index]);
-    return same ? portion : { ...portion, ...(version && { version }), ...(changes && { changes }) };
-  }
+  const taken = <P extends Portion | FoodComponent>(portion: P) =>
+    repointed(portion, ({ version, product }) => {
+      const copy = version && product && packages.has(product) ? copyOf(version) : undefined;
+      return copy ? { version: copy } : undefined;
+    });
 
-  return attempt(
-    db,
-    { versions: all.map((row) => row.id), products: [...packages] },
-    body.dryRun,
-    () => {
-      const moved = (table: "food_entries" | "food_favorites", rows: { id: string; portion: Portion | null }[]) =>
-        rows.flatMap(({ id, portion }) => {
-          const next = portion && repointed(portion);
-          return next === portion ? [] : [db.patch(table, id, { portion: next })];
-        });
-      const portions = [
-        ...moved("food_entries", entriesEating(db, new Set(), [...packages])),
-        ...moved("food_favorites", db.all("food_favorites")),
-      ];
-      const recipes = currentRecipes(db).flatMap(({ food, version }) => {
-        const lines = version.contents.components!.map(repointed);
-        return lines.some((line, index) => line !== version.contents.components![index]) ? replacing(db, food, version, lines, now) : [];
+  const { impact } = attempt(db, { versions: all.map((row) => row.id), products: [...packages] }, () => {
+    const moved = (table: "food_entries" | "food_favorites", rows: { id: string; portion: Portion | null }[]) =>
+      rows.flatMap(({ id, portion }) => {
+        const next = portion && taken(portion);
+        return next === portion ? [] : [db.patch(table, id, { portion: next })];
       });
-      const current = moving.find((row) => row.id === source.versionId)?.id ?? moving[0]?.id ?? copyOf(source.versionId ?? staying[0]!.id)!;
-      db.commit(
-        db.put("foods", {
-          ...source,
-          id: madeId,
-          kind: body.kind ?? source.kind,
-          name: body.name,
-          shortName: null,
-          brand: body.brand === undefined ? source.brand : body.brand,
-          icon: body.icon === undefined ? source.icon : body.icon,
-          image: null,
-          versionId: current,
-          createdAt: now,
-          updatedAt: now,
-        }),
-        ...[...copies.values()].map((row) => db.put("food_versions", row)),
-        ...moving.map((row) => db.patch("food_versions", row.id, { foodId: madeId, updatedAt: now })),
-        ...products.map((row) => db.patch("food_products", row.id, { foodId: madeId, updatedAt: now })),
-        ...portions,
-        ...recipes,
-        db.patch("foods", source.id, {
-          ...(moving.some((row) => row.id === source.versionId) && { versionId: staying[0]!.id }),
-          updatedAt: now,
-        }),
-      );
-    },
-    movesNothing("This split"),
-    (impact) => answer(impact, madeId),
-  );
+    const portions = [
+      ...moved("food_entries", entriesEating(db, new Set(), [...packages])),
+      ...moved("food_favorites", db.all("food_favorites")),
+    ];
+    const recipes = currentRecipes(db).flatMap(({ food, version }) => {
+      const lines = version.contents.components!.map(taken);
+      return lines.some((line, index) => line !== version.contents.components![index]) ? replacing(db, food, version, lines, now) : [];
+    });
+    const current = moving.find((row) => row.id === source.versionId)?.id ?? moving[0]?.id ?? copyOf(source.versionId ?? staying[0]!.id)!;
+    db.commit(
+      db.put("foods", {
+        ...source,
+        id: madeId,
+        kind: body.kind ?? source.kind,
+        name: body.name,
+        shortName: null,
+        brand: body.brand === undefined ? source.brand : body.brand,
+        icon: body.icon === undefined ? source.icon : body.icon,
+        image: null,
+        versionId: current,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      ...[...copies.values()].map((row) => db.put("food_versions", row)),
+      ...moving.map((row) => db.patch("food_versions", row.id, { foodId: madeId, updatedAt: now })),
+      ...products.map((row) => db.patch("food_products", row.id, { foodId: madeId, updatedAt: now })),
+      ...portions,
+      ...recipes,
+      db.patch("foods", source.id, {
+        ...(moving.some((row) => row.id === source.versionId) && { versionId: staying[0]!.id }),
+        updatedAt: now,
+      }),
+    );
+  });
+  movesNothing("This split", impact);
+  return { impact, madeId };
 }
 
 /** Refuses a package whose own label isn't this food's. */
@@ -365,18 +416,12 @@ export function checkLabel(db: Db, food: Food, label: RowOf<"food_products">["la
 }
 
 /** `PUT /food-packages/{barcode}`: adds a package to a food, moves it to another, or corrects what it holds. */
-export function savePackage<T>(
-  db: Db,
-  barcode: string,
-  body: z.output<typeof M.FoodPackagePut>,
-  now: string,
-  answer: (impact: Impact, id: string) => T,
-): T {
+export function savePackage(db: Db, barcode: string, body: z.output<typeof M.FoodPackagePut>, now: string): { impact: Impact; id: string } {
   const id = packageId(barcode);
   const { foodId, apply, dryRun, reason: _, ...fields } = body;
   const old = db.get("food_products", id);
   if (!old && !foodId) throw new ApiError(422, `Package ${id} is new, so say which food it is: \`foodId\``);
-  const food = editable(db, foodId ?? old!.foodId);
+  const food = editable(db, foodId ?? old!.foodId, now);
   const row: RowOf<"food_products"> = {
     ...(old ?? { id, name: food.name, brand: food.brand, store: null, grams: null, milliliters: null, image: null, label: null, createdAt: now }),
     ...fields,
@@ -384,19 +429,12 @@ export function savePackage<T>(
     updatedAt: now,
   };
   if (row.foodId !== old?.foodId || fields.label) checkLabel(db, food, row.label);
-  return attempt(
-    db,
-    { versions: [], products: [id] },
-    dryRun,
-    () => db.commit(db.put("food_products", row)),
-    (impact) => {
-      if (impact.entryCount && !apply && !dryRun)
-        throw new ApiError(
-          409,
-          `This weight would move ${counted(impact)}. Send \`apply: "fix"\` if the old one was wrong. A maker who changes what is in a package changes its barcode`,
-          { impact },
-        );
-    },
-    (impact) => answer(impact, id),
-  );
+  const { impact } = attempt(db, { versions: [], products: [id] }, () => db.commit(db.put("food_products", row)));
+  if (impact.entryCount && !apply && !dryRun)
+    throw new ApiError(
+      409,
+      `This weight would move ${counted(impact)}. Send \`apply: "fix"\` if the old one was wrong. A maker who changes what is in a package changes its barcode`,
+      { impact },
+    );
+  return { impact, id };
 }
