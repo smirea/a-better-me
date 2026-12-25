@@ -120,7 +120,6 @@ function countsAs(lbl: Label, pf: PlainFood, serving: InternalProduct["serving"]
 
 const MACRO_KEYS = ["k", "p", "f", "c"] as const;
 const SUB_DROP = ["269", "291", "606"] as const;
-const SUB_FILL = new Set(["269", "291", "606", "307"]);
 
 const UNSALTED_PLAIN_RE = /\b(unsalted|no\s+salt\s+added|salt\s+free|low\s+sodium)\b/i;
 const SALT_ING_RE = /\b(?:sea\s+|kosher\s+|himalayan\s+|pink\s+)?salt\b/i;
@@ -339,8 +338,7 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   for (const x of list) { Object.assign(packages, x.packages); Object.assign(containers, containersOf(x)); }
   for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
     for (const [id, v] of Object.entries(x.nutrients100)) {
-      const cur = nutrients100[id];
-      if (cur !== undefined && !(cur === 0 && v > 0 && SUB_FILL.has(id))) continue;
+      if (nutrients100[id] !== undefined) continue;
       if ((id === "606" && (nutrients100.f ?? 0) === 0) || ((id === "269" || id === "291") && (nutrients100.c ?? 0) === 0) || (id === "539" && (nutrients100["269"] ?? 0) === 0)) continue;
       const cand = { ...nutrients100, [id]: v };
       if (!checkLabelContradiction(cand, nWin.perUnit, serv?.quantity ?? null, p.name)) nutrients100[id] = v;
@@ -602,14 +600,18 @@ export function applyCuration(
     records.push(merged);
     return merged;
   };
-  // An old package without a record of its own is one more barcode of what it is linked to.
-  for (const { barcode, same } of curation) {
-    const target = byBc.get(same?.target ?? "");
-    if (!target || target.droppedReason || byBc.has(barcode) || !ADOPT_DROPS.has(droppedBarcodes.get(barcode) ?? "")) continue;
+  // An old package without a record of its own is one more barcode of what it is linked to, also through others like it.
+  const old = new Map(curation.flatMap(({ barcode, same }) => (same && !byBc.has(barcode) && ADOPT_DROPS.has(droppedBarcodes.get(barcode) ?? "") ? [[barcode, same.target]] : [])));
+  for (const barcode of old.keys()) {
+    const path = new Set([barcode]);
+    let end = old.get(barcode)!;
+    while (old.has(end) && !path.has(end)) { path.add(end); end = old.get(end)!; }
+    const target = old.has(end) ? undefined : byBc.get(end);
+    if (!target || target.droppedReason) continue;
     Object.assign(target, { containers: containersOf(target), barcodes: [...target.barcodes, barcode].sort() });
-    byBc.set(barcode, target);
     counts.adoptedDroppedHubs++;
   }
+  for (const rec of records) for (const bc of rec.barcodes) byBc.set(bc, rec);
   // Those that are the target whatever they say are one package with it from here on, and it speaks for them.
   const forced = linksOf(true);
   for (const [target, members] of groupsOf(forced).groups) delete merge([target, ...members], target).labels;
@@ -655,7 +657,8 @@ export function applyCuration(
 
   const liveRecords = records.filter((r) => !removed.has(r) && !r.droppedReason);
   const nameDecisions = new Map<string, string>();
-  for (const r of liveRecords) if (r.plainCand) {
+  // Of two decisions about one name, the one about what is scanned more.
+  for (const r of liveRecords.toSorted((a, b) => a.scans - b.scans)) if (r.plainCand) {
     const dk = decisionKey(r.name, r.brand);
     if (r.plainCand !== "none" || !nameDecisions.has(dk)) nameDecisions.set(dk, r.plainCand);
   }
@@ -664,11 +667,14 @@ export function applyCuration(
 
 /** Runs curation, brand+name collapsing, plain matching, and `checkRecord` validation on prepared single-barcode records. */
 export function buildProducts(
-  singleProducts: InternalProduct[],
-  curation: CurationEntry[],
+  packages: InternalProduct[],
+  decisions: CurationEntry[],
   droppedBarcodes: Map<string, string> = new Map(),
   drop: (reason: DropReason, row: Record<string, unknown>) => void = () => {},
 ) {
+  // In one order, whatever order they came in.
+  const inOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const singleProducts = packages.toSorted((a, b) => inOrder(a.barcodes[0]!, b.barcodes[0]!)), curation = decisions.toSorted((a, b) => inOrder(a.barcode, b.barcode));
   const isEmpty = emptyForms(singleProducts);
   for (const p of singleProducts) {
     if (p.other && isEmpty({ ...p, ...byOther(p) }, p)) delete p.other;

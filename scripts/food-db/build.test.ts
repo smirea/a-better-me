@@ -177,6 +177,13 @@ test("nothing but zeros is a label where such names count nothing, and an empty 
   expect([says("Virgin Olive Oil", 14), says("Salt and Vinegar Potato Chips", 28), says("Walnut Halves", 100)]).toEqual([false, false, false]);
 });
 
+test("an old barcode is found through other old ones, in any order of the rows", () => {
+  const rows: [string, Row][] = [["00011110000141", { same: "00011110000142" }], ["00011110000142", { same: "00011110000143" }]];
+  const stale = new Map(rows.map(([barcode]) => [barcode, "stale"]));
+  for (const some of [rows, rows.toReversed()])
+    expect(buildProducts([pkg("00011110000143")], curate(...some), stale).finalRecords.map(({ barcodes }) => barcodes)).toEqual([["00011110000141", "00011110000142", "00011110000143"]]);
+});
+
 test("what one source leaves empty is taken from the other, each by its own serving", () => {
   const zeros = { k: 0, p: 0, f: 0, c: 0 };
   const many = (name: string, k: number, quantity: number) =>
@@ -236,6 +243,9 @@ test("every package of a product counts the same as the numbers it has, not as a
   const apart = (...some: InternalProduct[]) => buildProducts(some, curate()).finalRecords.length;
   const dip = (barcode: string, k: number, quantity: number) => pkg(barcode, { name: "Guacamole", nutrients100: { k }, serving: { quantity, unit: "g" } });
   expect([apart(dip("00011110000116", 100, 30), dip("00011110000117", 150, 90)), apart(dip("00011110000116", 100, 30), dip("00011110000117", 105, 90))]).toEqual([2, 1]);
+  // A label's zero is what it says, so it isn't filled in from another once they were compared.
+  const zero = [dip("00011110000135", 100, 30), dip("00011110000136", 100, 90), dip("00011110000137", 100, 30)].map((one, at) => ({ ...one, scans: 3 - at, nutrients100: { k: 100, "307": at < 2 ? 0 : 350 } }));
+  expect(buildProducts(zero, curate()).finalRecords.find(({ barcodes }) => barcodes.includes("00011110000136"))?.nutrients).toMatchObject({ "307": 0 });
   const tea = (barcode: string, k: number, quantity: number) => pkg(barcode, { name: "Iced Tea", perUnit: "mL", nutrients100: { k, p: 0, f: 0, c: k / 4 }, serving: { quantity, unit: "mL" } });
   expect(apart(tea("00011110000130", 8, 240), tea("00011110000131", 12, 500))).toBe(2);
   // One that doesn't say its sodium doesn't make one of two that differ in it, and is neither.

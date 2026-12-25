@@ -55,7 +55,8 @@ function sameBrandedAt(amt: number, a: Product, b: Product): boolean {
   };
   const nca = netC(la), ncb = netC(lb);
   const nearNetC = nca !== undefined && ncb !== undefined && Math.abs(nca - ncb) <= Math.max(5, 0.35 * Math.max(nca, ncb)) + 1e-6;
-  return near("k", 25, 0.2) && near("p", 3, 0.25) && near("f", 3, 0.25) && (near("c", 6, 0.3) || nearNetC);
+  return near("k", 25, 0.2) && near("p", 3, 0.25) && near("f", 3, 0.25) && (near("c", 6, 0.3) || nearNetC) &&
+    near("269", 10, 0.5) && near("291", 8, 0.5) && near("606", 4, 0.5) && near("307", 300, 0.5);
 }
 
 /** What is wrong with a record that its shape doesn't say. */
