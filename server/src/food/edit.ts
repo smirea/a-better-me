@@ -160,7 +160,7 @@ export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>,
     save();
     return NO_IMPACT;
   }
-  const { impact, days } = attempt(db, { versions: sizes || since ? own : old ? [old.id] : [] }, save);
+  const { impact, days } = attempt(db, { versions: sizes || since ? own : old ? [old.id] : [], forward: added && !sizes && !since }, save);
   const early = days.filter((one) => !since || one.day < since);
   if (!early.length || apply === "fix" || dryRun) return impact;
   const what = counted({ entryCount: early.reduce((sum, one) => sum + one.entryCount, 0), dayCount: early.length });
