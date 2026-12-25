@@ -51,6 +51,7 @@ const ErrorBody = {
   type: "object",
   properties: { ok: { const: false }, error: { type: "string" }, issues: { type: "array" } },
   required: ["ok", "error"],
+  description: "`error` says what is wrong and what would be right. Some carry more to act on, such as the `impact` of a refused food change.",
 };
 
 export function openApi(routes: Route[], baseUrl: string, guide: string) {

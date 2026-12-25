@@ -1,0 +1,64 @@
+import { density, volume, type FoodSize, type VersionRow } from "../../../shared/food/food";
+import { ApiError } from "../http";
+import { slug } from "./words";
+
+const close = (a = 0, b = 0) => Math.abs(a - b) <= 1e-6 * Math.max(a, b);
+const sameWeight = (a: FoodSize, b: FoodSize) => close(a.grams, b.grams) && close(a.milliliters, b.milliliters);
+
+/** What a spoon or cup says a milliliter weighs decides every other one too, so it must agree with those there. */
+function densityDiffers(size: FoodSize, from: FoodSize[], to: FoodSize[]) {
+  const spoon = size.grams ? volume(size.id) : undefined;
+  if (!spoon) return false;
+  const there = density(to, spoon.state);
+  return there !== undefined && !close(there, density(from, spoon.state));
+}
+
+/**
+ * `contents` for a version that moves from a food with the sizes `from` to one with `to`: it keeps to itself the ones
+ * that aren't there or weigh something else, so an amount in an old scoop still means what it did.
+ */
+export function ownSizes<C extends Pick<VersionRow, "sizes">>(contents: C, from: FoodSize[], to: FoodSize[]): C {
+  const own = from.filter((size) => {
+    if (contents.sizes?.some((one) => one.id === size.id)) return false;
+    const there = to.find((one) => one.id === size.id);
+    return !there || !sameWeight(there, size) || densityDiffers(size, from, to);
+  });
+  return own.length ? { ...contents, sizes: [...(contents.sizes ?? []), ...own] } : contents;
+}
+
+/** `to` with the sizes of a food merged into it that mean nothing else there, hidden when it already has that weight. */
+export function joinedSizes(from: FoodSize[], to: FoodSize[]): FoodSize[] {
+  const joined = [...to];
+  for (const size of from) {
+    if (joined.some((one) => one.id === size.id) || densityDiffers(size, from, joined)) continue;
+    const known = joined.some((one) => !one.hidden && sameWeight(one, size));
+    joined.push(known ? { ...size, hidden: true } : size);
+  }
+  return joined;
+}
+
+export type SizeInput = Omit<FoodSize, "id" | "hidden"> & { id?: string };
+
+/**
+ * The food's sizes once `asked` is its visible list. One left out is hidden, not removed, since past amounts name it.
+ * From now on, a changed weight is a size of its own beside the old one.
+ */
+export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: boolean): FoodSize[] {
+  const next: FoodSize[] = [];
+  for (const { id: given, ...input } of asked) {
+    let id = given ?? slug(input.name);
+    const old = now.find((size) => size.id === id);
+    if (old && fromNowOn && !sameWeight(old, { id, ...input })) {
+      if (volume(id))
+        throw new ApiError(422, `"${id}" is a measure, so its weight can only be corrected: send \`apply: "fix"\``);
+      const taken = new Set([...now, ...next].map((size) => size.id));
+      let number = 2;
+      while (taken.has(`${id}-${number}`)) number += 1;
+      id = `${id}-${number}`;
+    }
+    if (next.some((size) => size.id === id)) throw new ApiError(422, `Two sizes would have the id "${id}"`);
+    next.push({ id, ...input });
+  }
+  const hidden = now.filter((size) => !next.some((one) => one.id === size.id));
+  return [...next, ...hidden.map((size) => ({ ...size, hidden: true as const }))];
+}

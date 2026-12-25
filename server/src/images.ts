@@ -94,16 +94,9 @@ export async function sweepImages(
   return stale;
 }
 
-/** The JSON columns that hold food snapshots, whose `image` keeps a food's picture for the log after the food changes. */
-const SNAPSHOT_COLUMNS = {
-  food_entries: ["food", "alterations"],
-  food_favorites: ["food", "alterations"],
-  recipes: ["ingredients"],
-} as const;
-
 /**
- * The picture ids the dumped tables list, for the sweep: supplements' pictures, foods', places' logos, and every food snapshot's
- * `image`, however deep. A table that should list them and is missing is a bug, not an empty set.
+ * The picture ids the dumped tables list, for the sweep. A table that should list them and is missing is a bug, not an
+ * empty set.
  */
 export function listedImages(tables: Record<string, unknown[]>): Set<string> {
   const rows = (table: string) => {
@@ -112,21 +105,7 @@ export function listedImages(tables: Record<string, unknown[]>): Set<string> {
     return found;
   };
   const listed = new Set(rows("supplements").flatMap((row) => JSON.parse(String(row.images)) as string[]));
-  for (const row of rows("foods")) if (typeof row.image === "string") listed.add(row.image);
-  for (const row of rows("places")) if (typeof row.image === "string") listed.add(row.image);
-  const collect = (value: unknown): void => {
-    if (Array.isArray(value)) return value.forEach(collect);
-    if (!value || typeof value !== "object") return;
-    for (const [key, inner] of Object.entries(value)) {
-      if (key === "image" && typeof inner === "string") listed.add(inner);
-      else collect(inner);
-    }
-  };
-  for (const [table, columns] of Object.entries(SNAPSHOT_COLUMNS))
-    for (const row of rows(table))
-      for (const column of columns) {
-        const json = row[column];
-        if (typeof json === "string") collect(JSON.parse(json));
-      }
+  for (const table of ["foods", "food_products", "places"])
+    for (const row of rows(table)) if (typeof row.image === "string") listed.add(row.image);
   return listed;
 }

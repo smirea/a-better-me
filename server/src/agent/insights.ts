@@ -93,6 +93,7 @@ export function expenditureFor(
   return {
     today,
     trend,
+    unresolved: summaries.flatMap((day) => day.unresolved),
     result: expenditure({
       intake,
       weighIns: points,
@@ -109,7 +110,9 @@ export function expenditureFor(
 export function maintenanceFor(db: Db, timeZone: string, now: string) {
   const { today, points, trend } = trendFor(db, timeZone, now);
   const weightKg = trend.at(-1)?.trendKg;
-  if (weightKg === undefined) return { today, result: null };
+  const summaries = logDays(db, {});
+  const unresolved = summaries.flatMap((day) => day.unresolved);
+  if (weightKg === undefined) return { today, unresolved, result: null };
   const { settings, profile } = nutritionInputs(db);
   const bmr = initialEstimate(profile, settings, weightKg, today);
   const prior = settings.initialKcal
@@ -126,7 +129,7 @@ export function maintenanceFor(db: Db, timeZone: string, now: string) {
       ) / 60_000,
   }));
   const result = maintenance({
-    days: countedDaysFrom(logDays(db, {})),
+    days: countedDaysFrom(summaries),
     weighIns: points,
     weightKg,
     steps: stepsOf(db),
@@ -135,14 +138,14 @@ export function maintenanceFor(db: Db, timeZone: string, now: string) {
     from: settings.calculationStart,
     today,
   });
-  return { today, result };
+  return { today, unresolved, result };
 }
 
 const best = (a: number | null, b: number | null) =>
   a === null ? b : b === null ? a : Math.max(a, b);
 
-/** Every synced table but the token hashes, decoded as the API returns rows. */
-const UNEXPORTED = new Set<SyncedTable>(["api_tokens"]);
+/** Every synced table but the token hashes and the retired ones, decoded as the API returns rows. */
+const UNEXPORTED = new Set<SyncedTable>(["api_tokens", "recipes", "food_short_names", "food_log_notes"]);
 const EXPORTED = (Object.keys(SYNCED_TABLES) as SyncedTable[]).filter(
   (table) => !UNEXPORTED.has(table),
 );
@@ -174,7 +177,7 @@ export const insightRoutes: Route[] = [
     query: range,
     response: M.ExpenditureSeries,
     run({ db, query, now }) {
-      const { today, result } = expenditureFor(db, query.tz, now);
+      const { today, unresolved, result } = expenditureFor(db, query.tz, now);
       if (!result.strategy) {
         return {
           today,
@@ -184,6 +187,7 @@ export const insightRoutes: Route[] = [
           initialKcal: null,
           currentKcal: null,
           days: [],
+          unresolved,
         };
       }
       return {
@@ -194,6 +198,7 @@ export const insightRoutes: Route[] = [
         initialKcal: result.initialKcal,
         currentKcal: result.days.at(-1)?.kcal ?? null,
         days: result.days.filter((day) => within(day.day, query)),
+        unresolved,
       };
     },
   }),
@@ -207,8 +212,8 @@ export const insightRoutes: Route[] = [
     query: z.object({ tz: M.timeZone }),
     response: M.MaintenanceEstimate,
     run({ db, query, now }) {
-      const { today, result } = maintenanceFor(db, query.tz, now);
-      return { today, estimate: result };
+      const { today, unresolved, result } = maintenanceFor(db, query.tz, now);
+      return { today, unresolved, estimate: result };
     },
   }),
   route({

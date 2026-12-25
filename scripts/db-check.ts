@@ -5,6 +5,9 @@
 import { bunSqlite } from "sync-engine/bun-sqlite";
 import { createSpace, type SqlDriver, type SqlValue } from "sync-engine/core";
 import { ABM_SERVER_MIGRATION } from "../server/src/db-migration";
+import { TIMES_EATEN } from "../server/src/food/find";
+import { HISTORY } from "../server/src/food/history";
+import { CHANGED, EATS, MADE, SCANNED } from "../server/src/food/reader";
 import { schema } from "../shared/db/schema";
 
 type QueryCheck = {
@@ -40,6 +43,95 @@ function checkPlans(driver: SqlDriver, label: string, checks: QueryCheck[]) {
 
 const HOT_QUERIES: QueryCheck[] = [
   {
+    name: "rows by id, many at once",
+    sql: "SELECT id, food_id, contents FROM food_versions WHERE id IN (SELECT value FROM json_each(?))",
+    params: ['["a"]'],
+    mustInclude: [/SEARCH food_versions USING PRIMARY KEY/i],
+    forbid: [/SCAN food_versions/i],
+  },
+  {
+    name: "the versions of a food",
+    sql: "SELECT id FROM food_versions WHERE food_id = ?",
+    params: ["usda-1"],
+    mustInclude: [/SEARCH food_versions USING COVERING INDEX idx_food_versions_food/i],
+  },
+  {
+    name: "the versions made of others",
+    sql: `SELECT id, contents FROM food_versions WHERE ${MADE}`,
+    mustInclude: [/SCAN food_versions USING INDEX idx_food_versions_made/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "the packages of a food",
+    sql: "SELECT id FROM food_products WHERE food_id = ?",
+    params: ["usda-1"],
+    mustInclude: [/SEARCH food_products USING COVERING INDEX idx_food_products_food/i],
+  },
+  {
+    name: "entries of versions",
+    sql: `SELECT id, day, portion FROM food_entries WHERE ${EATS}`,
+    params: ['["a"]'],
+    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_version/i],
+    forbid: [/SCAN food_entries/i],
+  },
+  {
+    name: "entries of packages",
+    sql: `SELECT id, day, portion FROM food_entries WHERE ${SCANNED}`,
+    params: ['["a"]'],
+    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_product/i],
+    forbid: [/SCAN food_entries/i],
+  },
+  {
+    name: "entries with changes",
+    sql: `SELECT id, day, portion FROM food_entries WHERE ${CHANGED}`,
+    mustInclude: [/SCAN food_entries USING INDEX idx_food_entries_changed/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "how often every version was eaten",
+    sql: TIMES_EATEN.all,
+    mustInclude: [/USING INDEX idx_food_entries_version/i],
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "how often some versions were eaten",
+    sql: TIMES_EATEN.some,
+    params: ['["a"]'],
+    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_version/i],
+    forbid: [/SCAN food_entries/i],
+  },
+  {
+    name: "the newest food changes",
+    sql: HISTORY.latest,
+    params: [100, 50],
+    mustInclude: [/SEARCH _food_changes USING PRIMARY KEY/i],
+  },
+  {
+    name: "a food's changes",
+    sql: HISTORY.ofFood,
+    params: ["usda-1", 100, 50],
+    mustInclude: [/SEARCH _food_changes USING COVERING INDEX idx_food_changes_food/i],
+  },
+  {
+    name: "an entry's changes",
+    sql: HISTORY.ofEntry,
+    params: ["entry", 100, 50],
+    mustInclude: [/SEARCH _food_changes USING COVERING INDEX idx_food_changes_row/i],
+  },
+  {
+    name: "the rows of some food changes",
+    sql: HISTORY.rows,
+    params: ["[1]"],
+    mustInclude: [/SEARCH _food_changes USING PRIMARY KEY/i],
+    forbid: [/SCAN _food_changes/i],
+  },
+  {
+    name: "what changed a food row since",
+    sql: HISTORY.since,
+    params: ["foods", "usda-1", 1],
+    mustInclude: [/SEARCH _food_changes USING INDEX idx_food_changes_row/i],
+  },
+  {
     name: "bot token lookup by hash",
     sql: "SELECT * FROM api_tokens WHERE token_hash = ?",
     params: ["abc"],
@@ -50,12 +142,6 @@ const HOT_QUERIES: QueryCheck[] = [
     sql: "SELECT * FROM body_weights ORDER BY measured_at DESC LIMIT 1",
     mustInclude: [/SCAN body_weights USING INDEX idx_body_weights_measured_at/i],
     forbid: [/\bUSE TEMP B-TREE\b/i],
-  },
-  {
-    name: "entries linked to a food or recipe",
-    sql: "SELECT * FROM food_entries WHERE linked_id = ?",
-    params: ["5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"],
-    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_linked/i],
   },
   {
     name: "a place's visits",
@@ -76,22 +162,10 @@ const HOT_QUERIES: QueryCheck[] = [
     forbid: [/\bUSE TEMP B-TREE\b/i],
   },
   {
-    name: "every place's menu recipe count",
-    sql: "SELECT place_id AS id, COUNT(*) AS n FROM recipes WHERE place_id IS NOT NULL AND archived = 0 GROUP BY place_id",
-    mustInclude: [/USING INDEX idx_recipes_place/i],
-    forbid: [/\bUSE TEMP B-TREE\b/i],
-  },
-  {
     name: "a place's menu foods",
     sql: "SELECT * FROM foods WHERE place_id = ?",
     params: ["5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"],
     mustInclude: [/SEARCH foods USING INDEX idx_foods_place/i],
-  },
-  {
-    name: "a place's menu recipes",
-    sql: "SELECT * FROM recipes WHERE place_id = ?",
-    params: ["5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"],
-    mustInclude: [/SEARCH recipes USING INDEX idx_recipes_place/i],
   },
   {
     name: "food entries for single day",

@@ -306,12 +306,10 @@ describe("agent API", () => {
     expect((await ok("DELETE", `/body-weights/${id}`)).deleted).toBe(id.toLowerCase());
 
     const foodId = "B1B2C3D4-0000-4000-8000-00000000000B";
-    const nutrition = {
-      nutrients: { k: 100 },
-      measures: [{ name: "serving", quantity: 1, servings: 1 }],
-    };
-    await ok("POST", "/foods", { id: foodId, name: "Upper", nutrition });
-    await ok("POST", "/food-entries", { foodId, day: "2026-01-02", minute: 480 });
+    const amount = { quantity: 100, unit: "g" };
+    const version = { per: amount, nutrients: { k: 100 }, source: "label" };
+    await ok("POST", "/foods", { id: foodId, kind: "plain", name: "Upper", version });
+    await ok("POST", "/food-entries", { day: "2026-01-02", items: [{ foodId, amount }] });
     expect((await ok("GET", `/food-entries?foodId=${foodId}`)).items).toHaveLength(1);
   });
 

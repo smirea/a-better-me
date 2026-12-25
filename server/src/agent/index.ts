@@ -3,8 +3,9 @@ import { z } from "zod";
 import type { Report } from "../api";
 import { isOwner, sha256Hex } from "../auth";
 import { ApiError, drain, errorResponse as error } from "../http";
+import type { Author, Keeper } from "../food/keeper";
 import { AGENT_TOKEN_PREFIX, agentPath, agentUnauthorized, unauthenticatedAgentRoot } from "./auth";
-import { openDb, type Db } from "./db";
+import { openDb, openTables, type Tables } from "./db";
 import * as M from "./models";
 import { openApi } from "./openapi";
 import { mcpApi } from "./mcp";
@@ -19,6 +20,7 @@ type AgentHost = {
   report: Report;
   space: Space;
   driver: SqlDriver;
+  keeper: Keeper;
   ownerToken: string;
   geminiApiKey: string | null;
   publish(head: number): void;
@@ -28,13 +30,13 @@ type AgentHost = {
 
 type Actor = { kind: "owner" } | { kind: "bot"; id: string; name: string };
 
-async function authenticate(request: Request, db: Db, ownerToken: string): Promise<Actor | null> {
+async function authenticate(request: Request, tables: Tables, ownerToken: string): Promise<Actor | null> {
   const token = bearerToken(request);
   if (!token) return null;
   if (await isOwner(request, ownerToken)) return { kind: "owner" };
   if (!token.startsWith(AGENT_TOKEN_PREFIX) || token.length <= AGENT_TOKEN_PREFIX.length)
     return null;
-  const row = db.all("api_tokens", "token_hash = ?", [await sha256Hex(token)])[0];
+  const row = tables.all("api_tokens", "token_hash = ?", [await sha256Hex(token)])[0];
   return row ? { kind: "bot", id: row.id, name: row.name } : null;
 }
 
@@ -51,9 +53,12 @@ The owner's workout and nutrition data, as the iOS app holds it. Every write her
 - **Muscles**: an exercise loads its \`primaryMuscles\` 1 set and its \`secondaryMuscles\` 0.5 per working set, the sets per muscle the app's body maps show. \`GET /muscle-effects\` lists every exercise's muscles with the TypeScript module that computes load and recovery, dependency-free, to run on a draft before writing it; \`GET /muscle-recovery\` applies it to the logged workouts.
 - **Gyms** are places to train and the equipment each has, keyed by ids from \`GET /equipment\`. \`GET /exercises?gymId=\` lists what a gym can do.
 - **Settings** hold the display weight unit, the default rest per exercise category, the profile, and the Nutrition settings.
-- **Food log**: each logged food is an entry at a \`day\` and \`minute\`, holding a snapshot of the food and a \`serving\`; there are no meals. \`GET /food-log/{day}\` is one day with its totals and target, \`GET /food-log?from=&to=\` a range of them. A day row (\`PUT /nutrition-days/{day}\`) marks it \`fasted\` or \`partial\`, or sets an \`override\` whose amounts replace the logged ones.
-- **Foods and recipes** are what the owner logs from: custom foods, cached USDA and Open Food Facts foods, and recipes, whose nutrition derives from their ingredients. Log one with \`POST /food-entries\` and \`foodId\` or \`recipeId\`.
-- **Places** are where the owner eats out: restaurants, cafés, food trucks, market stalls (\`GET /places?q=\`). A place's menu items are custom foods and recipes with its \`placeId\`; they list on the place's page in the app, never in the library's Foods or Recipes, so a restaurant dish is never a plain recipe. An entry's \`placeId\` says where it was eaten, and its \`linkedId\` says which custom food or recipe it follows: editing a followed item rewrites every entry that follows it, while an entry without \`linkedId\` is a copy that never changes.
+- **Foods** are everything that can be eaten, each stored once: \`plain\` (eggs, olive oil: any brand), \`product\` (one brand's own), \`dish\` (from a restaurant or store, ready to eat), and \`recipe\` (made of components). \`GET /foods?q=\` finds them, and \`GET /foods/{id}\` reads one whole. A food's numbers are in its *versions*: \`per\` an amount, \`nutrients\` of its own, \`components\` with an amount each, or both. New logs use the current version, and past ones keep the version they ate.
+- **Amounts** are \`{ "quantity": 2, "unit": "large" }\`. A unit is a weight or volume (\`g\`, \`oz\`, \`mL\`, \`cup\`...), the id of one of the food's \`sizes\`, \`container\` for a package, or \`serving\` when its numbers are per serving. A wrong unit is answered with the ones the food takes.
+- **Packages** are barcodes (\`GET /food-packages/{barcode}\`). Many can be one food: a package whose label agrees with a plain food within rounding is that food.
+- **Food log**: an entry is a \`portion\` at a \`day\` and \`minute\`: a food's version, an amount, and what was different (\`changes\`). It holds no copy, so correcting a food corrects every day it was eaten. There are no meals. \`GET /food-log/{day}\` is one day with its totals and target, \`GET /food-log?from=&to=\` a range of them. An entry that can't be added up is left out of the totals and named in \`unresolved\`, with why. A day row (\`PUT /nutrition-days/{day}\`) marks it \`fasted\` or \`partial\`, or sets an \`override\` whose amounts replace the logged ones.
+- **Changing a food** that was eaten asks what you mean: \`PATCH /foods/{id}\` answers 409 with the days that would move until you send \`apply: "fix"\` (it was wrong, past days follow) or \`"from_now_on"\` (it changed, past days stay). Either way every recipe made with it follows. \`dryRun: true\` previews any food change, merge, split, or undo. Every change is kept with who made it and why (send a \`reason\`): \`GET /food-changes\`, and \`POST /food-changes/{id}/undo\` takes one back. Foods are never deleted, only archived.
+- **Places** are where the owner eats out: restaurants, cafés, food trucks, market stalls (\`GET /places?q=\`). A place's menu is the foods with its \`placeId\`; they list on the place's page in the app, not in the library. An entry's \`placeId\` says where it was eaten.
 - **Strategy**: a nutrition plan sets the goal, coaching program, and seven daily targets (Monday first) from its day until the next plan's. Per-nutrient goals set micronutrient bounds from a day on.
 - **Supplements** are the pills, injections, and supplement groups (\`members\` non-empty) the owner takes: a label (\`serving\`, \`components\` per serving), optional priority reminder (\`notify\`, \`notifyMinute\`), and \`regimens\`, the plan over time (a dose of \`count\` servings every day, on ISO weekdays, every few days, or as needed, at a time of day, with pauses). \`PUT /supplements/{id}/plan\` changes it from a day on, as the app does, keeping the old dose in the history. What happened on a day is a dose row (\`PUT /supplements/{id}/doses/{day}\`: taken, skipped, or planned at another amount, with optional \`alterations\` when a group dose skipped or adjusted members); a day without one is whatever the plan says. A supplement's \`tags\` are ids in the \`tags\` table and its \`images\` are picture ids; read tags in \`GET /export\`.
 - **Body metrics** are visual body fat, tape measurements, and the day's steps, flights climbed, and walking distance, one value per day and kind, beside the weigh-ins.
@@ -64,12 +69,12 @@ The owner's workout and nutrition data, as the iOS app holds it. Every write her
 ## Conventions
 
 - Weights are always kilograms (\`weightKg\`), whatever \`settings.weightUnit\` displays. Durations are seconds; distances are meters; tape measurements are centimeters; energy is kcal.
-- Nutrients are sparse maps keyed by id (\`k\` kcal, \`p\`, \`f\`, \`c\`, \`nc\` grams, USDA numbers such as \`291\` fiber, and the app's own \`sa\` sugar alcohols with \`er\`, \`xy\`, \`ma\`, \`so\` (erythritol, xylitol, maltitol, sorbitol) and \`au\` allulose, in grams). Net carbs not reported are carbs less fiber, sugar alcohols, and allulose. An amount eaten is the snapshot's nutrients times \`measure.servings * quantity / measure.quantity\`.
+- Nutrients are sparse maps keyed by id (\`k\` kcal, \`p\`, \`f\`, \`c\`, \`nc\` grams, USDA numbers such as \`291\` fiber, and the app's own \`sa\` sugar alcohols with \`er\`, \`xy\`, \`ma\`, \`so\` (erythritol, xylitol, maltitol, sorbitol) and \`au\` allulose, in grams). Net carbs not reported are carbs less fiber, sugar alcohols, and allulose.
 - Days are \`YYYY-MM-DD\` and never move through a time zone. Day-keyed rows (nutrition days, plans, body metrics, nutrient goals) are set with PUT, which replaces the value for that key.
-- Instants are ISO 8601. Ids are UUIDs, generated by the server when you omit them; compare them case-insensitively. A create given an id that exists answers 409.
+- Instants are ISO 8601. Ids are UUIDs, generated by the server when you omit them; compare them case-insensitively. A create given an id that exists answers 409, except foods and food entries, where sending the same thing again answers the one there is.
 - PATCH sets only the fields you send. A JSON tree such as \`blocks\`, \`days\`, or \`equipment\` is replaced whole, so read it, change it, and send it back.
 - Lists that page (\`limit\`, \`offset\`) answer \`{ total, items }\`; the others answer an array.
-- Errors answer \`{ ok: false, error, issues? }\` with 400 for a bad request, 401 for a missing or revoked token, 404 for an unknown id, 409 for a conflict or a write to a read-only Apple Health row, and 422 for a reference to something that does not exist.
+- Errors answer \`{ ok: false, error, issues? }\`, where \`error\` says what would be right, with 400 for a bad request, 401 for a missing or revoked token, 404 for an unknown id, 409 for a conflict, a food change that needs \`apply\` (with its \`impact\`), or a write to a read-only Apple Health row, and 422 for a reference to something that does not exist or an amount that can't be added up.
 
 ## Common tasks
 
@@ -78,8 +83,10 @@ The owner's workout and nutrition data, as the iOS app holds it. Every write her
 - Adjust the next workouts: \`PATCH /templates/{id}\` with the changed \`blocks\`.
 - Log a workout done elsewhere: \`POST /sessions\` with \`startedAt\`, \`endedAt\`, and blocks whose sets have \`log\`.
 - Review eating against targets: \`GET /food-log?from=&to=\` gives each day's totals beside its target, and \`GET /weight-trend\` and \`GET /expenditure\` show what it did.
-- Log a meal: \`POST /food-entries\` per food, each with a \`food\` snapshot or a \`foodId\`, and the same \`day\` and \`minute\`.
-- Log a meal eaten out: find the place (\`GET /places?q=\`, else \`POST /places\` with its name, \`kind\`, and \`mapsUrl\`), read its menu (\`GET /places/{id}\`) and reuse the items already there. Add what may be ordered again as a menu item: \`POST /foods\` with \`placeId\` for published or estimated per-serving nutrition, or \`POST /recipes\` with \`placeId\` when components explain the estimate. Name an item as the menu does, without the place's name. Then log the order in one \`POST /places/{id}/visits\`; a shared dish is a fractional serving, a second drink a second item, and a one-off a \`food\` snapshot.`;
+- Log a meal: find each food (\`GET /foods?q=\`, or \`POST /foods\`, which finds it or makes it), then one \`POST /food-entries\` with the \`day\`, \`minute\`, and every food as an item: \`{ "foodId", "amount", "changes"? }\`. \`{ "id": "dressing", "part": 0 }\` in \`changes\` left the dressing out, and \`{ "foodId", "amount" }\` added something. Something not worth a food is \`{ "quickAdd": { "name", "nutrients" } }\`. Send your own \`id\` per item so a retry logs nothing twice.
+- Log a meal eaten out: find the place (\`GET /places?q=\`, else \`POST /places\` with its name, \`kind\`, and \`mapsUrl\`), read its menu (\`GET /places/{id}\`) and reuse the dishes already there. Add what may be ordered again with \`POST /foods\`, \`kind: "dish"\` and the \`placeId\`, named as the menu does without the place's name: \`version.nutrients\` with \`source: "published"\` or \`"estimate"\`, and \`components\` when they explain it or can be left out (\`optional\`). A shared dish is a fraction of a \`serving\`, a second drink a quantity of 2.
+- Correct a food: \`PATCH /foods/{id}\` with \`dryRun: true\`, read the \`impact\`, then send it with \`apply\` and a \`reason\`.
+- Tidy the food data: \`GET /food-health\` lists what to fix. Merge duplicates with \`POST /foods/{id}/merge\`, and take a wrong package out with \`POST /foods/{id}/split\`. Both are refused if any logged entry would add up differently.`;
 
 const guide = (base: string) =>
   `${domainGuide}\n\nBase URL: ${base}. The OpenAPI 3.1 document below lists every operation and schema.`;
@@ -105,10 +112,11 @@ function match(routes: Route[], method: string, path: string) {
  */
 export function agentApi(host: AgentHost): (request: Request) => Promise<Response> {
   const routes = agentRoutes({ geminiApiKey: host.geminiApiKey }, domainGuide);
-  const db = openDb(host.space, host.driver);
+  const tables = openTables(host.driver);
+  const dbFor = (author: Author) => openDb(host.space, host.driver, (write) => host.keeper.as(author, write));
   const now = () => (host.clock?.() ?? new Date()).toISOString();
 
-  async function execute(route: Route, args: Record<string, unknown>) {
+  async function execute(by: string, route: Route, args: Record<string, unknown>) {
     // A streamed MCP response can start before a write finishes. Publish when the operation completes.
     const before = route.method === "GET" ? undefined : host.space.head();
     try {
@@ -118,11 +126,12 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
         params[name] = query[name] as string;
         delete query[name];
       }
-      const data = await route.run({ db, params, query, body, now: now() });
+      const reason = (body as { reason?: string } | undefined)?.reason;
+      const data = await route.run({ db: dbFor({ by, reason }), params, query, body, now: now() });
       return { status: 200, data };
     } catch (caught) {
       if (caught instanceof ApiError)
-        return { status: caught.status, data: { ok: false, error: caught.message } };
+        return { status: caught.status, data: { ok: false, error: caught.message, ...caught.details } };
       if (caught instanceof z.ZodError) {
         const issues = caught.issues.map(({ path, message }) => ({
           path: (path[0] === "body" ? path.slice(1) : path).join("."),
@@ -139,18 +148,19 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
     }
   }
 
-  const mcp = mcpApi(routes, execute, host.report);
+  const mcp = mcpApi(routes, host.report);
   return async (request) => {
     const url = new URL(request.url);
     const base = `${url.origin}/api`;
     const path = agentPath(url.pathname);
 
-    const actor = await authenticate(request, db, host.ownerToken);
+    const actor = await authenticate(request, tables, host.ownerToken);
     if (!actor && request.method === "GET" && path === "") {
       return unauthenticatedAgentRoot(url.origin);
     }
     if (!actor) return agentUnauthorized(request);
-    if (path === "/mcp") return mcp(request);
+    const by = actor.kind === "owner" ? "owner" : actor.name;
+    if (path === "/mcp") return mcp(request, (route, args) => execute(by, route, args));
     if (request.method === "GET" && path === "/openapi.json")
       return Response.json(openApi(routes, base, guide(base)));
     if (request.method === "GET" && path === "") {
@@ -162,7 +172,7 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
         actor,
         baseUrl: base,
         guide: guide(base),
-        state: snapshot(db, tz.data, now()),
+        state: snapshot(dbFor({ by }), tz.data, now()),
         openapi: openApi(routes, base, guide(base)),
       });
     }
@@ -184,7 +194,7 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
         return error(400, "The body must be JSON");
       }
     }
-    const { status, data } = await execute(route, args);
+    const { status, data } = await execute(by, route, args);
     return Response.json(data, { status });
   };
 }

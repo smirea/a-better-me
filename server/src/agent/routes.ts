@@ -4,6 +4,7 @@ import { bodyRoutes } from "./body";
 import type { Db } from "./db";
 import { planOn } from "./engine";
 import { exerciseRoutes } from "./exercises";
+import { foodsRoutes } from "./foods";
 import { gymRoutes } from "./gyms";
 import { expenditureFor, insightRoutes } from "./insights";
 import { muscleRoutes } from "./muscles";
@@ -44,6 +45,7 @@ export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string
   ...gymRoutes,
   ...settingsRoutes,
   ...bodyRoutes,
+  ...foodsRoutes,
   ...nutritionRoutes,
   ...placeRoutes,
   ...supplementRoutes,
@@ -81,6 +83,10 @@ export function snapshot(db: Db, timeZone: string, now: string) {
     if (latestWeighInRow && row.measuredAt > latestWeighInRow.measuredAt) latestWeighInRow = row;
   }
 
+  const kinds = Object.fromEntries(
+    db.select("SELECT kind, COUNT(*) AS n FROM foods WHERE merged_into IS NULL AND archived = 0 GROUP BY kind").map((row) => [row.kind, Number(row.n)]),
+  );
+
   const { today, trend, result } = expenditureFor(db, timeZone, now, {
     bodyWeights,
     logSummaries,
@@ -107,8 +113,10 @@ export function snapshot(db: Db, timeZone: string, now: string) {
       gyms: count("gym_profiles"),
       customExercises: count("custom_exercises"),
       bodyWeights: bodyWeights.length,
-      foods: count("foods"),
-      recipes: count("recipes"),
+      plainFoods: kinds.plain ?? 0,
+      products: kinds.product ?? 0,
+      dishes: kinds.dish ?? 0,
+      recipes: kinds.recipe ?? 0,
       foodEntries: foodEntriesCount,
       nutritionPlans: plans.length,
     },
@@ -127,6 +135,7 @@ export function snapshot(db: Db, timeZone: string, now: string) {
       target: placed?.target ?? null,
       consumed: logToday?.consumed ?? {},
       entryCount: logToday?.entryCount ?? 0,
+      unresolved: logToday?.unresolved ?? [],
     },
   };
 }

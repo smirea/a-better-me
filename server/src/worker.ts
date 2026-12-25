@@ -17,12 +17,14 @@ import {
   SpaceObject,
   utcDay,
 } from "sync-engine/cloudflare";
+import type { SqlDriver } from "sync-engine/core";
 import { schema } from "../../shared/db/schema";
 import { agentApi } from "./agent";
 import { handle } from "./api";
 import { BACKUP_CRON, backup } from "./backup";
 import { parseConfig, type Config, type Settings } from "./config";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
+import { foodKeeper } from "./food/keeper";
 import { liveRambleSetup, serveLiveRamble } from "./food/ramble-live";
 import { handleWhoopRequest } from "./whoop/http";
 import { WHOOP_CRON, WhoopSyncer } from "./whoop/sync";
@@ -46,21 +48,27 @@ class OwnerSpace extends SpaceObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     const config = configOf(env);
+    // The metered driver exists once the space does, so the keeper is told where to look for it.
+    let driver: SqlDriver;
+    const keeper = foodKeeper(() => driver);
     super(ctx, env, schema, {
       ...config.space,
       serverMigration: ABM_SERVER_MIGRATION,
+      hooks: keeper.hooks,
       quota: {
         project: "a-better-me",
         webhook: config.quotaWebhook ?? undefined,
         tripSecret: config.quotaTripSecret ?? undefined,
       },
     });
+    driver = this.driver;
     // SpaceObject's `onHead` broadcasts on committed mutations; pass a no-op publish to avoid duplicate nudges.
     const publish = () => {};
     this.agent = agentApi({
       report: Sentry,
       space: this.space,
       driver: this.driver,
+      keeper,
       ownerToken: config.ownerToken,
       geminiApiKey: config.geminiApiKey,
       publish,

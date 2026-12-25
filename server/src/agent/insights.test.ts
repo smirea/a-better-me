@@ -7,11 +7,7 @@ const BENCH = "19f5c6f170d8808bb424e98de4472a7e";
 const REAR_DELT_FLY = "2a15c6f170d88066b38fd65f8757716f";
 
 const set = (log: object, type = "standard") => ({ type, log });
-const quick = (kcal: number) => ({
-  source: "quick_add",
-  name: "Quick Add",
-  nutrition: { nutrients: { k: kcal }, measures: [{ name: "serving", quantity: 1, servings: 1 }] },
-});
+const quick = (kcal: number) => ({ quickAdd: { nutrients: { k: kcal } } });
 
 describe("agent API insights", () => {
   test("sessions carry the stats the app derives, and the summary adds them up over a range", async () => {
@@ -229,14 +225,15 @@ describe("agent API insights", () => {
     }));
     const goal = { kind: "lose", ratePercentPerWeek: -0.5, startedOn: "2026-10-01" };
     await ok("PUT", "/nutrition-plans/2026-10-01", { goal, targets });
-    const oats = await ok("POST", "/foods", {
+    const amount = { quantity: 100, unit: "g" };
+    const { food: oats } = await ok("POST", "/foods", {
+      kind: "plain",
       name: "Oats",
-      nutrition: { nutrients: { k: 380 }, measures: [{ name: "cup", quantity: 1, servings: 1 }] },
+      version: { per: amount, nutrients: { k: 380 }, source: "label" },
     });
-    await ok("POST", "/food-entries", { day: "2026-10-19", foodId: oats.id });
-    await ok("POST", "/food-entries", { day: "2026-10-19", food: quick(1200) });
+    await ok("POST", "/food-entries", { day: "2026-10-19", items: [{ foodId: oats.id, amount }, quick(1200)] });
     await ok("PUT", "/nutrition-days/2026-10-20", { status: "fasted" });
-    await ok("POST", "/food-entries", { day: "2026-10-21", food: quick(900) });
+    await ok("POST", "/food-entries", { day: "2026-10-21", items: [quick(900)] });
     await ok("PUT", "/nutrition-days/2026-10-21", { status: "partial" });
 
     const log = await ok("GET", "/food-log?from=2026-10-19&to=2026-10-21");

@@ -39,8 +39,10 @@ const VOLUMES: Record<string, number> = {
   tbsp: 14.78676478125,
   cup: 236.5882365,
 };
+/** What every food that weighs something can be measured in, volumes only once a spoon or cup of it has a weight. */
+export const MEASURES = [...Object.keys(WEIGHTS), ...Object.keys(VOLUMES)];
 /** `cup`, `tbsp-ground`: a volume, and what was done to the food in it, which decides what the volume weighs. */
-function volume(unit: string) {
+export function volume(unit: string) {
   const [, name, state = ""] = /^(mL|fl oz|tsp|tbsp|cup)$/.exec(unit) ?? /^(tsp|tbsp|cup)-(.+)$/.exec(unit) ?? [];
   return name ? { milliliters: VOLUMES[name]!, state } : undefined;
 }
@@ -48,7 +50,7 @@ function volume(unit: string) {
 const isWeighed = (unit: string) => Boolean(WEIGHTS[unit] || volume(unit));
 
 /** Grams in one milliliter in this state, from any spoon or cup the sizes weigh. */
-function density(sizes: FoodSize[], state: string) {
+export function density(sizes: FoodSize[], state: string) {
   for (const size of sizes) {
     const spoon = volume(size.id);
     if (spoon && spoon.state === state && size.grams) return size.grams / spoon.milliliters;
