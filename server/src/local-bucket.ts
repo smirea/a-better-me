@@ -9,7 +9,7 @@ type Meta = { etag: string; httpMetadata: R2HTTPMetadata; size: number };
 /**
  * The pictures bucket outside Cloudflare, for the Bun server and the tests: a folder that answers the part of R2's
  * binding `images.ts` uses, a create-only put included. `dir` is where it keeps the objects, or null for a temporary
- * folder, which a test run removes as it ends. Wrangler's own emulation runs a `workerd` process that outlives the server
+ * folder, which the next test run removes. Wrangler's own emulation runs a `workerd` process that outlives the server
  * (procrastimate tried it), and the real binding still runs under `bun scripts/wrangler-dev.ts`.
  */
 export function localBucket(dir: string | null): R2Bucket {
