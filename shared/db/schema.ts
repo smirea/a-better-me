@@ -998,6 +998,66 @@ const coachingProgram = z.object({
   highDays: z.array(z.int().min(1).max(7)),
 });
 
+/** What the food columns hold. An agent's write is refused when it breaks one; a device's lands (`readable`). */
+export const foodRules = {
+  foods: {
+    kind: z.enum(FOOD_KINDS),
+    name: z.string().min(1),
+    shortName: z.string().min(1),
+    image: z.string().min(1),
+    placeId: z.string().min(1),
+    versionId: z.string().min(1),
+    mergedInto: z.string().min(1),
+    sizes,
+    ingredientSections,
+    steps: z.array(z.string()),
+    prepMinutes: count,
+    cookMinutes: count,
+  },
+  food_versions: {
+    foodId: z.string().min(1),
+    contents: foodContents,
+    source: z.enum(FOOD_VERSION_SOURCES),
+    sourceUrl: z.url(),
+  },
+  food_products: {
+    id: z.string().regex(/^(\d{14}|[a-z0-9]+(-[a-z0-9]+)*-\d+)$/),
+    foodId: z.string().min(1),
+    name: z.string().min(1),
+    grams: positive,
+    milliliters: positive,
+    image: z.string().min(1),
+    label: z.object({ per: foodPer, nutrients: nutrientAmounts, ingredients: z.string().min(1).optional() }),
+  },
+  food_entries: {
+    day,
+    minute,
+    portion: foodPortion,
+    section: z.string().min(1),
+    placeId: z.string().min(1),
+  },
+  food_favorites: { portion: foodPortion },
+} satisfies { [T in SyncedTable]?: { [C in keyof (typeof SYNCED_TABLES)[T]["$inferSelect"]]?: z.ZodType } };
+
+type Issue = z.core.$ZodIssue;
+/** A value of another type, or none where there has to be one, which no reader could go on with. */
+const unreadable = (issue: Issue): boolean =>
+  issue.code === "invalid_type" || (issue.code === "invalid_union" && issue.errors.every((issues) => issues.some(unreadable)));
+/**
+ * The same columns, refusing only what can't be read. The engine drops a refused row from the phone that wrote it, and
+ * a version takes every meal logged with it along. So a unit, a number, or a name that breaks a rule is kept and
+ * counted as the phone counted it, and `server/src/food/keeper.ts` and `GET /food-health` name it.
+ */
+function readable<T extends Record<string, z.ZodType>>(rules: T): T {
+  const kept = Object.entries(rules).map(([column, rule]) => [
+    column,
+    z.unknown().superRefine((value, context) => {
+      for (const { message } of (rule.safeParse(value).error?.issues ?? []).filter(unreadable)) context.addIssue(message);
+    }),
+  ]);
+  return Object.fromEntries(kept) as T;
+}
+
 /**
  * Per-column checks the engine runs before a write lands. A check that related two columns (a session's program with its day and cycle) is gone: two devices can patch them separately, so
  * the reader tolerates a half-set trio, as it already does for `cycles` and `current_cycle`.
@@ -1031,42 +1091,11 @@ export const schema = defineSchema({
       bodyFatPercent: z.number().min(0).max(100),
     },
     api_tokens: { tokenHash: z.string().regex(/^[0-9a-f]{64}$/) },
-    foods: {
-      kind: z.enum(FOOD_KINDS),
-      name: z.string().min(1),
-      shortName: z.string().min(1),
-      image: z.string().min(1),
-      placeId: z.string().min(1),
-      versionId: z.string().min(1),
-      mergedInto: z.string().min(1),
-      sizes,
-      ingredientSections,
-      steps: z.array(z.string()),
-      prepMinutes: count,
-      cookMinutes: count,
-    },
-    food_versions: {
-      foodId: z.string().min(1),
-      contents: foodContents,
-      source: z.enum(FOOD_VERSION_SOURCES),
-      sourceUrl: z.url(),
-    },
-    food_products: {
-      id: z.string().regex(/^(\d{14}|[a-z0-9]+(-[a-z0-9]+)*-\d+)$/),
-      foodId: z.string().min(1),
-      name: z.string().min(1),
-      grams: positive,
-      milliliters: positive,
-      image: z.string().min(1),
-      label: z.object({ per: foodPer, nutrients: nutrientAmounts, ingredients: z.string().min(1).optional() }),
-    },
-    food_entries: {
-      day,
-      minute,
-      portion: foodPortion,
-      section: z.string().min(1),
-      placeId: z.string().min(1),
-    },
+    foods: readable(foodRules.foods),
+    food_versions: readable(foodRules.food_versions),
+    food_products: readable(foodRules.food_products),
+    food_entries: readable(foodRules.food_entries),
+    food_favorites: readable(foodRules.food_favorites),
     places: {
       name: z.string().min(1),
       kind: z.enum(PLACE_KINDS),
@@ -1074,7 +1103,6 @@ export const schema = defineSchema({
       mapsUrl: z.url(),
       url: z.url(),
     },
-    food_favorites: { portion: foodPortion },
     nutrition_days: { status: z.enum(DAY_STATUSES), override: nutrientAmounts },
     food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },
     body_metrics: {

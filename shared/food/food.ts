@@ -75,6 +75,7 @@ export function foodMath(source: FoodSource) {
   function rows({ version: id, product: package_ }: { version: string; product?: string }) {
     const version = source.version(id);
     if (!version) throw new FoodError(`No food version ${id}`);
+    if (!(version.per.quantity > 0)) throw new FoodError(`Food version ${id} has numbers for no amount of it`);
     const food = source.food(version.foodId);
     if (!food) throw new FoodError(`No food ${version.foodId}`);
     const product = package_ ? source.product(package_) : undefined;

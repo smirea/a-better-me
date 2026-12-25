@@ -117,6 +117,7 @@ extension FoodBook {
 
     private func rows(_ id: String, _ package: String? = nil) throws -> Rows {
         guard let version = versions[id] else { throw FoodError("No food version \(id)") }
+        guard version.contents.per.quantity > 0 else { throw FoodError("Food version \(id) has numbers for no amount of it") }
         guard let food = foods[version.foodID] else { throw FoodError("No food \(version.foodID)") }
         guard let package else { return Rows(version: version, food: food) }
         guard let product = products[package] else { throw FoodError("No package \(package)") }

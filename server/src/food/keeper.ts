@@ -1,6 +1,7 @@
 import type { Row, ServerWriter, SpaceHooks, SqlDriver, Values, Write } from "sync-engine/core";
 import { carry } from "../../../shared/food/carry";
-import { columnNames, decode, encode, openTables, type RowOf } from "../agent/db";
+import { brokenRule, columnNames, decode, encode, openTables, type RowOf } from "../agent/db";
+import type { Report } from "../api";
 import { followRows, forgetDays, keptDays } from "./lookup";
 import { entriesEating, holding, kitchen, madeWith, versionsOf } from "./reader";
 import { ownSizes } from "./sizes";
@@ -39,7 +40,7 @@ const joined = (last: string | null, other: string | null) =>
 const differs = ({ before, after }: Touched, ...names: string[]) => names.some((name) => (before?.[name] ?? null) !== (after?.[name] ?? null));
 
 /** `driver` is asked for on first use, since a Durable Object has none until its space is made. */
-export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => new Date()) {
+export function foodKeeper(driver: () => SqlDriver, report: Report, clock: () => Date = () => new Date()) {
   let author: Author | undefined;
 
   const rowOf = (table: FoodTable, id: string): Row | null =>
@@ -49,6 +50,14 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
     admit(write) {
       if (!isFood(write.table)) return write;
       if (write.op === "delete" && KEPT[write.table]) return KEPT[write.table]!;
+      const broken = write.op === "delete" ? undefined : brokenRule(write.table, write.id, write.values);
+      if (broken && author) return broken;
+      if (broken)
+        report.captureMessage(`A phone wrote a row of ${write.table} that breaks a rule`, {
+          level: "warning",
+          extra: { id: write.id, broken },
+          fingerprint: ["food-rule", write.table],
+        });
       const before = rowOf(write.table, write.id);
       const admitted: Admitted = { ...write, [BEFORE]: before };
       // A phone that never saw the merge edits the food, or makes it again under its fixed id. It stays merged, and its

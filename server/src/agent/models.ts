@@ -1177,6 +1177,7 @@ export const FOOD_ISSUES = [
   "estimated_size_used",
   "duplicate",
   "label_disagrees",
+  "broken_rule",
 ] as const;
 export const FoodIssue = z
   .object({

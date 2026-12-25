@@ -157,6 +157,24 @@ describe("a phone's changes", () => {
     expect(await kcal(server, "2026-12-01")).toBeCloseTo(123, 9);
   });
 
+  test("a row that breaks a rule is kept, counted, and named, and refused only from an agent", async () => {
+    const reported: string[] = [];
+    const server = testServer({ report: { captureMessage: (message) => reported.push(message), captureException: () => undefined } });
+    const contents = { per: { quantity: 2, unit: "oz" }, nutrients: { k: 200 } };
+    await push(
+      server,
+      food("bar", "bar-v1"),
+      put("food_versions", "bar-v1", { food_id: "bar", contents, source_url: "the wrapper", created_at: AT, updated_at: AT }),
+      entry("one", "2026-12-01", { version: "bar-v1", amount: { quantity: 4, unit: "oz" } }),
+      entry("none", "2026-12-01", { version: "bar-v1", amount: grams(0) }),
+    );
+    expect(await kcal(server, "2026-12-01")).toBeCloseTo(400, 9);
+    const issues = await server.ok("GET", "/food-health?kind=broken_rule");
+    expect(issues.map((issue: any) => [issue.foods[0]?.id, issue.entryIds])).toEqual([["bar", undefined], [undefined, ["none"]]]);
+    expect(reported.length).toBe(2);
+    expect((await refused(server, "PATCH", "/foods/bar", { version: contents })).status).toBeGreaterThanOrEqual(400);
+  });
+
   test("foods, versions, and packages are never deleted", async () => {
     const server = testServer();
     await push(server, food("flour", "flour-v1"), version("flour-v1", "flour", 100));

@@ -3,6 +3,7 @@ import type { Row, ServerWrite, Space, SqlDriver, SqlValue, Values } from "sync-
 import type { z } from "zod";
 import {
   SYNCED_TABLES,
+  foodRules,
   type foodContents,
   type foodPer,
   type ingredientSections,
@@ -84,6 +85,16 @@ export function encode<T extends SyncedTable>(table: T, values: Partial<RowOf<T>
           : (column.mapToDriverValue(value) as Values[string]);
   }
   return encoded;
+}
+
+/** Why a food row, or the columns of one in a write, breaks `foodRules`. Undefined when it doesn't. */
+export function brokenRule(table: keyof typeof foodRules, id: string, row: Row): string | undefined {
+  const values: Record<string, unknown> = { ...decode(table, row), id };
+  for (const [key, rule] of Object.entries<z.ZodType>(foodRules[table])) {
+    const issue = values[key] == null ? undefined : rule.safeParse(values[key]).error?.issues[0];
+    if (issue) return `${[key, ...issue.path].join(".")}: ${issue.message}`;
+  }
+  return undefined;
 }
 
 /** Reads of the synced tables, decoded. */
