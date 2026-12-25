@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handle } from "../server/src/api";
-import { stableId } from "./import-macrofactor";
+import { stableId } from "./macrofactor";
 import {
   exerciseResolver,
   importMacroFactorWorkouts,

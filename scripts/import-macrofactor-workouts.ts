@@ -18,7 +18,7 @@ import {
   stableId,
   toDay,
   type Counts,
-} from "./import-macrofactor";
+} from "./macrofactor";
 import type { Cell, Sheet } from "./xlsx";
 
 const KG_PER = { lb: 0.45359237, kg: 1 } as const;
