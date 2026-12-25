@@ -22,6 +22,8 @@ struct FoodEditor: View {
     @State private var baseline: FoodDraft
     private let opened: FoodDraft
     private let draftKey: String?
+    /// It came with a barcode, whose field stays while it is cleared and typed again.
+    @State private var hasPackage: Bool
     @State private var photos: FoodPhotoReader
     @State private var showErrors = false
     @State private var choosingIcon = false
@@ -43,6 +45,7 @@ struct FoodEditor: View {
         let initial = draft ?? food.map { FoodDraft($0, package: package) } ?? FoodDraft()
         _draft = State(initialValue: initial)
         _baseline = State(initialValue: initial)
+        _hasPackage = State(initialValue: !initial.barcode.isEmpty)
         opened = initial
         draftKey = food.map { "food.\($0.version.id)" } ?? (initial == FoodDraft() && photos == nil ? "food.new" : nil)
         _photos = State(initialValue: photos ?? FoodPhotoReader(barcode: package))
@@ -118,7 +121,7 @@ struct FoodEditor: View {
                 }
                 draft.merge(read, over: baseline)
                 baseline = read
-                expandFilledSections()
+                showFilled()
             }
             .task {
                 guard let id = opened.image.flatMap(UUID.init(uuidString:)), !photos.photos.contains(where: { $0.id == id }),
@@ -136,7 +139,7 @@ struct FoodEditor: View {
         // A read takes seconds and fills dozens of fields; a stray swipe should not throw that away. Close still does.
         .interactiveDismissDisabled(draft != opened || photos.hasNew)
         .savesFood($saving, saved: finish)
-        .persistDraft($draft, key: draftKey, restored: expandFilledSections)
+        .persistDraft($draft, key: draftKey, restored: showFilled)
         .feedback(self)
     }
 
@@ -178,7 +181,7 @@ struct FoodEditor: View {
 
     /// Not a plain food, which many brands' packages can be.
     private var hasBrand: Bool { editing?.food.kind != .plain }
-    private var showsPackage: Bool { editing == nil && !(opened.barcode + baseline.barcode).isEmpty }
+    private var showsPackage: Bool { editing == nil && hasPackage }
 
     private var basis: some View {
         ThemedSection("Nutrition For") {
@@ -270,8 +273,9 @@ struct FoodEditor: View {
         Binding { draft.nutrients[id] ?? "" } set: { draft.nutrients[id] = $0 }
     }
 
-    /// A photo read or a restored draft fills nutrients in collapsed sections, which open to show them.
-    private func expandFilledSections() {
+    /// A photo read or a restored draft fills nutrients in collapsed sections, which open to show them, and a barcode.
+    private func showFilled() {
+        hasPackage = hasPackage || !draft.barcode.isEmpty
         expanded.formUnion(NutrientSection.allCases.filter { section in
             section.nutrients.contains { !(draft.nutrients[$0.id] ?? "").isEmpty }
         })

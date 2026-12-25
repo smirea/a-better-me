@@ -120,7 +120,7 @@ extension LocalStore {
         let stored = try typed.product.flatMap { try FoodProduct.fetchOne(db, key: $0.id) }
         var there = try Food.current(found?.food.id ?? stored?.foodID ?? typed.food.id, in: db) ?? Food.current(typed.food.id, in: db)
         var own = typed
-        if found == nil, let other = there, try other.placeID != place && (place != nil || !agrees(other, with: typed, in: db)) {
+        if let other = there, try other.placeID != place && (place != nil || !agrees(other, with: typed, in: db)) {
             // The package stays with what a store sells, and leaves a dish that was made of it.
             (own, there) = (typed.asItsOwn, nil)
             if place != nil { own.product = nil }
@@ -131,7 +131,7 @@ extension LocalStore {
         if let stored, var again = product {
             again.createdAt = stored.createdAt
             // It says how the numbers of the food it was put on aren't this package's.
-            again.label = again.label ?? found?.product?.label ?? (stored.foodID == again.foodID ? stored.label : nil)
+            again.label = again.label ?? [found?.product, stored].lazy.compactMap { $0?.foodID == again.foodID ? $0?.label : nil }.first
             (again.grams, again.milliliters) = (stored.grams, stored.milliliters)
             product = try weighing(again, as: typed.product ?? again, in: db)
         }

@@ -579,9 +579,10 @@ struct FoodEditTests {
         // The same numbers typed again without the place are still the dish.
         draft.placeID = nil
         #expect(try await store.create(try #require(draft.valid).newFood()).value.food.id == dish.food.id)
-        // Others are what a store sells: its own, or the food the photos say it is.
+        // Others are what a store sells: its own, also when the photos were the dish's, or the food they say it is.
         draft.nutrients[.energy] = "190"
-        let own = try await store.create(try #require(draft.valid).newFood()).value
+        let own = try await store.create(try #require(draft.valid).newFood(), keeping: dish).value
+        #expect(own.version.contents.nutrients?[.energy] == 190)
         #expect(own.food.placeID == nil)
         #expect(try package() == own.food.id)
         draft = FoodDraft().reading(FoodAnswer(label))
