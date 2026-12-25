@@ -290,7 +290,7 @@ test("a photo of another package of a food, or of none it can tell, adds what th
   }
 });
 
-test("a measured dressing the next photo calls something else stays one part", async () => {
+test("a measured dressing the next photo calls something else stays one part, whatever is listed beside it", async () => {
   const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 150, { "energy-kcal": 270, fat: 22, carbohydrates: 12, proteins: 6 });
   const world: World = { products: [kit] };
   const server = serverIn(world);
@@ -298,7 +298,9 @@ test("a measured dressing the next photo calls something else stays one part", a
   const packet = await server.call("POST", "/foods", { kind: "product", name: "Dressing", brand: "Taylor", version: { per: { quantity: 30, unit: "g" }, nutrients: { k: 135, p: 0, f: 14, c: 2 }, source: "label" } });
   const line = { id: "dressing", foodId: packet.body.food.id, amount: { quantity: 20, unit: "g" }, optional: "included" };
   expect((await server.call("PATCH", `/foods/${id}`, { version: { components: [line] } })).status).toBe(200);
-  for (const name of ["Caesar dressing", "Vinaigrette packet"]) {
+  const croutons = { number: 0, name: "croutons", plain: "Croutons", grams: 10 };
+  for (const [name, before, after] of [["Caesar dressing", [], []], ["Vinaigrette packet", [], []], ["Vinaigrette packet", [], [croutons]], ["Vinaigrette packet", [croutons], []]] as [string, Part[], Part[]][]) {
+    world.is = { Salad: { parts: [...before, { number: 1, name, plain: "", grams: 30 }, ...after] } };
     world.photo = {
       name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803", serving: { quantity: 1, unit: "bowl", grams: 150 },
       nutrients: { calories_kcal: 270, protein_g: 6, total_fat_g: 22, total_carbohydrate_g: 12 },
@@ -306,7 +308,7 @@ test("a measured dressing the next photo calls something else stays one part", a
     };
     const { known, version } = (await server.read()).body;
     expect(known).toBe(true);
-    expect(version.contents.components.map((part: any) => part.id)).toEqual(["dressing"]);
+    expect(version.contents.components.map((part: any) => part.id)).toEqual(["dressing", ...[...before, ...after].map((part) => part.name)]);
   }
 });
 

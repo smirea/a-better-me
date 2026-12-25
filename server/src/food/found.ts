@@ -188,13 +188,16 @@ function partsLacking(db: Db, found: FoundFood, version: Version, printed: Print
   reader.load(there.map((line) => line.version));
   const scale = pers(reader, version.id, label.per);
   // What is there has taken its room already.
-  const held = there.filter((line) => line.optional !== "extra").map((line) => reader.read(line));
-  const taken = scaled(total(held.map((one) => (one.error === undefined ? one.nutrients : {}))), scale);
+  const held = there.map((line) => {
+    const read = reader.read(line);
+    return { id: line.id, counted: line.optional !== "extra", ...(read.error === undefined ? read : { nutrients: {}, grams: undefined }) };
+  });
+  const taken = scaled(total(held.filter((one) => one.counted).map((one) => one.nutrients)), scale);
   const left = Object.fromEntries(Object.entries(label.nutrients).map(([id, value]) => [id, Math.max(0, value - (taken[id] ?? 0))]));
   const { parts, components } = partsOf(
     // Under ids of their own, so that a part taken out of it before stays as it was.
     db, printed, identity, found.food.id, M.newId(), { ...label, nutrients: left }, now,
-    there.map((line) => ({ id: line.id, food: reader.foodOf(line.version)?.id })),
+    held.map(({ id, nutrients, grams }) => ({ id, gram: scaled(nutrients, 1 / (grams || 1)) })),
   );
   return { parts, components: components.map((line) => ({ ...line, amount: { ...line.amount, quantity: tidy(line.amount.quantity / scale) } })) };
 }
@@ -269,7 +272,7 @@ function plainFood(db: Db, id: string, now: string): FoundFood {
  */
 function partsOf(
   db: Db, printed: Printed, { parts: named, brand }: Identity, parent: string, versionOfParent: string, label: Label | undefined, now: string,
-  there: { id: string; food?: string }[] = [],
+  there: { id: string; gram: Nutrients }[] = [],
 ) {
   const parts: Part[] = [];
   const components: FoodComponent[] = [];
@@ -280,15 +283,24 @@ function partsOf(
   // One the model left out is still what the label says.
   const left = (printed.parts ?? []).flatMap(({ name }, at) => (named.some((part) => part.printed === at) ? [] : [{ name, printed: at, closest: undefined, grams: 0, counted: true }]));
   const shown = [...named, ...left]
-    .map((part) => ({ ...part, line: slug(part.name), prints: part.printed === undefined ? undefined : printed.parts?.[part.printed] }))
-    .filter(({ prints, grams }) => (prints?.grams ?? grams) > 0)
+    .map(({ name, printed: at, closest, grams, counted }) => {
+      const prints = at === undefined ? undefined : printed.parts?.[at];
+      const plain = closest ? plainFood(db, closest, now) : undefined;
+      const [weight, contents] = [prints?.grams ?? grams, plain?.version?.contents];
+      const gram = prints?.nutrients ? scaled(prints.nutrients, 1 / weight) : contents?.nutrients && scaled(contents.nutrients, 1 / contents.per.quantity);
+      return { name, line: slug(name), prints, plain, weight, counted, gram };
+    })
+    .filter(({ weight, gram }) => weight > 0 && gram)
     .filter(({ line }, index, all) => all.findIndex((one) => one.line === line) === index);
-  const lacks = shown.filter(({ line, closest }) => !there.some((one) => (closest && one.food === closest) || isOneName(one.id, line)));
-  // The same dressing may be called something else on the next photo, so none leaves the food more parts than it shows.
-  for (const { name, line, prints, closest, grams, counted } of lacks.slice(0, Math.max(0, shown.length - there.length))) {
-    const plain = closest ? plainFood(db, closest, now) : undefined;
+  // The model may call one dressing two things, so what is there is what the photo shows by that name, or else what is most like it.
+  const isNamed = ({ id }: { id: string }) => shown.some(({ line }) => line === id);
+  for (const { id, gram } of [...there.filter(isNamed), ...there.filter((one) => !isNamed(one))]) {
+    const far = (one: (typeof shown)[number]) => (one.line === id ? -1 : apart(one.gram!, gram));
+    const [nearest] = shown.toSorted((a, b) => far(a) - far(b));
+    if (nearest) shown.splice(shown.indexOf(nearest), 1);
+  }
+  for (const { name, line, prints, plain, weight, counted } of shown) {
     let optional: "included" | "extra" = (prints?.counted ?? counted) ? "included" : "extra";
-    const weight = prints?.grams ?? grams;
     const guessed = !prints?.grams && { estimated: true as const };
     const like = plain?.version && readerOf(db, plain).read({ version: plain.version.id, amount: { quantity: weight, unit: "g" } });
     const guess = like && like.error === undefined ? like.nutrients : undefined;
@@ -324,11 +336,8 @@ function partsOf(
   return { parts, components };
 }
 
-/** Whether one of these ids has every word of the other: `dressing` and `caesar-dressing`. */
-const isOneName = (a: string, b: string) => {
-  const [some, all] = [a.split("-"), b.split("-")].toSorted((one, two) => one.length - two.length) as [string[], string[]];
-  return some.every((word) => all.includes(word));
-};
+/** How unlike two foods are, by the protein, fat, and carbs in a gram. */
+const apart = (a: Nutrients, b: Nutrients) => ["p", "f", "c"].reduce((sum, id) => sum + Math.abs((a[id] ?? 0) - (b[id] ?? 0)), 0);
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const tidy = (value: number) => Number(value.toPrecision(4));
 const unsaved = <Row extends { saved: boolean }>(row: Row | undefined): Omit<Row, "saved">[] => {
