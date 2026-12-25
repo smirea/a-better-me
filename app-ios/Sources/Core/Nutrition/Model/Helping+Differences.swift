@@ -15,7 +15,7 @@ extension Helping {
     /// What was different, in the fewest words: what was left out, then what was added or eaten in place of something,
     /// then what there was another amount of. Two at most, and how many more there are.
     static func differences(_ lines: [HelpingLine]) -> String? {
-        let own = Set(lines.filter { $0.component != nil && $0.change != .off }.map(\.helping.food.id))
+        let own = Set(lines.filter { $0.component != nil && $0.eaten != nil }.map(\.helping.food.id))
         var left: [String] = [], added: [String] = [], amounts: [String] = []
         for line in lines {
             let name = inline(line.helping.food)

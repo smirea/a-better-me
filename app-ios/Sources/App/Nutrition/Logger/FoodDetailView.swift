@@ -63,6 +63,7 @@ struct FoodDetailView: View {
             NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                 LabeledContent(nutrient.name, value: NutritionFormat.amount(amounts.amount(of: nutrient.id) ?? 0, nutrient.unit))
             }
+            FoodHistoryRow(food: shown.food.id, inLogger: true)
         }
         .flatList()
         .nutrientTableList()
@@ -102,10 +103,18 @@ struct FoodDetailView: View {
         amount.base = amount.base.edited(now)
     }
 
-    /// A food just found is stored first, so it can be corrected before it is logged.
+    /// Edits the food as this page shows it: a package just scanned, or the version a logged entry ate, which it then
+    /// shows as it was saved.
     private func edit() {
-        if stored == nil, let found = pick.found { session.store.keep([found]) }
-        sheet = LibraryEditorSheet(.edit(stored ?? amount.base.asMade))
+        let (logged, portion) = (editing != nil, amount.base.portion)
+        sheet = LibraryEditorSheet(logged ? .logged(amount.base) : .edit(amount.base, found: stored == nil ? pick.found : nil), saved: { food in
+            Task {
+                let now = try? await session.store.read { db in
+                    logged ? try FoodBook.of([portion], in: db).helping(portion) : try Food.helpings(db, Food.filter(key: food.food.id)).first
+                }
+                if let now { edited(now) }
+            }
+        })
     }
 
     private func header(_ helping: Helping?, _ amounts: NutrientAmounts) -> some View {
@@ -228,6 +237,8 @@ struct TypedAmount {
 struct QuantityKeypad: View {
     @Binding var amount: TypedAmount
     let confirmTitle: String
+    /// Whether what it is for takes the amount typed.
+    var canConfirm = true
     /// What the hide key does instead of folding the pad, on a sheet that is only the pad.
     var hide: (() -> Void)?
     let confirm: (Helping) -> Void
@@ -341,6 +352,6 @@ struct QuantityKeypad: View {
         }
         .buttonStyle(.keypadKey(Theme.textPrimary, cornerRadius: Theme.tinyCornerRadius))
         .frame(height: Self.keyHeight)
-        .disabled(helping == nil)
+        .disabled(helping == nil || !canConfirm)
     }
 }

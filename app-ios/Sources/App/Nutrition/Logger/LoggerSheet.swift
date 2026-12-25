@@ -10,6 +10,7 @@ enum LoggerRoute: Hashable {
     case rambleRow(RambleRow)
     case prepare(Helping)
     case place(UUID)
+    case history(food: String)
 }
 
 /// MacroFactor's logger (research spec §5): one full-height sheet with the banner (exit, time chip, the day's totals,
@@ -68,7 +69,7 @@ private struct LoggerContent: View {
                     .id(session.time.day)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            // Above the stack, so the Library's own navigation bar (title, sort, create, filter) sits under the tabs;
+            // Above the stack, so the Library's own row (segments, sort, create) sits under the tabs;
             // a pushed detail or the meal covers them, as in MacroFactor.
             if path.isEmpty, !rambling {
                 Picker("Logger tab", selection: $session.tab) {
@@ -124,6 +125,7 @@ private struct LoggerContent: View {
                 ))
             }
         case let .prepare(recipe): RecipePrepareView(recipe: recipe)
+        case let .history(food): FoodHistoryView(food: food)
         case let .place(id):
             PlaceDetailView(placeID: id, session: session, open: { pick in if path.last != .food(pick) { path.append(.food(pick)) } })
         }

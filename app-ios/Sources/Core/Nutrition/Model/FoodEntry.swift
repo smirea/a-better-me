@@ -6,6 +6,8 @@ import os
 /// into. The Time display groups entries by hour, the Sections display by section. `LoggedFood` is it with its food.
 struct FoodEntry: Stamped {
     static let table = "food_entries"
+    /// SQL that orders entries by when they were last written, so a copy onto a future day ranks by when it was copied.
+    static let written = "updated_at || day || printf('%04d', minute) || created_at || id"
 
     var id: UUID
     var day: CalendarDay

@@ -225,7 +225,7 @@ final class LiveWorkoutController {
                 pauses.started.withLock { $0[session.id] = event.at }
             case .resume:
                 if let pausedAt = pauses.started.withLock({ $0.removeValue(forKey: session.id) }) {
-                    session.pausedSeconds += Int(event.at.timeIntervalSince(pausedAt))
+                    session.pausedSeconds += pausedAt.pausedSeconds(until: event.at)
                 }
             case .finish:
                 if session.endedAt == nil {

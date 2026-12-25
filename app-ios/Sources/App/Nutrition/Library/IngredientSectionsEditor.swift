@@ -4,7 +4,7 @@ import SwiftUI
 /// The recipe editor's ingredients: each section's header (its name, which a tap renames, and its own Add) over its
 /// rows, all in one list, so a long-press drag carries an ingredient past a header into another section. The first
 /// header holds the group toggle. Rows swipe right to Move, through a menu of the other sections, and left to Delete
-/// and Swap; a section is deleted from its rename alert, or by swiping its header. A move among the groups, by swipe or
+/// and Swap, which a long press lists with Optional; a section is deleted from its rename alert, or by swiping its header. A move among the groups, by swipe or
 /// drag, is remembered for the food in every recipe (`NutritionSettings.ingredientGroups`).
 struct IngredientSectionsEditor: View {
     @Binding var draft: RecipeDraft
@@ -108,19 +108,18 @@ struct IngredientSectionsEditor: View {
 
     private func row(_ ingredient: RecipeDraft.Ingredient) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            IngredientRow(ingredient: $draft.ingredients.element(ingredient), focus: focus)
+            IngredientRow(ingredient: $draft.ingredients.element(ingredient), focus: focus, marksOptional: true)
             FieldIssue(issues[.ingredientQuantity(ingredient.id)])
         }
         .ingredientListRow()
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             moveMenu(ingredient)
         }
-        .swipeActions {
-            Button("Delete", systemImage: "trash") { draft.ingredients.removeAll { $0.id == ingredient.id } }
-                .tint(Theme.destructive)
-            Button("Swap", systemImage: "arrow.left.arrow.right") { swap(ingredient.id, ingredient.helping.food) }
-                .tint(Theme.surfaceRaised)
-        }
+        .ingredientActions(
+            optional: Binding { ingredient.optional != nil } set: { $draft.ingredients.element(ingredient).wrappedValue.optional = $0 ? .included : nil },
+            swap: { swap(ingredient.id, ingredient.helping.food) },
+            delete: { draft.ingredients.removeAll { $0.id == ingredient.id } }
+        )
     }
 
     private func moveMenu(_ ingredient: RecipeDraft.Ingredient) -> some View {

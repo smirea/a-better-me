@@ -7,13 +7,12 @@ struct FoodDraftTests {
         var draft = FoodDraft()
         draft.name = "  Greek Yogurt "
         draft.brand = " "
-        draft.servingWeight = "170"
-        draft.servingQuantity = "2"
-        draft.servingName = "container"
+        draft.sizes[0].quantity = "2"
+        draft.sizes[0].name = "container"
+        draft.sizes[0].weight = "170"
         draft.nutrients = [.energy: "150", .protein: "15", .fat: "", .fiber: "0,5"]
 
         #expect(draft.issues.isEmpty)
-        #expect(draft.basisLabel == "2 container (170 g)")
         let valid = try #require(draft.valid)
         #expect(valid.name == "Greek Yogurt")
         #expect(valid.brand == nil)
@@ -26,16 +25,14 @@ struct FoodDraftTests {
     @Test func aFoodPouredByTheCupHasItsSizesInMilliliters() {
         var draft = FoodDraft()
         draft.name = "Juice"
-        draft.servingWeight = "2"
-        draft.servingWeightUnit = .cup
-        draft.servingName = "bottle"
-        #expect(draft.valid?.per == FoodAmount(2, .cup))
+        draft.sizes[0].name = "bottle"
+        draft.sizes[0].weight = "2"
+        draft.sizes[0].unit = .cup
+        #expect(draft.valid?.per == FoodAmount(480, .mL))
         #expect(draft.valid?.sizes == [FoodSize("bottle", milliliters: 480)])
-        #expect(draft.sizeUnit == .mL)
 
-        draft.servingWeightUnit = .lb
+        draft.sizes[0].unit = .lb
         #expect(draft.valid?.sizes == [FoodSize("bottle", grams: 907.18474)])
-        #expect(draft.sizeUnit == .g)
     }
 
     @Test func kilojoulesAreStoredAsKilocalories() {
@@ -88,13 +85,99 @@ struct FoodDraftTests {
         #expect(try after.helping(of: salad.food.id).amounts == [.energy: 130, .protein: 10, .fat: 4, .carbs: 12, .fiber: 2])
     }
 
-    @Test("Duplicating a food leaves its barcode on the original, so a scan finds one food")
-    func duplicateDropsTheBarcode() {
+    @Test func aSizeNeedsANameAndAWeightAndTheServingWithoutOneIsTheOnlySize() {
         var draft = FoodDraft()
-        draft.name = "Yogurt"
-        draft.barcode = "012345678905"
-        #expect(draft.duplicate().barcode.isEmpty)
-        #expect(draft.barcode == "012345678905")
+        draft.name = "Bar"
+        #expect(draft.valid?.per == FoodAmount(servings: 1))
+        let row = FoodDraft.SizeDraft(name: "half")
+        draft.sizes.append(row)
+        #expect(draft.issues == [.sizeWeight(row.id): "Needs a weight or volume"])
+        draft.sizes[1].weight = "20"
+        #expect(draft.issues == [.sizeWeight(draft.sizes[0].id): "Needed for the other sizes"])
+        draft.sizes[0].weight = "40"
+        #expect(draft.valid?.sizes == [FoodSize("serving", grams: 40), FoodSize("half", grams: 20)])
+    }
+
+    /// The server refuses a `per` in anything but g, mL, and servings, and the food's entries go with it.
+    @Test func numbersForAnyWeightOrVolumeAreStoredForGramsOrMilliliters() {
+        for unit in SizeUnit.allCases {
+            var draft = FoodDraft()
+            draft.name = "Bar"
+            draft.sizes[0] = FoodDraft.SizeDraft(name: "bar", weight: "2", unit: unit)
+            #expect(draft.valid?.per == FoodAmount(2 * unit.size, unit.isVolume ? .mL : .g))
+        }
+    }
+
+    @Test func aDishWhoseNumbersAreForTwoServingsKeepsThem() throws {
+        var dish = food("Pie", kind: .dish, per: FoodAmount(servings: 2), [.energy: 600])
+        dish.version.contents.grams = 400
+        var draft = FoodDraft(try #require(dish.helping()))
+        draft.brand = "Bakery"
+        let saved = try #require(book([dish]).applying(draft.valid!.edit(of: dish.food.id), .fix))
+        #expect(saved.version.contents == dish.version.contents)
+        #expect(saved.food.sizes.isEmpty)
+    }
+
+    @Test func aSizeKeepsItsOwnMeasureAndTheSmallestCorrectionCounts() throws {
+        let soup = food("Soup", [.energy: 50], sizes: [FoodSize("bowl", grams: 200), FoodSize("cup", milliliters: 240)])
+        var draft = FoodDraft(try #require(soup.helping()))
+        #expect(draft.issues.isEmpty)
+        draft.sizes[0].weight = "201"
+        let saved = try #require(book([soup]).applying(draft.valid!.edit(of: soup.food.id), .fix))
+        #expect(saved.food.sizes == [FoodSize("bowl", grams: 201), FoodSize("cup", milliliters: 240)])
+    }
+
+    /// A version has nutrients, components, or both, or the server refuses it.
+    @Test func aDishWithoutItsLastPartHasNumbersOfItsOwn() throws {
+        var salad = recipe("Salad", [yogurt.portion(100, "g")])
+        salad.version.contents.components[0].optional = .included
+        var draft = FoodDraft(try book([yogurt, salad]).helping(of: salad.food.id))
+        draft.parts = []
+        let saved = try #require(book([yogurt, salad]).applying(draft.valid!.edit(of: salad.food.id), .fix))
+        #expect(saved.version.contents.nutrients == [:])
+    }
+
+    /// The editor shows what it is about to save, whatever was done to the parts.
+    @Test func blankNutrientsAreWhatTheDraftsPartsAddUpTo() throws {
+        let (dressing, chicken) = (food("Dressing", [.energy: 300, .fat: 30]), food("Chicken", [.energy: 200, .protein: 30]))
+        var salad = recipe("Salad", [yogurt.portion(100, "g"), dressing.portion(50, "g")])
+        salad.version.contents.components[1].optional = .included
+        let foods = book([yogurt, dressing, chicken, salad])
+        let opened = try foods.helping(of: salad.food.id)
+        var draft = FoodDraft(opened)
+        func expectSaved(_ energy: Double) throws {
+            let blanks = draft.blanks(of: opened)
+            #expect(blanks[.energy] == energy)
+            let saved = try #require(foods.applying(draft.valid!.edit(of: salad.food.id), .fix))
+            let after = book([yogurt, dressing, chicken, FoundFood(saved.food, saved.version)])
+            #expect(try after.whole(saved.version.id).filter { draft.nutrients[$0.key] == nil } == blanks)
+        }
+        let base = try #require(yogurt.helping(FoodAmount(100, .g))?.amounts[.energy])
+        try expectSaved(base + 150)
+        draft.parts[0].type("100")
+        try expectSaved(base + 300)
+        draft.parts.append(RecipeDraft.Ingredient(try foods.helping(chicken.portion(100, "g")), optional: .included))
+        try expectSaved(base + 500)
+        draft.parts[0].optional = .extra
+        try expectSaved(base + 200)
+        draft.nutrients[.protein] = "50"
+        try expectSaved(base + 200)
+    }
+
+    /// Its numbers don't move, so nothing is asked and what was eaten stays.
+    @Test func aPartAddedToAFoodWithItsOwnNumbersMovesNoLoggedDay() throws {
+        let salad = food("Salad", kind: .dish, per: FoodAmount(servings: 1), [.energy: 400], sizes: [])
+        let dressing = food("Dressing", [.energy: 300, .protein: 2])
+        var draft = FoodDraft(try #require(salad.helping()))
+        draft.parts = [RecipeDraft.Ingredient(try book([dressing]).helping(dressing.portion(50, "g")), optional: .included)]
+        let edit = try #require(draft.valid).edit(of: salad.food.id)
+        let impact = book([salad]).impact(of: edit, on: [FoodEntry(salad.portion(), day: .today, minute: 480, section: nil)])
+        #expect(impact.unasked == .fix)
+        let saved = try #require(book([salad]).applying(edit, .fix))
+        let after = book([dressing, FoundFood(saved.food, saved.version)])
+        let whole = try after.helping(of: salad.food.id)
+        #expect(whole.amounts[.energy] == 400)
+        #expect(whole.with(0, of: draft.parts[0].id)?.amounts[.energy] == 250)
     }
 }
 
@@ -108,13 +191,13 @@ struct FoodDraftReadingTests {
 
     @Test func aReadFillsTheServingAndNutrientsAndKeepsTheBarcode() {
         var opened = FoodDraft()
-        opened.barcode = "210843"
+        opened.barcode = "210843007991"
         let read = opened.reading(label("Chicken Tikka", [.energy: 600, .protein: 33, .fat: 26]))
         var draft = opened
         draft.merge(read, over: opened)
-        #expect(draft.barcode == "210843")
+        #expect(draft.barcode == "210843007991")
         #expect(draft.store == "Whole Foods Market")
-        #expect(draft.basisLabel == "1 ea (312 g)")
+        #expect(draft.sizes.map(\.title) == ["1 ea"])
         #expect(draft.nutrients == [.energy: "600", .protein: "33", .fat: "26"])
         #expect(draft.valid?.per == FoodAmount(312, .g))
     }
@@ -133,9 +216,9 @@ struct FoodDraftReadingTests {
         #expect(draft.brand == "Whole Foods Market")
         #expect(draft.nutrients == [.energy: "610", .protein: "33", .fat: "26", .fiber: "2"])
 
-        draft.servingName = "bowl"
+        draft.sizes[0].name = "bowl"
         draft.merge(second.reading(label("Tikka", per: FoodAmount(100, .g), [.energy: 1])), over: second)
-        #expect(draft.servingName == "bowl")
+        #expect(draft.sizes[0].name == "bowl")
         #expect(draft.basis == .serving)
     }
 

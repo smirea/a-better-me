@@ -152,6 +152,14 @@ struct WatchWorkoutTests {
         #expect(workout.elapsed(at: Self.start.addingTimeInterval(500)) == 200)
     }
 
+    @Test func aPauseEndedOnAClockThatIsBehindTakesNothingOffTheWorkout() {
+        var workout = Self.workout()
+        workout.pausedSeconds = 60
+        workout.apply(Self.event(.pause, after: 100))
+        workout.apply(Self.event(.resume, after: 90))
+        #expect(workout.pausedSeconds == 60)
+    }
+
     @Test func addedSetCopiesTheLastSetsRestAndValues() {
         var workout = Self.workout()
         workout.apply(Self.event(.log(rowID: Self.id(21), values: LiveValues(weightKg: 100, reps: 5)), after: 60))

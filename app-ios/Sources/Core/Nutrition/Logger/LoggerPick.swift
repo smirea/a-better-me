@@ -60,7 +60,8 @@ struct IngredientList: Hashable, Sendable {
         return id
     }
 
-    /// What was different about it and can't be said of an ingredient becomes ingredients of its own, after it.
+    /// What was different about it and can't be said of an ingredient becomes ingredients of its own, after it. One with
+    /// everything left out is none.
     mutating func set(_ helping: Helping, of id: String) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         let lines = if holdsShares {
@@ -68,7 +69,8 @@ struct IngredientList: Hashable, Sendable {
         } else {
             helping.portion.changes == items[index].pick.helping.portion.changes ? [helping] : helping.plainLines
         }
-        items[index].pick.helping = lines.first ?? helping
+        guard let first = lines.first else { return remove(id) }
+        items[index].pick.helping = first
         items.insert(contentsOf: lines.dropFirst().map { Item(id: UUID().uuidString.lowercased(), pick: LoggerPick($0)) }, at: index + 1)
     }
 

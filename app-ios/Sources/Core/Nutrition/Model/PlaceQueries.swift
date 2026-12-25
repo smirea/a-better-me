@@ -99,14 +99,16 @@ extension Place {
         DatabaseQuery(nil) { db in
             guard let place = try Place.fetchOne(db, key: Place.key(id)) else { return nil }
             let key = Place.key(id)
-            let entries = try LoggedFood.read(db, FoodEntry.filter(Column("place_id") == key))
-            let book = try FoodBook.all(db)
-            let last = Dictionary(entries.map { ($0.food.id, $0.entry) }) { $0.updatedAt > $1.updatedAt ? $0 : $1 }
+            let eaten = try FoodEntry.readable(db, FoodEntry.filter(Column("place_id") == key).order(literal: SQL(sql: FoodEntry.written)))
+            let items = try Food.readable(db, Food.filter(Column("place_id") == key && Column("archived") == false))
+            let menu = items.compactMap(\.versionID).map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) }
+            let book = try FoodBook.now(eaten.map(\.portion) + menu, in: db)
+            let entries = book.logged(eaten)
+            let last = Dictionary(entries.map { ($0.food.id, $0.entry) }) { $1 }
             return PlacePage(
                 place: place,
                 menu: PlaceMenuItem.menu(
-                    try Food.helpings(db, Food.filter(Column("place_id") == key && Column("archived") == false))
-                        .map { item in last[item.food.id].flatMap { book.now($0.portion) } ?? item },
+                    items.compactMap { food in last[food.id].flatMap { book.now($0.portion) } ?? (try? book.helping(of: food.id)) },
                     timesLogged: Dictionary(entries.map { ($0.food.id, 1) }, uniquingKeysWith: +)
                 ),
                 visits: PlaceVisit.visits(entries, sections: try MealSection.current(db))

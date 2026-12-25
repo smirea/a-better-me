@@ -59,8 +59,17 @@ struct PlaceDraft: Codable, Equatable, Sendable {
         let trimmed = text.trimmingCharacters(in: trimming)
         if trimmed.isEmpty { return .some(nil) }
         let full = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
-        guard let url = URL(string: full), let scheme = url.scheme, ["http", "https"].contains(scheme), url.host()?.contains(".") == true else { return nil }
+        guard let url = URL(string: full), let scheme = url.scheme, ["http", "https"].contains(scheme), (url.port ?? 0) <= UInt16.max,
+              let host = url.host(percentEncoded: false), host.contains("."), isAddress(host) else { return nil }
         return .some(full)
+    }
+
+    /// `URL` takes some hosts nothing can open and the server's `z.url()` refuses: one with a space or a slash escaped into
+    /// it, and one that ends in a number without being an IP address, such as "menu.2024".
+    private static func isAddress(_ host: String) -> Bool {
+        guard host.rangeOfCharacter(from: CharacterSet(charactersIn: " %/:?#@<>[]\\^|")) == nil else { return false }
+        let labels = host.split(separator: ".")
+        return labels.last.flatMap { Int($0) } == nil || labels.count == 4 && labels.allSatisfy { UInt8($0) != nil }
     }
 }
 

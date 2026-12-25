@@ -16,8 +16,11 @@ struct FoodPart: Identifiable, Hashable, Sendable {
 
     var helping: Helping { eaten ?? whole }
 
-    /// 0, 0.5, and 1 are None, Half, and All. Any other amount was typed, and nil can't be compared.
-    var share: Double? { eaten.map { $0.share(of: whole) } ?? 0 }
+    /// 0, 0.5, and 1 are None, Half, and All. Any other amount was typed, and nil can't be compared, or is only a trace.
+    var share: Double? {
+        guard let eaten else { return 0 }
+        return eaten.share(of: whole).flatMap { $0 == 0 ? nil : $0 }
+    }
 
     /// Whether its row says "about 40 g": a guess, until another amount is typed.
     var isEstimated: Bool { isGuess && [0, 0.5, 1].contains(share) }
@@ -85,8 +88,8 @@ extension Helping {
 
     /// None, Half, or All of a part; nil when the rest can't make up the amount.
     func with(_ share: Double, of part: FoodPart) -> Helping? {
-        guard part.isAdded || part.isSwapped else { return with(share, of: part.id) }
-        if share == 0 { return changing(part.id, to: part.isAdded ? nil : .part(id: part.id, 0)) }
+        if share == 0, part.isAdded { return changing(part.id, to: nil) }
+        guard share != 0, part.isAdded || part.isSwapped else { return with(share, of: part.id) }
         return with(part.whole.amount.scaled(by: share), of: part)
     }
 

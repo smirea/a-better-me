@@ -90,40 +90,52 @@ extension LocalStore {
         )).first
     }
 
+    /// A food as it is stored now, one of its first size: what Create & Add adds.
+    func pick(_ food: String) async throws -> LoggerPick? {
+        try await read { try Food.helpings($0, Food.filter(key: food)).first }.map { LoggerPick($0) }
+    }
+
     // MARK: Correcting
 
     /// What saving the edit would do to the days already logged, by itself and inside other foods.
-    func impact(of edit: FoodEdit) async throws -> FoodImpact {
+    func impact(of edit: FoodEdit, keeping found: FoundFood? = nil) async throws -> FoodImpact {
         try await read { db in
-            try FoodBook.all(db).impact(
+            try FoodBook.all(db).keeping(found).impact(
                 of: edit, on: FoodEntry.readable(db), again: FoodFavorite.readable(db).map(\.portion)
             )
         }
     }
 
-    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. `package` is one
-    /// more package that is this food.
+    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. A food found in a
+    /// database that nobody has yet is stored with it. Resolves to the food as stored.
     @discardableResult
-    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, package: FoodProduct? = nil) -> Task<FoundFood?, any Error> {
+    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, keeping found: FoundFood? = nil) -> Task<FoundFood?, any Error> {
         write { db in
-            let saved = try Self.save(edit, scope, in: db)
-            if let package { try Self.put(package, in: db) }
-            return saved
+            if let found { try Self.keep(found, in: db) }
+            return try Self.save(edit, scope, in: db)
         }
     }
 
     @discardableResult
     nonisolated static func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, in db: Database, at date: Date = .now) throws -> FoundFood? {
+        try keep(edit.parts, in: db, at: date)
         var book = try FoodBook.all(db)
+        if let own = book.ownFood(of: edit, at: date) {
+            try keep(own, in: db, at: date)
+            if let product = own.product { try put(product, in: db) }
+            return own
+        }
         guard let before = book.foods[edit.food], var (food, version) = book.applying(edit, scope, at: date) else { return nil }
-        if let old = book.versions[version.id] {
+        let old = book.versions[version.id]
+        if let old {
             if version != old { try version.update(db, from: old) }
         } else {
             try version.insert(db)
         }
         if food != before { try food.update(db, from: before) }
         book.add(foods: [food], versions: [version])
-        if food.versionID != before.versionID { try carry(book, in: db, at: date) }
+        // A fix can also free a recipe that could not follow its ingredient before.
+        if food.versionID != before.versionID || food.sizes != before.sizes || version.contents != old?.contents { try carry(book, in: db, at: date) }
         return FoundFood(food, version)
     }
 

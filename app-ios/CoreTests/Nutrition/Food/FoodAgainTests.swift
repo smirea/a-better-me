@@ -21,31 +21,90 @@ struct FoodAgainTests {
     }
 
     var foods: FoodBook {
-        get throws {
-            var foods = try book([yogurt, honey])
-            foods.add(foods: [Food](), versions: [FoodVersion](), products: [small, same, tub])
-            return foods
-        }
+        var foods = book([yogurt, honey])
+        foods.add(foods: [Food](), versions: [FoodVersion](), products: [small, same, tub])
+        return foods
     }
 
     func eaten(_ amount: FoodAmount, _ changes: [FoodChange] = []) -> FoodPortion {
         FoodPortion(version: yogurt.version.id, product: small.id, amount: amount, changes: changes)
     }
 
-    @Test func aContainerCarriesOverOnlyToAPackageThatWeighsTheSame() throws {
+    /// "1 container" after a 150 g cup is 150 g of the tub, and what was added to it is what it was.
+    @Test func aContainerIsOfferedOfAnotherPackageAsTheWeightThatWasEaten() {
         let container = eaten(FoodAmount(1, FoodAmount.containerUnit))
-        #expect(try foods.now(container)?.grams == 150)
-        #expect(try foods.now(container, in: same.id)?.amount == container.amount)
-        let next = try foods.now(container, in: tub.id)
-        #expect(next?.amount == FoodAmount(1, "cup"))
+        #expect(foods.now(container)?.amount == container.amount)
+        #expect(foods.now(container, in: same.id)?.amount == container.amount)
+        let next = foods.now(container, in: tub.id)
+        #expect(next?.amount == FoodAmount(150, .g))
         #expect(next?.portion.product == tub.id)
-        #expect(try foods.now(eaten(FoodAmount(200, .g)), in: tub.id)?.amount == FoodAmount(200, .g))
+
+        let sweet = [FoodChange.amount(id: "honey", FoodAmount(30, .g), version: honey.version.id)]
+        let sweetened = foods.now(eaten(container.amount, sweet), in: tub.id)
+        #expect(sweetened?.amount == FoodAmount(180, .g))
+        #expect(sweetened?.portion.changes == sweet)
     }
 
-    @Test func oneChangeWhosePackageIsGoneTakesNothingElseWithIt() throws {
+    @Test func aPackageThatIsAnotherFoodsNowIsLeftOutAndItsContainerIsAWeight() {
+        var foods = foods
+        var moved = small
+        moved.foodID = honey.food.id
+        foods.add(foods: [Food](), versions: [FoodVersion](), products: [moved])
+        #expect(foods.now(eaten(FoodAmount(1, FoodAmount.containerUnit)))?.portion == FoodPortion(version: yogurt.version.id, amount: FoodAmount(150, .g)))
+    }
+
+    @Test func aSizeThatMeansSomethingElseNowIsTheWeightThatWasEaten() {
+        let whey = food("Whey", [.energy: 400], sizes: [FoodSize("scoop", grams: 45)])
+        var merged = whey.version
+        merged.id = "merged"
+        merged.contents.sizes = [FoodSize("scoop", grams: 30)]
+        var foods = book([whey])
+        foods.add(foods: [Food](), versions: [merged])
+        #expect(foods.now(FoodPortion(version: "merged", amount: FoodAmount(2, "scoop")))?.amount == FoodAmount(60, .g))
+        foods.add(honey)
+        let shake = FoodPortion(version: honey.version.id, amount: FoodAmount(200, .g), changes: [.amount(id: "whey", FoodAmount(2, "scoop"), version: "merged")])
+        #expect(foods.now(shake)?.portion.changes == [.amount(id: "whey", FoodAmount(60, .g), version: whey.version.id)])
+
+        var salad = food("Salad", [.energy: 80], sizes: [FoodSize("bowl", grams: 300), FoodSize("side", grams: 120)])
+        salad.food.sizes[1].isHidden = true
+        #expect(book([salad]).now(salad.portion(1, "side"))?.amount == FoodAmount(120, .g))
+    }
+
+    @Test func aCorrectedSizeAndARecipesServingKeepTheirWord() {
+        var whey = food("Whey", [.energy: 400], sizes: [FoodSize("scoop", grams: 30), FoodSize(id: "scoop-2", "scoop", grams: 32)])
+        whey.food.sizes[0].isHidden = true
+        #expect(book([whey]).now(whey.portion(1, "scoop"))?.amount == FoodAmount(1, "scoop-2"))
+
+        var stew = recipe("Stew", grams: 400, [honey.portion(100, "g")])
+        var edited = stew.version
+        edited.id = "edited"
+        edited.contents.grams = 500
+        stew.food.versionID = edited.id
+        var foods = book([honey])
+        foods.add(foods: [stew.food], versions: [stew.version, edited])
+        #expect(foods.now(stew.portion())?.amount == FoodAmount(servings: 1))
+    }
+
+    @Test func anAmountThatNeverHadAWeightStartsOnTheFirstSizeWithOnlyWhatWasAShare() {
+        var soup = food("Soup", per: FoodAmount(servings: 1), [.energy: 200])
+        soup.version.contents.components = [FoodComponent(id: "cream", honey.portion(10, "g"), optional: .included)]
+        var weighed = soup.version
+        weighed.id = "weighed"
+        weighed.contents.per = FoodAmount(100, .g)
+        soup.food.versionID = weighed.id
+        soup.food.sizes = [FoodSize("bowl", grams: 400)]
+        var foods = book([honey])
+        foods.add(foods: [soup.food], versions: [soup.version, weighed])
+        let plain = FoodChange.part(id: "cream", 0)
+        var last = FoodPortion(version: soup.version.id, amount: FoodAmount(servings: 2), changes: [plain])
+        last.changes.append(.amount(id: "honey", FoodAmount(10, .g), version: honey.version.id))
+        #expect(foods.now(last)?.portion == FoodPortion(version: "weighed", amount: FoodAmount(1, "bowl"), changes: [plain]))
+    }
+
+    @Test func oneChangeWhosePackageIsGoneTakesNothingElseWithIt() {
         let kept = FoodChange.amount(id: "honey", FoodAmount(10, .g), version: honey.version.id)
         let gone = FoodChange.amount(id: "more", FoodAmount(1, FoodAmount.containerUnit), version: yogurt.version.id, product: "00000000000009")
-        let next = try foods.now(eaten(FoodAmount(350, .g), [gone, kept]))
+        let next = foods.now(eaten(FoodAmount(350, .g), [gone, kept]))
         #expect(next?.amount == FoodAmount(350, .g))
         #expect(next?.portion.changes == [kept])
     }

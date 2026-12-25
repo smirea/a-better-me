@@ -6,9 +6,11 @@ enum LibraryFilter {
         items.filter { matches($0.helping.food, query) }
     }
 
-    static func foods(_ foods: [Helping], matching query: String, sort: LibrarySort = .aToZ) -> [Helping] {
+    /// `foods` are in the order they were last eaten (`Food.library`).
+    static func foods(_ foods: [Helping], matching query: String, sort: LibrarySort = .lastEaten) -> [Helping] {
         let matching = foods.filter { matches($0.food, query) }
         return switch sort {
+        case .lastEaten: matching
         case .created: matching.sorted { $0.food.createdAt > $1.food.createdAt }
         case .modified: matching.sorted { modified($0) > modified($1) }
         case .aToZ: matching.sorted { $0.food.name.localizedStandardCompare($1.food.name) == .orderedAscending }
@@ -30,9 +32,11 @@ enum LibraryFilter {
     }
 }
 
-/// The library's sort menu, MacroFactor's "Sort". Created and Modified start with the most recent.
+/// The library's sort menu, remembered when another is picked. Last Eaten, Created, and Modified start with the most recent.
 enum LibrarySort: String, CaseIterable, Identifiable {
-    case created = "Created", modified = "Modified", aToZ = "A–Z", zToA = "Z–A"
+    static let storageKey = "nutrition.library.sort"
+
+    case lastEaten = "Last Eaten", created = "Created", modified = "Modified", aToZ = "A–Z", zToA = "Z–A"
 
     var id: Self { self }
 }
