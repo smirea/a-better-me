@@ -4,6 +4,7 @@ import type { Part, PropDef, PropState, TetherDef, TetherState } from "../equipm
 import { propPointWorld } from "../grasp";
 import type { Vec3 } from "../math";
 import { machineSpec } from "./core";
+import { specColliders } from "./free-weights";
 
 export const SMALL_PROPS = [
   "prop-gym-ring",
@@ -30,15 +31,7 @@ export function smallProp(id: string, glb: SmallProp, options: { colliders?: boo
   const colliders: Part[] =
     options.colliders === false
       ? []
-      : spec.parts.map((p) => ({
-          id: `${id}.${p.id}`,
-          shape: p.shape,
-          size: p.size as Vec3,
-          pos: p.pos as Vec3,
-          quat: p.quat as [number, number, number, number],
-          material: p.material as Part["material"],
-          collide: p.collide,
-        }));
+      : specColliders(glb, id);
   return { id, kind: "glb", glbId: `machines/${glb}`, colliders };
 }
 

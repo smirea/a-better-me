@@ -462,15 +462,21 @@ export interface Shape {
   bound: number;
 }
 
+/** Where a part is, carried by its prop's `state` if it has one. */
+export function placePart(part: Part, state?: PropState) {
+  const quat = new Quaternion(...part.quat);
+  const pos = new Vector3(...part.pos);
+  if (state) {
+    const propQuat = new Quaternion(...state.quat);
+    pos.applyQuaternion(propQuat).add(new Vector3(...state.pos));
+    quat.premultiply(propQuat);
+  }
+  return { pos, quat };
+}
+
 export const compileParts = (parts: Part[], state?: PropState): Shape[] =>
   parts.map((part) => {
-    const quat = new Quaternion(...part.quat);
-    const pos = new Vector3(...part.pos);
-    if (state) {
-      const propQuat = new Quaternion(...state.quat);
-      pos.applyQuaternion(propQuat).add(new Vector3(...state.pos));
-      quat.premultiply(propQuat);
-    }
+    const { pos, quat } = placePart(part, state);
     const bound =
       part.shape === "box"
         ? Math.hypot(...part.size) / 2

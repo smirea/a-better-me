@@ -1,16 +1,6 @@
 import { Euler, Quaternion, Vector3 } from "three";
-import { clamp, deg, rad } from "../math";
-import { ARMS, BACK_PAD, defineMachine, FEET, HANDS, rotX, SEAT_PAD, SHINS, slideAlong, slideY, specParam, THIGHS, type MachineSpec } from "./core";
-
-const limits = (spec: MachineSpec, pivot: string): [number, number] => {
-  const p = spec.anchors.pivots![pivot];
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-};
-
-const seatTravel = (spec: MachineSpec, offset: number) => {
-  const r = spec.anchors.rails!.seat;
-  return clamp(offset, r.minTravel, r.maxTravel);
-};
+import { clamp, rad } from "../math";
+import { ARMS, BACK_PAD, defineMachine, FEET, HANDS, rotX, SEAT_PAD, SHINS, slideAlong, slideY, specParam, THIGHS, pivotRange, railTravel } from "./core";
 
 /** Matches `ab-crunch-machine`: both share one frame, cam and stack. */
 const CRUNCH_LIFT = 0.35;
@@ -36,8 +26,8 @@ export const abCrunchChestPadMachine = defineMachine<ChestPadCrunchState>({
   id: "ab-crunch-chest-pad",
   defaults: { crunchDeg: 0, seatOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "arm");
-    return { crunchDeg: clamp(s.crunchDeg, lo, hi), seatOffset: seatTravel(spec, s.seatOffset) };
+    const [lo, hi] = pivotRange(spec, "arm");
+    return { crunchDeg: clamp(s.crunchDeg, lo, hi), seatOffset: railTravel(spec, "seat", s.seatOffset) };
   },
   nodes: (s, spec) => ({
     arm: rotX(rad(s.crunchDeg)),
@@ -53,8 +43,8 @@ export const plateLoadedAbCrunchChestPadMachine = defineMachine<ChestPadCrunchSt
   id: "plate-loaded-ab-crunch-chest-pad",
   defaults: { crunchDeg: 0, seatOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "arm");
-    return { crunchDeg: clamp(s.crunchDeg, lo, hi), seatOffset: seatTravel(spec, s.seatOffset) };
+    const [lo, hi] = pivotRange(spec, "arm");
+    return { crunchDeg: clamp(s.crunchDeg, lo, hi), seatOffset: railTravel(spec, "seat", s.seatOffset) };
   },
   nodes: (s) => ({ arm: rotX(rad(s.crunchDeg)), seat: slideY(s.seatOffset) }),
   contacts: chestPadContacts,
@@ -74,7 +64,7 @@ export const plateLoadedAbCrunchMachine = defineMachine<SeatLeverCrunchState>({
   id: "plate-loaded-ab-crunch",
   defaults: { liftDeg: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "seat_lever");
+    const [lo, hi] = pivotRange(spec, "seat_lever");
     return { liftDeg: clamp(s.liftDeg, -hi, -lo) };
   },
   nodes: (s) => ({ seat_lever: rotX(-rad(s.liftDeg)) }),
@@ -106,7 +96,7 @@ export const abCoasterMachine = defineMachine<AbCoasterState>({
   id: "ab-coaster",
   defaults: { travel: 0, swivelDeg: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "swivel");
+    const [lo, hi] = pivotRange(spec, "swivel");
     return { travel: clamp(s.travel, 0, specParam(spec, "travel")), swivelDeg: clamp(s.swivelDeg, lo, hi) };
   },
   nodes: (s, spec) => {

@@ -36,7 +36,7 @@ import type { QualityRule } from "./motion-quality";
 import { NEUTRAL_POSTURE } from "./postures";
 import { solve, solvePath, type Goal, type Obstacle } from "./solver";
 import { freePath } from "./release";
-import { waypointRep, type KnotMotion } from "./timeline";
+import { catmullRom, waypointRep, type KnotMotion } from "./timeline";
 import type { Setup } from "./biomech";
 
 export type Laterality = "bilateral" | "unilateral" | "alternating" | "asymmetrical";
@@ -632,12 +632,24 @@ function priorWeights(
 const scaledLoads = (loads: LoadAttachment[], scale: number[]) =>
   loads.map((load, l) => (scale[l] === 1 ? load : { ...load, share: load.share * scale[l], ...(load.kg === undefined ? {} : { kg: load.kg * scale[l] }) }));
 
-const catmullRom = (p0: number, p1: number, p2: number, p3: number, t: number) =>
-  0.5 *
-  (2 * p1 +
-    (-p0 + p2) * t +
-    (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
-    (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+/** The path solve's weight on each of the pose's `n` values, then on the props' `extras`. */
+function pathWeights(body: Body, n: number, extras: number) {
+  const row = (pose: number, extra: number) => new Float64Array(n + extras).fill(pose, 0, n).fill(extra, n);
+  const anchoredKey = row(PATH_ANCHOR_KEY, 200);
+  // Except the joints neutral straightens: held at the keys, a head turned 64° at both ends of a leg curl swung to
+  // straight and back through every rep.
+  for (const joint of body.joints) {
+    if (!NEUTRAL_JOINTS.has(joint.name.replace(/_[LR]$/, ""))) continue;
+    anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
+  }
+  return {
+    bend: row(PATH_BEND, 0),
+    anchored: row(PATH_ANCHOR, 200),
+    anchoredKey,
+    smooth: row(PATH_SMOOTHNESS, 200),
+    loose: row(PATH_CONTINUITY, 200),
+  };
+}
 
 function assertSpecInputs(spec: ExerciseSpec, built: Built, body: Body) {
   if (!spec.id || !/^[a-z0-9-]+$/.test(spec.id)) {
@@ -911,19 +923,8 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
   let phases: Phase[];
   let schedule: Pick<Sequence, "touches" | "flight" | "released"> = {};
 
+  const { bend, anchored, anchoredKey, smooth, loose } = pathWeights(body, n, built.extras);
   if (built.waypoints && built.waypoints.length >= 2) {
-    const width = n + built.extras;
-    const bend = new Float64Array(width).fill(PATH_BEND);
-    bend.fill(0, n);
-    const anchored = new Float64Array(width).fill(PATH_ANCHOR);
-    anchored.fill(200, n);
-    const anchoredKey = Float64Array.from(anchored).fill(PATH_ANCHOR_KEY, 0, n);
-    for (const joint of body.joints) {
-      if (!NEUTRAL_JOINTS.has(joint.name.replace(/_[LR]$/, ""))) continue;
-      anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
-    }
-    const smooth = new Float64Array(width).fill(PATH_SMOOTHNESS);
-    smooth.fill(200, n);
     const contactSets = new Map<string, Goal[]>();
     const airborne = built.effort ? [...built.goals, ...wrists, ...cablesTaut(body, built.loads), ...handsAlongLoads(body, built.loads)] : [...built.goals, ...wrists];
     const rep = waypointRep({
@@ -955,7 +956,7 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       anchored,
       anchoredKey,
       smooth,
-      loose: Float64Array.from(smooth).fill(PATH_CONTINUITY, 0, n),
+      loose,
       steady: built.steady ?? [],
       steadyWeight: STEADY_WEIGHT,
       taskWeight: TASK_WEIGHT,
@@ -1001,14 +1002,10 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
       // Each knot holds the task at its share of the way from the start to the end and is otherwise free to take
       // the cheapest pose. Relaxing every knot toward the midpoint of its neighbours, forward then back, is what
       // makes the path one motion: a knot alone would jump to a cheaper posture the moment the task allowed it.
-      const smooth = new Float64Array(n + built.extras).fill(PATH_SMOOTHNESS);
-      smooth.fill(200, n);
       const taskAt = (k: number): Goal => {
         const target = from + ((to - from) * k) / KNOTS;
         return ({ frame, push }) => push(TASK_WEIGHT * (built.progress(frame) - target));
       };
-      const loose = new Float64Array(n + built.extras).fill(PATH_CONTINUITY);
-      loose.fill(200, n);
       const steady = built.steady ?? [];
       const held = steady.map(() => 0);
       const holdSteady: Goal = ({ frame, push }) =>
@@ -1080,18 +1077,6 @@ export function generate(spec: ExerciseSpec, body = createBody()): Generated {
         staggered: built.support.stance === "staggered",
         ends: [samples[0], samples[KNOTS]],
       });
-      const width = n + built.extras;
-      const bend = new Float64Array(width).fill(PATH_BEND);
-      bend.fill(0, n);
-      const anchored = new Float64Array(width).fill(PATH_ANCHOR);
-      anchored.fill(200, n);
-      const anchoredKey = Float64Array.from(anchored).fill(PATH_ANCHOR_KEY, 0, n);
-      // Except the joints neutral straightens: held at the keys, a head turned 64° at both ends of a leg curl swung
-      // to straight and back through every rep.
-      for (const joint of body.joints) {
-        if (!NEUTRAL_JOINTS.has(joint.name.replace(/_[LR]$/, ""))) continue;
-        anchoredKey.fill(PATH_ANCHOR, joint.dofStart, joint.dofStart + (joint.kind === "ball" ? 3 : joint.dofs.length));
-      }
       // Every knot's turns on one branch, so the bend between knots and the course read the turn, not its writing.
       continuousTurns(body, samples);
       // And the joints the hints don't move, which the course holds to one place through the rep.

@@ -6,6 +6,7 @@ import { carryProp, gripCenter, graspProp, propPointWorld, type Grasp } from "..
 import type { Vec3 } from "../math";
 import type { Goal } from "../solver";
 import { machineSpec } from "./core";
+import { plateGlbId } from "./existing-equipment-props";
 
 /** Grip anchors of a canonical prop in its own frame (bars and handles along local X through the origin). */
 export function propHandles(id: string): Record<string, HandleSpec> {
@@ -36,12 +37,6 @@ export function specColliders(id: string, propId: string): Part[] {
     collide: p.collide,
   }));
 }
-
-const plateGlb = (kg: number) => {
-  const id = `prop-plate-${String(kg).replace(".", "_")}`;
-  machineSpec(id);
-  return `machines/${id}`;
-};
 
 /** A loaded bar: the bar GLB carries every collider; plates are visual-only props sharing its state. */
 export interface LoadedBar {
@@ -76,7 +71,7 @@ export function loadedBar(id: string, glb: BarGlb, loadKg: number): LoadedBar {
       plates.push({
         id: `${id}.plate${n}${side > 0 ? "a" : "b"}`,
         kind: "glb",
-        glbId: plateGlb(kg),
+        glbId: `machines/${plateGlbId(kg)}`,
         offset: [side * (x + thickness / 2), 0, 0],
         colliders: [],
       });
@@ -319,7 +314,7 @@ export function hornPlates(
   horns.forEach((horn, h) => {
     let along = 0;
     stack.forEach(([kg, , thickness], n) => {
-      props.push({ id: `plates.${horn.tag}${n}`, kind: "glb", glbId: plateGlb(kg), colliders: [] });
+      props.push({ id: `plates.${horn.tag}${n}`, kind: "glb", glbId: `machines/${plateGlbId(kg)}`, colliders: [] });
       offsets.push({ horn: h, along: along + thickness / 2 });
       along += thickness + 0.002;
     });

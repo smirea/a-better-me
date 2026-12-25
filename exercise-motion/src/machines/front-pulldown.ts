@@ -1,6 +1,5 @@
 import { clamp, rad } from "../math";
-import { defineMachine, HANDS, SEAT_PAD, slideAlong, slideY, specParam, THIGHS, turnAbout } from "./core";
-import { leverTravel } from "./lever-pulldown";
+import { defineMachine, HANDS, SEAT_PAD, slideAlong, slideY, specParam, THIGHS, turnAbout, pivotRange } from "./core";
 
 export interface FrontPulldownState {
   /** How far both arms have turned down from the rest stop (deg, 0..90). */
@@ -23,7 +22,7 @@ function frontPulldown(id: string, stacks: boolean) {
     id,
     defaults: { pullDeg: 0, seatOffset: 0, thighPadOffset: 0, chestPadOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = leverTravel(spec, "arm_L");
+      const [lo, hi] = pivotRange(spec, "arm_L");
       const rails = spec.anchors.rails!;
       return {
         pullDeg: clamp(s.pullDeg, lo, hi),

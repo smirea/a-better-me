@@ -1,4 +1,4 @@
-import { clamp, deg, rad } from "../math";
+import { clamp, rad } from "../math";
 import {
   defineMachine,
   FEET,
@@ -12,6 +12,7 @@ import {
   type MachineSpec,
   type NodeState,
   type Placement,
+  pivotRange,
 } from "./core";
 
 export interface LeverRowState {
@@ -23,16 +24,6 @@ export interface LeverRowState {
   seatOffset: number;
   /** Thigh pad height change from bind, in metres (the high rows). */
   thighPadOffset: number;
-}
-
-/**
- * The pull range in degrees for a lever whose node turns by `sign` times the pull about its pivot anchor's axis: the
- * pivot's limits, read the pull's way round.
- */
-export function pullRange(spec: MachineSpec, sign: 1 | -1, pivot = "lever_L"): [number, number] {
-  const p = spec.anchors.pivots![pivot];
-  const ends = [sign * deg(p.minAngleRad), sign * deg(p.maxAngleRad)];
-  return [Math.min(...ends), Math.max(...ends)];
 }
 
 const travel = (spec: MachineSpec, rail: string, v: number) => {
@@ -56,7 +47,7 @@ export function leverPair(
     // Each lever follows `pullDeg` unless set on its own; resolving the two here would pin them against a drive that
     // moves `pullDeg` alone.
     normalize: (s, spec) => {
-      const [lo, hi] = pullRange(spec, sign);
+      const [lo, hi] = pivotRange(spec, "lever_L", sign);
       return {
         pullDeg: clamp(s.pullDeg, lo, hi),
         ...(s.pullDegL === undefined ? {} : { pullDegL: clamp(s.pullDegL, lo, hi) }),

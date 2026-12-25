@@ -1,6 +1,6 @@
-import { Quaternion, Vector3 } from "three";
+import { Vector3 } from "three";
 import { createBody, fk, newFrame, worldPoint, type Body } from "./body";
-import { propParts, type Part, type PropState } from "./equipment";
+import { placePart, propParts, type Part, type PropState } from "./equipment";
 import type { Sequence } from "./exercise";
 
 export type View = "side" | "front" | "top" | "angle";
@@ -60,13 +60,7 @@ function drawPart(
   scale: number,
   state?: PropState,
 ): Drawn {
-  const quat = new Quaternion(...part.quat);
-  const pos = new Vector3(...part.pos);
-  if (state) {
-    const propQuat = new Quaternion(...state.quat);
-    pos.applyQuaternion(propQuat).add(new Vector3(...state.pos));
-    quat.premultiply(propQuat);
-  }
+  const { pos, quat } = placePart(part, state);
   const fill = MATERIAL[part.material] ?? "#5d626b";
   const opacity = part.collide ? "" : ' fill-opacity="0.32" stroke-opacity="0.45"';
   if (part.shape === "sphere") {

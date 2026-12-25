@@ -1,5 +1,5 @@
 import { clamp, deg, rad } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, PRESS_BACK_PAD, rotX, SEAT_PAD, SHINS, slideY, specParam, THIGHS, type MachineSpec } from "./core";
+import { BACK_PAD, defineMachine, FEET, HANDS, PRESS_BACK_PAD, rotX, SEAT_PAD, SHINS, slideY, specParam, THIGHS, pivotRange } from "./core";
 
 export interface PressArmsState {
   /** How far both arms have turned from their stops toward the press (deg). */
@@ -8,13 +8,6 @@ export interface PressArmsState {
   pressDegR?: number;
   /** Seat height change from bind (m), on machines with a seat rail. */
   seatOffset?: number;
-}
-
-/** The press range in degrees for arms whose state turns them `sign` times about world X. */
-function pressRange(spec: MachineSpec, sign: 1 | -1): [number, number] {
-  const p = spec.anchors.pivots!.arm_L;
-  const ends = [sign * deg(p.minAngleRad), sign * deg(p.maxAngleRad)];
-  return [Math.min(...ends), Math.max(...ends)];
 }
 
 /**
@@ -27,7 +20,7 @@ function pressArms(id: string, sign: 1 | -1, contacts: (p: string) => Record<str
     id,
     defaults: { pressDeg: 0, seatOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = pressRange(spec, sign);
+      const [lo, hi] = pivotRange(spec, "arm_L", sign);
       const seat = spec.anchors.rails?.seat;
       return {
         pressDeg: clamp(s.pressDeg, lo, hi),

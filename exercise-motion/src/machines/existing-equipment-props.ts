@@ -7,6 +7,7 @@ import type { Goal } from "../solver";
 import type { AdjustableBenchState } from "./adjustable-bench";
 import { machineSpec, type MachineInstance } from "./core";
 import type { LandmineState } from "./landmine";
+import { specColliders } from "./free-weights";
 
 type Quat = [number, number, number, number];
 
@@ -32,15 +33,7 @@ export function canonicalProp(id: string, glb: string): PropDef {
     id,
     kind: "glb",
     glbId: `machines/${glb}`,
-    colliders: spec.parts.map((p) => ({
-      id: `${id}.${p.id}`,
-      shape: p.shape,
-      size: p.size as Vec3,
-      pos: p.pos as Vec3,
-      quat: p.quat as Quat,
-      material: p.material as "steel",
-      collide: p.collide,
-    })),
+    colliders: specColliders(glb, id),
   };
 }
 

@@ -4,7 +4,7 @@ import { footContact, type Contact, type Kinematics, type Sequence } from "./exe
 import { solveBounded, type SparseColumn } from "./least-squares";
 import { leverForce } from "./lever-force";
 import { pullForce, stopFactor } from "./load-force";
-import { accelerations, movingAccelerations, smoothed } from "./dynamics";
+import { accelerations, G, movingAccelerations, smoothed } from "./dynamics";
 import { airborne, contactsDown, loadScales, movesItsWeight, scheduledContacts } from "./schedule";
 import { clamp, rotVecFromQuat, type Vec3 } from "./math";
 import {
@@ -17,7 +17,6 @@ import {
   type Muscle,
 } from "./muscles";
 
-const G = 9.81;
 /** Ligaments and the ribcage carry part of a hanging arm's weight before the upper traps have to. */
 const PASSIVE_SHOULDER_SUSPENSION = 0.4;
 /** What a unit of squared activation costs against a joint torque missed by the whole of a joint's capacity. */
@@ -976,27 +975,20 @@ export function statics(body: Body, sequence: Setup, loadKg: number) {
         hi[push.column] = 0.5 * barLoad * touching;
         continue;
       }
-      if (free) {
-        moment.crossVectors(arm.subVectors(point, root), direction);
+      /** Six rows: the push and its moment about `about`. */
+      const wrench = (about: Vector3) => {
+        moment.crossVectors(arm.subVectors(point, about), direction);
         values[e++] = direction.x / weight;
         values[e++] = direction.y / weight;
         values[e++] = direction.z / weight;
         values[e++] = moment.x / (weight * LEVER);
         values[e++] = moment.y / (weight * LEVER);
         values[e++] = moment.z / (weight * LEVER);
-      }
+      };
+      if (free) wrench(root);
       if (push.contact >= 0 && pressRow[push.contact] >= 0)
         values[e++] = direction.dot(normals[push.contact]) / weight;
-      if (push.held) {
-        const bar = bars[push.held.load];
-        moment.crossVectors(arm.subVectors(point, bar.eye), direction);
-        values[e++] = direction.x / weight;
-        values[e++] = direction.y / weight;
-        values[e++] = direction.z / weight;
-        values[e++] = moment.x / (weight * LEVER);
-        values[e++] = moment.y / (weight * LEVER);
-        values[e++] = moment.z / (weight * LEVER);
-      }
+      if (push.held) wrench(bars[push.held.load].eye);
       if (e < rows.length) values[e++] = -push.grip * direction.length();
       if (push.held) {
         // Along the bar a hand holds by friction, a share of what it carries; across it, as much as the load asks.

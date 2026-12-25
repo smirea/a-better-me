@@ -1,9 +1,10 @@
 import { Quaternion, Vector3 } from "three";
 import type { Body, Frame } from "../body";
-import type { Part, PropDef, PropState } from "../equipment";
+import type { PropDef, PropState } from "../equipment";
 import { carryProp, gripCenter, type Grasp } from "../grasp";
 import type { Vec3 } from "../math";
 import { machineSpec } from "./core";
+import { specColliders } from "./free-weights";
 
 /**
  * Loading for the specialty bars, strongman implements and trap-bar siblings in `scripts/machines/defs/specialty-bars.py`
@@ -105,18 +106,6 @@ const xOnto = (dir: Vec3): [number, number, number, number] => {
   return [q.x, q.y, q.z, q.w];
 };
 
-function glbColliders(glb: string, id: string): Part[] {
-  return machineSpec(glb).parts.map((p) => ({
-    id: `${id}.${p.id}`,
-    shape: p.shape,
-    size: p.size as Vec3,
-    pos: p.pos as Vec3,
-    quat: p.quat as [number, number, number, number],
-    material: p.material as Part["material"],
-    collide: p.collide,
-  }));
-}
-
 /** A loaded implement: the implement first, then its plates, all sharing the implement's state. */
 export interface LoadedImplement {
   props: PropDef[];
@@ -141,7 +130,7 @@ export function loadedImplement(id: string, glb: string, loadKg: number, options
   if (loadKg < implementKg - 1e-6) throw new Error(`${glb}: ${loadKg} kg is lighter than the empty implement (${implementKg} kg)`);
   const sleeves = implementSleeves(glb);
   const perSleeve = (loadKg - implementKg) / sleeves.length;
-  const colliders = glbColliders(glb, id);
+  const colliders = specColliders(glb, id);
   const plates: LoadedImplement["plates"] = [];
   const plateProps: PropDef[] = [];
   const com = new Vector3(...((spec.params.com as Vec3 | undefined) ?? [0, 0, 0])).multiplyScalar(implementKg);

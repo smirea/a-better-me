@@ -1,6 +1,5 @@
-import { Euler, Quaternion, Vector3 } from "three";
-import { clamp, rad, type Vec3 } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, PRESS_BACK_PAD, SEAT_PAD, slideY, specParam, type MachineSpec, type NodeState } from "./core";
+import { clamp, rad } from "../math";
+import { BACK_PAD, defineMachine, FEET, HANDS, PRESS_BACK_PAD, SEAT_PAD, slideY, specParam, pivotRange, turnAbout } from "./core";
 
 export interface FlyState {
   /** How far each arm has turned from its bind position toward the middle (deg). */
@@ -9,25 +8,13 @@ export interface FlyState {
   closeDegR?: number;
 }
 
-/** The node turn of `angle` radians about a tilted axle, as the Euler XYZ offset nodes take. */
-function turnAbout(axis: number[], angle: number): NodeState {
-  const q = new Quaternion().setFromAxisAngle(new Vector3(axis[0], axis[1], axis[2]).normalize(), angle);
-  const e = new Euler().setFromQuaternion(q, "XYZ");
-  return { rotOffset: [e.x, e.y, e.z] as Vec3 };
-}
-
-/** arm_L closes turning negatively about its axle and arm_R positively, so the close range is arm_R's limits. */
-const closeRange = (spec: MachineSpec): [number, number] => {
-  const p = spec.anchors.pivots!.arm_R;
-  return [(p.minAngleRad * 180) / Math.PI, (p.maxAngleRad * 180) / Math.PI];
-};
-
 function flyArms(id: string, lift: number, contacts: (p: string) => Record<string, Record<string, number>>) {
   return defineMachine<FlyState>({
     id,
     defaults: { closeDeg: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = closeRange(spec);
+      // arm_L closes turning negatively about its axle and arm_R positively, so the close range is arm_R\'s limits.
+      const [lo, hi] = pivotRange(spec, "arm_R");
       return {
         closeDeg: clamp(s.closeDeg, lo, hi),
         closeDegL: clamp(s.closeDegL ?? s.closeDeg, lo, hi),

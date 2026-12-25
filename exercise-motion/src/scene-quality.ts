@@ -3,7 +3,9 @@ import { CAMERA, openingCamera } from "../viewer/look";
 import { anchorPoint, SIDES, type Body, type Side } from "./body";
 import { compileParts } from "./equipment";
 import type { Kinematics, Sequence } from "./exercise";
-import { loadSceneGlbs, type PlacedPrimitive, type PrimitiveMesh } from "./glb-collision";
+import { loadSceneGlbs, primitiveBvh, type PlacedPrimitive, type PrimitiveMesh } from "./glb-collision";
+import { cm } from "./math";
+import type { QualityFinding } from "./motion-quality";
 import { posedSkin } from "./skin-collision";
 import { newCrossings, TriBvh } from "./tri-bvh";
 
@@ -29,18 +31,8 @@ export const SCENE_LIMITS = {
 /** The app's detail-sheet player, which every tile and inline player is shaped like. */
 const APP_ASPECT = 362 / 420;
 
+export type SceneReading = QualityFinding & { rule: "equipment-overlap" | "prop-floor" | "framing" };
 
-export interface SceneReading {
-  rule: "equipment-overlap" | "prop-floor" | "framing";
-  key: string;
-  value: number;
-  limit: number;
-  frames: number[];
-  title: string;
-  detail: string;
-}
-
-const cm = (metres: number) => `${(metres * 100).toFixed(1)} cm`;
 const tidy = (id: string) => id.replace(/^machines\//, "");
 
 const meshBvh = new WeakMap<PrimitiveMesh, { bvh: TriBvh; vertices: Float32Array }>();
@@ -49,8 +41,6 @@ const meshBvh = new WeakMap<PrimitiveMesh, { bvh: TriBvh; vertices: Float32Array
 function primitive(prim: PrimitiveMesh) {
   let entry = meshBvh.get(prim);
   if (!entry) {
-    const indices = new Uint32Array(prim.triCount * 3);
-    for (let i = 0; i < indices.length; i++) indices[i] = i;
     const seen = new Set<string>();
     const vertices: number[] = [];
     for (let i = 0; i < prim.tris.length; i += 3) {
@@ -59,7 +49,7 @@ function primitive(prim: PrimitiveMesh) {
       seen.add(key);
       vertices.push(prim.tris[i], prim.tris[i + 1], prim.tris[i + 2]);
     }
-    entry = { bvh: new TriBvh(prim.tris, indices), vertices: Float32Array.from(vertices) };
+    entry = { bvh: primitiveBvh(prim), vertices: Float32Array.from(vertices) };
     meshBvh.set(prim, entry);
   }
   return entry;
