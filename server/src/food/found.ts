@@ -218,7 +218,7 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
     settle(
       db,
       {
-        barcode, name, brand, store: inStore(barcode) ? brand : undefined, serving, whole: packages?.[barcode] ?? {}, ingredients, source,
+        barcode, name, brand, store: storeOf(barcode, brand), serving, whole: packages?.[barcode] ?? {}, ingredients, source,
         label: nutrients && { per, nutrients },
         sourceUrl: source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined,
       },
@@ -226,6 +226,15 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
       now,
     )
   );
+}
+
+/**
+ * The store whose own code an id is, by a name that makes the same id again (`printedPackage`): the brand where that is the
+ * store, and else the id's own words, since Costco sells Kirkland.
+ */
+function storeOf(id: string, brand = ""): string | undefined {
+  const store = /^(.+)-\d+$/.exec(id)?.[1];
+  return store && (slug(brand) === store ? brand : store.split("-").map(capital).join(" "));
 }
 
 /** The food a package is, by its barcode: its own when the package is known, else what our own database says it is. */

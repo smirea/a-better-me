@@ -3,7 +3,7 @@ import { pack } from "../../../scripts/food-db/release";
 import cases from "../../../shared/food/label-cases.json";
 import { testServer } from "../testing";
 import { barcodesKey, namesKey, RELEASE, type Product } from "./database";
-import { PLAIN } from "./find";
+import { PLAIN, printedPackage } from "./find";
 import { contradiction, differences, type Label } from "./label";
 import { foodReader } from "./reader";
 
@@ -131,6 +131,14 @@ describe("a barcode", () => {
     // With this package's price behind it, as on a scale's label, and as the phone reads that.
     for (const code of ["210843007991", "210843"]) expect((await server.look(code)).body.product.id).toBe("trader-joes-210843");
     expect((await serverIn({ products: [chips("trader-joes-614207"), chips("wegmans-614207")] }).look("00614207")).status).toBe(404);
+  });
+
+  test("the store saved with its own code makes the same package again, whatever the brand", async () => {
+    const server = serverIn({ products: [["costco-210843", "Kirkland Signature"], ["h-e-b-614207", "H-E-B"], ["whole-foods-market-60295", "365"]].map(([id, brand]) => made(id!, "Corn Chips", brand!, 28, { k: 150, f: 8, c: 17, p: 2 })) });
+    for (const [code, name] of [["210843007991", "Costco"], ["00614207", "H-E-B"], ["00060295", "Whole Foods Market"]] as const) {
+      const { id, store } = (await server.look(code)).body.product;
+      expect([store, printedPackage(code, store)]).toEqual([name, id]);
+    }
   });
 
   test("a product's name that was merged away leads to the food it became", async () => {
