@@ -1186,8 +1186,7 @@ export const QuickAdd = z
   .meta({ id: "QuickAdd", description: "Typed numbers for something not worth a food." });
 const portionInput = {
   ...foodNames,
-  quickAdd: QuickAdd.optional(),
-  amount: FoodAmount.optional().meta({ description: "How much, in any unit the food takes. A quick add needs none." }),
+  amount: FoodAmount.optional().meta({ description: "How much, in any unit the food takes." }),
   changes: z.array(FoodChangeInput).optional().meta({ description: "What was different from how the food is made." }),
 };
 type Asked = { quickAdd?: unknown; amount?: unknown; changes?: unknown };
@@ -1196,7 +1195,7 @@ const onlyNumbers = [
   "A quick add is its `nutrients`, as they were eaten: send no `amount` or `changes`",
 ] as const;
 const EntryItem = z
-  .strictObject({ id: createdId.optional(), ...portionInput })
+  .strictObject({ id: createdId.optional(), ...portionInput, quickAdd: QuickAdd.optional() })
   .refine((item) => namesOne(item, "quickAdd") === 1, "Give exactly one of foodId, version, barcode, and quickAdd")
   .refine(...onlyNumbers);
 export const FoodLogCreate = z
@@ -1225,6 +1224,7 @@ export const FoodEntryPatch = z
     section: entrySection,
     placeId: ref.nullable().optional(),
     ...portionInput,
+    quickAdd: QuickAdd.optional(),
     reason,
   })
   .refine((patch) => namesOne(patch, "quickAdd") <= 1, "Give at most one of foodId, version, barcode, and quickAdd")
@@ -1249,7 +1249,7 @@ export const FoodFavorite = z
   .meta({ id: "FoodFavorite", description: "A food at an amount, saved to log again. Several may be of one food." });
 export const FoodFavoriteSaved = z.object({ change, favorite: FoodFavorite }).meta({ id: "FoodFavoriteSaved" });
 export const FoodFavoriteCreate = z
-  .strictObject({ id: createdId.optional(), ...portionInput, quickAdd: z.undefined().optional(), reason })
+  .strictObject({ id: createdId.optional(), ...portionInput, reason })
   .refine((favorite) => namesOne(favorite) === 1, "Give exactly one of foodId, version, and barcode")
   .meta({ id: "FoodFavoriteCreate" });
 export const Unresolved = z

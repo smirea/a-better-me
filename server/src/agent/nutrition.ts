@@ -271,13 +271,7 @@ export function logDays(
 const favoriteViews = (db: Db, rows: RowOf<"food_favorites">[]) => {
   const reader = foodReader(db);
   reader.loadPortions(rows.map((row) => row.portion));
-  // The version only says which food: a favorite logs its current one.
-  const now = rows.map(({ portion }) => {
-    const current = portion && reader.foodOf(portion.version)?.versionId;
-    return current ? { ...portion, version: current } : portion;
-  });
-  reader.loadPortions(now);
-  return rows.map(({ id, createdAt }, index) => ({ id, ...eaten(reader, now[index]!), createdAt }));
+  return rows.map(({ id, createdAt, portion }) => ({ id, ...eaten(reader, portion && reader.current(portion)), createdAt }));
 };
 
 export const nutritionRoutes: Route[] = [
@@ -458,7 +452,7 @@ export const nutritionRoutes: Route[] = [
     response: M.FoodFavoriteSaved,
     atomic: true,
     run({ db, body, now }) {
-      const { id, reason: _, quickAdd: __, ...input } = body;
+      const { id, reason: _, ...input } = body;
       const portion = portionOf(db, input, now);
       const existing = db.all("food_favorites", "1 ORDER BY created_at, id");
       const views = favoriteViews(db, existing);

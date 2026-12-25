@@ -1,12 +1,13 @@
 import type { z } from "zod";
-import { carry } from "../../../shared/food/carry";
-import { FoodError, foodMath, volume, type Portion } from "../../../shared/food/food";
+import { FoodError, foodMath, MEASURES, volume, type FoodSize, type Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { nameKey } from "./find";
 import { differences, listed } from "./label";
-import { foodReader, kitchen, type FoodReader } from "./reader";
+import { stuckFoods } from "./impact";
+import { foodReader, type FoodReader } from "./reader";
+import { sizesIn } from "./sizes";
 import { stems } from "./words";
 
 type Issue = z.output<typeof M.FoodIssue>;
@@ -29,7 +30,11 @@ export function foodHealth(db: Db): Issue[] {
         ? []
         : [{ kind: "no_current_version", message: `${food.name} has no numbers to log. PATCH it with a \`version\``, foods: [named(food)] }],
     ),
-    ...stale(db),
+    ...stuckFoods(db).map((food): Issue => ({
+      kind: "stale_components",
+      message: `${food.name} keeps an old version of something it is made of: it contains itself, or an amount in it is in a unit the new version lacks. PATCH its \`components\``,
+      foods: [food],
+    })),
     ...guessedSizes(entries, reader),
     ...duplicates(foods, reader),
     ...labels(db, reader),
@@ -50,66 +55,73 @@ function unresolved(entries: RowOf<"food_entries">[], reader: FoodReader): Issue
   }));
 }
 
-function stale(db: Db): Issue[] {
-  const { foods, source } = kitchen(db);
-  return carry(foods.values(), source).stuck.map((id) => {
-    const name = foods.get(id)?.name ?? id;
-    return {
-      kind: "stale_components",
-      message: `${name} keeps an old version of something it is made of: it contains itself, or an amount in it is in a unit the new version lacks. PATCH its \`components\``,
-      foods: [{ id, name }],
-    };
-  });
-}
-
 /** Sizes whose weight is a guess and that decided what an entry holds. A dish per serving has a guess that decides nothing. */
 function guessedSizes(entries: RowOf<"food_entries">[], reader: FoodReader): Issue[] {
-  const guessed = new Map<string, { food: Food; size: string; rows: string[] }>();
-  // The same food with every guess 10% heavier: what moves hangs on one.
-  const heavier = foodMath({
+  type Guess = { food: Food; size: FoodSize; rows: string[]; heavier: ReturnType<typeof foodMath> };
+  const guesses = new Map<string, Guess>();
+  /** The guesses an amount could hang on. A guessed cup says what every weight and volume of the food is worth. */
+  const guessesOf = (version: string, unit: string) => {
+    const [food, row] = [reader.foodOf(version), reader.versions.get(version)];
+    if (!food || !row) return [];
+    return sizesIn(row, food.sizes).flatMap((size) => {
+      if (!size.estimated || !(size.id === unit || (volume(size.id) && (volume(unit) || MEASURES.includes(unit))))) return [];
+      const key = `${food.id} ${size.id} ${size.grams ?? size.milliliters}`;
+      const known = guesses.get(key) ?? { food, size, rows: [], heavier: withHeavier(reader, food.id, size) };
+      guesses.set(key, known);
+      return [known];
+    });
+  };
+  /** The same for everything a version is made of. */
+  const inside = new Map<string, Guess[]>();
+  const guessesIn = (version: string): Guess[] => {
+    const known = inside.get(version);
+    if (known) return known;
+    inside.set(version, []);
+    const all = (reader.versions.get(version)?.components ?? []).flatMap((line) => [...guessesOf(line.version, line.amount.unit), ...guessesIn(line.version)]);
+    inside.set(version, all);
+    return all;
+  };
+  for (const { id, portion } of entries) {
+    if (!portion) continue;
+    const added = (portion.changes ?? []).flatMap((change) => ("amount" in change && change.version ? [{ version: change.version, amount: change.amount }] : []));
+    const all = new Set([portion, ...added].flatMap(({ version, amount }) => [...guessesOf(version, amount.unit), ...guessesIn(version)]));
+    if (!all.size) continue;
+    const now = reader.read(portion);
+    if (now.error !== undefined) continue;
+    for (const guess of all) if (movesWith(guess.heavier, portion, now.nutrients)) guess.rows.push(id);
+  }
+  return [...guesses.values()]
+    .filter(({ rows }) => rows.length)
+    .toSorted((a, b) => b.rows.length - a.rows.length)
+    .map(({ food, size: { id, grams, milliliters }, rows }) => ({
+      kind: "estimated_size_used",
+      message: `${food.name}: ${plural(rows.length, "entry hangs", "entries hang")} on a guess that 1 ${id} is ${grams ? `${grams} g` : `${milliliters} mL`}`,
+      foods: [named(food)],
+      size: id,
+      entryIds: rows.slice(0, LISTED),
+      entryCount: rows.length,
+    }));
+}
+/** The same foods with one guess 10% heavier: what moves hangs on it. */
+function withHeavier(reader: FoodReader, foodId: string, guess: FoodSize) {
+  const heavier = (sizes: FoodSize[]) =>
+    sizes.map((size) =>
+      size.id === guess.id && size.grams === guess.grams && size.milliliters === guess.milliliters
+        ? { ...size, ...(size.grams && { grams: size.grams * 1.1 }), ...(size.milliliters && { milliliters: size.milliliters * 1.1 }) }
+        : size,
+    );
+  return foodMath({
     ...reader.source,
     food(id) {
       const food = reader.foods.get(id);
-      return food && { ...food, sizes: food.sizes.map((size) => (size.estimated ? more(size) : size)) };
+      return food && id === foodId ? { ...food, sizes: heavier(food.sizes) } : food;
+    },
+    version(id) {
+      const version = reader.versions.get(id);
+      return version?.sizes && version.foodId === foodId ? { ...version, sizes: heavier(version.sizes) } : version;
     },
   });
-  for (const { id, portion } of entries) {
-    if (!portion) continue;
-    const foods = [portion, ...(portion.changes ?? [])].flatMap((ref) => {
-      const food = "amount" in ref && ref.version ? reader.foodOf(ref.version) : undefined;
-      const size = food?.sizes.find((one) => one.estimated && (one.id === unitOf(ref) || (volume(one.id) && volume(unitOf(ref)))));
-      return size ? [{ food: food!, size: size.id }] : [];
-    });
-    if (!foods.length) continue;
-    const now = reader.read(portion);
-    if (now.error !== undefined || !movesWith(heavier, portion, now.nutrients)) continue;
-    for (const { food, size } of foods) {
-      const key = `${food.id} ${size}`;
-      const found = guessed.get(key) ?? { food, size, rows: [] };
-      found.rows.push(id);
-      guessed.set(key, found);
-    }
-  }
-  return [...guessed.values()]
-    .toSorted((a, b) => b.rows.length - a.rows.length)
-    .map(({ food, size, rows }) => {
-      const { grams, milliliters } = food.sizes.find((one) => one.id === size)!;
-      return {
-        kind: "estimated_size_used",
-        message: `${food.name}: ${plural(rows.length, "entry hangs", "entries hang")} on a guess that 1 ${size} is ${grams ? `${grams} g` : `${milliliters} mL`}`,
-        foods: [named(food)],
-        size,
-        entryIds: rows.slice(0, LISTED),
-        entryCount: rows.length,
-      };
-    });
 }
-const unitOf = (ref: { amount?: Portion["amount"] } | object) => ("amount" in ref && ref.amount ? ref.amount.unit : "");
-const more = <S extends { grams?: number; milliliters?: number }>(size: S): S => ({
-  ...size,
-  ...(size.grams && { grams: size.grams * 1.1 }),
-  ...(size.milliliters && { milliliters: size.milliliters * 1.1 }),
-});
 function movesWith(math: ReturnType<typeof foodMath>, portion: Portion, now: Nutrients) {
   try {
     const then = math.resolve(portion).nutrients;

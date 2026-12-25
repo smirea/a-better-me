@@ -30,7 +30,12 @@ export function add(left: Nutrients, right: Nutrients): Nutrients {
   return sum;
 }
 
-export const total = (all: Nutrients[]): Nutrients => all.reduce(add, {});
+export function total(all: Nutrients[]): Nutrients {
+  const sum = all.reduce(add, {});
+  // From each by itself, or the sum would hang on their order: one's net carbs never go below zero.
+  if (sum.nc !== undefined) sum.nc = all.reduce((nc, one) => nc + (netCarbs(one) ?? 0), 0);
+  return sum;
+}
 
 /**
  * `own` with what it leaves out taken from `rest`. Net carbs and total sugar alcohols follow from other nutrients, so

@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { FOOD_KINDS } from "../../../shared/db/schema";
 import type { Portion } from "../../../shared/food/food";
-import type { Nutrients } from "../../../shared/food/nutrients";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
-import { askedAgain, foodRow, live, matches, named, nameKey, newFood, packageId, PLAIN, sameName, summed, timesEaten, weighs, type PlainFood } from "../food/find";
+import { askedAgain, foodRow, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, summed, timesEaten, weighs, type PlainFood } from "../food/find";
 import { foodHealth } from "../food/health";
 import { history, undo } from "../food/history";
 import { differences } from "../food/label";
@@ -21,8 +20,8 @@ type Food = RowOf<"foods">;
 type Eaten = ReturnType<typeof timesEaten>;
 
 const MACROS = ["k", "p", "f", "c"];
-const only = (nutrients: Nutrients, ids: string[]) =>
-  Object.fromEntries(ids.flatMap((id) => (nutrients[id] === undefined ? [] : [[id, nutrients[id]]])));
+const macros = (nutrients: Record<string, number>) =>
+  Object.fromEntries(MACROS.flatMap((id) => (nutrients[id] === undefined ? [] : [[id, nutrients[id]]])));
 const eatenOf = (versions: { id: string }[], eaten: Eaten) => summed(versions.map((row) => eaten.get(row.id)));
 const counts = ({ times, last }: ReturnType<typeof eatenOf>) => ({ timesEaten: times, lastEaten: last?.at.slice(0, 10) ?? null });
 /** Loads what `askedAgain` needs of these portions, in a few reads. */
@@ -65,7 +64,7 @@ export function foodSummaries(db: Db, foods: Food[]): z.output<typeof M.FoodSumm
     return {
       ...identity(food),
       ...numbers,
-      nutrients: nutrients && only(nutrients, MACROS),
+      nutrients: nutrients && macros(nutrients),
       sizes: food.sizes.filter((size) => !size.hidden),
       ...counts(eaten),
       lastPortion: eaten.last ? askedAgain(reader, food, eaten.last.portion) : null,
@@ -81,7 +80,7 @@ const versionsOf = (db: Db, foodIds: string[]) =>
 const packaged = ({ id, ...row }: RowOf<"food_products">): z.output<typeof M.FoodPackage> => ({ barcode: id, ...row });
 
 /** One food whole: what `GET /foods/{id}` and every change to it answer. */
-export function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
+function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
   const { versionId } = food;
   const versions = db
     .all("food_versions", "food_id = ? ORDER BY created_at DESC, id", [food.id])
@@ -152,7 +151,7 @@ export function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
 function listed({ id, name, shortName, sizes, nutrients }: PlainFood): z.output<typeof M.FoodSummary> {
   return {
     id, kind: "plain", name, shortName: shortName ?? null, brand: null, icon: null, placeId: null, saved: false, archived: false, mergedInto: null,
-    versionId: `${id}-v1`, per: { quantity: 100, unit: "g" }, nutrients: only(nutrients, MACROS), sizes,
+    versionId: `${id}-v1`, per: { quantity: 100, unit: "g" }, nutrients: macros(nutrients), sizes,
     timesEaten: 0, lastEaten: null, lastPortion: null,
   };
 }
@@ -190,13 +189,15 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
   });
 
   if (found) {
+    // Asking for it is using it, as logging it in the app is.
+    if (found.archived) db.commit(db.patch("foods", found.id, { archived: false, updatedAt: now }));
     if (barcode && !known) {
       checkLabel(db, found, label);
       // Kept only when it isn't word for word what the food says already.
       const same = label && found.versionId && isExact(db, found.versionId, label);
       db.commit(db.put("food_products", product(found, same ? null : label)));
     }
-    return answer(found, false);
+    return answer(db.find("foods", found.id, "food"), false);
   }
   if (!kind || !name || !version) {
     const missing = Object.entries({ kind, name, version }).flatMap(([key, value]) => (value ? [] : [`\`${key}\``]));
@@ -208,7 +209,8 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
   const food = newFood({ ...fields, id: foodId, kind, name, sizes: editedSizes([], sizes, false).sizes, versionId: first.id }, now);
   db.commit(db.put("foods", food), db.put("food_versions", first), ...(barcode ? [db.put("food_products", product(food, null))] : []));
   checkVersion(db, first.id, food);
-  return answer(food, true);
+  // Its recipe may have been brought up to a newer version of what it is made of.
+  return answer(db.find("foods", foodId, "food"), true);
 }
 
 /** The food of the plain list with exactly this name. By an alias it is only found, since one may name several foods. */
@@ -297,7 +299,7 @@ export const foodsRoutes: Route[] = [
     path: "/foods",
     tag: "Foods",
     summary: "Find a food or make it, with its numbers, sizes, and package",
-    description: `Finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise: PATCH it. The \`id\` of a plain food alone saves it, though logging it does that too. ${outcome}`,
+    description: `Finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise, but for an archived one coming back: PATCH it. The \`id\` of a plain food alone saves it, though logging it does that too. ${outcome}`,
     body: M.FoodCreate,
     response: M.FoodFound,
     atomic: true,
@@ -355,16 +357,16 @@ export const foodsRoutes: Route[] = [
     tag: "Foods",
     summary: "Read a package by its barcode, with the food it is",
     response: M.FoodPackageFound,
-    run({ db, params, now }) {
-      const { food, version, product } = named(db, { barcode: params.barcode! }, now);
-      const row = db.find("food_products", product!, "package");
+    run({ db, params }) {
+      const row = packageRow(db, params.barcode!);
+      const food = live(db, row.foodId);
       const reader = foodReader(db);
-      reader.load([version], [row.id]);
-      const found = row.label ? differences(reader, version, row.label) : null;
+      reader.load(food.versionId ? [food.versionId] : [], [row.id]);
+      const found = row.label && food.versionId ? differences(reader, food.versionId, row.label) : null;
       return {
         package: packaged(row),
         food: foodSummaries(db, [food])[0],
-        units: reader.units(version, row.id),
+        units: food.versionId ? reader.units(food.versionId, row.id) : [],
         differences: typeof found === "string" ? null : found,
       };
     },

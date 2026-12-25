@@ -96,6 +96,16 @@
         { "id": "chips", "version": "chips-1", "amount": { "quantity": 10, "unit": "g" }, "optional": "extra" }
       ]
     },
+    {
+      "id": "mix-1", "foodId": "sweets", "per": { "quantity": 1, "unit": "serving" },
+      "components": [
+        { "id": "seeds", "version": "seeds-1", "amount": { "quantity": 10, "unit": "g" } },
+        { "id": "oats", "version": "oats-c-1", "amount": { "quantity": 10, "unit": "g" } },
+        { "id": "chips", "version": "chips-1", "amount": { "quantity": 10, "unit": "g" } }
+      ]
+    },
+    { "id": "seeds-1", "foodId": "part", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "c": 10, "291": 15 } },
+    { "id": "oats-c-1", "foodId": "part", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "c": 20 } },
     { "id": "glaze-1", "foodId": "part", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "c": 5, "sa": 2 } },
     { "id": "chips-1", "foodId": "part", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "nc": 5 } },
     { "id": "loop-1", "foodId": "soup", "per": { "quantity": 1, "unit": "serving" }, "components": [{ "id": "self", "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" } }] },
@@ -154,6 +164,7 @@
     { "name": "net carbs come from the food's own carbs", "portion": { "version": "gum-1", "amount": { "quantity": 10, "unit": "g" } }, "nutrients": { "k": 20, "c": 10, "er": 4, "sa": 4, "304": 1 }, "grams": 10 },
     { "name": "an extra's sugar alcohols add to the food's own", "portion": { "version": "bar-1", "amount": { "quantity": 100, "unit": "g" }, "changes": [{ "id": "glaze", "amount": { "quantity": 10, "unit": "g" } }] }, "nutrients": { "k": 90, "c": 14, "er": 3.6, "sa": 5.6 }, "grams": 100 },
     { "name": "an extra's net carbs add to the food's own", "portion": { "version": "bar-1", "amount": { "quantity": 110, "unit": "g" }, "changes": [{ "id": "chips", "part": 1 }] }, "nutrients": { "k": 100, "c": 10, "er": 4, "nc": 11 }, "grams": 110 },
+    { "name": "net carbs add up the same in any order", "portion": { "version": "mix-1", "amount": { "quantity": 1, "unit": "serving" } }, "nutrients": { "c": 30, "291": 15, "nc": 25 } },
     { "name": "a version that contains itself", "portion": { "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" } }, "error": true },
     { "name": "itself, changed", "portion": { "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "self", "part": 0.5 }] }, "error": true },
     { "name": "a version that isn't there", "portion": { "version": "gone", "amount": { "quantity": 1, "unit": "g" } }, "error": true },

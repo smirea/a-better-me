@@ -75,16 +75,21 @@ export function editable(db: Db, id: string, now: string): Food {
   return food;
 }
 
+export function packageRow(db: Db, barcode: string): RowOf<"food_products"> {
+  const id = packageId(barcode);
+  const row = db.get("food_products", id);
+  if (!row) throw new ApiError(404, `No package ${id}. Find or make its food with POST /foods and \`package\``);
+  return row;
+}
+
 /** The food a request names, with the version and package a portion of it holds. */
 export function named(db: Db, { foodId, version, barcode }: Named, now: string): { food: Food; version: string; product?: string } {
   if (version) {
     const row = db.find("food_versions", version, "food version");
     return { food: live(db, row.foodId), version };
   }
-  const product = barcode === undefined ? undefined : packageId(barcode);
-  const known = product && db.get("food_products", product);
-  if (product && !known)
-    throw new ApiError(404, `No package ${product}. Find or make its food with POST /foods and \`package\``);
+  const known = barcode === undefined ? undefined : packageRow(db, barcode);
+  const product = known?.id;
   const food = live(db, known ? known.foodId : foodRow(db, foodId!, now).id);
   if (!food.versionId)
     throw new ApiError(422, `${food.name} has no current version. Give it one with PATCH /foods/${food.id} and \`version\``);
