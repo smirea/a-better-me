@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { sameAmount } from "../../../shared/food/carry";
 import type { FoodChange, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import plainFoods from "../../../shared/food/plain-foods.json";
@@ -254,9 +255,15 @@ export function askedAgain(reader: FoodReader, food: Food, last: Portion): z.out
       },
     ];
   });
-  const { amount } = last;
-  const now: Portion = { version: food.versionId, product, amount, ...(changes.length && { changes: changes.map((one) => one.now) }) };
-  if (reader.read(now).error !== undefined) return null;
+  const now: Portion = { ...last, version: food.versionId, product, changes: changes.map((one) => one.now) };
+  const read = (one: Portion) => {
+    const found = reader.read(one);
+    return found.error === undefined ? found : undefined;
+  };
+  // A size from before a merge, or the container of a package that is another food's now, may weigh something else here.
+  const isOther = product !== last.product || reader.versions.get(last.version)?.sizes;
+  const amount = isOther ? sameAmount(last, read(last), (one) => read({ ...now, amount: one })) : last.amount;
+  if (!amount || !read({ ...now, amount })) return null;
   return { ...(product ? { barcode: product } : { foodId: food.id }), amount, ...(changes.length && { changes: changes.map((one) => one.input) }) };
 }
 

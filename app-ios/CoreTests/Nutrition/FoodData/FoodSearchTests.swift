@@ -247,7 +247,7 @@ struct FoodSearchTests {
         #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(1, "serving"))
     }
 
-    @Test func aWholeTubIsNeverWhereAScanStartsAfterASmallCup() async throws {
+    @Test func aTubScansAsTheWeightThatWasEatenOfASmallCup() async throws {
         func package(_ id: String, _ grams: Double) -> FoodProduct {
             var product = FoodProduct(id: id, of: yogurt.food.id, name: "Yogurt")
             product.grams = grams
@@ -261,7 +261,7 @@ struct FoodSearchTests {
             "00850000000045": FoodAnswer(FoundFood(yogurt.food, yogurt.version, product: package("00850000000045", 150))),
         ]))
         #expect(try await search.lookup("850000000021").pick?.helping.grams == 150)
-        #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(100, .g))
+        #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(150, .g))
         #expect(try await search.lookup("850000000045").pick?.helping.amount == FoodAmount(1, "container"))
     }
 

@@ -228,6 +228,8 @@ struct TypedAmount {
 struct QuantityKeypad: View {
     @Binding var amount: TypedAmount
     let confirmTitle: String
+    /// Whether what it is for takes the amount typed.
+    var canConfirm = true
     /// What the hide key does instead of folding the pad, on a sheet that is only the pad.
     var hide: (() -> Void)?
     let confirm: (Helping) -> Void
@@ -341,6 +343,6 @@ struct QuantityKeypad: View {
         }
         .buttonStyle(.keypadKey(Theme.textPrimary, cornerRadius: Theme.tinyCornerRadius))
         .frame(height: Self.keyHeight)
-        .disabled(helping == nil)
+        .disabled(helping == nil || !canConfirm)
     }
 }

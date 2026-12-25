@@ -90,15 +90,15 @@ extension FoodBook {
         return try helping(FoodPortion(version: version, product: product, amount: amount ?? firstAmount(of: version, product: product)))
     }
 
-    /// The same food as it is now, to log again with everything that was different about it, from `package` when another
-    /// one was just scanned. In one of its first size when the food no longer has the unit, and when a container isn't as
-    /// big as the one before: a whole 907 g tub is never offered after a 150 g cup.
+    /// The same food as it is now, to log again as it was last eaten, from `package` when another one was just scanned.
+    /// When the word for the amount means something else now, the amount is the weight that was eaten: 150 g of a 907 g
+    /// tub after a 150 g cup. One that never had a weight starts on the first size, with only what was a share.
     func now(_ portion: FoodPortion, in package: String? = nil) -> Helping? {
         guard let food = food(ofVersion: portion.version), let version = version(of: food) else { return nil }
         let components = Dictionary(version.contents.components.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var next = portion
         next.version = version.id
-        next.product = (package ?? portion.product).flatMap { products[$0] }?.id
+        next.product = (package ?? portion.product).flatMap { products[$0] }.flatMap { current($0.foodID)?.id == food.id ? $0.id : nil }
         next.changes = portion.changes.compactMap { change in
             switch change {
             case let .part(id, part):
@@ -112,33 +112,53 @@ extension FoodBook {
                 return .amount(id: id, amount, version: of == nil ? nil : eaten, product: product)
             }
         }
-        next.amount.unit = visibleUnit(portion.amount.unit, of: version, food)
-        let isContainer = unitName(portion.amount.unit, of: portion.version) == FoodAmount.containerUnit
-        if !isContainer || weighsTheSame(portion, next), let helping = try? helping(next) { return helping }
-        next.amount = firstAmount(of: version.id, product: next.product)
-        if let helping = try? helping(next) { return helping }
-        // What was measured can outweigh the new amount.
-        next.changes.removeAll { !$0.isPart }
+        if let unit = unit(of: portion, as: next, food) {
+            next.amount.unit = unit
+            if let helping = try? helping(next) { return helping }
+        }
+        if let weight = weight(of: portion, as: next) {
+            next.amount = weight
+        } else {
+            next.amount = firstAmount(of: version.id, product: next.product)
+            next.changes.removeAll { !$0.isPart }
+        }
         return try? helping(next)
     }
 
-    /// Whether one of the unit is as big in both.
-    private func weighsTheSame(_ one: FoodPortion, _ other: FoodPortion) -> Bool {
-        func size(_ portion: FoodPortion) -> Mass? {
-            try? held(FoodPortion(version: portion.version, product: portion.product, amount: FoodAmount(1, portion.amount.unit))).mass
+    /// The unit that says now what the portion's said: itself, or the size that corrected it. Nil when the word means
+    /// something else: the container of another package, a size from before its food was merged into this one, or a
+    /// deleted size.
+    private func unit(of portion: FoodPortion, as next: FoodPortion, _ food: Food) -> String? {
+        guard let version = versions[portion.version] else { return nil }
+        var (unit, next) = (portion.amount.unit, next)
+        let isContainer = unitName(unit, of: portion.version) == FoodAmount.containerUnit
+        let isOther = isContainer && next.product != portion.product || version.foodID != food.id || version.contents.sizes.contains { $0.id == unit }
+        if isContainer, next.product != nil {
+            unit = FoodAmount.containerUnit
+        } else if let size = food.sizes.first(where: { $0.id == unit }), size.isHidden {
+            guard let corrected = food.sizes.first(where: { !$0.isHidden && $0.name == size.name }) else { return nil }
+            unit = corrected.id
         }
-        guard let one = size(one), let other = size(other) else { return false }
-        return Mass.keys.contains { key in
-            guard let one = one[keyPath: key], let other = other[keyPath: key] else { return false }
-            return abs(one - other) <= 0.01 * max(one, other)
-        }
+        next.amount.unit = unit
+        return !isOther || weighsTheSame(portion, next) ? unit : nil
     }
 
-    /// A size that was replaced by another of its name reads as that one: a new scoop is logged from now on.
-    private func visibleUnit(_ unit: String, of version: FoodVersion, _ food: Food) -> String {
-        let sizes = version.contents.sizes + food.sizes
-        guard let size = sizes.first(where: { $0.id == unit }), size.isHidden else { return unit }
-        return sizes.first { !$0.isHidden && $0.name == size.name }?.id ?? unit
+    /// Whether both are as much, as far as it is known.
+    func weighsTheSame(_ one: FoodPortion, _ other: FoodPortion, within share: Double = 0.01) -> Bool {
+        guard let one = try? held(one).mass, let other = try? held(other).mass else { return false }
+        let known = Mass.keys.filter { one[keyPath: $0] != nil }
+        let both = known.compactMap { key in other[keyPath: key].map { (one[keyPath: key]!, $0) } }
+        return both.isEmpty == known.isEmpty && both.allSatisfy { abs($0 - $1) <= share * max($0, $1) }
+    }
+
+    /// What the portion weighs, as an amount of `next`; nil when that can't be measured so.
+    func weight(of portion: FoodPortion, as next: FoodPortion) -> FoodAmount? {
+        guard let was = try? held(portion).mass else { return nil }
+        return [was.grams.map { FoodAmount($0, .g) }, was.milliliters.map { FoodAmount($0, .mL) }].lazy.compactMap(\.self).first { amount in
+            var next = next
+            next.amount = amount
+            return (try? held(next)) != nil
+        }
     }
 }
 
@@ -188,10 +208,17 @@ extension FoodBook {
         return FoodVolume(unit)?.name ?? unit
     }
 
-    /// One of the first size, else what the numbers are for: 100 g, one serving.
+    /// One of the first size, else what the numbers are for: 100 g, one serving. A package starts on its whole container
+    /// only when that is the label's serving: a cup, never a tub.
     private func firstAmount(of version: String, product: String?) -> FoodAmount {
-        if let first = units(of: version, product: product).sizes.first { return FoodAmount(1, first.id) }
-        return versions[version]?.contents.per ?? FoodAmount(servings: 1)
+        let per = versions[version]?.contents.per ?? FoodAmount(servings: 1)
+        let first = units(of: version, product: product).sizes.first.map { FoodAmount(1, $0.id) } ?? per
+        guard let package = product.flatMap({ products[$0] }) else { return first }
+        func portion(_ amount: FoodAmount) -> FoodPortion { FoodPortion(version: version, product: product, amount: amount) }
+        let container = FoodAmount(1, FoodAmount.containerUnit)
+        let label = package.label.flatMap { measures($0.per.unit, of: version, product: product) ? $0.per : nil } ?? per
+        guard weighsTheSame(portion(container), portion(label)) else { return first == container ? label : first }
+        return weighsTheSame(portion(first), portion(container)) ? first : container
     }
 }
 
@@ -286,11 +313,16 @@ extension Helping {
 
     private func measured(_ amount: FoodAmount, _ version: String?, _ product: String?, in component: FoodComponent?) -> Helping? {
         guard amount.quantity > 0 else { return nil }
-        if let version { return try? book.helping(FoodPortion(version: version, product: product, amount: amount)) }
+        return eaten(amount, version, product, in: component).flatMap { try? book.helping($0) }
+    }
+
+    /// What a change measured: another food, or the component's own at another amount.
+    private func eaten(_ amount: FoodAmount, _ version: String?, _ product: String?, in component: FoodComponent?) -> FoodPortion? {
+        if let version { return FoodPortion(version: version, product: product, amount: amount) }
         guard var portion = component?.portion else { return nil }
         portion.amount = amount
         portion.product = product ?? portion.product
-        return try? book.helping(portion)
+        return portion
     }
 
     /// As it is made, without what was different about it.
@@ -300,12 +332,9 @@ extension Helping {
     /// its own can't be taken apart, so it is taken as it is made, beside what was added to it.
     var plainLines: [Helping] {
         if portion.changes.isEmpty { return [self] }
-        if canExplode { return lines.compactMap(\.eaten).flatMap(\.plainLines) }
+        if version.contents.nutrients == nil, !version.contents.components.isEmpty { return lines.compactMap(\.eaten).flatMap(\.plainLines) }
         let added = lines.filter { $0.change == .added }.compactMap(\.eaten)
-        guard !added.isEmpty, amount.isWeighed, let made = try? book.made(portion) else { return [unchanged] + added.flatMap(\.plainLines) }
-        // The plate had what was added on it, which is weighed on its own now.
-        let own = made < 1e-9 ? nil : unchanged.at(version.contents.per.scaled(by: made))
-        return [own].compactMap(\.self) + added.flatMap(\.plainLines)
+        return [unchanged.at(amount(without: added.map { FoodBook.Mass(grams: $0.grams, milliliters: $0.milliliters) }))].compactMap(\.self) + added.flatMap(\.plainLines)
     }
 
     /// `asLines`, worked out.
@@ -325,27 +354,27 @@ extension Helping {
                 own.changes.append(change)
                 continue
             }
+            guard let eaten = eaten(amount, other, product, in: line) else { continue }
             if other == nil, let line, made > 0 {
-                var eaten = line.portion
-                eaten.amount = amount
-                eaten.product = product ?? eaten.product
                 own.changes.append(.part(id: id, try book.made(eaten) / (book.made(line.portion) * made)))
                 continue
             }
             if let line, line.optional != .extra { own.changes.append(.part(id: id, 0)) }
-            guard amount.quantity > 0, let version = other ?? line?.portion.version else { continue }
-            added.append(FoodPortion(version: version, product: product ?? (other == nil ? line?.portion.product : nil), amount: amount))
+            if amount.quantity > 0 { added.append(eaten) }
         }
         guard made > 0 else { return added }
-        if amount.isWeighed {
-            // The plate had what was added on it, which is weighed on its own now.
-            let extra = try added.map { try book.held($0).mass }
-            if let grams, let more = FoodBook.Mass.sum(extra, \.grams) {
-                own.amount = FoodAmount(grams - more, .g)
-            } else if let milliliters, let more = FoodBook.Mass.sum(extra, \.milliliters) {
-                own.amount = FoodAmount(milliliters - more, .mL)
-            }
+        own.amount = self.amount(without: try added.map { try book.held($0).mass })
+        return (own.amount.quantity > 0 ? [own] : []) + added
+    }
+
+    /// The amount once what was added to it is weighed on its own: a weighed plate had that on it. None for less than an
+    /// amount can say.
+    private func amount(without added: [FoodBook.Mass]) -> FoodAmount {
+        guard amount.isWeighed, !added.isEmpty else { return amount }
+        func rest(_ whole: Double?, _ key: KeyPath<FoodBook.Mass, Double?>, _ unit: SizeUnit) -> FoodAmount? {
+            guard let whole, let more = FoodBook.Mass.sum(added, key) else { return nil }
+            return FoodAmount(whole - more < 0.0005 ? 0 : whole - more, unit)
         }
-        return [own] + added
+        return rest(grams, \.grams, .g) ?? rest(milliliters, \.milliliters, .mL) ?? amount
     }
 }
