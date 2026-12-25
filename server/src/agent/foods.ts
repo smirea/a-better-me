@@ -444,7 +444,7 @@ export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     tag: "Foods",
     summary: "What to fix in the food data",
     description:
-      "`unresolved_portion`: entries left out of the totals. `no_current_version`: a food that can't be logged. `stale_components`: a recipe that couldn't follow a change. `estimated_size_used`: entries that hang on a guessed weight. `duplicate`: foods that look like one. `label_disagrees`: a package whose label isn't its food's.",
+      "`unresolved_portion`: entries left out of the totals. `no_current_version`: a food that can't be logged. `stale_components`: a recipe that couldn't follow a change. `estimated_size_used`: entries that hang on a guessed weight. `duplicate`: foods that look like one. `label_disagrees`: a package whose label isn't its food's. `broken_rule`: a row a phone wrote that an agent's request would be refused for; it counts as written.",
     query: z.object({ kind: z.enum(M.FOOD_ISSUES).optional() }),
     response: z.array(M.FoodIssue),
     run: ({ db, query }) => foodHealth(db).filter((issue) => !query.kind || issue.kind === query.kind),

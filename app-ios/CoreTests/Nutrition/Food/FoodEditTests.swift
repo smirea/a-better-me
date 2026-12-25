@@ -218,12 +218,14 @@ struct FoodEditTests {
         #expect(try store.readBlocking(Food.versionCount(of: chili.food.id).fetch) == 2)
     }
 
-    @Test func theLibraryLeadsWithWhatWasLastEatenAtThatAmount() async throws {
+    @Test func theLibraryLeadsWithWhatWasLastEatenAsItWasEaten() async throws {
         let old = food("Old", [.energy: 10], sizes: [FoodSize("cup", grams: 50)])
         let new = food("New", [.energy: 10])
         store.keep([new])
-        store.log(kefir, on: yesterday, minute: 480)
         store.log(old, old.portion(2), on: today.adding(days: -9), minute: 480)
+        try await store.settled()
+        try await Task.sleep(for: .milliseconds(2))
+        store.log(kefir, on: yesterday, minute: 480)
         try await store.settled()
         #expect(try store.readBlocking(Food.library.fetch).map(\.typed) == ["1 bottle", "2 cup", try #require(new.helping()).typed])
     }

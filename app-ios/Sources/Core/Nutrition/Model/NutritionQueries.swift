@@ -13,12 +13,18 @@ extension LoggedFood {
             try read(db, FoodEntry.filter(Column("day") >= start.description && Column("day") <= end.description)).inOrder
         }
     }
+}
 
-    /// The tile lines of the day's logged foods that are made of others, by entry id.
-    static func tiles(on day: CalendarDay) -> DatabaseQuery<[UUID: TileIngredients]> {
-        DatabaseQuery([:]) { db in
-            let logged = try read(db, FoodEntry.filter(Column("day") == day.description))
-            return Dictionary(uniqueKeysWithValues: logged.compactMap { food in FoodLog.tileIngredients(food.helping).map { (food.id, $0) } })
+/// A day of the log as its page shows it.
+struct LoggedDay: Equatable, Sendable {
+    var entries: [LoggedFood] = []
+    /// How many more were logged that can't be read yet, so the day never looks complete without them.
+    var unread = 0
+
+    static func on(_ day: CalendarDay) -> DatabaseQuery<LoggedDay> {
+        DatabaseQuery(LoggedDay()) { db in
+            let entries = try LoggedFood.on(day).fetch(db)
+            return LoggedDay(entries: entries, unread: try FoodEntry.filter(Column("day") == day.description).fetchCount(db) - entries.count)
         }
     }
 }
@@ -56,28 +62,25 @@ extension Food {
     }
 
     /// The owner's foods and recipes: what they made, scanned, or eat out, and not foods as the USDA
-    /// has them, which are a search away. Each at the amount last eaten, that one first, and after them those never eaten,
-    /// the newest first.
+    /// has them, which are a search away. Each as it was last eaten, that one first, and after them those never eaten, the
+    /// newest first.
     static let library = DatabaseQuery([Helping]()) { db in
+        let foods = try readable(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue)
+            .filter(sql: "EXISTS (SELECT 1 FROM food_versions WHERE id = foods.version_id AND source <> ?)", arguments: [FoodVersion.Source.usda.rawValue]))
+        // The order and the portion search's history has (`FoodLibrary.read`).
         let last = try Row.fetchAll(db, sql: """
-            SELECT portion ->> 'version' AS version, portion, MAX(day || printf('%04d', minute) || created_at) AS last
-            FROM food_entries WHERE portion IS NOT NULL AND day <= ? GROUP BY version ORDER BY last DESC
-            """, arguments: [CalendarDay.today.description]).compactMap { try? $0.json("portion") as FoodPortion }
-        let foods = try readable(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue))
+            SELECT portion ->> 'version' AS version, portion, MAX(updated_at || day || printf('%04d', minute) || created_at || id) AS last
+            FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY last DESC
+            """).compactMap { try? $0.json("portion") as FoodPortion }
         let current = foods.compactMap { food in food.versionID.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) } }
-        let book = try FoodBook.of(last + current, in: db)
-        let listed = Set(foods.map(\.id))
-        var helpings: [String: Helping] = [:]
-        var order: [String] = []
-        for var portion in last {
-            // The food itself, whatever was left out of it that time.
-            portion.changes = []
-            guard let food = book.food(ofVersion: portion.version)?.id, listed.contains(food), helpings[food] == nil, let helping = book.now(portion) else { continue }
-            helpings[food] = helping
-            order.append(food)
+        let book = try FoodBook.now(last + current, in: db)
+        var rest = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let eaten = last.compactMap { portion -> Helping? in
+            guard let food = book.food(ofVersion: portion.version)?.id, rest[food] != nil, let helping = book.now(portion) else { return nil }
+            rest[food] = nil
+            return helping
         }
-        let rest = foods.filter { helpings[$0.id] == nil }.sorted { ($0.createdAt, $0.name) > ($1.createdAt, $1.name) }.compactMap { try? book.helping(of: $0.id) }
-        return (order.compactMap { helpings[$0] } + rest).filter { $0.version.source != .usda }
+        return eaten + rest.values.sorted { ($0.createdAt, $0.name) > ($1.createdAt, $1.name) }.compactMap { try? book.helping(of: $0.id) }
     }
 
     static func one(_ id: String) -> DatabaseQuery<Helping?> {
@@ -91,11 +94,20 @@ extension FavoriteFood {
     static func read(_ db: Database) throws -> [FavoriteFood] {
         let favorites = try FoodFavorite.readable(db).sorted { $0.createdAt < $1.createdAt }
         // The version a favorite names says which food; what it logs is that food's current one.
-        return try FoodBook.all(db).favorites(favorites)
+        return try FoodBook.now(favorites.map(\.portion), in: db).favorites(favorites)
     }
 }
 
 extension FoodBook {
+    /// What `now` needs of these portions: they and the current version of everything in them.
+    static func now(_ portions: [FoodPortion], in db: Database) throws -> FoodBook {
+        let past = try of(portions, in: db)
+        let current = Set(portions.flatMap(\.versions).compactMap { past.food(ofVersion: $0)?.versionID }).subtracting(past.versions.keys)
+        var book = try of(current.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) }, in: db)
+        book.add(past)
+        return book
+    }
+
     func favorites(_ favorites: [FoodFavorite]) -> [FavoriteFood] {
         favorites.compactMap { favorite in now(favorite.portion).map { FavoriteFood(id: favorite.id, helping: $0) } }
     }

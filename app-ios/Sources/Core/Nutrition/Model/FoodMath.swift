@@ -59,11 +59,13 @@ extension FoodBook {
         next.amount = amount
         guard portion.changes.contains(where: { !$0.isPart }) else { return next }
         let rows = try rows(portion.version, portion.product)
+        // First, so that nothing without an answer gets one at another amount.
+        let now = try held(portion).mass
         var factor: Double?
         if amount.unit == portion.amount.unit {
             factor = amount.quantity / portion.amount.quantity
         } else if amount.isWeighed {
-            let (now, then) = (try held(portion).mass, mass(amount, rows))
+            let then = mass(amount, rows)
             let key = Mass.keys.first { (then?[keyPath: $0] ?? 0) != 0 && (now[keyPath: $0] ?? 0) != 0 }
             factor = key.map { then![keyPath: $0]! / now[keyPath: $0]! }
         } else {
@@ -88,12 +90,6 @@ extension FoodBook {
         next.changes.removeAll { $0.id == id }
         if part != line.usual { next.changes.append(.part(id: id, part)) }
         return next
-    }
-
-    /// What an amount of a food weighs, or nil when the food has no such unit.
-    func mass(_ amount: FoodAmount, of version: String, product: String? = nil) -> Mass? {
-        guard let rows = try? rows(version, product) else { return nil }
-        return mass(amount, rows)
     }
 
     /// Whether an amount of the food in this unit can be added up.
@@ -121,6 +117,7 @@ extension FoodBook {
 
     private func rows(_ id: String, _ package: String? = nil) throws -> Rows {
         guard let version = versions[id] else { throw FoodError("No food version \(id)") }
+        guard version.contents.per.quantity > 0 else { throw FoodError("Food version \(id) has numbers for no amount of it") }
         guard let food = foods[version.foodID] else { throw FoodError("No food \(version.foodID)") }
         guard let package else { return Rows(version: version, food: food) }
         guard let product = products[package] else { throw FoodError("No package \(package)") }

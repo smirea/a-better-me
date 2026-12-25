@@ -50,7 +50,7 @@ class OwnerSpace extends SpaceObject<Env> {
     const config = configOf(env);
     // The metered driver exists once the space does, so the keeper is told where to look for it.
     let driver: SqlDriver;
-    const keeper = foodKeeper(() => driver);
+    const keeper = foodKeeper(() => driver, Sentry);
     super(ctx, env, schema, {
       ...config.space,
       serverMigration: ABM_SERVER_MIGRATION,

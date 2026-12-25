@@ -31,7 +31,7 @@ extension ViewMemo: FeedbackRepresentable {
 
 /// Each food on screen holds the whole book it was read from.
 extension Helping: FeedbackRepresentable {
-    var feedbackValue: Any { (food: food.id, name: name, amount: amountText, changes: portion.changes.count, kcal: amounts[.energy]) }
+    var feedbackValue: Any { (food: food.id, name: fullName, amount: amountText, changes: portion.changes.count, kcal: amounts[.energy]) }
 }
 
 extension NutritionData: FeedbackRepresentable {

@@ -26,16 +26,4 @@ extension LocalStore {
             try point.delete(Place.self, id: id, in: db)
         }
     }
-
-    /// Eats the entries at `place`, or nowhere.
-    func setPlace(_ place: UUID?, of ids: [UUID]) {
-        write { db in
-            for id in ids {
-                guard let entry = try FoodEntry.fetchOne(db, key: FoodEntry.key(id)), entry.placeID != place else { continue }
-                var changed = entry
-                changed.placeID = place
-                try changed.update(db, from: entry)
-            }
-        }
-    }
 }

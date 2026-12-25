@@ -102,53 +102,53 @@ struct FoodLibraryView: View {
         .scrollDismissesKeyboard(.immediately)
         .modifier(FilterField(inLogger: session != nil, query: $query, prompt: "Filter \(tab.rawValue.lowercased())"))
         .detailTitle("Foods & Recipes")
-        .toolbar {
-            // The picker takes the title's place, so the bar holds the segments, sort, and create on one row.
-            ToolbarItem(placement: .principal) {
-                Picker("Library", selection: $tab) {
-                    Text("Recipes").tag(Tab.recipes)
-                    Text("Foods").tag(Tab.foods)
-                    Text("Places").tag(Tab.places)
-                    Image(systemName: "heart.fill").accessibilityLabel("Favorites").tag(Tab.favorites)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-            if tab != .favorites, tab != .places {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Sort", selection: $sort) {
-                            ForEach(LibrarySort.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                    } label: {
-                        Label("Sort", systemImage: "arrow.up.arrow.down")
-                    }
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                switch tab {
-                case .recipes: Button("Create Recipe", systemImage: "plus") { create(.newRecipe(RecipeDraft())) }
-                case .foods: Button("Create Food", systemImage: "plus") { create(.newFood(FoodDraft())) }
-                case .places: Button("Create Place", systemImage: "plus") { creatingPlace = true }
-                case .favorites:
-                    Menu {
-                        Button("Create Food", systemImage: "carrot") { create(.newFood(FoodDraft())) }
-                        Button("Create Recipe", systemImage: "frying.pan") { create(.newRecipe(RecipeDraft())) }
-                    } label: {
-                        Label("Create", systemImage: "plus")
-                    }
-                }
-            }
-        }
+        .toolbar(session == nil ? .automatic : .hidden, for: .navigationBar)
+        .safeAreaBar(edge: .top) { bar }
         .sheet(item: $sheet) { $0.editor }
         .navigationDestination(item: $openedFood) { FoodPage(food: $0) }
         .navigationDestination(item: $openedPlace) { PlaceDetailView(placeID: $0) }
         .sheet(isPresented: $creatingPlace) { PlaceEditor { openPlace($0.id) } }
         .navigationDestination(item: $preparedRecipe) { id in
-            if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe) }
+            if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe.asMade) }
         }
         .sensoryFeedback(.success, trigger: favorited)
         .feedback(self)
+    }
+
+    /// The segments, sort, and create on one row, under Settings' navigation bar and in place of one in the logger.
+    private var bar: some View {
+        HStack(spacing: 8) {
+            Picker("Library", selection: $tab) {
+                Text("Recipes").tag(Tab.recipes)
+                Text("Foods").tag(Tab.foods)
+                Text("Places").tag(Tab.places)
+                Image(systemName: "heart.fill").accessibilityLabel("Favorites").tag(Tab.favorites)
+            }
+            .pickerStyle(.segmented)
+            Group {
+                Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(LibrarySort.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                }
+                .disabled(tab == .places || tab == .favorites)
+                switch tab {
+                case .recipes: Button("Create Recipe", systemImage: "plus") { create(.newRecipe(RecipeDraft())) }
+                case .foods: Button("Create Food", systemImage: "plus") { create(.newFood(FoodDraft())) }
+                case .places: Button("Create Place", systemImage: "plus") { creatingPlace = true }
+                case .favorites:
+                    Menu("Create", systemImage: "plus") {
+                        Button("Create Food", systemImage: "carrot") { create(.newFood(FoodDraft())) }
+                        Button("Create Recipe", systemImage: "frying.pan") { create(.newRecipe(RecipeDraft())) }
+                    }
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+        }
+        .padding(.horizontal, Theme.margin)
+        .padding(.bottom, 8)
     }
 
     /// The segment's foods. A place's menu items list on its page.
@@ -186,24 +186,22 @@ struct FoodLibraryView: View {
     private var foodRows: some View {
         ForEach(shownFoods, id: \.food.id) { helping in
             let isRecipe = helping.food.kind == .recipe
-            row(helping) {
-                if let onOpen { onOpen(LoggerPick(helping)) } else { openedFood = helping.food.id }
-            }
+            row(helping)
             .swipeActions {
                 Button("Delete", systemImage: "trash") { delete(helping.food) }.tint(Theme.destructive)
                 if isRecipe {
-                    Button("Prepare", systemImage: "frying.pan") { if let onPrepare { onPrepare(helping) } else { preparedRecipe = helping.food.id } }.tint(Theme.surfaceRaised)
+                    Button("Prepare", systemImage: "frying.pan") { if let onPrepare { onPrepare(helping.asMade) } else { preparedRecipe = helping.food.id } }.tint(Theme.surfaceRaised)
                 }
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }.tint(Theme.surfaceRaised)
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping.asMade)) }.tint(Theme.surfaceRaised)
             }
             .contextMenu {
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping.asMade)) }
                 Button("Favorite", systemImage: "heart") {
                     store.addFavorite(helping.portion)
                     favorited.toggle()
                 }
                 if isRecipe {
-                    Button("Duplicate", systemImage: "plus.square.on.square") { create(LibraryEditorSheet.duplicate(helping)) }
+                    Button("Duplicate", systemImage: "plus.square.on.square") { create(LibraryEditorSheet.duplicate(helping.asMade)) }
                 }
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(helping.food) }
             }
@@ -212,7 +210,7 @@ struct FoodLibraryView: View {
 
     private var favoriteRows: some View {
         ForEach(LibraryFilter.favorites(favorites, matching: query)) { favorite in
-            row(favorite.helping) { onOpen?(LoggerPick(favorite.helping)) }
+            row(favorite.helping)
                 .swipeActions { Button("Remove", systemImage: "trash") { remove(favorite) }.tint(Theme.destructive) }
                 .contextMenu {
                     Button("Remove", systemImage: "heart.slash", role: .destructive) { remove(favorite) }
@@ -221,9 +219,9 @@ struct FoodLibraryView: View {
     }
 
     /// In the logger a row also swipes right to add it, as Search's rows do.
-    private func row(_ helping: Helping, open: @escaping () -> Void) -> some View {
+    private func row(_ helping: Helping) -> some View {
         HStack {
-            Button(action: open) { FoodRow(helping: helping) }
+            Button { if let onOpen { onOpen(LoggerPick(helping)) } else { openedFood = helping.food.id } } label: { FoodRow(helping: helping) }
                 .buttonStyle(.plain)
             if let onAdd {
                 AddFoodButton(food: helping.food) { onAdd(LoggerPick(helping)) }
@@ -249,7 +247,7 @@ struct FoodLibraryView: View {
 
     private func remove(_ favorite: FavoriteFood) {
         let point = store.deleteFavorite(favorite.id)
-        toasts.show("Removed \(favorite.helping.name) from Favorites") { store.restore(point) }
+        toasts.show("Removed \(favorite.helping.fullName) from Favorites") { store.restore(point) }
     }
 
     @ViewBuilder

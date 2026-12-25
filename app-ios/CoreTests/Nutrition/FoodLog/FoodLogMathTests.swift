@@ -128,6 +128,25 @@ struct FoodLogMathTests {
         #expect(FoodLog.dailyAverage([], rows: [], days: [monday]) == [:])
     }
 
+    /// A food's fiber never comes off another's carbs, in any order, on an edited day, or in an average.
+    @Test func netCarbsAddUpTheSameEverywhere() {
+        let seeds = entry(food("Seeds", per: FoodAmount(servings: 1), [.carbs: 10, .fiber: 15]), minute: 480)
+        let oats = entry(food("Oats", per: FoodAmount(servings: 1), [.carbs: 20]), minute: 481)
+        let bar = entry(food("Bar", per: FoodAmount(servings: 1), [.carbs: 10, .netCarbs: 5]), minute: 482)
+        #expect([seeds, oats, bar].totals.amount(of: .netCarbs) == 25.0)
+        #expect([bar, seeds, oats].totals.amount(of: .netCarbs) == 25.0)
+
+        var day = NutritionDay(id: monday)
+        let counted = NutritionDay.counted(day, [seeds, oats], plate: bar.amounts)
+        #expect((counted.logged.amount(of: .netCarbs) ?? 0) + (counted.plate?.amount(of: .netCarbs) ?? 0) == 25.0)
+        day.override = [.carbs: 100]
+        #expect(day.totals([bar]).amount(of: .netCarbs) == 100.0)
+
+        let tuesday = monday.adding(days: 1)
+        let next = entry(food("Oats", per: FoodAmount(servings: 1), [.carbs: 20]), minute: 480, day: tuesday)
+        #expect(FoodLog.dailyAverage([seeds, next], rows: [], days: [monday, tuesday]).amount(of: .netCarbs) == 10.0)
+    }
+
     @Test func relocatesKeepingOrSettingTimes() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!

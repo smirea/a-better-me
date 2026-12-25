@@ -48,6 +48,19 @@ struct NutritionStoreTests {
         #expect(try await store.logged(on: monday).first?.section == "dinner")
     }
 
+    @Test func aDayOpenedEmptyFollowsACorrectionOfWhatIsLoggedLater() async throws {
+        nonisolated(unsafe) var shown: Double?
+        let page = ValueObservation.trackingConstantRegion(LoggedFood.on(monday).fetch).start(
+            in: store.database.pool, scheduling: .immediate, onError: { _ in }, onChange: { shown = $0.totals[.energy] }
+        )
+        defer { page.cancel() }
+        store.log(yogurt, on: monday, minute: 8 * 60)
+        // As a correction syncs in: the food itself is as it was.
+        try await store.write { try $0.execute(sql: "UPDATE food_versions SET contents = json_set(contents, '$.nutrients.k', 200)") }.value
+        for _ in 0..<200 where shown != 300 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(shown == 300)
+    }
+
     @Test func aRecipeReplacesItsSelectionUnlessTheSelectionChanged() async throws {
         store.log(yogurt, on: monday, minute: 8 * 60)
         store.log(yogurt, on: monday, minute: 8 * 60 + 30, section: "breakfast")

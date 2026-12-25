@@ -57,7 +57,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         /// ("5 tbsp" stays 5 tbsp), else the same weight in grams, else the picked amount.
         mutating func replace(with picked: Helping) {
             let picked = Self.shared(picked)
-            helping = picked.at(helping.amount) ?? helping.grams.flatMap { picked.at(FoodAmount($0, .g)) } ?? picked
+            helping = picked.at(helping.amount) ?? helping.grams.flatMap { picked.at(FoodAmount($0 < 1 ? $0 : ($0 * 10).rounded() / 10, .g)) } ?? picked
             quantity = NumberText.text(helping.amount.quantity)
         }
 

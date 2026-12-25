@@ -47,6 +47,8 @@ final class FoodLogState {
     /// The app's one shown day, which the Workout and Pings tabs read and write too (`RootView`). Changing it leaves a
     /// selection, and a copy or move, exactly as they were.
     var day = CalendarDay.today
+    /// The shown day's entries, for its menu.
+    private(set) var dayEntries: [LoggedFood] = []
     /// The selected entries, from any days, as they were when picked or last seen on the shown day. A selection is
     /// select mode: deselecting the last entry ends it, and its Copy or Move.
     private(set) var selected: [UUID: LoggedFood] = [:] {
@@ -137,6 +139,7 @@ final class FoodLogState {
     /// Keeps the selection true to the shown day's entries: an entry edited meanwhile is carried as it is now, and one
     /// removed (by the editor, a sync, the agent API) leaves the selection.
     func shown(_ entries: [LoggedFood], on day: CalendarDay) {
+        dayEntries = entries
         guard selecting else { return }
         let current = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         for (id, entry) in selected where entry.day == day && current[id] != entry {

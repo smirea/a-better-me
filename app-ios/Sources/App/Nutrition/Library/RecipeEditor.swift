@@ -310,7 +310,7 @@ struct IngredientRow<Field: Hashable>: View {
             FoodIcon(food: helping.food)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(helping.name)
+                    Text(helping.fullName)
                         .font(AppFont.rowTitle)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)

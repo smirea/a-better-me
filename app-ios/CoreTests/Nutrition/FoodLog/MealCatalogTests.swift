@@ -99,6 +99,21 @@ struct MealCatalogTests {
         #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Yogurt Granola Bowl"), count: 3))
     }
 
+    @Test func aSavedMealIsWhatItsRecipeIsMadeOfWithoutExtrasAndUnderTheFoodsAMergeLeft() async throws {
+        let oats = food("Oats", id: "oats", yogurt.version.contents.nutrients, sizes: yogurt.food.sizes)
+        var bowl = recipe("Bowl", [granola.portion(), yogurt.portion(), milk.portion()])
+        bowl.version.contents.components[2].optional = .extra
+        store.keep([granola, yogurt, milk, oats, bowl])
+        // The recipe still names granola's version, and the day logs the food granola turned out to be.
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'oats', archived = 1 WHERE id = 'granola'") }.value
+        store.log(oats, on: monday, minute: 8 * 60)
+        store.log(yogurt, on: monday, minute: 8 * 60)
+        try await store.settled()
+        let index = try store.readBlocking(MealIndex.read)
+        let (meal, _) = try await breakfast(on: monday)
+        #expect(index.line(for: meal, fallback: "") == .saved(.init(id: bowl.food.id, name: "Bowl"), count: 1))
+    }
+
     @Test func createReplacesTheFoodsWithOneServingOfTheMealAndUndoTakesItAllBack() async throws {
         store.log(granola, granola.portion(1), on: monday, minute: 8 * 60)
         store.log(yogurt, yogurt.portion(2), on: monday, minute: 8 * 60)
@@ -118,7 +133,7 @@ struct MealCatalogTests {
         #expect(replaced[0].helping.amount == FoodAmount(servings: 1))
         let recipe = replaced[0]
         #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Yogurt Granola Bowl"), count: 1))
-        let lines = try #require(try store.readBlocking(LoggedFood.tiles(on: monday).fetch)[replaced[0].id]).lines
+        let lines = try #require(FoodLog.tileIngredients(replaced[0].helping)).lines
         #expect(lines.first?.name == "Yogurt")
         #expect(Set(lines.dropFirst().map(\.name)) == ["Granola", "Oat milk"])
 

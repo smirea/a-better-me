@@ -165,6 +165,37 @@ struct DietaryHealthTests {
         #expect(try await digests()[tuesday] != before[tuesday])
     }
 
+    @Test func aDayWithAnEntryThatCantBeReadKeepsItsSamplesUntilItCan() async throws {
+        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "unread-\(UUID().uuidString)/a.sqlite"))
+        let suite = "dietary-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let health = FakeDietaryStore()
+        let today = CalendarDay(.now, in: utc)
+        let egg = food("Egg", id: "egg", [.energy: 140], sizes: [FoodSize("large", grams: 50)])
+        store.log(egg, on: today, minute: 8 * 60)
+        store.log(yogurt, on: today, minute: 9 * 60)
+        try await store.settled()
+        let sync = NutritionHealth(target: health, defaults: defaults, calendar: utc)
+        sync.start(store: store)
+        sync.isEnabled = true
+        await sync.idle()
+        let written = health.summary
+        #expect(written.count == 6)
+
+        try await store.write { try $0.execute(sql: "DELETE FROM food_versions WHERE id = 'egg-v1'") }.value
+        sync.reconcile()
+        await sync.idle()
+        #expect(health.summary == written)
+
+        // It arrives, corrected.
+        var corrected = egg.version
+        corrected.contents.nutrients = [.energy: 160]
+        try await store.write { [corrected] in try corrected.insert($0) }.value
+        try await eventually { health.held.contains { $0.sample.amount == 80 } }
+        #expect(health.held.count == written.count)
+    }
+
     @Test func turningTheSettingBackOnRewritesAnOldDayChangedWhileItWasOff() async throws {
         let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "reenable-\(UUID().uuidString)/a.sqlite"))
         let suite = "dietary-\(UUID().uuidString)"
