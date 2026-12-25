@@ -175,7 +175,7 @@ export async function identify(db: Db, products: Printed[], apiKey: string | nul
   if (!products.length) return [];
   if (!apiKey) throw new ApiError(503, "Finding which food a product is needs GEMINI_API_KEY on the server");
   const plain = plainFoods(db);
-  const branded = Map.groupBy(foodNames(db).filter((food) => food.kind === "product" && !food.mergedInto), (food) => brandKey(food.brand));
+  const branded = Map.groupBy(foodNames(db).filter((food) => food.kind === "product"), (food) => brandKey(food.brand));
   const batches = Array.from({ length: Math.ceil(products.length / BATCH) }, (_, at) => products.slice(at * BATCH, (at + 1) * BATCH));
   return (await Promise.all(batches.map((batch) => ask(batch, plain, branded, apiKey)))).flat();
 }

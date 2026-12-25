@@ -1,5 +1,5 @@
 import type { Resolved } from "../../../shared/food/food";
-import { sugarAlcohols, type Nutrients } from "../../../shared/food/nutrients";
+import type { Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf } from "../agent/db";
 import type { FoodReader } from "./reader";
 
@@ -79,6 +79,20 @@ export function differences(reader: FoodReader, version: string, label: Label): 
   });
 }
 
+/**
+ * Whether a label shows that it is of this food: they agree, and another food's label wouldn't. That takes calories and a
+ * macro both have, and an amount rounding can't explain. In 1 g of anything, sugar or stevia, calories round to nothing;
+ * in 10 g a zero does say that there is little.
+ */
+export function proves(reader: FoodReader, version: string, label: Label): boolean {
+  if (differences(reader, version, label).length) return false;
+  const food = reader.math.whole(version);
+  const both = Object.entries(label.nutrients).filter(([id]) => food[id] !== undefined);
+  const has = (ids: string[]) => both.some(([id]) => ids.includes(id));
+  const clear = both.some(([id, amount]) => ["k", "p", "f", "c", "307"].includes(id) && amount >= 4 * slack(id, amount));
+  return has(["k"]) && has(["p", "f", "c"]) && (clear || (label.per.unit !== "serving" && label.per.quantity >= 10));
+}
+
 /** Whether a food prints these very numbers, so a package of it has no label of its own to keep. */
 export function printsSame(reader: FoodReader, version: string, label: Label) {
   const read = reader.read({ version, amount: label.per });
@@ -88,21 +102,33 @@ export function printsSame(reader: FoodReader, version: string, label: Label) {
   );
 }
 
+/** What a gram or a milliliter can hold: a milliliter of syrup weighs 1.4 g, and one of pure alcohol has 5.5 kcal. */
+const DENSEST: Record<string, { macros: number; alcohol: number }> = { g: { macros: 1.05, alcohol: 7 }, mL: { macros: 1.5, alcohol: 5.6 } };
+
 /**
- * Why a label's own numbers can't all be right, as in an entry typed wrong, or undefined. Fiber, sugar alcohols, and
- * allulose have few calories or none, and a drink may not print its alcohol, so only a wide miss counts.
+ * Why a label's own numbers can't all be right, as in an entry typed wrong, or undefined. Only what no food can be counts,
+ * since a food refused here can't be scanned at all. Real labels look wrong in many ways: they rarely print alcohol, and
+ * Open Food Facts mixes up its units; carbs without calories (erythritol, allulose, fiber) often have no line of their
+ * own; outside the US fiber isn't among the carbs; and little is rounded to zero.
  */
 export function contradiction({ per, nutrients }: Label): string | undefined {
   const { k, p = 0, f = 0, c = 0 } = nutrients;
-  const alcohol = nutrients["221"] ?? 0;
-  const light = Math.min(c, (nutrients["291"] ?? 0) + (sugarAlcohols(nutrients) ?? 0) + (nutrients.au ?? 0));
-  const most = 4 * p + 9 * f + 4 * c + 7 * alcohol;
-  const least = most - 4 * light;
   const amount = `${tidy(per.quantity)} ${per.unit}`;
-  if (per.unit === "g" && p + f + c + alcohol > per.quantity * 1.05 + 1.5) return `protein, fat, and carbs weigh more than the ${amount} they are in`;
+  const most = DENSEST[per.unit];
+  const over = (part: string, whole: string) =>
+    nutrients[part]! > nutrients[whole]! + slack(part, nutrients[part]!) + slack(whole, nutrients[whole]!);
+  if (over("606", "f")) return "it has more saturated fat than fat";
+  if (over("269", "c")) return "it has more sugar than carbs";
+  if (most && p + f + c > per.quantity * most.macros + 1.5) return `protein, fat, and carbs weigh more than the ${amount} they are in`;
   if (k === undefined) return undefined;
-  if (per.unit === "g" && k > per.quantity * 9.5 + 5) return `${tidy(k)} kcal is more than ${amount} of pure fat has`;
-  if (k < least * 0.8 - 14 || (most >= 20 && k > most * 3))
+  if (most && k > per.quantity * 9.5 + 5) return `${tidy(k)} kcal is more than ${amount} of pure fat has`;
+  const least = 4 * p + 9 * f + 4 * (nutrients["269"] ?? 0);
+  // What isn't protein, fat, or carbs could all be alcohol.
+  const high =
+    most && [nutrients.p, nutrients.f, nutrients.c].every((one) => one !== undefined)
+      ? 4 * p + 9 * f + 4 * c + 4 * (nutrients["291"] ?? 0) + most.alcohol * Math.max(0, per.quantity - p - f - c)
+      : Infinity;
+  if (k < least * 0.8 - 14 || k > high * 1.05 + 20)
     return `${tidy(k)} kcal doesn't fit ${tidy(p)} g protein, ${tidy(f)} g fat, and ${tidy(c)} g carbs`;
   return undefined;
 }

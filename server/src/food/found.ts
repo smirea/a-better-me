@@ -6,7 +6,7 @@ import * as M from "../agent/models";
 import { ApiError } from "../http";
 import { inStore, live, nameKey, newFood, packageId, plainRows, sameName } from "./find";
 import { identify, type Identity, type Printed } from "./identify";
-import { contradiction, differences, printsSame, share, type Label } from "./label";
+import { contradiction, differences, printsSame, proves, share, type Label } from "./label";
 import { foodNames } from "./lookup";
 import { lookupBarcode, searchProducts } from "./openFoodFacts";
 import { foodReader } from "./reader";
@@ -56,47 +56,48 @@ export function knownPackage(db: Db, id: string): FoundFood | undefined {
 
 /**
  * The one food a product is, by what is printed on it and what the model says it is: the food of its package, the plain
- * food or the saved product its label agrees with, or a product of its own.
+ * food or the saved product its label proves it is, or a product of its own. Two foods taken for one can't be told apart
+ * again, and one food made twice is merged in a second, so a label that proves nothing makes a food of its own.
  */
 export function settle(db: Db, printed: Printed, identity: Identity, now: string): FoundFood {
   const { barcode } = printed;
-  const fits = (rows: { food: Food; version?: Version }, label: Label | undefined) => {
-    if (!label) return true;
-    if (!rows.version) return false;
-    const found = differences(readerOf(db, rows), rows.version.id, label);
-    return typeof found !== "string" && !found.length;
-  };
+  const agrees = ({ food, version }: FoundFood, label: Label | undefined) =>
+    !label || Boolean(version && !differences(readerOf(db, { food, version }), version.id, label).length);
+  const isOf = ({ food, version }: FoundFood, label: Label | undefined) =>
+    Boolean(label && version && proves(readerOf(db, { food, version }), version.id, label));
   const row = barcode ? db.get("food_products", barcode) : undefined;
   const wrong = printed.label && contradiction(printed.label);
   const said = wrong ? undefined : evidence(printed.label);
   const label = said?.nutrients.k === undefined ? undefined : said;
 
   const its = row && live(db, row.foodId);
-  if (its) {
-    const all = known(db, its, is(row, true));
-    if (!label || fits(all, label)) return all;
-    // The package says otherwise now. A brand's own food follows its label, and past days are asked about on saving.
-    if (its.kind === "product") {
-      const version = { ...versionOf(printed, its.id, M.newId(), label, now) };
-      return { ...all, food: is({ ...its, versionId: version.id, updatedAt: now }, false), version: is(version, false), parts: [] };
-    }
-  }
+  const all = its && known(db, its, is(row, true));
+  if (all && agrees(all, label)) return all;
 
   const sizes = labelSizes(printed.serving, identity.serving, printed.whole);
   // `container` means the package's own weight once it was scanned, so a four-pack's is one of its four.
-  const holds: Weighed = sizes.find(({ id }) => id === "container") ?? printed.whole;
+  const seen: Weighed = sizes.find(({ id }) => id === "container") ?? printed.whole;
+  const holds = seen.grams || seen.milliliters ? seen : row;
   const packaged = (food: Food, own: Label | null): Saved<Package> | undefined =>
     barcode === undefined
       ? undefined
       : is(
           {
-            id: barcode, foodId: food.id, brand: identity.brand, name: identity.name, store: printed.store ?? null, image: null,
-            grams: holds.grams ?? null, milliliters: holds.milliliters ?? null,
+            id: barcode, foodId: food.id, brand: identity.brand, name: identity.name, store: printed.store ?? row?.store ?? null, image: row?.image ?? null,
+            grams: holds?.grams ?? null, milliliters: holds?.milliliters ?? null,
             label: own && { ...own, ...(printed.ingredients && { ingredients: printed.ingredients }) },
             createdAt: row?.createdAt ?? now, updatedAt: now,
           },
           false,
         );
+  // The package says otherwise now. A brand's own food follows its label, and past days are asked about on saving.
+  if (its?.kind === "product" && label) {
+    const versionId = M.newId();
+    const { parts, components } = partsOf(db, printed, identity, its.id, versionId, label, now);
+    const food = { ...its, versionId, updatedAt: now, sizes: [...sizes, ...its.sizes.filter((old) => !sizes.some(({ id }) => id === old.id))] };
+    return { food: is(food, false), version: is(versionOf(printed, its.id, versionId, label, now, components), false), product: packaged(food, null)!, parts };
+  }
+
   const join = (found: FoundFood): FoundFood => {
     const same = said && found.version && printsSame(readerOf(db, found), found.version.id, said);
     const scanned = packaged(found.food, same || !said ? null : said);
@@ -106,18 +107,20 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
   const plain = wrong ? undefined : identity.plain;
   if (plain) {
     const found = plainFood(db, plain, now);
-    if (fits(found, said)) return join(found);
+    if (isOf(found, said)) return join(found);
   }
   const { name, shortName, brand } = identity;
-  const same = identity.known ?? (brand ? sameName(foodNames(db).filter((food) => food.kind === "product" && !food.mergedInto), { kind: "product", name, brand })?.id : undefined);
-  if (same && !its && !wrong) {
-    const saved = known(db, live(db, same));
+  // The brand's food of this very name is it unless the label says otherwise. One the model takes it for has to be proven.
+  const named = brand ? sameName(foodNames(db).filter((food) => food.kind === "product"), { kind: "product", name, brand })?.id : undefined;
+  for (const [id, fits] of [[named, agrees], [identity.known, isOf]] as const) {
+    if (!id || its || wrong) continue;
+    const saved = known(db, live(db, id));
     if (fits(saved, said)) return join(saved);
   }
 
   const id = barcode && /^\d+$/.test(barcode) && !db.get("foods", `gtin-${barcode}`) ? `gtin-${barcode}` : M.newId();
-  const { parts, components } = partsOf(db, printed, identity, id, label, now);
   const versionId = id.startsWith("gtin-") ? `${id}-v1` : M.newId();
+  const { parts, components } = partsOf(db, printed, identity, id, versionId, label, now);
   const version = label && versionOf(printed, id, versionId, label, now, components);
   const food = newFood(
     { id, kind: "product", name, shortName, brand, versionId: version ? versionId : null, sizes },
@@ -200,7 +203,7 @@ function plainFood(db: Db, id: string, now: string): FoundFood {
  * What comes apart in the package. A part with numbers of its own on the label is a food of its own, and one without
  * is the plain food closest to it. Whatever the label doesn't print of it is an estimate.
  */
-function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, parent: string, label: Label | undefined, now: string) {
+function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, parent: string, versionOfParent: string, label: Label | undefined, now: string) {
   const parts: Part[] = [];
   const components: FoodComponent[] = [];
   if (!label) return { parts, components };
@@ -222,13 +225,14 @@ function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, pa
     const guess = like && like.error === undefined ? like.nutrients : undefined;
     if (prints?.nutrients) {
       const id = derivedId("part", parent, line);
-      const versionId = derivedId("part", parent, line, "v1");
+      const versionId = derivedId("part", versionOfParent, line);
+      const there = db.get("foods", id);
       const more = guess?.k && prints.nutrients.k !== undefined ? scaled(guess, prints.nutrients.k / guess.k) : {};
       const nutrients = { ...more, ...prints.nutrients };
       const estimated = Object.keys(more).filter((one) => prints.nutrients![one] === undefined);
       const version = versionOf({ ...printed, ingredients: undefined }, id, versionId, { per: { quantity: weight, unit: "g" }, nutrients }, now);
       if (estimated.length) version.contents.estimated = estimated;
-      const food = newFood({ id, kind: "product", name: capital(name), brand, versionId }, now);
+      const food = there ? { ...there, versionId, updatedAt: now } : newFood({ id, kind: "product", name: capital(name), brand, versionId }, now);
       parts.push({ id: line, food: is(food, false), version: is(version, false) });
       components.push({ id: line, version: versionId, amount: { quantity: tidy(weight * servings), unit: "g" }, optional, ...guessed });
     } else if (plain?.version && guess) {
