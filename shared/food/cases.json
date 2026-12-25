@@ -16,6 +16,7 @@
     { "id": "pancake", "sizes": [] },
     { "id": "stew", "sizes": [] },
     { "id": "brunch", "sizes": [] },
+    { "id": "chips", "sizes": [{ "id": "bag", "name": "bag", "grams": 0 }, { "id": "container", "name": "container", "grams": 150 }] },
     { "id": "powder", "sizes": [{ "id": "scoop", "name": "scoop", "grams": 85 }] },
     { "id": "bowl", "sizes": [] },
     { "id": "sweets", "sizes": [] }
@@ -110,9 +111,17 @@
     { "id": "glaze-1", "foodId": "part", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "c": 5, "sa": 2 } },
     { "id": "chips-1", "foodId": "part", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "nc": 5 } },
     { "id": "loop-1", "foodId": "soup", "per": { "quantity": 1, "unit": "serving" }, "components": [{ "id": "self", "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" } }] },
+    {
+      "id": "plate-1", "foodId": "bowl", "per": { "quantity": 1, "unit": "serving" }, "grams": 100, "nutrients": { "k": 500 },
+      "components": [
+        { "id": "spice", "version": "soup-1", "amount": { "quantity": 1, "unit": "serving" } },
+        { "id": "beef", "version": "chicken-1", "amount": { "quantity": 150, "unit": "g" } }
+      ]
+    },
+    { "id": "chips-g-1", "foodId": "chips", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 500 } },
     { "id": "lost-1", "foodId": "gone", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 100 } }
   ],
-  "products": [{ "id": "00000000000017", "grams": 150 }, { "id": "00000000000024", "grams": 680 }],
+  "products": [{ "id": "00000000000017", "grams": 150 }, { "id": "00000000000024", "grams": 680 }, { "id": "00000000000048", "grams": 0 }],
   "resolve": [
     { "name": "a weight", "portion": { "version": "egg-1", "amount": { "quantity": 150, "unit": "g" } }, "nutrients": { "k": 210, "p": 18, "f": 15, "304": 18 }, "grams": 150 },
     { "name": "a size", "portion": { "version": "egg-1", "amount": { "quantity": 3, "unit": "large" } }, "nutrients": { "k": 210, "p": 18, "f": 15, "304": 18 }, "grams": 150 },
@@ -168,6 +177,9 @@
     { "name": "net carbs add up the same in any order", "portion": { "version": "mix-1", "amount": { "quantity": 1, "unit": "serving" } }, "nutrients": { "c": 30, "291": 15, "nc": 25 } },
     { "name": "a version that contains itself", "portion": { "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" } }, "error": true },
     { "name": "itself, changed", "portion": { "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "self", "part": 0.5 }] }, "error": true },
+    { "name": "a part that outweighs the whole, left out: nobody knows what is left", "portion": { "version": "plate-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "beef", "part": 0 }] }, "nutrients": { "k": 252.5 } },
+    { "name": "a package that weighs 0 has no weight", "portion": { "version": "chips-g-1", "product": "00000000000048", "amount": { "quantity": 1, "unit": "container" } }, "nutrients": { "k": 750 }, "grams": 150 },
+    { "name": "nor has a size", "portion": { "version": "chips-g-1", "amount": { "quantity": 1, "unit": "bag" } }, "error": true },
     { "name": "numbers for none of it", "portion": { "version": "egg-0", "amount": { "quantity": 50, "unit": "g" } }, "error": true },
     { "name": "a version that isn't there", "portion": { "version": "gone", "amount": { "quantity": 1, "unit": "g" } }, "error": true },
     { "name": "a version of a food that isn't there", "portion": { "version": "lost-1", "amount": { "quantity": 1, "unit": "g" } }, "error": true },
@@ -182,6 +194,7 @@
     { "name": "grams to ounces of a recipe", "portion": { "version": "pancake-1", "amount": { "quantity": 64, "unit": "g" }, "changes": [{ "id": "oil", "amount": { "quantity": 14, "unit": "g" } }] }, "amount": { "quantity": 2, "unit": "oz" }, "changes": [{ "id": "oil", "amount": { "quantity": 12.402916367, "unit": "g" } }] },
     { "name": "to a weight nobody knows", "portion": { "version": "soup-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "amount": { "quantity": 100, "unit": "g" }, "error": true },
     { "name": "half of a plate lighter than what was added to it", "portion": { "version": "salad-1", "amount": { "quantity": 80, "unit": "g" }, "changes": [{ "id": "chicken", "amount": { "quantity": 100, "unit": "g" } }] }, "amount": { "quantity": 40, "unit": "g" }, "error": true },
+    { "name": "from a weight below zero", "portion": { "version": "plate-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "beef", "part": 0 }, { "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "amount": { "quantity": 100, "unit": "g" }, "error": true },
     { "name": "a serving of what contains itself", "portion": { "version": "loop-1", "amount": { "quantity": 2, "unit": "serving" }, "changes": [{ "id": "self", "amount": { "quantity": 1, "unit": "serving" } }] }, "amount": { "quantity": 1, "unit": "serving" }, "error": true }
   ],
   "withPart": [

@@ -44,11 +44,15 @@ export function volume(unit: string) {
 /** A weight or a volume, which says what was on the plate. Any other unit is a count of the food as it is made. */
 const isWeighed = (unit: string) => Boolean(WEIGHTS[unit] || volume(unit));
 
+/** A size, a package, or a dish that weighs 0 has no weight. A phone may have written one. */
+const positive = (weight: number | null | undefined) => (weight && weight > 0 ? weight : undefined);
+
 /** Grams in one milliliter in this state, from any spoon or cup the sizes weigh. */
 export function density(sizes: FoodSize[], state: string) {
   for (const size of sizes) {
     const spoon = volume(size.id);
-    if (spoon && spoon.state === state && size.grams) return size.grams / spoon.milliliters;
+    const grams = positive(size.grams);
+    if (spoon && spoon.state === state && grams) return grams / spoon.milliliters;
   }
   return undefined;
 }
@@ -88,14 +92,16 @@ export function foodMath(source: FoodSource) {
   function measure({ quantity, unit }: Amount, { version, food, product }: Rows): Size | undefined {
     const sizes = [...(version.sizes ?? []), ...food.sizes];
     const plain = density(sizes, "");
-    const both = ({ grams, milliliters }: { grams?: number | null; milliliters?: number | null }): Size =>
-      times(
+    const both = (known: { grams?: number | null; milliliters?: number | null }): Size => {
+      const [grams, milliliters] = [positive(known.grams), positive(known.milliliters)];
+      return times(
         {
           grams: grams ?? (milliliters && plain ? milliliters * plain : undefined),
           milliliters: milliliters ?? (grams && plain ? grams / plain : undefined),
         },
         quantity,
       );
+    };
     if (WEIGHTS[unit]) return both({ grams: WEIGHTS[unit] });
     const spoon = volume(unit);
     if (spoon) {
@@ -103,8 +109,9 @@ export function foodMath(source: FoodSource) {
       const packed = density(sizes, spoon.state);
       return packed ? times({ grams: spoon.milliliters * packed, milliliters: spoon.milliliters }, quantity) : undefined;
     }
-    if (unit === "container" && (product?.grams || product?.milliliters)) return both(product);
-    if (unit === version.per.unit && version.grams) return both({ grams: version.grams / version.per.quantity });
+    if (unit === "container" && product && (positive(product.grams) || positive(product.milliliters))) return both(product);
+    const made = positive(version.grams);
+    if (unit === version.per.unit && made) return both({ grams: made / version.per.quantity });
     const size = sizes.find((one) => one.id === unit);
     if (size) return both(size);
     return unit === version.per.unit ? {} : undefined;
@@ -201,7 +208,10 @@ export function foodMath(source: FoodSource) {
     const held = (all: Resolved[]) => total(all.map((one) => one.nutrients));
     const net = (key: keyof Size) => {
       const [before, after] = [sum(was, key), sum(now, key)];
-      return full[key] === undefined || before === undefined || after === undefined ? undefined : full[key] * made - before + after;
+      if (full[key] === undefined || before === undefined || after === undefined) return undefined;
+      const [all, left] = [full[key] * made, full[key] * made - before + after];
+      // Below zero, the food's own weight and its parts' contradict each other, so nobody knows what is left.
+      return left < -1e-9 * all ? undefined : Math.max(0, left);
     };
     const ids = new Set((portion.changes ?? []).map((change) => change.id));
     const kept = total(included(version).filter((line) => !ids.has(line.id)).map((line) => lineOf(line, version, path).nutrients));

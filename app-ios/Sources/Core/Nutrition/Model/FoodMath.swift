@@ -124,10 +124,13 @@ extension FoodBook {
         return Rows(version: version, food: food, product: product)
     }
 
+    /// A size, a package, or a dish that weighs 0 has no weight. A phone may have written one.
+    private static func positive(_ weight: Double?) -> Double? { weight.flatMap { $0 > 0 ? $0 : nil } }
+
     /// Grams in one milliliter in this state, from any spoon or cup the sizes weigh.
     static func density(_ sizes: [FoodSize], state: String = "") -> Double? {
         for size in sizes {
-            if let spoon = FoodVolume(size.id), spoon.state == state, let grams = size.grams { return grams / spoon.unit.size }
+            if let spoon = FoodVolume(size.id), spoon.state == state, let grams = positive(size.grams) { return grams / spoon.unit.size }
         }
         return nil
     }
@@ -135,6 +138,7 @@ extension FoodBook {
     private func mass(_ amount: FoodAmount, _ rows: Rows) -> Mass? {
         let (quantity, unit, sizes) = (amount.quantity, amount.unit, rows.sizes)
         func both(grams: Double?, milliliters: Double?) -> Mass {
+            let (grams, milliliters) = (Self.positive(grams), Self.positive(milliliters))
             let plain = grams == nil || milliliters == nil ? Self.density(sizes) : nil
             return Mass(
                 grams: grams ?? milliliters.flatMap { volume in plain.map { volume * $0 } },
@@ -146,11 +150,11 @@ extension FoodBook {
             return Self.density(sizes, state: spoon.state).map { Mass(grams: spoon.unit.size * $0, milliliters: spoon.unit.size).scaled(by: quantity) }
         }
         if let weight = SizeUnit(rawValue: unit) { return both(grams: weight.size, milliliters: nil) }
-        if unit == FoodAmount.containerUnit, let product = rows.product, product.grams != nil || product.milliliters != nil {
+        if unit == FoodAmount.containerUnit, let product = rows.product, Self.positive(product.grams) != nil || Self.positive(product.milliliters) != nil {
             return both(grams: product.grams, milliliters: product.milliliters)
         }
         let per = rows.version.contents.per
-        if unit == per.unit, let grams = rows.version.contents.grams { return both(grams: grams / per.quantity, milliliters: nil) }
+        if unit == per.unit, let grams = Self.positive(rows.version.contents.grams) { return both(grams: grams / per.quantity, milliliters: nil) }
         if let size = sizes.first(where: { $0.id == unit }) { return both(grams: size.grams, milliliters: size.milliliters) }
         return unit == per.unit ? Mass() : nil
     }
@@ -251,7 +255,9 @@ extension FoodBook {
         let now = changes.map { $0.eaten ?? $0.share!.scaled(by: made) }
         func net(_ key: KeyPath<Mass, Double?>) -> Double? {
             guard let whole = full[keyPath: key], let before = Mass.sum(was.map(\.mass), key), let after = Mass.sum(now.map(\.mass), key) else { return nil }
-            return whole * made - before + after
+            let (all, left) = (whole * made, whole * made - before + after)
+            // Below zero, the food's own weight and its parts' contradict each other, so nobody knows what is left.
+            return left < -1e-9 * all ? nil : max(0, left)
         }
         let ids = Set(portion.changes.map(\.id))
         let kept = try version.contents.included.filter { !ids.contains($0.id) }.map { try line($0.portion, of: version, path: path).nutrients }.total
