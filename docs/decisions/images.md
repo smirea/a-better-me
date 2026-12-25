@@ -36,4 +36,4 @@ A row lists a picture's id and syncs like any other value. The picture's bytes n
 - **Legacy `supplement_images` migration completed and removed.** All legacy base64 supplement images were migrated to R2 and the table was dropped in production, so the per-request migration hook was removed.
 - **The phone moved its own rows at the next launch.** `LegacySupplementImages` writes each stored picture to the cache, queues the ones the server never received, and drops the table with its pending writes, which name a table the schema no longer has.
 - **A build from before the move keeps showing the pictures it holds**, and a picture it adds is refused by the server and lost. The window is one app update.
-- Delete both functions and their tests once the owner's phone runs a build with the move.
+- Delete `LegacySupplementImages` and its test once the owner's phone runs a build with the move.
