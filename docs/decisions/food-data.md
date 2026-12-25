@@ -86,3 +86,21 @@ Everything that brings a food in goes through one step: scan, label photo, searc
 4. **A plain food nobody has used yet** comes from `shared/food/plain-foods.json`, with USDA's numbers. Search finds it by name and alias, beside the foods that are rows, unless a plain food of that name is there already. Naming it by its id, in an entry, a component, or a new food, makes its row. Undoing that leaves the row, since another device may have made the same one.
 
 Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once.
+
+## On screen
+
+The owner sees foods and amounts. Versions, packages, and parts show up only where they change what to do, and the app never asks a person to sort out data. Astra walked through seven real meals and purchases with an earlier draft; what it hit is settled here.
+
+- **One food page,** in the library and in the logger. From the top: the name (and the package, when one was scanned: "Fage, 1 container (907 g)"), the amount, the parts, the numbers, what it is made of, the ingredients statement. A food with more than one version ends with one History row; it opens the list of when each applied and what changed ("Protein 25 → 24 g").
+- **A part is one row right under the amount: None, Half, All.** "Dressing, 57 g, 280 cal" is one tap to leave out, on the food page, after a scan, and in the entry editor, and the numbers above follow at once. An extra uses the same control and starts at None. Tapping its amount types any other. A row is there for a food's optional parts, and for anything this portion changes, so what is different can always be seen and put back.
+- **What is different is said in words** wherever the food is, in the fewest: "no dressing", "half the rice", "with turkey". One function writes them for the log's tile, Latest, a search result beside its +, the entry editor, and VoiceOver. A row that would log last week's salad without its dressing says so before it is tapped.
+- **Alter is the whole list, the parts are its short form.** Both edit the same changes. Alter leaves out, changes an amount, adds, and swaps one food for another at the same amount, and shows the amounts of the portion on the plate, not of a serving.
+- **An ingredient's menu has one item for this: Optional.** A packaged or restaurant food with its own numbers can get a part too, by adding the dressing as a food with an amount, which moves no logged day. The label reader and the menus fill it in when they can. Extras are set by an agent.
+- **Edit Food is on every food page and every logged entry,** whoever made the food, with the label camera in it. From an entry it opens the numbers that entry used, and says for which days when a newer version exists; those can only be fixed.
+- **Editing after scanning one of several packages is about that package.** If its new numbers don't agree with the food's, it becomes a food of its own by itself, and the other packages stay as they are.
+- **The question after an edit says what changed and what moves:** "Protein 25 → 24 g per scoop. 23 logged days use it." Fix Past Entries, From Now On, Cancel. There is no silent default, since a corrected typo and a new formula are the same edit. No question when no logged day moves.
+- **Sizes are rows in the editor:** "1 scoop = 31 g". A new row needs a name and a weight or volume. Deleting one that was ever used hides it.
+- **A scan opens the food, with the amount ready.** When a new barcode turns out to be a food we have, it opens that food and names the package. When it is new, Create Food opens filled in. The owner is never asked whether two foods are the same: they are only joined when their numbers agree, so a wrong guess could not change a total.
+- **"1 container" is only offered again when it weighs the same.** After a 150 g cup, a 907 g tub starts on its first size, never on the whole tub. Weights and pieces carry over between packages.
+- **The library sorts by last eaten** until the owner picks another order.
+- **Not in the app:** merging, splitting, moving a package, the list of a food's packages, going back to an old version, undoing an old change, marking a weight as estimated. An agent does these. The app's own Undo right after an action stays.
