@@ -288,7 +288,7 @@ export async function readFoodLabel(
     : serving?.milliliters
       ? ({ quantity: tidy(serving.milliliters), unit: "mL" } as const)
       : undefined;
-  const key = weighed?.unit === "mL" ? "milliliters" : "grams";
+  const key = weighed?.unit === "mL" || (!weighed && label.package?.milliliters) ? "milliliters" : "grams";
   const whole = label.package?.[key] ?? (weighed && label.servingsPerContainer && weighed.quantity * label.servingsPerContainer);
   return {
     barcode: barcode && printedPackage(barcode, store),

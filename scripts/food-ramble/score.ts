@@ -1,4 +1,5 @@
-import { singular, type RambleItem, type RambleOutline } from "../../server/src/food/ramble";
+import type { RambleItem, RambleOutline } from "../../server/src/food/ramble";
+import { stem } from "../../server/src/food/words";
 import type { Case, Expected } from "./cases";
 
 const UNITS: Record<string, string> = {
@@ -31,7 +32,7 @@ const unit = (u: string) => {
   // A count without a word is a piece.
   if (!u) return "piece";
   const lower = u.trim().toLowerCase();
-  return UNITS[lower] ?? singular(lower);
+  return UNITS[lower] ?? stem(lower);
 };
 const words = (s: string) =>
   s
@@ -40,7 +41,7 @@ const words = (s: string) =>
     .split(/[^\p{L}\p{N}%.]+/u)
     .map((w) => w.replace(/^\.+|\.+$/g, ""))
     .filter((w) => w && !["a", "an", "the", "of", "with", "and"].includes(w))
-    .map(singular);
+    .map(stem);
 
 export function nameMatches(accepted: string[], actual: string): boolean {
   const got = new Set(words(actual));

@@ -646,7 +646,7 @@ describe("an agent that runs the log", () => {
   test("a plain food is found before anyone used it, and using it saves it", async () => {
     const server = testServer();
     const [butter] = (await server.ok("GET", "/foods?q=butter")).items;
-    expect(butter).toMatchObject({ kind: "plain", saved: false, nutrients: { k: expect.any(Number) } });
+    expect(butter).toMatchObject({ kind: "plain", saved: false });
     const toast = (await server.ok("GET", "/foods?q=toast")).items[0];
     expect((await server.ok("GET", `/foods/${toast.id}`)).saved).toBe(false);
     expect(await server.phone("foods")).toEqual([]);

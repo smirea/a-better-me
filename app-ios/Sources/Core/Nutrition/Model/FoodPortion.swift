@@ -194,10 +194,12 @@ struct FoodSize: Hashable, Identifiable, Sendable {
         self.isHidden = isHidden
     }
 
-    /// "Cup, packed" as `cup-packed`: lowercase words, which a weight or a milliliter can't be.
+    /// "Cup, packed" as `cup-packed`: at most five lowercase words, as the server's `slug` makes them, which a weight or a
+    /// milliliter can't be.
     static func id(_ name: String) -> String {
         let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
-        let words = folded.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: "-")
+        let words = folded.decomposedStringWithCompatibilityMapping.replacing(/['’]/, with: "")
+            .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.prefix(5).joined(separator: "-")
         return words.isEmpty || ["g", "kg", "oz", "lb", "ml"].contains(words) ? "size-\(words.isEmpty ? "1" : words)" : words
     }
 }

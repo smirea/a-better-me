@@ -7,13 +7,19 @@ export const words = (text: string): string[] =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
-/** A word as search and matching read it, so "eggs" finds "Egg" and "berries" finds "Berry". */
-export const stem = (word: string) =>
-  word.length > 4 && word.endsWith("ies")
-    ? `${word.slice(0, -3)}y`
-    : word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
-      ? word.slice(0, -1)
-      : word;
+/** The first that fits a plural makes it one: the words whose own "e" the others would take come before them. */
+const PLURALS: [RegExp, string][] = [
+  [/(cook|brown|smooth|vegg|hoag|calor)ies$/, "$1ie"],
+  [/(qui|cevi|brio)ches$/, "$1che"],
+  [/(..)ies$/, "$1y"],
+  [/(o|ch|sh|x|ss)es$/, "$1"],
+  [/([^s])s$/, "$1"],
+];
+/** A word in the singular, which is how names are matched and sizes are called: "eggs" is "egg", "boxes" is "box". */
+export function stem(word: string): string {
+  const plural = word.length > 3 && PLURALS.find(([ending]) => ending.test(word));
+  return plural ? word.replace(...plural) : word;
+}
 
 export const stems = (text: string | null | undefined) => words(text ?? "").map(stem);
 

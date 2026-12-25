@@ -92,7 +92,7 @@ final class RambleCapture {
             guard !choices.isEmpty else { return }
             let aligned = RambleAlignment.align(oldValue.map(\.identity), items.map(\.identity)).filter(\.value.same)
             let moved = Dictionary(uniqueKeysWithValues: aligned.map { ($0.value.old, $0.key) })
-            choices = Dictionary(uniqueKeysWithValues: choices.compactMap { old, choice in moved[old].map { ($0, choice) } })
+            choices = Dictionary(uniqueKeysWithValues: choices.compactMap { old, choice in RambleRow.id(old, moved: moved).map { ($0, choice) } })
             choices = RambleRowRules.unsaid(choices, items: items, words: words)
         }
     }
@@ -434,7 +434,7 @@ final class RambleCapture {
 
     private func currentShown() -> [RambleRequest.Shown] {
         rows.compactMap { row -> RambleRequest.Shown? in
-            guard case let .food(food) = row.content, !food.options.isEmpty else { return nil }
+            guard row.id >= 0, case let .food(food) = row.content, !food.options.isEmpty else { return nil }
             return RambleRequest.Shown(item: row.id, options: food.options.prefix(RambleResolver.collapsedOptions).map { String($0.helping.food.displayName.prefix(200)) })
         }
     }

@@ -94,6 +94,22 @@ const PARTS: Omit<LabCase, "id">[] = [
     text: "My usual pancakes for breakfast but skip the chocolate chips.",
     items: [{ name: ["pancakes"], ref: "u-pancake", meal: "breakfast", changes: [{ name: "chocolate chips", part: 0 }] }],
   },
+  {
+    use: "meal", persona: "casual", scenario: "Extras on a bowl and a kit",
+    text: "The harvest bowl with chicken for lunch, no dressing. And dinner was the kale caesar kit, I added the shrimp to it.",
+    items: [
+      { name: ["harvest bowl"], meal: "lunch", changes: [{ name: "chicken", part: 1 }, { name: "dressing", part: 0 }] },
+      { name: ["kale caesar kit", "kale caesar salad kit"], meal: "dinner", changes: [{ name: "shrimp", part: 1 }] },
+    ],
+  },
+  {
+    use: "meal", persona: "list-maker", scenario: "Foods eaten together are no extras",
+    text: "Breakfast: oatmeal with blueberries and a coffee with milk.",
+    items: [
+      { name: ["oatmeal"], meal: "breakfast" }, { name: ["blueberries"], meal: "breakfast" },
+      { name: ["coffee"], meal: "breakfast" }, { name: ["milk"], meal: "breakfast" },
+    ],
+  },
 ];
 
 export const LAB: LabCase[] = [

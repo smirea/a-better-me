@@ -219,13 +219,13 @@ struct RambleResolverTests {
     }
 
     /// The answer is `RambleItem` as `server/src/food/ramble.ts` sends it.
-    @Test func aPartSaidToBeDifferentIsAndOneTheFoodLacksIsSaid() async throws {
+    @Test func aPartSaidToBeDifferentIsAndOneTheFoodLacksIsSaidOrLoggedBesideIt() async throws {
         let (vinegar, rice, dressing) = (food("Rice vinegar", [.energy: 20]), food("Rice, brown, cooked", [.energy: 100]), food("Sesame oil", [.energy: 400]))
         var salad = recipe("Greek salad", [vinegar.portion(10, "g"), rice.portion(100, "g"), dressing.portion(30, "g")])
         salad.version.contents.components[2].id = "dressing"
         for food in [vinegar, rice, dressing, salad] { store.log(food, on: today.adding(days: -1), minute: 720) }
         let outline = try JSONDecoder().decode(RambleOutline.self, from: Data(#"""
-        {"items":[{"kind":"food","name":"greek salad","amount":{"quantity":2,"unit":"piece"},"changes":[{"name":"dressing","part":0},{"name":"brown rice","part":0.5},{"name":"hot sauce","part":0}],
+        {"items":[{"kind":"food","name":"greek salad","amount":{"quantity":2,"unit":"piece"},"changes":[{"name":"dressing","part":0},{"name":"brown rice","part":0.5},{"name":"hot sauce","part":0},{"name":"oats","part":1}],
         "ref":null,"scale":1,"copy":null,"except":[],"day":null,"meal":"","time":"","options":false,"said":"two greek salads without dressing"}]}
         """#.utf8))
         let rows = try await resolver().rows(outline.items, previous: [], choices: [:])
@@ -233,6 +233,10 @@ struct RambleResolverTests {
         #expect(shown.pick.helping.amount == FoodAmount(servings: 2))
         #expect(shown.pick.helping.portion.changes == [.part(id: "dressing", 0), .part(id: salad.version.contents.components[1].id, 0.5)])
         #expect(shown.missing == ["hot sauce"])
+        // Oats were eaten, so they count, at the salad's time, and stay the same row when another food comes before it.
+        #expect(describe(Array(rows.dropFirst())) == describe(try await resolver().rows([RambleItem(name: "oats")], previous: [], choices: [:])))
+        let lined = rows.lined(up: [RambleItem(name: "egg")] + outline.items)
+        #expect(lined.map(\.id) == [1, RambleRow.addedID(3, to: 1)])
     }
 
     @Test func theOwnersLatestFoodHoldingEverySpokenWordBeatsGenericOnesUnlessABrandOrKindIsSaid() async throws {
