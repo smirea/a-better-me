@@ -255,7 +255,7 @@ describe("an agent's changes", () => {
     const { change } = await server.ok("POST", "/foods/oats/merge", { from: ["rolled"], reason: "one oat" });
     expect(await totals()).toEqual(days);
     expect(await server.phone("food_entries")).toEqual(entries);
-    expect((await server.ok("GET", "/foods?q=rolled")).items.map((one: any) => one.id)).toEqual(["oats"]);
+    expect((await server.ok("GET", "/foods?q=rolled")).items.flatMap((one: any) => (one.saved ? one.id : []))).toEqual(["oats"]);
     // What is logged from now on is the same weight as before, of the food it became.
     expect((await server.ok("GET", "/food-favorites"))[0]).toMatchObject({ portion: { version: "oats-v1", amount: grams(30) } });
     expect((await current(server, "mix")).contents.components[0]).toMatchObject({ version: "oats-v1", amount: grams(30) });

@@ -193,6 +193,15 @@ struct RambleResolverTests {
         #expect(describe(reffed) == ["Pizza, veggie: 2 slice"])
     }
 
+    @Test func anEverydayNameTakesTheFoodItIsAnAliasOf() async throws {
+        try await store.write { _ in }.value
+        let search = try await FoodSearch.load(store: store, branded: StubBranded())
+        let resolver = RambleResolver(index: search.index, context: RambleContext(), today: today, fallback: (today, 14 * 60))
+        let names = ["raw egg", "toast", "radishes", "rotisserie chicken"]
+        let rows = try resolver.rows(names.map { RambleItem(name: $0) }, previous: [], choices: [:])
+        #expect(rows.map { shown($0)?.pick.helping.food.name } == ["Egg", "White bread", "Radish", "Rotisserie chicken breast, skinless"])
+    }
+
     @Test func aFoodWithoutAnAmountIsAsLastEaten() async throws {
         let oats = try fixtureCatalog(rambleCatalog).foods([1])[1]!
         store.log(oats, oats.portion(0.75), on: today.adding(days: -2), minute: 480)

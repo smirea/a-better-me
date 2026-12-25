@@ -83,9 +83,9 @@ Everything that brings a food in goes through one step: scan, label photo, searc
 1. **A known package** is its food. Offline too.
 2. **An unknown package** is looked up once, on the server. The model names the plain food it is from the list of those we have, or none. Its label then has to agree, on every nutrient both report, within what label rounding explains. Agreeing makes a package of the plain food. Otherwise it is a `product` of its own.
 3. **A name** finds the food with that name and brand before it makes a new one, also under a name that was merged away. A dish only ever finds a dish of the same place.
-4. **A plain food nobody has used yet** comes from `shared/food/plain-foods.json`, with USDA's numbers. Search finds it by name and alias, beside the foods that are rows, unless a plain food of that name is there already. Naming it by its id, in an entry, a component, or a new food, makes its row. Undoing that leaves the row, since another device may have made the same one.
+4. **A plain food nobody has used yet** comes from the list of plain foods, with USDA's numbers. Search finds it by name and alias beside the foods that are rows, unless a plain food of that name is there already. A new food finds it by its name only, since an alias ("bread") can be several foods. Naming it by its id, in an entry, a component, or a new food, makes its row. Undoing that leaves the row, since another device may have made the same one.
 
-Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once.
+Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once. The plain foods, with the names people type for them and their usual sizes, are one list for the phone and the server, `shared/food/plain-foods.json` ([Nutrition](nutrition.md#food-data)).
 
 ## On screen
 

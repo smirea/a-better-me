@@ -448,5 +448,5 @@ function otherNames(db: Db) {
 function unsaved(db: Db) {
   const ids = new Set(db.byIds("foods", PLAIN.keys()).map((food) => food.id));
   const names = new Set(db.all("foods", "kind = 'plain' AND (merged_into IS NOT NULL OR archived = 0)").map((food) => nameKey(food.name, food.brand)));
-  return [...PLAIN.values()].filter((food) => !ids.has(food.id) && ![food.name, ...food.aliases].some((name) => names.has(nameKey(name, null))));
+  return [...PLAIN.values()].filter((food) => !ids.has(food.id) && !names.has(nameKey(food.name, null)));
 }

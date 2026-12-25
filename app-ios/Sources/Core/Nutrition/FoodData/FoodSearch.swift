@@ -157,7 +157,7 @@ final class FoodSearch {
         self.library = library
     }
 
-    /// The search with its history read and the bundled catalog's 7,300 names loaded off the main actor, for a screen
+    /// The search with its history read and the bundled catalog's 6,700 names loaded off the main actor, for a screen
     /// that opens one.
     static func load(store: LocalStore, catalog: USDACatalog? = nil, branded: any BrandedFoodSource = FoodDatabaseClient.live) async throws -> FoodSearch {
         let today = CalendarDay.today
@@ -271,15 +271,15 @@ struct FoodIndex: Sendable {
                 results.append(result)
             }
         }
-        add(Self.rankByUse(library.items[.history] ?? [], terms, section: section))
+        add(rankByUse(library.items[.history] ?? [], terms, section: section))
         for group in [FoodSearchGroup.favorites, .custom, .recipes] {
-            add(Self.rank(library.items[group] ?? [], terms))
+            add(rank(library.items[group] ?? [], terms))
         }
         let matches = catalog.search(terms, limit: Self.limit + shown.count)
-        let foods = try catalog.foods(matches.map(\.entry.fdcID))
-        add(Array(matches.compactMap { match in foods[match.entry.fdcID].flatMap { library.result(.common, $0) } }
+        let foods = try catalog.foods(matches.map(\.fdcID))
+        add(Array(matches.compactMap { match in foods[match.fdcID].flatMap { library.result(.common, $0) } }
             .filter { !shown.contains($0.key) }.prefix(Self.limit)))
-        add(Self.rank(library.items[.branded] ?? [], terms))
+        add(rank(library.items[.branded] ?? [], terms))
         return results
     }
 
@@ -289,7 +289,7 @@ struct FoodIndex: Sendable {
     /// food lacks ("Fairlife milk", "steel cut oats") passes over it to the search.
     func spoken(_ name: String) throws -> [FoodSearchResult] {
         let terms = FoodText.terms(name)
-        let own = (library.items[.history] ?? []).filter { $0.text.holds(terms) }.map(\.result)
+        let own = (library.items[.history] ?? []).filter { holds($0, terms) }.map(\.result)
         let keys = Set(own.map(\.key))
         return own + (try local(name)).filter { !keys.contains($0.key) }
     }
@@ -301,8 +301,9 @@ struct FoodIndex: Sendable {
     /// one at a time. Dropping any other word turned "garlic cooked" into cooked rice and a green salad into a
     /// peppercorn dressing, so a food with no honest match is left for the owner to search. A description SR Legacy
     /// lacks ("Rice, white, long-grain, parboiled, unenriched, cooked") still names its food in the first two parts,
-    /// so those are tried last, where the generator's staple prior picks the plain row.
+    /// so those are tried last, where the plain foods come first.
     func match(_ name: String) throws -> FoodSearchResult? {
+        if let id = try catalog.id(described: name), let found = try catalog.foods([id])[id], let hit = library.result(.common, found) { return hit }
         if let hit = try matchWords(name) { return hit }
         let parts = name.split(separator: ",").prefix(2)
         guard parts.count == 2 else { return nil }
@@ -312,10 +313,7 @@ struct FoodIndex: Sendable {
     private func matchWords(_ name: String) throws -> FoodSearchResult? {
         var terms = FoodText.terms(name).filter { !Self.fillers.contains($0) && uses($0) }
         while terms.contains(where: { !Self.preparations.contains($0) }) {
-            let results = try local(terms.joined(separator: " "))
-            if let hit = results.first(where: { $0.helping.food.name.caseInsensitiveCompare(name) == .orderedSame }) ?? results.first {
-                return hit
-            }
+            if let hit = try local(terms.joined(separator: " ")).first { return hit }
             guard let index = terms.lastIndex(where: { Self.preparations.contains($0) }), terms.count > 1 else { return nil }
             terms.remove(at: index)
         }
@@ -330,15 +328,30 @@ struct FoodIndex: Sendable {
 
     /// Whether any food's name has the word, without decoding a row.
     private func uses(_ term: String) -> Bool {
-        !catalog.search([term], limit: 1).isEmpty || library.items.values.contains { items in items.contains { $0.text.score([term]) != nil } }
+        !catalog.search([term], limit: 1).isEmpty || library.items.values.contains { items in items.contains { score($0, [term]) != nil } }
+    }
+
+    /// A stored plain food answers to what people call it as well as to its own name, so "scallion" finds the green onions
+    /// eaten before.
+    private func score(_ item: FoodLibrary.Item, _ terms: [String]) -> Double? {
+        [item.text.score(terms), catalog.aliases[item.result.key]?.score(terms)].compactMap(\.self).max()
+    }
+
+    private func holds(_ item: FoodLibrary.Item, _ terms: [String]) -> Bool {
+        item.text.holds(terms) || catalog.aliases[item.result.key]?.holds(terms) == true
+    }
+
+    /// Whether a found food's name, brand, or everyday name has every word.
+    func holds(_ result: FoodSearchResult, _ terms: [String]) -> Bool {
+        holds(FoodLibrary.Item(result), terms)
     }
 
     /// Matching items, best score first, keeping the library's order between equals.
-    private static func rank(_ items: [FoodLibrary.Item], _ terms: [String]) -> [FoodSearchResult] {
+    private func rank(_ items: [FoodLibrary.Item], _ terms: [String]) -> [FoodSearchResult] {
         items.enumerated()
-            .compactMap { index, item in item.text.score(terms).map { (item.result, $0, index) } }
+            .compactMap { index, item in score(item, terms).map { (item.result, $0, index) } }
             .sorted { ($0.1, -$0.2) > ($1.1, -$1.2) }
-            .prefix(limit)
+            .prefix(Self.limit)
             .map(\.0)
     }
 
@@ -348,13 +361,13 @@ struct FoodIndex: Sendable {
     /// dinner more often. The name score alone
     /// put USDA's "Milk, fluid, nonfat" logged once above the store-brand milk logged every morning, because the brand's
     /// name buries "milk" in its first part. Whole words still lead, so "egg" finds eggs before an eggplant logged daily.
-    private static func rankByUse(_ items: [FoodLibrary.Item], _ terms: [String], section: String?) -> [FoodSearchResult] {
+    private func rankByUse(_ items: [FoodLibrary.Item], _ terms: [String], section: String?) -> [FoodSearchResult] {
         items.enumerated()
             .compactMap { index, item in
-                item.text.score(terms).map { (item.result, item.text.holds(terms) ? 1 : 0, section.flatMap { item.sectionDays[$0] } ?? 0, item.days, $0, -index) }
+                score(item, terms).map { (item.result, holds(item, terms) ? 1 : 0, section.flatMap { item.sectionDays[$0] } ?? 0, item.days, $0, -index) }
             }
             .sorted { ($0.1, $0.2, $0.3, $0.4, $0.5) > ($1.1, $1.2, $1.3, $1.4, $1.5) }
-            .prefix(limit)
+            .prefix(Self.limit)
             .map(\.0)
     }
 }
