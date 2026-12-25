@@ -52,20 +52,28 @@ extension LocalStore {
         }
     }
 
-    /// Saves a food the owner made. One with its id, or its name, brand, and place, is that food, which has these numbers
-    /// from now on; a recipe is always its own. Resolves to the food as stored.
+    /// Saves a food the owner made. One with its package, its id, or its name, brand, and place, is that food, which has
+    /// these numbers from now on, or the package becomes a food of its own (`FoodBook.ownFood`); a recipe is always its
+    /// own. Resolves to the food as stored.
     @discardableResult
     func create(_ made: FoundFood) -> Task<FoundFood, any Error> {
         write { try Self.create(made, in: $0) }
     }
 
     nonisolated static func create(_ made: FoundFood, in db: Database) throws -> FoundFood {
-        guard let known = try known(made.food, in: db), let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
+        let stored = try made.product.flatMap { try FoodProduct.fetchOne(db, key: $0.id) }
+        guard let known = try stored.flatMap({ try Food.current($0.foodID, in: db) }) ?? known(made.food, in: db),
+              let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
             try keep(made, in: db)
             return made
         }
         try keep(made.parts, in: db, at: .now)
-        let edit = FoodEdit(known.id) { food, version in
+        var product = made.product
+        product?.foodID = known.id
+        if let stored { product?.createdAt = stored.createdAt }
+        // First, since a food of its own is named as its package is.
+        if let product { try put(product, in: db) }
+        let edit = FoodEdit(known.id, package: stored?.id) { food, version in
             food.sizes = made.food.sizes + food.sizes.filter { old in !made.food.sizes.contains { $0.id == old.id } }
             food.icon = made.food.icon ?? food.icon
             food.image = made.food.image ?? food.image
@@ -75,10 +83,7 @@ extension LocalStore {
             version.source = made.version.source
         }
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
-        guard var product = made.product else { return saved }
-        product.foodID = known.id
-        product.createdAt = try FoodProduct.fetchOne(db, key: product.id)?.createdAt ?? product.createdAt
-        try put(product, in: db)
+        product?.foodID = saved.food.id
         return FoundFood(saved.food, saved.version, product: product)
     }
 

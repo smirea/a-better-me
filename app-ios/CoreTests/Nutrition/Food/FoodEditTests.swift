@@ -169,6 +169,31 @@ struct FoodEditTests {
         #expect(try store.readBlocking { try Food.fetchOne($0, key: merged.food.id) }?.isArchived == true)
     }
 
+    /// Typed under another name, which no food has.
+    @Test func aPackageCreatedAgainWithOtherNumbersIsAFoodOfItsOwnAndItsOthersStay() async throws {
+        let plain = food("Kefir", [.energy: 60])
+        func package(_ id: String, _ energy: Double, from food: FoundFood) -> FoundFood {
+            var made = food
+            made.version.contents.nutrients = [.energy: energy]
+            made.product = FoodProduct(id: id, of: food.food.id, name: food.food.name)
+            made.product?.brand = food.food.brand
+            return made
+        }
+        store.keep([package("00017077001328", 60, from: plain), package("00017077001335", 60, from: plain)])
+        try await store.settled()
+        let typed = food("Whole Milk Kefir", kind: .product, id: "gtin-00017077001335", brand: "Lifeway", [.energy: 60])
+        #expect(try await store.create(package("00017077001335", 60, from: typed)).value.food.id == plain.food.id)
+
+        let own = try await store.create(package("00017077001335", 90, from: typed)).value
+        #expect(own.food.id != plain.food.id)
+        #expect(own.food.displayName == typed.food.displayName)
+        #expect(own.version.contents.nutrients == [.energy: 90])
+        let products = try store.readBlocking { try FoodProduct.fetchAll($0) }
+        #expect(products.first { $0.id == "00017077001335" }?.foodID == own.food.id)
+        #expect(products.first { $0.id == "00017077001328" }?.foodID == plain.food.id)
+        #expect(try store.readBlocking(Food.one(plain.food.id).fetch)?.version.contents.nutrients == [.energy: 60])
+    }
+
     @Test func aFoodCreatedFromALabelPhotoIsLoggedAsThePackageInThePhoto() async throws {
         var tub = food("Skyr", kind: .product, brand: "Siggi's", per: FoodAmount(170, .g), [.energy: 110], sizes: [FoodSize("container", grams: 680)], source: .label)
         tub.product = FoodProduct(id: "00898248001015", of: tub.food.id, name: "Skyr")
