@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FOOD_KINDS } from "../../../shared/db/schema";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
-import { askedAgain, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, weighs, type PlainFood } from "../food/find";
+import { askedAgain, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, type PlainFood } from "../food/find";
 import { saveFound, scan } from "../food/found";
 import type { GeminiHost } from "../food/gemini";
 import { foodHealth } from "../food/health";
@@ -9,7 +9,7 @@ import { history, undo } from "../food/history";
 import { differences, printsSame } from "../food/label";
 import type { Impact } from "../food/impact";
 import { foodNames, homeOf, lookup, type FoodNames } from "../food/lookup";
-import { foodReader, recipesWith, type FoodReader } from "../food/reader";
+import { foodReader, recipesWith, weighs, type FoodReader } from "../food/reader";
 import { editedSizes } from "../food/sizes";
 import { stems } from "../food/words";
 import { ApiError } from "../http";
@@ -229,7 +229,7 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
   if (fields.placeId && !db.get("places", fields.placeId)) throw new ApiError(422, `No place with id ${fields.placeId}`);
   const foodId = id ?? M.newId();
   const first = firstVersion(db, foodId, version, now);
-  const food = newFood({ ...fields, id: foodId, kind, name, sizes: editedSizes([], sizes, false).sizes, versionId: first.id }, now);
+  const food = newFood({ ...fields, id: foodId, kind, name, sizes: editedSizes([], sizes, false), versionId: first.id }, now);
   db.commit(db.put("foods", food), db.put("food_versions", first), ...(barcode ? [db.put("food_products", product(food, null))] : []));
   checkVersion(db, first.id, food);
   // Its recipe may have been brought up to a newer version of what it is made of.

@@ -436,6 +436,32 @@ describe("an agent's changes", () => {
     expect(await kcal(server, "2026-12-05")).toBeCloseTo(190, 9);
   });
 
+  test("a scoop that is another weight from now on is it in recipes too, and hiding or replacing a size moves no day", async () => {
+    const server = testServer();
+    const sizes = [{ id: "tsp", name: "tsp", grams: 2, hidden: true }, { id: "scoop", name: "scoop", grams: 30 }, { id: "cup", name: "cup", grams: 120 }];
+    await push(
+      server,
+      food("whey", "whey-v1", { sizes }), version("whey-v1", "whey", 400),
+      food("shake", "shake-v1", { kind: "recipe" }),
+      put("food_versions", "shake-v1", {
+        food_id: "shake", created_at: AT, updated_at: AT,
+        contents: { per: { quantity: 1, unit: "serving" }, components: [{ id: "whey", version: "whey-v1", amount: { quantity: 1, unit: "scoop" } }] },
+      }),
+      entry("poured", "2026-12-01", { version: "whey-v1", amount: { quantity: 100, unit: "mL" } }),
+      entry("shake", "2026-12-02", { version: "shake-v1", amount: { quantity: 1, unit: "serving" }, changes: [{ id: "whey", amount: { quantity: 2, unit: "scoop" } }] }),
+    );
+    const becomes = (weight: number, id: string, more = {}) =>
+      server.ok("PATCH", "/foods/whey", { sizes: [{ id, name: "scoop", grams: weight }, { id: "cup", name: "cup", grams: 120 }], apply: "from_now_on", ...more });
+    await becomes(35, "scoop");
+    // A teaspoon of 2 g still says what a milliliter weighs.
+    expect([await kcal(server, "2026-12-01"), await kcal(server, "2026-12-02")]).toEqual([160, 240]);
+    expect((await current(server, "shake")).contents.components[0].amount).toEqual({ quantity: 1, unit: "scoop-2" });
+    expect((await server.ok("GET", "/foods/shake")).lastPortion.changes).toEqual([{ id: "whey", amount: { quantity: 2, unit: "scoop-2" } }]);
+    await becomes(40, "scoop-2", { since: "2026-12-02" });
+    expect((await current(server, "shake")).contents.components[0].amount).toEqual({ quantity: 1, unit: "scoop-3" });
+    expect([await kcal(server, "2026-12-01"), await kcal(server, "2026-12-02")]).toEqual([160, 320]);
+  });
+
   test("undoing a change from now on points recipes back too, and a change that was changed again since is refused", async () => {
     const server = await kitchen();
     await server.ok("PATCH", "/foods/oats", { version: { nutrients: { k: 400 }, source: "label" }, apply: "from_now_on" });

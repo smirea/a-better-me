@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { foodSize, nutrientAmounts } from "../../../shared/db/schema";
+import { amountNow } from "../../../shared/food/carry";
 import type { FoodComponent, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import { stableJson, type Change, type Db, type RowOf } from "../agent/db";
@@ -146,14 +147,14 @@ export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>,
       ...(next ? [db.put("food_versions", { ...next, updatedAt: now })] : []),
       db.patch("foods", food.id, {
         ...fields,
-        ...(resized && { sizes: soundSizes(resized.sizes) }),
+        ...(resized && { sizes: soundSizes(resized) }),
         ...(added && { versionId: next.id }),
         updatedAt: now,
       }),
     );
     if (next) checkVersion(db, next.id, food);
     const current = since && db.get("food_versions", db.get("foods", food.id)!.versionId ?? "");
-    if (current && current.foodId === food.id) moveSince(db, current, since, resized?.renamed ?? new Map(), now);
+    if (current && current.foodId === food.id) moveSince(db, current, since, now);
   };
   if (!sizes && !version && !since) {
     save();
@@ -174,11 +175,11 @@ export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>,
 
 /**
  * Makes what was eaten from `since` on be of `target`, what the food is now, inside whatever it was eaten in: each version
- * made with the food gets a copy with it as it is now, unless its food has one like that already. `renamed` are the food's
- * sizes that are another weight now, under a new id, which its recipes go on with too. The entries keep the time they were
- * written, so none of them moves up in a list sorted by it.
+ * made with the food gets a copy with it as it is now, unless its food has one like that already. The entries keep the time
+ * they were written, so none of them moves up in a list sorted by it.
  */
-function moveSince(db: Db, target: Version, since: string, renamed: Map<string, string>, now: string) {
+function moveSince(db: Db, target: Version, since: string, now: string) {
+  const { sizes: sizesNow } = db.get("foods", target.foodId)!;
   const own = new Map(db.all("food_versions", "food_id = ?", [target.foodId]).map((row) => [row.id, row]));
   const holds = holding(db, own.keys());
   const followed = new Map<string, string>();
@@ -212,24 +213,27 @@ function moveSince(db: Db, target: Version, since: string, renamed: Map<string, 
     followed.set(id, next);
     return next;
   }
-  /** An entry, a change in it, or a line of a recipe, with the version and the unit it has from then on. */
-  function moved({ version, product, amount }: Ref): Ref | undefined {
-    if (!version || !holds.has(version)) return undefined;
-    // A size of the version's own, or a package's container, is another one with the same word.
-    const isOther = own.get(version)?.contents.sizes?.some((size) => size.id === amount?.unit) || (product && amount?.unit === "container");
-    const unit = own.has(version) && !isOther && renamed.get(amount?.unit ?? "");
-    return { version: follow(version), ...(unit && { amount: { ...amount!, unit } }) };
+  function amountOf({ version, product, amount }: Ref) {
+    const row = own.get(version ?? "");
+    return row && amount ? amountNow(amount, row.contents, { sizes: sizesNow }, product ? db.get("food_products", product) : undefined) : amount;
+  }
+  /** An entry, a food in its changes, or a line of a recipe, with the version and the unit it has from then on. */
+  const moved = (ref: Ref): Ref | undefined => (ref.version && holds.has(ref.version) ? { version: follow(ref.version), ...(ref.amount && { amount: amountOf(ref) }) } : undefined);
+  /** The portion with what was measured of its own components in the units those have from then on. */
+  function measured(portion: Portion): Portion {
+    const lines = holds.has(portion.version) ? (own.get(portion.version) ?? db.get("food_versions", portion.version)!).contents.components : undefined;
+    const changes = portion.changes?.map((change) => {
+      const line = "amount" in change && !change.version ? lines?.find((one) => one.id === change.id) : undefined;
+      return line && "amount" in change ? { ...change, amount: amountOf({ version: line.version, product: change.product ?? line.product, amount: change.amount })! } : change;
+    });
+    return changes ? { ...portion, changes } : portion;
   }
 
   const entries = entriesEating(db, holds).flatMap(({ id, day, portion }) => {
-    const next = day >= since ? repointed(portion!, moved) : portion;
+    const next = day >= since ? repointed(measured(portion!), moved) : portion;
     return stableJson(next) === stableJson(portion) ? [] : [db.patch("food_entries", id, { portion: next })];
   });
-  const recipes = (renamed.size ? currentRecipes(db, holds) : []).flatMap(({ food, version }) => {
-    const next = follow(version.id);
-    return next === version.id ? [] : [db.patch("foods", food.id, { versionId: next, updatedAt: now })];
-  });
-  db.commit(...copies.map((row) => db.put("food_versions", row)), ...entries, ...recipes);
+  db.commit(...copies.map((row) => db.put("food_versions", row)), ...entries);
 }
 
 /** The version with its lines rewritten as a new current one, and the food pointed at it. */

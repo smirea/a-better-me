@@ -53,11 +53,10 @@ type SizeInput = Omit<FoodSize, "id" | "hidden"> & { id?: string };
 
 /**
  * The food's sizes once `asked` is its visible list. One left out is hidden, not removed, since past amounts name it.
- * From now on, a changed weight is a size of its own beside the old one, and `renamed` says which.
+ * From now on, a changed weight is a size of its own beside the old one: `scoop-2`, then `scoop-3`.
  */
-export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: boolean): { sizes: FoodSize[]; renamed: Map<string, string> } {
+export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: boolean): FoodSize[] {
   const next: FoodSize[] = [];
-  const renamed = new Map<string, string>();
   for (const { id: given, ...input } of asked) {
     let id = given ?? slug(input.name);
     const old = now.find((size) => size.id === id);
@@ -65,16 +64,20 @@ export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: bool
       if (volume(id))
         throw new ApiError(422, `"${id}" is a measure, so its weight can only be corrected: send \`apply: "fix"\``);
       const taken = new Set([...now, ...next].map((size) => size.id));
+      const first = id.replace(/-\d+$/, "");
+      if (taken.has(first)) id = first;
       let number = 2;
       while (taken.has(`${id}-${number}`)) number += 1;
-      renamed.set(id, `${id}-${number}`);
       id = `${id}-${number}`;
     }
     if (next.some((size) => size.id === id)) throw new ApiError(422, `Two sizes would have the id "${id}"`);
     next.push({ id, ...input });
   }
-  const hidden = now.filter((size) => !next.some((one) => one.id === size.id));
-  return { sizes: [...next, ...hidden.map((size) => ({ ...size, hidden: true as const }))], renamed };
+  // A hidden one stays right after the one it came after: the first spoon or cup says what a milliliter weighs.
+  const sizes = [...next];
+  for (const [index, size] of now.entries())
+    if (!next.some((one) => one.id === size.id)) sizes.splice(index && sizes.findIndex((one) => one.id === now[index - 1]!.id) + 1, 0, { ...size, hidden: true });
+  return sizes;
 }
 
 /** What a label's serving is counted in: "2 Tbsp (32 g)" is 2 `tbsp`. */

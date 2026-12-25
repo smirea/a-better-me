@@ -1,4 +1,4 @@
-import { isPoured, sameAmount } from "../../../shared/food/carry";
+import { amountNow, isPoured, sameAmount } from "../../../shared/food/carry";
 import { foodMath, FoodError, MEASURES, volume, type Amount, type FoodChange, type Portion, type Resolved, type VersionRow } from "../../../shared/food/food";
 import { scaled, type Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf, Tables } from "../agent/db";
@@ -10,6 +10,8 @@ export type Read = (Resolved & { error?: undefined }) | { error: string };
 const flat = ({ id, foodId, contents }: RowOf<"food_versions">): VersionRow => ({ id, foodId, ...contents });
 /** The portion and its changes, each of which may name a version and a package. */
 export const refs = (portion: Portion) => [portion, ...(portion.changes ?? [])] as { version?: string; product?: string }[];
+/** Whether a package is a `container` to measure in. */
+export const weighs = (row: Pick<RowOf<"food_products">, "grams" | "milliliters"> | undefined) => Boolean(row?.grams || row?.milliliters);
 /** What was added to a portion, or eaten in place of a part of it, as portions of their own. */
 export const added = ({ changes = [] }: Portion): Portion[] =>
   changes.flatMap((change) => ("amount" in change && change.version ? [{ version: change.version, product: change.product, amount: change.amount }] : []));
@@ -183,14 +185,19 @@ export function foodReader(tables: Tables) {
     const food = home(foodOf(portion.version)?.id);
     const version = food && at(food);
     if (!version) return { portion, error: food ? `${food.name} has no current version` : `No food version ${portion.version}` };
-    const { amount: { quantity, unit } } = portion;
+    const { unit } = portion.amount;
     const product = portion.product && home(products.get(portion.product)?.foodId)?.id === food.id ? portion.product : undefined;
     const lines = versions.get(version)!.components ?? [];
     let lost: string | undefined;
     const changes = (portion.changes ?? []).flatMap((change): FoodChange[] => {
       const line = lines.find((one) => one.id === change.id);
       if ("part" in change) return line && change.part !== (line.optional === "extra" ? 0 : 1) ? [change] : [];
-      if (!change.version) return line && resolves({ ...line, product: change.product ?? line.product, amount: change.amount }) ? [change] : [];
+      if (!change.version) {
+        if (!line) return [];
+        const product = change.product ?? line.product;
+        const { amount } = now({ version: line.version, product, amount: change.amount }).portion;
+        return resolves({ ...line, product, amount }) ? [{ ...change, amount }] : [];
+      }
       const was = { version: change.version, product: change.product, amount: change.amount };
       const { portion: next, error } = now(was);
       // One whose food has no version now is what was eaten.
@@ -204,14 +211,14 @@ export function foodReader(tables: Tables) {
       return found.error === undefined ? found : undefined;
     };
 
-    const hidden = food.sizes.find((size) => size.id === unit && size.hidden);
-    const instead = hidden && food.sizes.find((size) => !size.hidden && size.name === hidden.name);
+    const package_ = products.get(product ?? "");
     const isOther = (unit === "container" && product !== portion.product) || versions.get(portion.version)?.sizes?.some((size) => size.id === unit);
-    const word = { quantity, unit: instead?.id ?? unit };
-    if (!isOther && (!hidden || instead) && as(word)) return { portion: { ...next, amount: word }, lost };
+    const word = amountNow(portion.amount, versions.get(portion.version), food, package_);
+    const isGone = word === portion.amount && !(unit === "container" && weighs(package_)) && food.sizes.some((size) => size.id === unit && size.hidden);
+    if (!isOther && !isGone && as(word)) return { portion: { ...next, amount: word }, lost };
     const was = read(portion);
     if (was.error !== undefined) return { portion: next, error: was.error };
-    const amount = sameAmount(portion, was, (one) => (hidden && one.unit === unit ? undefined : as(one)), isPoured(versions.get(version), products.get(product ?? "")));
+    const amount = sameAmount(portion, was, (one) => (isGone && one.unit === unit ? undefined : as(one)), isPoured(versions.get(version), package_));
     if (amount) return { portion: { ...next, amount }, lost };
     return { portion: next, error: read({ ...next, amount: word }).error ?? `${food.name} is another weight by the ${unit} now, and can't be measured by weight` };
   }

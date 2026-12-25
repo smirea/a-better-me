@@ -4,7 +4,9 @@ import file from "./carry-cases.json";
 import type { FoodComponent, VersionRow } from "./food";
 
 type Weights = Record<string, number>;
-const sizesOf = (weights: Weights = {}) => Object.entries(weights).map(([id, grams]) => ({ id, name: id, grams }));
+/** `scoop-2` is another scoop, and one less than nothing is the hidden one it took the place of. */
+const sizesOf = (weights: Weights = {}) =>
+  Object.entries(weights).map(([id, grams]) => ({ id, name: id.replace(/-\d+$/, ""), grams: Math.abs(grams), ...(grams < 0 && { hidden: true as const }) }));
 /** `egg-1`, or `extra about 2 scoop egg-1`. */
 function component(id: string, said: string): FoodComponent {
   const words = said.split(" ");

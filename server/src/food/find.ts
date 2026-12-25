@@ -6,7 +6,7 @@ import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
 import type { FoodNames } from "./lookup";
-import { foodReader, versionsOf, type FoodReader } from "./reader";
+import { foodReader, versionsOf, weighs, type FoodReader } from "./reader";
 import { freeSlug, slug, stems, words } from "./words";
 
 type Food = RowOf<"foods">;
@@ -152,9 +152,6 @@ function changesOf(db: Db, reader: FoodReader, version: string, inputs: ChangeIn
     return [{ id: key, amount: input.amount, ...(one && { version: one.version, ...(one.product && { product: one.product }) }) }];
   });
 }
-
-/** Whether a package is a `container` to measure in. */
-export const weighs = (row: Pick<RowOf<"food_products">, "grams" | "milliliters">) => Boolean(row.grams || row.milliliters);
 
 type PortionInput = Named & { amount?: Portion["amount"]; changes?: ChangeInput[] };
 
