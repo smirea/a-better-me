@@ -211,6 +211,8 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
     id: barcode!, foodId: food.id, label: own, createdAt: now, updatedAt: now,
   });
 
+  if (found && fields.placeId && found.placeId !== fields.placeId)
+    throw new ApiError(422, `That is ${found.name} already, which is not on this place's menu. Leave out \`${known ? "package" : "id"}\` to make the place's own dish, or log ${found.name} there with \`placeId\` on the entry`);
   if (found) {
     comesBack(db, found, now);
     if (barcode && !known) {

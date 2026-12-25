@@ -155,7 +155,9 @@ function changesOf(db: Db, reader: FoodReader, version: string, inputs: ChangeIn
     if ("part" in input) return input.part === (part!.optional === "extra" ? 0 : 1) ? [] : [input];
     const key = id ?? freeSlug(one!.food!.name, taken);
     taken.add(key);
-    return [{ id: key, amount: input.amount, ...(one && { version: one.version, ...(one.product && { product: one.product }) }) }];
+    // A package of the food the component is only says what it was measured in. It is still that component, cooked and all.
+    const isOwn = part && one?.product && !names.version && one.food && one.food.id === reader.home(reader.foodOf(part.version)?.id)?.id;
+    return [{ id: key, amount: input.amount, ...(one && { ...(!isOwn && { version: one.version }), ...(one.product && { product: one.product }) }) }];
   });
 }
 
@@ -274,11 +276,16 @@ export function askedAgain(reader: FoodReader, last: Portion): z.output<typeof M
     return product ? { barcode: product } : { foodId: food.id };
   };
   const parts = new Set(reader.versions.get(portion.version)!.components?.map((line) => line.id));
-  const changes = portion.changes?.map((change) =>
-    "part" in change
-      ? change
-      : { ...(parts.has(change.id) && { id: change.id }), amount: change.amount, ...(change.version && named({ version: change.version, product: change.product })) },
-  );
+  // Nor without what was eaten of a component it is made without now.
+  if (last.changes?.some((change) => !parts.has(change.id) && ("part" in change ? change.part : !change.version && change.amount.quantity))) return null;
+  const changes = portion.changes?.map((change) => {
+    if ("part" in change) return change;
+    const { id, amount, version, product } = change;
+    if (!parts.has(id)) return { amount, ...named({ version: version!, product }) };
+    // A component's own package goes by itself (`changesOf`), so one of another food says which.
+    if (product) return { id, amount, ...(version && { version }), barcode: product };
+    return { id, amount, ...(version && named({ version })) };
+  });
   return { ...named(portion), amount: portion.amount, ...(changes && { changes }) };
 }
 

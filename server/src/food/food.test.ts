@@ -572,6 +572,12 @@ describe("an agent's changes", () => {
     const first = await server.ok("POST", "/foods", { ...taco, placeId: here.id });
     expect((await server.ok("POST", "/foods", { ...taco, placeId: there.id })).created).toBe(true);
     expect((await server.ok("POST", "/foods", { ...taco, placeId: here.id })).food.id).toBe(first.food.id);
+
+    // A package the owner has at home says nothing about the menu.
+    const bar = { kind: "product", name: "Bar", version: { ...taco.version, source: "label" }, package: { barcode: "00000000000024" } };
+    await server.ok("POST", "/foods", bar);
+    const { status, body } = await refused(server, "POST", "/foods", { ...bar, kind: "dish", placeId: here.id });
+    expect([status, body.error]).toEqual([422, expect.stringContaining("Leave out `package`")]);
   });
 
   test("a log sent twice is logged once, and an id is never two entries", async () => {
@@ -844,6 +850,43 @@ describe("an agent that runs the log", () => {
     await push(server, entry("late", "2026-12-10", portion));
     expect((await server.ok("GET", "/foods/oats")).lastPortion).toBeNull();
     expect((await server.ok("GET", "/foods?q=oats")).items[0].lastPortion).toBeNull();
+  });
+
+  test("nor is a meal offered without what was measured of a component it is made without now", async () => {
+    for (const [changes, offered] of [
+      [[{ id: "oats", amount: grams(150) }], false], [[{ id: "oats", part: 2 }], false],
+      [[{ id: "oats", part: 0 }], true], [[{ id: "oats", amount: grams(0) }], true],
+    ] as const) {
+      const server = await kitchen();
+      await push(server, food("rice", "rice-v1"), version("rice-v1", "rice", 130));
+      const portion = { version: "bowl-v1", amount: grams(100), changes };
+      await push(server, entry("late", "2026-12-10", portion), put("food_favorites", "one", { portion, created_at: AT }));
+      // A favorite of it is no reason to refuse the change.
+      await server.ok("PATCH", "/foods/bowl", { version: { components: [{ foodId: "rice", amount: grams(100) }] }, apply: "from_now_on" });
+      expect(Boolean((await server.ok("GET", "/foods/bowl")).lastPortion)).toBe(offered);
+    }
+  });
+
+  test("a component measured in containers of its package is that again when the portion last eaten is logged", async () => {
+    const eaten = { id: "oats", product: "00000000000024", amount: { quantity: 0.1, unit: "container" } };
+    // The second swapped the component for the same food, uncooked.
+    for (const change of [eaten, { ...eaten, version: "oats-v1" }]) {
+      const server = await kitchen();
+      const portion = { version: "pot-v1", amount: { quantity: 1, unit: "serving" }, changes: [change] };
+      await push(
+        server,
+        put("food_products", "00000000000024", { food_id: "oats", name: "Bag", grams: 500, created_at: AT, updated_at: AT }),
+        food("pot", "pot-v1", { kind: "recipe" }),
+        put("food_versions", "pot-v1", {
+          food_id: "pot", contents: { per: { quantity: 1, unit: "serving" }, grams: 60, components: [{ id: "oats", version: "oats-v1", amount: grams(100) }] },
+          created_at: AT, updated_at: AT,
+        }),
+        entry("late", "2026-12-10", portion),
+      );
+      const { lastPortion } = await server.ok("GET", "/foods/pot");
+      const { entries: [again] } = await server.ok("POST", "/food-entries", { day: "2026-12-11", items: [lastPortion] });
+      expect(again.portion).toEqual(portion);
+    }
   });
 
   test("a favorite and the portion last eaten are the same thing now, of the entry written last", async () => {

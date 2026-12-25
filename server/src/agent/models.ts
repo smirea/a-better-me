@@ -759,7 +759,7 @@ const FoodChangeInput = z
   .meta({
     id: "FoodChangeInput",
     description:
-      "`{ id, part }` is a share of a component, `{ id, amount }` what was measured of it, and with a food named that food instead of it or, without `id`, beside it.",
+      "`{ id, part }` is a share of a component, `{ id, amount }` what was measured of it, and with a food named that food instead of it or, without `id`, beside it. The `barcode` of a package of the component's own food says which `container` it was measured in.",
   });
 export const FoodPortion = foodPortion.extend({ amount: FoodAmount, changes: z.array(FoodChange).optional() }).meta({
   id: "FoodPortion",
