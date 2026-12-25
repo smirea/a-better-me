@@ -7,7 +7,7 @@ import WidgetKit
 struct StepsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.steps, provider: StepsProvider()) { entry in
-            StepsTodayView(summary: entry.summary).stepsWidgetChrome()
+            StepsTodayView(summary: entry.summary).widgetChrome(opening: .steps)
         }
         .configurationDisplayName("Steps")
         .description("Today's steps against your daily goal.")
@@ -19,7 +19,7 @@ struct StepsWidget: Widget {
 struct StepsWeekWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.stepsWeek, provider: StepsProvider()) { entry in
-            StepsWeekView(summary: entry.summary).stepsWidgetChrome()
+            StepsWeekView(summary: entry.summary).widgetChrome(opening: .steps)
         }
         .configurationDisplayName("Steps This Week")
         .description("The last seven days of steps and your streak.")
@@ -108,13 +108,13 @@ private struct StepsTodayView: View {
         case .accessoryInline:
             Label("\(summary.today.wholeText) steps", systemImage: "figure.walk")
         case .accessoryCircular:
-            StepsRing(fraction: summary.fraction, color: .primary, track: .primary.opacity(0.3), lineWidth: 7) {
+            ProgressRing(fraction: summary.fraction, color: .primary, track: .primary.opacity(0.3), lineWidth: 7) {
                 Image(systemName: "figure.walk").font(.system(size: 22, weight: .semibold))
             }
             .accessibilityLabel("\(summary.today.wholeText) of \(Double(summary.goal).wholeText) steps")
         case .accessoryRectangular:
             HStack(spacing: 8) {
-                StepsRing(fraction: summary.fraction, color: .primary, track: .primary.opacity(0.3), lineWidth: 4) {
+                ProgressRing(fraction: summary.fraction, color: .primary, track: .primary.opacity(0.3), lineWidth: 4) {
                     Image(systemName: "figure.walk").font(.system(size: 13, weight: .semibold))
                 }
                 .frame(width: 38, height: 38)
@@ -129,7 +129,7 @@ private struct StepsTodayView: View {
         default:
             if summary.hasSteps {
                 VStack(spacing: 6) {
-                    StepsRing(fraction: summary.fraction, color: summary.todayTier.color, track: summary.todayTier.color.opacity(0.22), lineWidth: 10) {
+                    ProgressRing(fraction: summary.fraction, color: summary.todayTier.color, track: summary.todayTier.color.opacity(0.22), lineWidth: 10) {
                         VStack(spacing: 0) {
                             Image(systemName: "figure.walk")
                                 .font(.system(size: 16, weight: .semibold))
@@ -147,7 +147,7 @@ private struct StepsTodayView: View {
                     StreakLabel(days: summary.streak)
                 }
             } else {
-                StepsNotice()
+                WidgetNotice.steps
             }
         }
     }
@@ -183,7 +183,7 @@ private struct StepsWeekView: View {
                     StepBars(summary: summary, spacing: 6, labels: true)
                 }
             } else {
-                StepsNotice()
+                WidgetNotice.steps
             }
         }
     }
@@ -238,27 +238,6 @@ private struct StepBars: View {
     }
 }
 
-private struct StepsRing<Label: View>: View {
-    let fraction: Double
-    let color: Color
-    let track: Color
-    let lineWidth: CGFloat
-    @ViewBuilder var label: Label
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(track, lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .widgetAccentable()
-            label.padding(lineWidth)
-        }
-        .padding(lineWidth / 2)
-    }
-}
-
 private struct StreakLabel: View {
     let days: Int
 
@@ -270,16 +249,8 @@ private struct StreakLabel: View {
     }
 }
 
-private struct StepsNotice: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: "figure.walk").foregroundStyle(Theme.accent)
-            Text("Open A Better Me and allow Health to count your steps.")
-                .font(AppFont.caption(13))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
+private extension WidgetNotice {
+    static var steps: Self { Self(symbol: "figure.walk", message: "Open A Better Me and allow Health to count your steps.") }
 }
 
 private extension StepGoal.Summary {
@@ -288,13 +259,5 @@ private extension StepGoal.Summary {
     var remainingLabel: String {
         let remaining = Double(goal) - today
         return remaining > 0 ? "\(remaining.wholeText) to go" : "Goal reached"
-    }
-}
-
-private extension View {
-    func stepsWidgetChrome() -> some View {
-        foregroundStyle(Theme.textPrimary)
-            .containerBackground(Theme.background, for: .widget)
-            .widgetURL(QuickAction.steps.url)
     }
 }
