@@ -157,7 +157,9 @@ const PACKAGE_UNITS: Record<string, [kind: "g" | "mL", size: number]> = {
  * means, and "12 oz (340 g)" is 340 g. A drink's bare "oz" is US labels' fluid ounce ("12 oz" of beer).
  */
 function packageSize(quantity = "", unit: "g" | "mL"): number | undefined {
-  const sizes = [...quantity.matchAll(/(\d+(?:[.,]\d+)?)\s*(fl\.?\s*oz|kg|g|lbs?|oz|ml|cl|dl|l)\b/gi)].flatMap((match) => {
+  // "1 lb 4 oz" is one weight, unlike "1 lb 16 oz", which says it twice.
+  const text = quantity.replace(/(\d+)\s*lbs?\.?,?\s*(\d+(?:\.\d+)?)\s*oz\b/gi, (both, pounds, ounces) => (ounces < 16 ? `${Number(pounds) + ounces / 16} lb` : both));
+  const sizes = [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*(fl\.?\s*oz|kg|g|lbs?|oz|ml|cl|dl|l)\b/gi)].flatMap((match) => {
     const said = match[2]!.toLowerCase().replace(/^fl\.?\s*oz$/, "fl oz");
     const [kind, size] = PACKAGE_UNITS[said === "oz" && unit === "mL" ? "fl oz" : said]!;
     const amount = Number(match[1]!.replace(",", ".")) * size;
@@ -166,6 +168,8 @@ function packageSize(quantity = "", unit: "g" | "mL"): number | undefined {
   const size = sizes.find((one) => one.metric) ?? sizes[0];
   return size && Number(size.amount.toPrecision(4));
 }
+
+const CONTAINER = /\b(can|bottle|container|package|pack|packet|pouch|bag|bar|box|carton|tub|jar)s?\b/i;
 
 /** Barcodes of the US and Canada, whose labels print a serving. Everyone else's print 100 g or 100 mL. */
 const PRINTS_SERVINGS = /^0(0|1[0-3])/;
@@ -186,8 +190,9 @@ function read(product: Product, barcode: string): Printed | undefined {
   const per: Label["per"] = serving && PRINTS_SERVINGS.test(barcode) ? serving : { quantity: 100, unit };
   const amounts = nutrients(product.nutriments ?? {});
   const net = packageSize(product.quantity, unit);
-  // Many pages have the serving here too.
-  const whole = net && net <= weight * 1.02 ? undefined : net;
+  // Many pages have the serving here too ("5 g" of mustard), so that is only a package when its words say so: "1 can".
+  const single = net !== undefined && net <= weight * 1.02;
+  const whole = !single ? net : net >= weight * 0.98 && CONTAINER.test(`${product.quantity} ${text}`) ? serving?.quantity : undefined;
   const brands = Array.isArray(product.brands) ? product.brands : (product.brands?.split(",") ?? []);
   return {
     barcode,
