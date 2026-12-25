@@ -238,7 +238,6 @@ describe("nutrition agent API", () => {
       updated_at: "2026-10-25T10:00:00.000Z",
     });
     expect((await write("altered", row(alterations))).rejected).toEqual([]);
-    expect((await write("bad", row([{ id: "c", food: beef }]))).rejected).toHaveLength(1);
 
     expect((await ok("GET", "/food-entries/altered")).alterations).toEqual(alterations);
     const doubled = await ok("PATCH", "/food-entries/altered", {

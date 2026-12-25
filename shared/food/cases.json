@@ -1,0 +1,96 @@
+{
+  "note": "What an amount of a food holds. Run by shared/food/food.test.ts and CoreTests/Nutrition/FoodMathTests.swift, which must agree to 1e-6. `error` is an amount or a reference with no honest answer.",
+  "foods": [
+    { "id": "oil", "sizes": [{ "id": "tbsp", "name": "tbsp", "grams": 14 }] },
+    { "id": "egg", "sizes": [{ "id": "large", "name": "large", "grams": 50 }] },
+    { "id": "sugar", "sizes": [{ "id": "cup-packed", "name": "cup, packed", "grams": 220 }, { "id": "cup-unpacked", "name": "cup, unpacked", "grams": 145 }] },
+    { "id": "milk", "sizes": [{ "id": "cup", "name": "cup", "grams": 244 }] },
+    { "id": "juice", "sizes": [{ "id": "container", "name": "container", "milliliters": 330 }] },
+    { "id": "yogurt", "sizes": [{ "id": "serving", "name": "serving", "grams": 170 }, { "id": "container", "name": "container", "grams": 907 }] },
+    { "id": "dressing", "sizes": [] },
+    { "id": "chicken", "sizes": [] },
+    { "id": "salad", "sizes": [{ "id": "container", "name": "container", "grams": 340 }] },
+    { "id": "taco", "sizes": [{ "id": "serving", "name": "serving", "grams": 120, "estimated": true }] },
+    { "id": "pancake", "sizes": [] },
+    { "id": "brunch", "sizes": [] },
+    { "id": "gum", "sizes": [] }
+  ],
+  "versions": [
+    { "id": "oil-1", "foodId": "oil", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 900, "f": 100 } },
+    { "id": "egg-1", "foodId": "egg", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 140, "p": 12, "f": 10, "304": 12 } },
+    { "id": "sugar-1", "foodId": "sugar", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 380, "c": 98 } },
+    { "id": "milk-1", "foodId": "milk", "per": { "quantity": 1, "unit": "cup" }, "nutrients": { "k": 122, "p": 8 } },
+    { "id": "juice-1", "foodId": "juice", "per": { "quantity": 100, "unit": "mL" }, "nutrients": { "k": 45, "c": 11 } },
+    { "id": "yogurt-1", "foodId": "yogurt", "per": { "quantity": 170, "unit": "g" }, "nutrients": { "k": 90, "p": 18 } },
+    { "id": "dressing-1", "foodId": "dressing", "per": { "quantity": 57, "unit": "g" }, "nutrients": { "k": 280, "f": 30, "307": 500 } },
+    { "id": "chicken-1", "foodId": "chicken", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 165, "p": 31 } },
+    {
+      "id": "salad-1", "foodId": "salad", "per": { "quantity": 1, "unit": "container" }, "nutrients": { "k": 450, "p": 8, "f": 40, "307": 400 },
+      "components": [
+        { "id": "dressing", "version": "dressing-1", "amount": { "quantity": 57, "unit": "g" }, "optional": "included" },
+        { "id": "chicken", "version": "chicken-1", "amount": { "quantity": 100, "unit": "g" }, "optional": "extra" }
+      ]
+    },
+    { "id": "taco-1", "foodId": "taco", "per": { "quantity": 1, "unit": "serving" }, "nutrients": { "k": 200 } },
+    {
+      "id": "pancake-1", "foodId": "pancake", "per": { "quantity": 4, "unit": "serving" }, "grams": 400,
+      "components": [
+        { "id": "eggs", "version": "egg-1", "amount": { "quantity": 4, "unit": "large" } },
+        { "id": "oil", "version": "oil-1", "amount": { "quantity": 2, "unit": "tbsp" } }
+      ]
+    },
+    {
+      "id": "brunch-1", "foodId": "brunch", "per": { "quantity": 1, "unit": "serving" },
+      "components": [
+        { "id": "pancake", "version": "pancake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "oil", "amount": { "quantity": 0, "unit": "g" } }] },
+        { "id": "milk", "version": "milk-1", "amount": { "quantity": 0.5, "unit": "cup" } }
+      ]
+    },
+    {
+      "id": "gum-1", "foodId": "gum", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "k": 20, "c": 10 },
+      "components": [{ "id": "base", "version": "sweet-1", "amount": { "quantity": 10, "unit": "g" } }]
+    },
+    { "id": "sweet-1", "foodId": "dressing", "per": { "quantity": 10, "unit": "g" }, "nutrients": { "c": 10, "er": 4, "nc": 5, "304": 1 } },
+    { "id": "loop-1", "foodId": "gum", "per": { "quantity": 1, "unit": "serving" }, "components": [{ "id": "self", "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" } }] }
+  ],
+  "products": [{ "id": "00000000000017", "grams": 150 }],
+  "resolve": [
+    { "name": "a weight", "portion": { "version": "egg-1", "amount": { "quantity": 150, "unit": "g" } }, "nutrients": { "k": 210, "p": 18, "f": 15, "304": 18 }, "grams": 150 },
+    { "name": "a size", "portion": { "version": "egg-1", "amount": { "quantity": 3, "unit": "large" } }, "nutrients": { "k": 210, "p": 18, "f": 15, "304": 18 }, "grams": 150 },
+    { "name": "a teaspoon from what a tablespoon weighs", "portion": { "version": "oil-1", "amount": { "quantity": 3, "unit": "tsp" } }, "nutrients": { "k": 126, "f": 14 }, "grams": 14 },
+    { "name": "a packed cup", "portion": { "version": "sugar-1", "amount": { "quantity": 1, "unit": "cup-packed" } }, "nutrients": { "k": 836, "c": 215.6 }, "grams": 220 },
+    { "name": "a tablespoon of loose sugar", "portion": { "version": "sugar-1", "amount": { "quantity": 16, "unit": "tbsp-unpacked" } }, "nutrients": { "k": 551, "c": 142.1 }, "grams": 145 },
+    { "name": "a cup of either, unsaid", "portion": { "version": "sugar-1", "amount": { "quantity": 1, "unit": "cup" } }, "error": true },
+    { "name": "grams of a food measured by the cup", "portion": { "version": "milk-1", "amount": { "quantity": 122, "unit": "g" } }, "nutrients": { "k": 61, "p": 4 }, "grams": 122 },
+    { "name": "a drink's container", "portion": { "version": "juice-1", "amount": { "quantity": 1, "unit": "container" } }, "nutrients": { "k": 148.5, "c": 36.3 }, "milliliters": 330 },
+    { "name": "grams of a drink nobody weighed", "portion": { "version": "juice-1", "amount": { "quantity": 100, "unit": "g" } }, "error": true },
+    { "name": "the food's own container", "portion": { "version": "yogurt-1", "amount": { "quantity": 0.5, "unit": "container" } }, "nutrients": { "k": 240.088235294, "p": 48.017647059 }, "grams": 453.5 },
+    { "name": "the scanned package's container", "portion": { "version": "yogurt-1", "product": "00000000000017", "amount": { "quantity": 1, "unit": "container" } }, "nutrients": { "k": 79.411764706, "p": 15.882352941 }, "grams": 150 },
+    { "name": "a guessed weight never moves the published numbers", "portion": { "version": "taco-1", "amount": { "quantity": 2, "unit": "serving" } }, "nutrients": { "k": 400 }, "grams": 240 },
+    { "name": "a salad as sold", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" } }, "nutrients": { "k": 450, "p": 8, "f": 40, "307": 400 }, "grams": 340 },
+    { "name": "without the dressing, and never below zero", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "amount": { "quantity": 0, "unit": "g" } }] }, "nutrients": { "k": 170, "p": 8, "f": 10, "307": 0 }, "grams": 283 },
+    { "name": "283 g without the dressing is the whole salad", "portion": { "version": "salad-1", "amount": { "quantity": 283, "unit": "g" }, "changes": [{ "id": "dressing", "amount": { "quantity": 0, "unit": "g" } }] }, "nutrients": { "k": 170, "p": 8, "f": 10, "307": 0 }, "grams": 283 },
+    { "name": "half the dressing", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "amount": { "quantity": 28.5, "unit": "g" } }] }, "nutrients": { "k": 310, "p": 8, "f": 25, "307": 150 }, "grams": 311.5 },
+    { "name": "added chicken", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "chicken", "amount": { "quantity": 100, "unit": "g" } }] }, "nutrients": { "k": 615, "p": 39, "f": 40, "307": 400 }, "grams": 440 },
+    { "name": "a food the salad never had", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "nutrients": { "k": 540, "p": 8, "f": 50, "307": 400 }, "grams": 350 },
+    { "name": "a change to a line that is gone", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "croutons", "amount": { "quantity": 0, "unit": "g" } }] }, "nutrients": { "k": 450, "p": 8, "f": 40, "307": 400 }, "grams": 340 },
+    { "name": "a recipe's serving", "portion": { "version": "pancake-1", "amount": { "quantity": 1, "unit": "serving" } }, "nutrients": { "k": 133, "p": 6, "f": 12, "304": 6 }, "grams": 100 },
+    { "name": "a recipe by its cooked weight", "portion": { "version": "pancake-1", "amount": { "quantity": 50, "unit": "g" } }, "nutrients": { "k": 66.5, "p": 3, "f": 6, "304": 3 }, "grams": 50 },
+    { "name": "a serving with more oil, as eaten", "portion": { "version": "pancake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "oil", "amount": { "quantity": 14, "unit": "g" } }] }, "nutrients": { "k": 196, "p": 6, "f": 19, "304": 6 }, "grams": 107 },
+    { "name": "a recipe in a recipe, changed", "portion": { "version": "brunch-1", "amount": { "quantity": 1, "unit": "serving" } }, "nutrients": { "k": 131, "p": 10, "f": 5, "304": 6 } },
+    { "name": "net carbs come from the food's own carbs", "portion": { "version": "gum-1", "amount": { "quantity": 10, "unit": "g" } }, "nutrients": { "k": 20, "c": 10, "er": 4, "sa": 4, "304": 1 }, "grams": 10 },
+    { "name": "a version that contains itself", "portion": { "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" } }, "error": true },
+    { "name": "a version that isn't there", "portion": { "version": "gone", "amount": { "quantity": 1, "unit": "g" } }, "error": true }
+  ],
+  "rescaled": [
+    { "name": "half the container keeps half the dressing's share", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "amount": { "quantity": 28.5, "unit": "g" } }] }, "amount": { "quantity": 0.5, "unit": "container" }, "changes": [{ "id": "dressing", "amount": { "quantity": 14.25, "unit": "g" } }] },
+    { "name": "from the container to the scale", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "amount": { "quantity": 28.5, "unit": "g" } }] }, "amount": { "quantity": 623, "unit": "g" }, "changes": [{ "id": "dressing", "amount": { "quantity": 57, "unit": "g" } }] },
+    { "name": "from the scale to the container", "portion": { "version": "salad-1", "amount": { "quantity": 623, "unit": "g" }, "changes": [{ "id": "dressing", "amount": { "quantity": 57, "unit": "g" } }] }, "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "amount": { "quantity": 28.5, "unit": "g" } }] }
+  ],
+  "withPart": [
+    { "name": "off", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" } }, "id": "dressing", "part": 0, "changes": [{ "id": "dressing", "amount": { "quantity": 0, "unit": "g" } }] },
+    { "name": "back on", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "amount": { "quantity": 0, "unit": "g" } }] }, "id": "dressing", "part": 1, "changes": null },
+    { "name": "half, weighed", "portion": { "version": "salad-1", "amount": { "quantity": 311.5, "unit": "g" } }, "id": "dressing", "part": 0.5, "changes": [{ "id": "dressing", "amount": { "quantity": 28.5, "unit": "g" } }] },
+    { "name": "an extra on, for two", "portion": { "version": "salad-1", "amount": { "quantity": 2, "unit": "container" } }, "id": "chicken", "part": 1, "changes": [{ "id": "chicken", "amount": { "quantity": 200, "unit": "g" } }] }
+  ]
+}

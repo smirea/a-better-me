@@ -17,9 +17,22 @@ export const SETTINGS_ID = "settings";
 export const WEIGHT_UNITS = ["kg", "lb"] as const;
 /** `healthkit` rows mirror Apple Health: the phone copies them in, rewrites them when Health changes, and deletes them when Health drops them. */
 export const BODY_SOURCES = ["manual", "healthkit"] as const;
-/** Where a food snapshot came from. Only the first three are rows of `foods`; recipes and quick adds are snapshots. */
-const FOOD_SOURCES = ["custom", "usda", "open_food_facts", "recipe", "quick_add"] as const;
-export const FOOD_ROW_SOURCES = ["custom", "usda", "open_food_facts"] as const;
+/**
+ * `plain` is the generic food many packages can be (eggs, olive oil). `product` is one brand's own food, whose label
+ * agrees with no plain one. `dish` is cooked and sold ready to eat, and never merges with a plain food. `recipe` is made
+ * of components. `quick_add` is typed numbers, which search and the library skip.
+ */
+export const FOOD_KINDS = ["plain", "product", "dish", "recipe", "quick_add"] as const;
+/** Where a version's numbers are from. `published` is a restaurant's or store's own nutrition, `owner` typed by hand. */
+export const FOOD_VERSION_SOURCES = [
+  "label",
+  "published",
+  "usda",
+  "open_food_facts",
+  "owner",
+  "estimate",
+  "macrofactor",
+] as const;
 export const PLACE_KINDS = [
   "restaurant",
   "cafe",
@@ -191,39 +204,95 @@ const apiTokens = sqliteTable("api_tokens", {
 });
 
 /**
- * A food the owner made, or a USDA or Open Food Facts food cached the first time it was used. The id is a lowercase
- * UUID for a custom food and `usda-<fdcId>` or `off-<barcode>` for a cached one, so two devices caching one food
- * converge on one row. Nothing references a food by id for its values: entries, favorites, and recipes hold snapshots.
+ * Anything that can be eaten: a plain food, a branded product, a dish, a recipe, or a quick add. It holds what it is
+ * called and how it looks; its numbers are its versions'. `docs/decisions/food-data.md` is the contract for this table
+ * and the next three. The id is `usda-<fdcId>` for a USDA food, `gtin-<14 digits>` for one first met by its barcode, so
+ * two devices saving one food converge on one row, and a lowercase UUID otherwise.
  */
 export const foods = sqliteTable("foods", {
   id: text("id").primaryKey(),
-  source: text("source", { enum: FOOD_ROW_SOURCES }).notNull().default("custom"),
+  kind: text("kind", { enum: FOOD_KINDS }).notNull().default("product"),
   name: text("name").notNull(),
+  /** One or two words for tight rows, when `name` is longer than that. */
+  shortName: text("short_name"),
   brand: text("brand"),
-  barcode: text("barcode"),
   /** The food icon's name, or null for the default. */
   icon: text("icon"),
-  /** `FoodNutrition`: sparse nutrients per base serving and the measures it can be logged in. */
-  nutrition: json("nutrition").notNull().default({}),
-  archived: bool("archived").notNull().default(false),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-  /** The store a store-packed food was bought at; its barcode is the store's item code, which another store may reuse. */
-  store: text("store"),
-  /**
-   * On the owner's correction of a USDA or Open Food Facts food, the search key of the food it stands in for: that
-   * food's id, or `<name>|<brand>` for a logged snapshot without one. Search, scans, and the history show this food
-   * wherever the replaced one would appear.
-   */
-  replaces: text("replaces"),
-  /** The ingredients statement as the package prints it. */
-  ingredients: text("ingredients"),
   /** The picture id (`docs/decisions/images.md`) of the package photo that stands in for the food's icon. */
   image: text("image"),
-  /** The place whose menu item this is. A place's items list on its page, not in the library's Foods. */
+  /** The place whose menu item this is. A place's items list on its page, not in the library. */
   placeId: text("place_id"),
+  /** The version a new log, favorite, or recipe uses. Past entries name their own. */
+  versionId: text("version_id"),
+  /** `[FoodSize]`, the first the one offered first: `{ id, name, grams?, milliliters?, estimated?, hidden? }`. */
+  sizes: json("sizes").notNull().default([]),
+  /** Hidden from the library and search. A food its log uses is archived instead of deleted. */
+  archived: bool("archived").notNull().default(false),
+  notes: text("notes").notNull().default(""),
+  /** A recipe's `IngredientSections`, preparation, and page. Null on everything else. */
+  ingredientSections: json("ingredient_sections"),
+  steps: json("steps"),
+  prepMinutes: integer("prep_minutes"),
+  cookMinutes: integer("cook_minutes"),
+  link: text("link"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  /** Retired by food versions, read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
+  source: text("source", { enum: ["custom", "usda", "open_food_facts"] }).notNull().default("custom"),
+  barcode: text("barcode"),
+  nutrition: json("nutrition").notNull().default({}),
+  store: text("store"),
+  replaces: text("replaces"),
+  ingredients: text("ingredients"),
 });
 
+/**
+ * What is known about a food for a stretch of time: `per` of it holds `nutrients` and is made of `components`. A fix
+ * edits the row, so every day, favorite, and recipe using it follows; a change from now on adds a row and moves
+ * `foods.version_id`.
+ */
+export const foodVersions = sqliteTable("food_versions", {
+  id: text("id").primaryKey(),
+  foodId: text("food_id").notNull(),
+  /** `Amount` the numbers and components are for, as the label prints it: 100 g, 1 container, or a recipe's 4 servings. */
+  per: json("per").notNull().default({ quantity: 1, unit: "serving" }),
+  /** Measured or published amounts, sparse. A nutrient missing here is the sum of `components`. */
+  nutrients: json("nutrients"),
+  /** Nutrient ids in `nutrients` that are estimates. */
+  estimated: json("estimated"),
+  /** `[FoodComponent]`: what it is made of, in order. */
+  components: json("components"),
+  /** What `per` weighs, when neither its unit nor the food's sizes say: a recipe's cooked weight. */
+  grams: real("grams"),
+  /** The ingredients statement as the package prints it. Shown and searched, never counted. */
+  ingredients: text("ingredients"),
+  source: text("source", { enum: FOOD_VERSION_SOURCES }).notNull().default("owner"),
+  /** The page the numbers are from. */
+  sourceUrl: text("source_url"),
+  sourceNote: text("source_note"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+/**
+ * One package on a shelf and the food it is. The id is its barcode as 14 digits, or `<store>-<item code>` for a store's
+ * own label, whose short codes other stores reuse.
+ */
+export const foodProducts = sqliteTable("food_products", {
+  id: text("id").primaryKey(),
+  foodId: text("food_id").notNull(),
+  brand: text("brand"),
+  name: text("name").notNull(),
+  store: text("store"),
+  /** What one whole package holds, which is its `container` size. */
+  grams: real("grams"),
+  milliliters: real("milliliters"),
+  image: text("image"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+/** Retired: recipes are foods. Read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
 export const recipes = sqliteTable("recipes", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -279,46 +348,46 @@ export const places = sqliteTable("places", {
 });
 
 /**
- * One logged food at a time of a calendar day; MacroFactor's timeline groups entries by hour of a calendar day. `food` is a snapshot taken when it was logged, so
- * editing or deleting the food never rewrites the log. `food` and `serving` are separate columns because a move, a
- * serving change, and a food swap are separate edits; the measure and its quantity share `serving` so a merge never
- * pairs one device's unit with another's amount.
+ * One time something was eaten: which version of which food, from which package, how much, and what was different about
+ * it. It holds no copy of the food, so correcting a version corrects every entry of it.
  */
 export const foodEntries = sqliteTable("food_entries", {
   id: text("id").primaryKey(),
   day: text("day").notNull(),
   /** Minutes since midnight, 0 through 1439. */
   minute: integer("minute").notNull().default(720),
-  /** `FoodSnapshot`. */
-  food: json("food").notNull().default({}),
-  /** `Serving`: `{ measure, quantity }`. */
-  serving: json("serving").notNull().default({}),
+  versionId: text("version_id"),
+  /** The package it came from, when it was scanned: the only record of what was actually bought. */
+  productId: text("product_id"),
+  /** `Amount`: a number and a unit, as it was typed. */
+  amount: json("amount"),
+  /** `[FoodChange]`: the components eaten in another amount, left out, or added, as amounts eaten in this entry. */
+  changes: json("changes"),
   /** The `MealSection` id the entry was logged into, kept when the sections change. Null before sections existed. */
   section: text("section"),
-  /**
-   * `[IngredientAlteration]`: a logged recipe's ingredients at one serving with what was changed, removed, or added,
-   * or null when it was eaten as the recipe made it. `food` then holds the altered nutrition.
-   */
-  alterations: json("alterations"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   /** Where it was eaten. Any entry can name a place, a menu item's or not, and the place's visits are these entries. */
   placeId: text("place_id"),
-  /**
-   * The custom food or recipe this entry follows, or null for a copy. Saving that food or recipe rewrites `food` here
-   * (`docs/decisions/nutrition.md`, "Linked entries"), so a corrected menu item corrects every visit it was eaten on.
-   */
+  /** Retired by food versions, read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
+  food: json("food").notNull().default({}),
+  serving: json("serving").notNull().default({}),
+  alterations: json("alterations"),
   linkedId: text("linked_id"),
 });
 
-/** A saved snapshot of a food at a chosen serving. Several may come from one food. */
+/** A food saved to log again, always at its current version. Several may be of one food. */
 const foodFavorites = sqliteTable("food_favorites", {
   id: text("id").primaryKey(),
+  foodId: text("food_id"),
+  productId: text("product_id"),
+  amount: json("amount"),
+  changes: json("changes"),
+  createdAt: text("created_at").notNull(),
+  /** Retired by food versions, read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
   food: json("food").notNull().default({}),
   serving: json("serving").notNull().default({}),
-  /** `[IngredientAlteration]` of the altered recipe entry it was saved from, as `food_entries.alterations`; else null. */
   alterations: json("alterations"),
-  createdAt: text("created_at").notNull(),
 });
 
 /** What the owner said about a day. The id is the day; a day without a row is a plain logged day. */
@@ -400,6 +469,8 @@ const mealNames = sqliteTable("meal_names", {
 });
 
 /**
+ * Retired by `foods.short_name`. Read only by `scripts/migrate-food-versions.ts`, and dropped once it has run.
+ *
  * The on-device model's one- or two-word name for a food ("Rolled oats"), keyed by a digest of the food's name and
  * brand (`FoodShortName.rowID`), so every snapshot of a food with that name shares it, whatever its id. A logged
  * recipe's tile shows it on each ingredient line.
@@ -703,6 +774,8 @@ export const SYNCED_TABLES = {
   body_weights: bodyWeights,
   api_tokens: apiTokens,
   foods,
+  food_versions: foodVersions,
+  food_products: foodProducts,
   recipes,
   food_entries: foodEntries,
   food_favorites: foodFavorites,
@@ -747,6 +820,61 @@ export const nutrientID = z.string().regex(/^([a-z]{1,2}|\d{3})$/);
  * from an app a version ahead passes.
  */
 export const nutrientAmounts = z.record(nutrientID, amount);
+/** A number and a unit: `g`, `kg`, `oz`, `lb`, `mL`, `fl oz`, a spoon or cup, or the id of one of the food's sizes. */
+export const foodAmount = z.object({ quantity: positive, unit: z.string().min(1) });
+const changedAmount = z.object({ quantity: amount, unit: z.string().min(1) });
+/** `id` is what an amount's unit says, so it reads on its own: `scoop`, `container`, `cup-packed`. */
+export const foodSize = z
+  .object({
+    id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+    name: z.string().min(1),
+    grams: positive.optional(),
+    milliliters: positive.optional(),
+    /** The weight is a guess. */
+    estimated: z.literal(true).optional(),
+    /** Replaced or removed, and still what past amounts mean. */
+    hidden: z.literal(true).optional(),
+  })
+  .refine((size) => size.grams || size.milliliters, "A size has grams or milliliters");
+export type FoodChange = {
+  id: string;
+  amount: { quantity: number; unit: string };
+  version?: string;
+  product?: string;
+  changes?: FoodChange[];
+};
+/**
+ * What was different about a component, in the amount eaten in this entry: 0 left it out. With `version` it is a food
+ * the version doesn't have, and `id` is its own.
+ */
+export const foodChange: z.ZodType<FoodChange> = z.lazy(() =>
+  z.object({
+    id: z.string().min(1),
+    amount: changedAmount,
+    version: z.string().min(1).optional(),
+    product: z.string().min(1).optional(),
+    changes: z.array(foodChange).min(1).optional(),
+  }),
+);
+/**
+ * A food inside another, by its exact version. `optional` can be left out with a switch: `included` is in the version's
+ * numbers (a salad's dressing), `extra` is not (added chicken).
+ */
+export const foodComponent = z.object({
+  id: z.string().min(1),
+  version: z.string().min(1),
+  product: z.string().min(1).optional(),
+  amount: foodAmount,
+  changes: z.array(foodChange).min(1).optional(),
+  optional: z.enum(["included", "extra"]).optional(),
+  section: z.guid().optional(),
+  group: z.guid().optional(),
+});
+const minute = z.int().min(0).max(1439);
+/* Retired shapes, for the code still being moved to food versions. */
+/** Where a food snapshot came from. Only the first three are rows of `foods`; recipes and quick adds are snapshots. */
+const FOOD_SOURCES = ["custom", "usda", "open_food_facts", "recipe", "quick_add"] as const;
+export const FOOD_ROW_SOURCES = ["custom", "usda", "open_food_facts"] as const;
 /** `quantity` of this measure is `servings` base servings: `{ name: 'cup', quantity: 1, servings: 2.4 }`. */
 const measure = z.object({ name: z.string().min(1), quantity: positive, servings: positive });
 export const serving = z.object({ measure, quantity: positive });
@@ -766,21 +894,6 @@ export const foodSnapshot = z.object({
   image: z.string().min(1).optional(),
   nutrition: foodNutrition,
 });
-const minute = z.int().min(0).max(1439);
-const recipeIngredient = z.object({
-  id: z.string(),
-  food: foodSnapshot,
-  serving,
-  section: z.guid().optional(),
-  group: z.guid().optional(),
-});
-const ingredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
-export const ingredientSections = z.object({
-  sections: z.array(ingredientSection).min(1),
-  groups: z.array(ingredientSection),
-  grouped: z.boolean(),
-  chosen: z.boolean().optional(),
-});
 /** No `original` is an added food, no `serving` a removed one. */
 export const ingredientAlteration = z
   .object({
@@ -790,6 +903,14 @@ export const ingredientAlteration = z
     serving: serving.optional(),
   })
   .refine((line) => line.original || line.serving, "An alteration keeps an original or a serving");
+
+const ingredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
+export const ingredientSections = z.object({
+  sections: z.array(ingredientSection).min(1),
+  groups: z.array(ingredientSection),
+  grouped: z.boolean(),
+  chosen: z.boolean().optional(),
+});
 const supplementServing = z.object({ quantity: positive, unit: z.string().min(1) });
 /** A label row. A proprietary blend's ingredient has no amount. */
 const supplementComponent = z.object({
@@ -893,32 +1014,45 @@ export const schema = defineSchema({
     },
     api_tokens: { tokenHash: z.string().regex(/^[0-9a-f]{64}$/) },
     foods: {
-      source: z.enum(FOOD_ROW_SOURCES),
+      kind: z.enum(FOOD_KINDS),
       name: z.string().min(1),
-      nutrition: foodNutrition,
+      shortName: z.string().min(1),
       image: z.string().min(1),
       placeId: z.string().min(1),
-    },
-    recipes: {
-      name: z.string().min(1),
-      ingredients: z.array(recipeIngredient),
-      ingredientSections: ingredientSections,
-      servings: positive,
-      cookedGrams: positive,
+      versionId: z.string().min(1),
+      sizes: z.array(foodSize),
+      ingredientSections,
       steps: z.array(z.string()),
       prepMinutes: count,
       cookMinutes: count,
-      placeId: z.string().min(1),
+    },
+    food_versions: {
+      foodId: z.string().min(1),
+      per: foodAmount,
+      nutrients: nutrientAmounts,
+      estimated: z.array(nutrientID).min(1),
+      components: z.array(foodComponent).min(1),
+      grams: positive,
+      source: z.enum(FOOD_VERSION_SOURCES),
+      sourceUrl: z.url(),
+    },
+    food_products: {
+      id: z.string().regex(/^(\d{14}|[a-z0-9-]*-\d+)$/),
+      foodId: z.string().min(1),
+      name: z.string().min(1),
+      grams: positive,
+      milliliters: positive,
+      image: z.string().min(1),
     },
     food_entries: {
       day,
       minute,
-      food: foodSnapshot,
-      serving,
+      versionId: z.string().min(1),
+      productId: z.string().min(1),
+      amount: foodAmount,
+      changes: z.array(foodChange).min(1),
       section: z.string().min(1),
-      alterations: z.array(ingredientAlteration).min(1),
       placeId: z.string().min(1),
-      linkedId: z.string().min(1),
     },
     places: {
       name: z.string().min(1),
@@ -928,9 +1062,10 @@ export const schema = defineSchema({
       url: z.url(),
     },
     food_favorites: {
-      food: foodSnapshot,
-      serving,
-      alterations: z.array(ingredientAlteration).min(1),
+      foodId: z.string().min(1),
+      productId: z.string().min(1),
+      amount: foodAmount,
+      changes: z.array(foodChange).min(1),
     },
     nutrition_days: { status: z.enum(DAY_STATUSES), override: nutrientAmounts },
     food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },

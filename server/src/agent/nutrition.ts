@@ -26,6 +26,13 @@ type Nutrition = z.output<typeof M.FoodNutrition>;
 type Portion = { food?: Snapshot; foodId?: string; recipeId?: string; serving?: Serving };
 type Linkable = { id: string; placeId: string | null };
 
+/** The columns this file does not write yet, while it moves to food versions. */
+const NO_VERSION = { versionId: null, productId: null, amount: null, changes: null };
+const NEW_FOOD = {
+  kind: "product" as const, shortName: null, versionId: null, sizes: [], notes: "",
+  ingredientSections: null, steps: null, prepMinutes: null, cookMinutes: null, link: null,
+};
+
 /** The app's cap, `FoodFavorite.limit`. */
 const FAVORITES = 50;
 
@@ -232,6 +239,7 @@ export function newEntry(db: Db, input: EntryInput, now: string): RowOf<"food_en
   const place = placeId === undefined ? (from?.placeId ?? null) : placeId;
   checkPlace(db, place);
   return {
+    ...NO_VERSION,
     id: fresh(db, "food_entries", id),
     day,
     minute,
@@ -369,6 +377,7 @@ export const nutritionRoutes: Route[] = [
         throw new ApiError(400, `A ${body.source} food's id is ${shape}`);
       checkPlace(db, body.placeId);
       const row: RowOf<"foods"> = {
+        ...NEW_FOOD,
         ...body,
         image: null,
         id: fresh(db, "foods", body.id),
@@ -672,6 +681,7 @@ export const nutritionRoutes: Route[] = [
     run({ db, body, now }) {
       const { id, ...input } = body;
       const row: RowOf<"food_favorites"> = {
+        foodId: null, productId: null, amount: null, changes: null,
         id: fresh(db, "food_favorites", id),
         ...portion(db, input),
         alterations: null,
