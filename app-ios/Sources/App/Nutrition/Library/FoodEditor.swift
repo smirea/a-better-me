@@ -21,8 +21,6 @@ struct FoodEditor: View {
     /// The draft as the editor opened or the last photo read left it, so a new read skips the fields changed since.
     @State private var baseline: FoodDraft
     private let opened: FoodDraft
-    /// What a dish without numbers of its own adds up to, which its blank fields show.
-    private let summed: NutrientAmounts
     private let draftKey: String?
     @State private var photos: FoodPhotoReader
     @State private var showErrors = false
@@ -46,7 +44,6 @@ struct FoodEditor: View {
         _draft = State(initialValue: initial)
         _baseline = State(initialValue: initial)
         opened = initial
-        summed = food.flatMap { food in food.version.contents.nutrients == nil ? food.at(food.version.contents.per)?.amounts : nil } ?? [:]
         draftKey = food.map { "food.\($0.version.id)" } ?? (initial == FoodDraft() && photos == nil ? "food.new" : nil)
         _photos = State(initialValue: photos ?? FoodPhotoReader())
         _expanded = State(initialValue: Set(NutrientSection.allCases.filter { section in
@@ -56,6 +53,7 @@ struct FoodEditor: View {
 
     var body: some View {
         let issues = showErrors ? draft.issues : [:]
+        let blanks = draft.blanks(of: editing)
         NavigationStack {
             Form {
                 PhotosSection(
@@ -72,9 +70,9 @@ struct FoodEditor: View {
                         .focused($focus, equals: .ingredients)
                         .accessibilityLabel("Ingredients")
                 }
-                nutrients(.macros, issues: issues)
+                nutrients(.macros, blanks, issues: issues)
                 parts(issues)
-                ForEach(NutrientSection.allCases.filter { $0 != .macros }) { nutrients($0, issues: issues) }
+                ForEach(NutrientSection.allCases.filter { $0 != .macros }) { nutrients($0, blanks, issues: issues) }
                 if let editing, !editing.isPast {
                     ThemedSection {
                         Button("Delete Food", systemImage: "trash", role: .destructive) { delete() }
@@ -222,11 +220,11 @@ struct FoodEditor: View {
     }
 
     @ViewBuilder
-    private func nutrients(_ section: NutrientSection, issues: [FoodDraft.Field: String]) -> some View {
+    private func nutrients(_ section: NutrientSection, _ blanks: NutrientAmounts, issues: [FoodDraft.Field: String]) -> some View {
         let rows = ForEach(section.nutrients) { nutrient in
             NutrientInputRow(
                 nutrient: nutrient, text: nutrientText(nutrient.id), energyUnit: $draft.energyUnit,
-                blank: summed[nutrient.id].map { NutritionFormat.amount(nutrient.id == .energy ? $0 / draft.energyUnit.toKcal(1) : $0, of: nutrient.id) }
+                blank: blanks[nutrient.id].map { NutritionFormat.amount(nutrient.id == .energy ? $0 / draft.energyUnit.toKcal(1) : $0, of: nutrient.id) }
                     ?? (NutrientID.macros.contains(nutrient.id) ? "recommended" : "optional"),
                 // A breakdown's rows sit one level under their macro, so only what nests deeper (sugars added) indents.
                 depth: section == .macros ? 0 : max(0, NutrientTableSection.depth(of: nutrient.id) - 1), focus: $focus

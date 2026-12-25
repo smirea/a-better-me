@@ -137,6 +137,33 @@ struct FoodDraftTests {
         #expect(saved.version.contents.nutrients == [:])
     }
 
+    /// The editor shows what it is about to save, whatever was done to the parts.
+    @Test func blankNutrientsAreWhatTheDraftsPartsAddUpTo() throws {
+        let (dressing, chicken) = (food("Dressing", [.energy: 300, .fat: 30]), food("Chicken", [.energy: 200, .protein: 30]))
+        var salad = recipe("Salad", [yogurt.portion(100, "g"), dressing.portion(50, "g")])
+        salad.version.contents.components[1].optional = .included
+        let foods = book([yogurt, dressing, chicken, salad])
+        let opened = try foods.helping(of: salad.food.id)
+        var draft = FoodDraft(opened)
+        func expectSaved(_ energy: Double) throws {
+            let blanks = draft.blanks(of: opened)
+            #expect(blanks[.energy] == energy)
+            let saved = try #require(foods.applying(draft.valid!.edit(of: salad.food.id), .fix))
+            let after = book([yogurt, dressing, chicken, FoundFood(saved.food, saved.version)])
+            #expect(try after.whole(saved.version.id).filter { draft.nutrients[$0.key] == nil } == blanks)
+        }
+        let base = try #require(yogurt.helping(FoodAmount(100, .g))?.amounts[.energy])
+        try expectSaved(base + 150)
+        draft.parts[0].type("100")
+        try expectSaved(base + 300)
+        draft.parts.append(RecipeDraft.Ingredient(try foods.helping(chicken.portion(100, "g")), optional: .included))
+        try expectSaved(base + 500)
+        draft.parts[0].optional = .extra
+        try expectSaved(base + 200)
+        draft.nutrients[.protein] = "50"
+        try expectSaved(base + 200)
+    }
+
     /// Its numbers don't move, so nothing is asked and what was eaten stays.
     @Test func aPartAddedToAFoodWithItsOwnNumbersMovesNoLoggedDay() throws {
         let salad = food("Salad", kind: .dish, per: FoodAmount(servings: 1), [.energy: 400], sizes: [])
