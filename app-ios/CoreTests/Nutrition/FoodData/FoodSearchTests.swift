@@ -93,6 +93,14 @@ struct FoodSearchTests {
         #expect(results[0].found == nil)
     }
 
+    @Test func aFoodEatenBeforeComesFirstByAnyOfItsNames() async throws {
+        store.log(try #require(try USDACatalog.bundled.foods([170005])[170005]), on: monday, minute: 480)
+        store.create(food("Scallion pancake", [.energy: 300]))
+        try await store.settled()
+        let search = try await FoodSearch.load(store: store, branded: StubBranded())
+        #expect(names(try search.local("scallion")) == ["history Green onion", "custom Scallion pancake"])
+    }
+
     @Test func aFoodWithAPartLeftOffStaysThatWayInLatestAndWhatWasMeasuredOnceDoesNotComeBack() async throws {
         let leaves = food("Leaves", [.energy: 20]), dressing = food("Dressing", [.energy: 400]), chicken = food("Chicken", [.energy: 165])
         let salad = recipe("Salad", [leaves.portion(100, "g"), dressing.portion(30, "g"), chicken.portion(100, "g")])
@@ -229,6 +237,8 @@ struct FoodSearchTests {
         #expect(try search.index.match("skinless chicken breast cooked")?.helping.food.name == "Chicken, broilers or fryers, breast, meat only, cooked, roasted")
         #expect(try search.index.match("grilled salmon")?.helping.food.name == "Fish, salmon, Atlantic, farmed, cooked, dry heat")
         #expect(try search.index.match("rice cooked") == nil)
+        let bundled = try await FoodSearch.load(store: store, branded: StubBranded()).index
+        #expect(try bundled.match("Rice, white, long-grain, regular, cooked, enriched, with salt")?.helping.food.name == "White rice, cooked")
         #expect(try search.index.match("Egg, white, dried, chicken")?.helping.food.name == "Egg, white, raw, fresh")
     }
 }

@@ -23,6 +23,8 @@ type Definition = {
   query?: z.ZodObject;
   body?: z.ZodType;
   response: z.ZodType;
+  /** Runs in one transaction: a refusal, or a body with `dryRun`, leaves nothing of it. */
+  atomic?: boolean;
   run(context: Context<any, any>): unknown;
 };
 
@@ -68,7 +70,11 @@ export function route<
     if (query && name in query.shape) throw new Error(`Duplicate argument ${operationId}.${name}`);
   }
   const input = (query ?? z.object({})).strict().safeExtend(fields);
-  return { ...definition, operationId, pathParams, pattern, input };
+  const run: Definition["run"] = definition.atomic
+    ? (context) =>
+        context.db.transaction(() => definition.run(context), !(context.body as { dryRun?: boolean }).dryRun)
+    : definition.run;
+  return { ...definition, run, operationId, pathParams, pattern, input };
 }
 
 export const flag = z.boolean().or(z.stringbool());

@@ -53,7 +53,7 @@ describe("nutrition agent API", () => {
     const { food } = await ok("POST", "/foods", { ...oats, name: "Favorite" });
     const ids: string[] = [];
     for (let quantity = 1; quantity <= 51; quantity++) {
-      ids.push((await ok("POST", "/food-favorites", { foodId: food.id, amount: { quantity, unit: "g" } })).id);
+      ids.push((await ok("POST", "/food-favorites", { foodId: food.id, amount: { quantity, unit: "g" } })).favorite.id);
     }
     const kept = (await ok("GET", "/food-favorites")).map((favorite: any) => favorite.id);
     expect(kept.length).toBe(50);
@@ -258,7 +258,7 @@ describe("nutrition agent API", () => {
   test("entries keep the meal section they were logged into when the sections change", async () => {
     const { food } = await ok("POST", "/foods", { ...oats, name: "Section Oats" });
     const items = [{ foodId: food.id, amount }];
-    const log = async (body: object) => (await ok("POST", "/food-entries", { day: "2026-10-23", items, ...body }))[0];
+    const log = async (body: object) => (await ok("POST", "/food-entries", { day: "2026-10-23", items, ...body })).entries[0];
     expect((await log({ minute: 9 * 60 + 30 })).section).toBe("breakfast");
     expect((await log({ minute: 9 * 60 + 30, section: "lunch" })).section).toBe("lunch");
     expect(
@@ -283,11 +283,11 @@ describe("nutrition agent API", () => {
     expect((await ok("GET", `/food-entries/${moved.id}`)).section).toBe("breakfast");
     const brunch = await log({ minute: 9 * 60 + 30 });
     expect(brunch.section).toBe("brunch");
-    expect((await ok("PATCH", `/food-entries/${moved.id}`, { minute: 18 * 60 })).section).toBe(
+    expect((await ok("PATCH", `/food-entries/${moved.id}`, { minute: 18 * 60 })).entry.section).toBe(
       "dinner",
     );
     expect(
-      (await ok("PATCH", `/food-entries/${moved.id}`, { day: "2026-10-24" })).section,
+      (await ok("PATCH", `/food-entries/${moved.id}`, { day: "2026-10-24" })).entry.section,
     ).toBe("dinner");
     expect((await ok("GET", "/settings")).nutrition).toMatchObject({
       mealSections: sections,
@@ -330,7 +330,7 @@ describe("places", () => {
       placeId: place.id,
       version: { per: serving, nutrients: { k: 300 }, source: "estimate" },
     });
-    const [visit] = await ok("POST", "/food-entries", {
+    const { entries: [visit] } = await ok("POST", "/food-entries", {
       day: "2026-12-07",
       minute: 1170,
       items: [{ foodId: taco.id, amount: { ...serving, quantity: 0.5 } }],

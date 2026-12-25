@@ -6,7 +6,8 @@ import { bunSqlite } from "sync-engine/bun-sqlite";
 import { createSpace, type SqlDriver, type SqlValue } from "sync-engine/core";
 import { ABM_SERVER_MIGRATION } from "../server/src/db-migration";
 import { TIMES_EATEN } from "../server/src/food/find";
-import { HISTORY } from "../server/src/food/history";
+import { changesAsked, HISTORY } from "../server/src/food/history";
+import { FIRST } from "../server/src/food/keeper";
 import { CHANGED, EATS, MADE, SCANNED } from "../server/src/food/reader";
 import { schema } from "../shared/db/schema";
 
@@ -102,21 +103,35 @@ const HOT_QUERIES: QueryCheck[] = [
   },
   {
     name: "the newest food changes",
-    sql: HISTORY.latest,
+    sql: changesAsked({ limit: 50 })[0],
     params: [100, 50],
     mustInclude: [/SEARCH _food_changes USING PRIMARY KEY/i],
   },
   {
     name: "a food's changes",
-    sql: HISTORY.ofFood,
+    sql: changesAsked({ foodId: "usda-1", limit: 50 })[0],
     params: ["usda-1", 100, 50],
     mustInclude: [/SEARCH _food_changes USING COVERING INDEX idx_food_changes_food/i],
   },
   {
     name: "an entry's changes",
-    sql: HISTORY.ofEntry,
+    sql: changesAsked({ entryId: "entry", limit: 50 })[0],
     params: ["entry", 100, 50],
     mustInclude: [/SEARCH _food_changes USING COVERING INDEX idx_food_changes_row/i],
+  },
+  {
+    name: "someone's food changes in a range of days",
+    sql: changesAsked({ by: "app", from: "2026-12-01", to: "2026-12-08", limit: 50 })[0],
+    params: ["app", "2026-12-01", "2026-12-08", 100, 50],
+    mustInclude: [/SEARCH _food_changes USING PRIMARY KEY \(change>\? AND change<\?\)/i],
+    // The subquery that finds where the range starts walks the key from its newest end.
+    forbid: [/\bUSE TEMP B-TREE\b/i],
+  },
+  {
+    name: "what this change wrote about a row already",
+    sql: FIRST,
+    params: [1, "foods", "usda-1"],
+    mustInclude: [/SEARCH _food_changes USING PRIMARY KEY/i],
   },
   {
     name: "the rows of some food changes",

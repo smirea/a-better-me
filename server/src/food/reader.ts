@@ -1,4 +1,4 @@
-import { foodMath, FoodError, MEASURES, type Portion, type Resolved, type VersionRow } from "../../../shared/food/food";
+import { foodMath, FoodError, MEASURES, volume, type Portion, type Resolved, type VersionRow } from "../../../shared/food/food";
 import { scaled, type Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf, Tables } from "../agent/db";
 
@@ -66,11 +66,16 @@ export function foodReader(tables: Tables) {
 
   const foodOf = (version: string) => foods.get(versions.get(version)?.foodId ?? "");
 
-  /** The units an amount of this version can be in, as the food offers them. */
+  /** Every unit an amount of this version can be in, as the food offers them. */
   function units(version: string, product?: string): string[] {
     const { sizes = [], per } = versions.get(version) ?? {};
     const own = [...sizes, ...(foodOf(version)?.sizes ?? [])].filter((size) => !size.hidden).map((size) => size.id);
-    const all = [...own, "container", ...(per?.unit === "serving" ? ["serving"] : []), ...MEASURES];
+    // A packed cup says what a packed tablespoon weighs, too.
+    const states = own.flatMap((id) => {
+      const state = volume(id)?.state;
+      return state ? ["tsp", "tbsp", "cup"].map((spoon) => `${spoon}-${state}`) : [];
+    });
+    const all = [...own, "container", ...(per?.unit === "serving" ? ["serving"] : []), ...MEASURES, ...states];
     return [...new Set(all)].filter((unit) => {
       try {
         math.resolve({ version, product, amount: { quantity: 1, unit } });

@@ -48,7 +48,7 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 - **A version's own number for a nutrient if it has one, otherwise the sum of its components.** A label or published nutrition gives own numbers, a recipe has only components, and a dish can have both.
 - **Nothing calculated is stored.** A cache may be, if it can be thrown away.
 - **A weight is what was on the plate, changes and all.** A count is a share of the food as it is made. So one salad without its 57 g of dressing and 283 g of salad without dressing are the same thing.
-- **A change is a share or an amount.** `{ "id": "dressing", "part": 0 }` left it out, and `0.5` is half; a share needs no arithmetic when the amount changes. `{ "id": "oil", "amount": { "quantity": 14, "unit": "g" } }` is what was measured, as eaten in that entry, and grows with the entry's amount (`rescaled`). With a `version` it is another food, in that component's place or added.
+- **A change is a share or an amount.** `{ "id": "dressing", "part": 0 }` left it out, and `0.5` is half; a share needs no arithmetic when the amount changes. `{ "id": "oil", "amount": { "quantity": 14, "unit": "g" } }` is what was measured, as eaten in that entry, and grows with the entry's amount (`rescaled`). With a `version` it is another food, in that component's place, or added when no component has that id. A person or an agent adds one without giving an id, so a part that is gone is an error and never an addition.
 - **A component holds only shares** of what it is made of itself, so nothing nests deeper than that. An entry made into a recipe becomes lines: itself with its measured changes as shares, and each added food as a line of its own.
 - **A cooked recipe shrinks as a whole.** When a stew of 1,500 g weighs 900 g cooked, 1,000 g of its chicken is 600 g on the plate. That needs the whole list, which a food has when its energy comes from its components.
 - **No honest answer is an error:** a missing row, a unit the food can't be measured in, a plate lighter than what was added to it, a food that contains itself.
@@ -56,11 +56,11 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 
 ## Parts that can be left out
 
-A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts as the food was last eaten: with the same shares, and no measured change carried over.
+A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts as the food was last eaten: with the same shares, and no measured change carried over. The agent API's `lastPortion` repeats it whole, since whoever asks for "the usual" means the milk in it too.
 
 ## Correcting and changing
 
-- **A save asks once, if it would move a logged day,** by itself or inside something: "Fix past entries" edits the version, so every day and recipe using it follows. "From now on" adds a version, makes it current, and leaves the past alone. Whether it would is calculated, not guessed from which fields changed: the entries that eat this version are added up before and after, and the question says how many days move. A menu item starts on the fix, anything else on "from now on".
+- **A save asks once, if it would move a logged day,** by itself or inside something: "Fix past entries" edits the version, so every day and recipe using it follows. "From now on" adds a version, makes it current, and leaves the past alone. Whether it would is calculated, not guessed from which fields changed: the entries that eat this version are added up before and after, and the question says how many days move. A menu item starts on the fix, anything else on "from now on". An agent can say since when ("the powder changed last week"): the entries from that day on then eat the new version, in recipes too.
 - **Everything else is just saved:** a name, an icon, steps, or the numbers of something never eaten.
 - **From now on reaches recipes.** Every food made with the old version gets a new one with the new version in it, once each and innermost first. Never in place, since a phone that is offline may have eaten the old one already. Component ids stay the same, so past changes and switches still apply.
 - **Deleting archives.** Undo brings it back.
@@ -71,7 +71,7 @@ The phone works offline and an agent can write at the same moment, so one place 
 
 - **It carries new versions into recipes** by the rule above. So does the phone, at once and offline. Both make the same rows under the same ids (`shared/food/carry.ts`, its twin `FoodCarry.swift`, and `carry-cases.json`), so usually nothing is left to do here. When two edits made apart changed two ingredients of one recipe, this is where they meet.
 - **It moves stragglers.** A merged food is archived with `merged_into`, and a version or package that still arrives for it goes to the food it became.
-- **It writes down every change** to these tables: when, by whom, why, and the rows before and after, in a table only the server has. An agent can read a food's history and undo one change, unless the rows have changed since.
+- **It writes down every change** to these tables: when, by whom, why, and the rows before and after, in a table only the server has. An agent can read a food's history and undo one change, unless the rows have changed since. What was logged from a merged food's package goes back with it: a scoop from that tub was its own food's scoop.
 - **It never refuses a device's log.** An agent's request is checked whole and refused whole, with what is wrong and what would be right.
 
 Only the server merges and splits, each in one transaction that is dropped unless every affected entry adds up to what it did before. A merge moves versions and packages and touches no entry. Sizes move too; one that weighs something else in the other food stays with the versions that came from its own (`contents.sizes`), so an old scoop keeps its weight even in a log that arrives later.
@@ -82,6 +82,25 @@ Everything that brings a food in goes through one step: scan, label photo, searc
 
 1. **A known package** is its food. Offline too.
 2. **An unknown package** is looked up once, on the server. The model names the plain food it is from the list of those we have, or none. Its label then has to agree, on every nutrient both report, within what label rounding explains. Agreeing makes a package of the plain food. Otherwise it is a `product` of its own.
-3. **A name** finds the food with that name and brand before it makes a new one. A dish only ever finds a dish of the same place.
+3. **A name** finds the food with that name and brand before it makes a new one, also under a name that was merged away. A dish only ever finds a dish of the same place.
+4. **A plain food nobody has used yet** comes from the list of plain foods, with USDA's numbers. Search finds it by name and alias beside the foods that are rows, unless a plain food of that name is there already. A new food finds it by its name only, since an alias ("bread") can be several foods. Naming it by its id, in an entry, a component, or a new food, makes its row. Undoing that leaves the row, since another device may have made the same one.
 
-Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once.
+Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once. The plain foods, with the names people type for them and their usual sizes, are one list for the phone and the server, `shared/food/plain-foods.json` ([Nutrition](nutrition.md#food-data)).
+
+## On screen
+
+The owner sees foods and amounts. Versions, packages, and parts show up only where they change what to do, and the app never asks a person to sort out data. Astra walked through seven real meals and purchases with an earlier draft; what it hit is settled here.
+
+- **One food page,** in the library and in the logger. From the top: the name (and the package, when one was scanned: "Fage, 1 container (907 g)"), the amount, the parts, the numbers, what it is made of, the ingredients statement. A food with more than one version ends with one History row; it opens the list of when each applied and what changed ("Protein 25 → 24 g").
+- **A part is one row right under the amount: None, Half, All.** "Dressing, 57 g, 280 cal" is one tap to leave out, on the food page, after a scan, and in the entry editor, and the numbers above follow at once. An extra uses the same control and starts at None. Tapping its amount types any other. A row is there for a food's optional parts, and for anything this portion changes, so what is different can always be seen and put back.
+- **What is different is said in words** wherever the food is, in the fewest: "no dressing", "half the rice", "with turkey". One function writes them for the log's tile, Latest, a search result beside its +, the entry editor, and VoiceOver. A row that would log last week's salad without its dressing says so before it is tapped.
+- **Alter is the whole list, the parts are its short form.** Both edit the same changes. Alter leaves out, changes an amount, adds, and swaps one food for another at the same amount, and shows the amounts of the portion on the plate, not of a serving.
+- **An ingredient's menu has one item for this: Optional.** A packaged or restaurant food with its own numbers can get a part too, by adding the dressing as a food with an amount, which moves no logged day. The label reader and the menus fill it in when they can. Extras are set by an agent.
+- **Edit Food is on every food page and every logged entry,** whoever made the food, with the label camera in it. From an entry it opens the numbers that entry used, and says for which days when a newer version exists; those can only be fixed.
+- **Editing after scanning one of several packages is about that package.** If its new numbers don't agree with the food's, it becomes a food of its own by itself, and the other packages stay as they are.
+- **The question after an edit says what changed and what moves:** "Protein 25 → 24 g per scoop. 23 logged days use it." Fix Past Entries, From Now On, Cancel. There is no silent default, since a corrected typo and a new formula are the same edit. No question when no logged day moves.
+- **Sizes are rows in the editor:** "1 scoop = 31 g". A new row needs a name and a weight or volume. Deleting one that was ever used hides it.
+- **A scan opens the food, with the amount ready.** When a new barcode turns out to be a food we have, it opens that food and names the package. When it is new, Create Food opens filled in. The owner is never asked whether two foods are the same: they are only joined when their numbers agree, so a wrong guess could not change a total.
+- **"1 container" is only offered again when it weighs the same.** After a 150 g cup, a 907 g tub starts on its first size, never on the whole tub. Weights and pieces carry over between packages.
+- **The library sorts by last eaten** until the owner picks another order.
+- **Not in the app:** merging, splitting, moving a package, the list of a food's packages, going back to an old version, undoing an old change, marking a weight as estimated. An agent does these. The app's own Undo right after an action stays.
