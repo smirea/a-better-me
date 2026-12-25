@@ -90,6 +90,11 @@ extension LocalStore {
         )).first
     }
 
+    /// A food as it is stored now, one of its first size: what Create & Add adds.
+    func pick(_ food: String) async throws -> LoggerPick? {
+        try await read { try Food.helpings($0, Food.filter(key: food)).first }.map { LoggerPick($0) }
+    }
+
     // MARK: Correcting
 
     /// What saving the edit would do to the days already logged, by itself and inside other foods.
@@ -121,14 +126,16 @@ extension LocalStore {
             return own
         }
         guard let before = book.foods[edit.food], var (food, version) = book.applying(edit, scope, at: date) else { return nil }
-        if let old = book.versions[version.id] {
+        let old = book.versions[version.id]
+        if let old {
             if version != old { try version.update(db, from: old) }
         } else {
             try version.insert(db)
         }
         if food != before { try food.update(db, from: before) }
         book.add(foods: [food], versions: [version])
-        if food.versionID != before.versionID { try carry(book, in: db, at: date) }
+        // A fix can also free a recipe that could not follow its ingredient before.
+        if food.versionID != before.versionID || food.sizes != before.sizes || version.contents != old?.contents { try carry(book, in: db, at: date) }
         return FoundFood(food, version)
     }
 

@@ -85,7 +85,7 @@ enum FoodLogSeed {
 }
 
 extension FoodLogSeed {
-    /// 45 days of weigh-ins, quick adds before the Food Log's own six days, a losing plan, imported steps, and one
+    /// 45 days of weigh-ins, quick adds before the Food Log's own six days with some whey and yogurt among them, a losing plan, imported steps, and one
     /// fasted, one incomplete, and one entered day, so the nutrition cards and details have data.
     static func insertHistory(in db: Database) throws {
         let today = CalendarDay.today
@@ -121,6 +121,10 @@ extension FoodLogSeed {
             default:
                 if offset % 9 == 4 { continue }
             }
+            // What an edit of either would move, and the whey's older label.
+            let whey = offset >= 20 ? LibrarySeed.wheyBefore : LibrarySeed.whey
+            if offset % 3 == 0 { try FoodEntry.seed("history/whey/\(offset)", whey.portion(), day: day, minute: 16 * 60 + 10).insert(db) }
+            if offset % 4 == 1 { try FoodEntry.seed("history/yogurt/\(offset)", LibrarySeed.fage.portion(1, FoodAmount.containerUnit), day: day, minute: 8 * 60 + 5).insert(db) }
             let kcal = 2050 + Double((offset * 137) % 400) - 200
             for (meal, (minute, share)) in [(480, 0.25), (780, 0.35), (1140, 0.4)].enumerated() {
                 let amounts: NutrientAmounts = [.energy: kcal * share, .protein: kcal * share * 0.3 / 4, .fat: kcal * share * 0.3 / 9, .carbs: kcal * share * 0.4 / 4]

@@ -6,9 +6,9 @@ import SwiftUI
 /// recipe as stored, and `onCreateAndAdd` adds the logger's "Create & Add". Add Ingredient opens the logger itself, where
 /// every add is an ingredient at once.
 struct RecipeEditor: View {
-    private let recipeID: String?
+    private let editing: Helping?
     private let onSave: ((FoundFood) -> Void)?
-    private let onCreateAndAdd: ((FoundFood) -> Void)?
+    private let onCreateAndAdd: ((LoggerPick) -> Void)?
     private let draftKey: String?
     @Environment(LocalStore.self) private var store
     @Environment(Toasts.self) private var toasts
@@ -24,12 +24,12 @@ struct RecipeEditor: View {
     @State private var showAllNutrients = false
     @FocusState private var focus: RecipeDraft.Field?
 
-    init(recipe: Helping? = nil, draft: RecipeDraft? = nil, onSave: ((FoundFood) -> Void)? = nil, onCreateAndAdd: ((FoundFood) -> Void)? = nil) {
-        recipeID = recipe?.food.id
+    init(recipe: Helping? = nil, draft: RecipeDraft? = nil, onSave: ((FoundFood) -> Void)? = nil, onCreateAndAdd: ((LoggerPick) -> Void)? = nil) {
+        editing = recipe
         self.onSave = onSave
         self.onCreateAndAdd = onCreateAndAdd
         let opened = draft ?? recipe.map(RecipeDraft.init) ?? RecipeDraft()
-        draftKey = recipe.map { "recipe.\($0.food.id)" } ?? (opened == RecipeDraft() ? "recipe.new" : nil)
+        draftKey = recipe.map { "recipe.\($0.version.id)" } ?? (opened == RecipeDraft() ? "recipe.new" : nil)
         _opened = State(initialValue: opened)
         _draft = State(initialValue: opened)
     }
@@ -40,6 +40,7 @@ struct RecipeEditor: View {
         let preview = perServing ? serving : serving?.at(FoodAmount(servings: draft.servingCount ?? 1))
         NavigationStack {
             Form {
+                if let editing, editing.isPast { PastVersionSection(editing) }
                 build(issues, gramsPerServing: serving?.grams)
                 IngredientSectionsEditor(
                     draft: $draft, focus: $focus, issues: issues,
@@ -55,7 +56,7 @@ struct RecipeEditor: View {
                 }
                 preparation(issues)
                 steps
-                if recipeID != nil {
+                if let editing, !editing.isPast {
                     ThemedSection {
                         Button("Delete Recipe", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)
@@ -66,7 +67,7 @@ struct RecipeEditor: View {
             .nutrientTableList()
             .scrollDismissesKeyboard(.interactively)
             .focusToolbar(draft.focusOrder, focus: $focus)
-            .detailTitle(recipeID == nil ? "Create Recipe" : "Edit Recipe")
+            .detailTitle(editing == nil ? "Create Recipe" : "Edit Recipe")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) {
@@ -86,18 +87,8 @@ struct RecipeEditor: View {
                 }
             }
             .sheet(isPresented: $choosingIcon) { FoodIconPicker(selection: $draft.icon) }
-            .sheet(item: $ingredientSheet) { sheet in
-                switch sheet {
-                case let .add(section):
-                    LoggerSheet(start: LoggerStart(), destination: .ingredients(
-                        IngredientList(draft.ingredients.map(\.listItem)), recipe: recipeID, update: { draft.setIngredients($0, into: section) }
-                    ))
-                case let .swap(id, food):
-                    IngredientSwap(recipeID: recipeID, swapping: food) { picked in
-                        guard let index = draft.ingredients.firstIndex(where: { $0.id == id }) else { return }
-                        draft.ingredients[index].replace(with: picked)
-                    }
-                }
+            .sheet(item: $ingredientSheet) {
+                IngredientSheetView(sheet: $0, ingredients: $draft.ingredients, inside: editing?.food.id) { list, section in draft.setIngredients(list, into: section) }
             }
         }
         .interactiveDismissDisabled(draft != opened)
@@ -227,13 +218,19 @@ struct RecipeEditor: View {
     private func save(adding: Bool) {
         showErrors = true
         guard let valid = draft.valid else { return }
-        if let recipeID {
-            saving = FoodSave(edit: valid.edit(of: recipeID))
+        if let editing {
+            saving = FoodSave(edit: valid.edit(of: editing.food.id, version: editing.isPast ? editing.version.id : nil))
         } else {
-            let recipe = valid.newFood()
-            store.create(recipe)
-            if adding { onCreateAndAdd?(recipe) }
-            finish(recipe)
+            Task {
+                do {
+                    let recipe = try await store.create(valid.newFood()).value
+                    if adding, let pick = try await store.pick(recipe.food.id) { onCreateAndAdd?(pick) }
+                    finish(recipe)
+                } catch {
+                    LocalStore.log.error("Creating a recipe failed: \(String(describing: error))")
+                    toasts.show("Couldn't save it")
+                }
+            }
         }
     }
 
@@ -245,7 +242,7 @@ struct RecipeEditor: View {
 
     /// No question asked: the toast on the screen underneath puts it back as it was last saved.
     private func delete() {
-        if let recipeID { toasts.deleted(opened.name, store.archive(recipeID), in: store) }
+        if let editing { toasts.deleted(opened.name, store.archive(editing.food.id), in: store) }
         DraftStore.clear(draftKey)
         dismiss()
     }
@@ -259,8 +256,8 @@ extension RecipeDraft {
     }
 }
 
-/// What the recipe editor's ingredient sheet shows: the logger for a section's Add, or Swap for the ingredient with this id.
-private enum IngredientSheet: Identifiable {
+/// What an editor's ingredient sheet shows: the logger for a section's Add, or Swap for the ingredient with this id.
+enum IngredientSheet: Identifiable {
     case add(UUID)
     case swap(String, Food)
 
@@ -272,13 +269,39 @@ private enum IngredientSheet: Identifiable {
     }
 }
 
+/// The recipe editor's sheet for its ingredients, and the food editor's for its parts. `inside` is the food being edited,
+/// which can't hold itself.
+struct IngredientSheetView: View {
+    let sheet: IngredientSheet
+    @Binding var ingredients: [RecipeDraft.Ingredient]
+    let inside: String?
+    let update: (IngredientList, UUID) -> Void
+
+    var body: some View {
+        switch sheet {
+        case let .add(section):
+            LoggerSheet(start: LoggerStart(), destination: .ingredients(
+                IngredientList(ingredients.map(\.listItem)), recipe: inside, update: { update($0, section) }
+            ))
+        case let .swap(id, food):
+            IngredientSwap(recipeID: inside, swapping: food) { picked in
+                guard let index = ingredients.firstIndex(where: { $0.id == id }) else { return }
+                ingredients[index].replace(with: picked)
+            }
+        }
+    }
+}
+
 /// An ingredient with its quantity typed in place and its unit picked from the food's. The quantity ends the name's
 /// first line in a filled pill that reads as editable, and the unit's menu sits under it, right-aligned on the macros
 /// line (owner, 2026-11-30), so the pills line up row to row and a long unit ("large - 3" diameter") never squeezes the
 /// name.
-struct IngredientRow: View {
+struct IngredientRow<Field: Hashable>: View {
     @Binding var ingredient: RecipeDraft.Ingredient
-    let focus: FocusState<RecipeDraft.Field?>.Binding
+    let focus: FocusState<Field?>.Binding
+    let field: Field
+    /// Marks one that can be left out, where the others can't.
+    var marksOptional = false
     @Environment(\.summaryNutrients) private var columns
 
     var body: some View {
@@ -300,6 +323,9 @@ struct IngredientRow: View {
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                         .fixedSize()
+                    if marksOptional, ingredient.optional != nil {
+                        Text("optional").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    }
                     Spacer(minLength: 0)
                     unitMenu(helping)
                 }
@@ -311,13 +337,8 @@ struct IngredientRow: View {
     private func quantity(_ food: Food) -> some View {
         TextField("1", text: Binding { ingredient.quantity } set: { ingredient.type($0) })
             .keyboardType(.decimalPad)
-            .multilineTextAlignment(.center)
-            .monospacedDigit()
-            .frame(width: 48)
-            .padding(.vertical, 4)
-            .padding(.horizontal, 4)
-            .background(Theme.surfaceRaised, in: .rect(cornerRadius: 8))
-            .focused(focus, equals: .ingredientQuantity(ingredient.id))
+            .quantityPill(width: 48)
+            .focused(focus, equals: field)
             .accessibilityLabel("\(food.name) quantity")
     }
 
@@ -339,7 +360,37 @@ struct IngredientRow: View {
     }
 }
 
+extension IngredientRow where Field == RecipeDraft.Field {
+    init(ingredient: Binding<RecipeDraft.Ingredient>, focus: FocusState<RecipeDraft.Field?>.Binding, marksOptional: Bool = false) {
+        self.init(ingredient: ingredient, focus: focus, field: .ingredientQuantity(ingredient.wrappedValue.id), marksOptional: marksOptional)
+    }
+}
+
 extension View {
+    /// A number typed in a list row: the filled pill reads as editable.
+    func quantityPill(width: CGFloat) -> some View {
+        multilineTextAlignment(.center)
+            .monospacedDigit()
+            .frame(width: width)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 4)
+            .background(Theme.surfaceRaised, in: .rect(cornerRadius: 8))
+    }
+
+    /// What an ingredient's row does, by swipe and in its menu, in the recipe editor and for a food's parts. `optional`
+    /// switches whether it can be left out.
+    func ingredientActions(optional: Binding<Bool>? = nil, swap: @escaping () -> Void, delete: @escaping () -> Void) -> some View {
+        swipeActions {
+            Button("Delete", systemImage: "trash", action: delete).tint(Theme.destructive)
+            Button("Swap", systemImage: "arrow.left.arrow.right", action: swap).tint(Theme.surfaceRaised)
+        }
+        .contextMenu {
+            Button("Swap", systemImage: "arrow.left.arrow.right", action: swap)
+            if let optional { Toggle("Optional", isOn: optional) }
+            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+        }
+    }
+
     /// An editable ingredient's list row: no separators and tight insets, in the recipe editor and Alter alike (owner,
     /// 2026-11-30: "Remove separator between rows and reclaim").
     func ingredientListRow() -> some View {

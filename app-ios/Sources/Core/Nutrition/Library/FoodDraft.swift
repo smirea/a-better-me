@@ -20,6 +20,15 @@ struct FoodDraft: Codable, Equatable, Sendable {
         var unit = SizeUnit.g
         /// Numbers for a weight no size of the food explains, which saving makes no size of.
         var isOnlyAWeight = false
+        /// What one weighed as it was read, and the fields that said so, which show three decimals: a row nobody typed in
+        /// weighs exactly that.
+        fileprivate var read: FoodSize?
+        fileprivate var readAs: [String] = []
+        fileprivate var typed: [String] { [quantity, weight, unit.rawValue] }
+
+        fileprivate mutating func reads(_ size: FoodSize) {
+            (self.size, name, read, readAs) = (size.id, size.name, size, typed)
+        }
 
         fileprivate var isBlank: Bool { (name + weight).allSatisfy(\.isWhitespace) }
 
@@ -112,7 +121,8 @@ struct FoodDraft: Codable, Equatable, Sendable {
                 var row = SizeDraft(weight: NumberText.text(per.quantity * unit.size), unit: unit.isVolume ? .mL : .g, isOnlyAWeight: true)
                 if let (size, count) = FoodSize.counting(per, in: others) {
                     others.removeAll { $0.id == size.id }
-                    (row.size, row.name, row.quantity, row.isOnlyAWeight) = (size.id, size.name, NumberText.text(count), false)
+                    (row.quantity, row.isOnlyAWeight) = (NumberText.text(count), false)
+                    row.reads(size)
                 }
                 serving = row
             }
@@ -122,7 +132,9 @@ struct FoodDraft: Codable, Equatable, Sendable {
         if isPast { others = [] }
         self.sizes = [serving].compactMap(\.self) + others.map { size in
             let isVolume = size.grams == nil
-            return SizeDraft(size: size.id, name: size.name, weight: NumberText.text(size.grams ?? size.milliliters), unit: isVolume ? .mL : .g)
+            var row = SizeDraft(weight: NumberText.text(size.grams ?? size.milliliters), unit: isVolume ? .mL : .g)
+            row.reads(size)
+            return row
         }
         for index in self.sizes.indices { self.sizes[index].id = UUID(draftRow: index) }
     }
@@ -134,6 +146,19 @@ struct FoodDraft: Codable, Equatable, Sendable {
         guard isServing(id) else { return sizes.removeAll { $0.id == id } }
         let old = sizes[0]
         sizes[0] = SizeDraft(id: id, weight: old.weight, unit: old.unit, isOnlyAWeight: !old.weight.isEmpty)
+    }
+
+    /// A new label says nothing about the food's other sizes, so they stay.
+    mutating func keepSizes(of opened: FoodDraft) {
+        guard !isPast else { return }
+        let read = Set(sizes.compactMap(\.size))
+        sizes += opened.sizes.filter { size in size.size.map { !read.contains($0) } ?? false }
+        for index in sizes.indices { sizes[index].id = UUID(draftRow: index) }
+    }
+
+    /// The logger's list applied back. What is added comes with the food, and can be left out.
+    mutating func setParts(_ list: IngredientList) {
+        parts = list.applied(to: parts) { part, old in part.optional = old?.optional ?? .included }
     }
 
     var issues: [Field: String] { validate().issues }
@@ -163,7 +188,11 @@ struct FoodDraft: Codable, Equatable, Sendable {
             // Ids are words, so a second size of a name takes a number.
             let base = row.size ?? FoodSize.id(name)
             let id = ([base] + (2...20).map { "\(base)-\($0)" }).first { id in !made.contains { $0.id == id } } ?? base
-            made.append(FoodSize(id: id, name, grams: row.unit.isVolume ? nil : weight / quantity, milliliters: row.unit.isVolume ? weight / quantity : nil))
+            if let read = row.read, row.typed == row.readAs {
+                made.append(FoodSize(id: id, name, grams: read.grams, milliliters: read.milliliters))
+            } else {
+                made.append(FoodSize(id: id, name, grams: row.unit.isVolume ? nil : weight / quantity, milliliters: row.unit.isVolume ? weight / quantity : nil))
+            }
         }
         if basis == .serving, let first = sizes.first {
             if first.isBlank || per.unit == FoodAmount.servingUnit { per = FoodAmount(servings: NumberText.parse(first.quantity).flatMap { $0 > 0 ? $0 : nil } ?? 1) }
@@ -180,6 +209,10 @@ struct FoodDraft: Codable, Equatable, Sendable {
         }
 
         for part in parts where !part.isValid { issues[.part(part.id)] = "Must be greater than 0" }
+
+        if let code = Self.optional(barcode), ScannedBarcode(code)?.productID(store: Self.optional(store)) == nil {
+            if ScannedBarcode(code)?.isStoreItem == true { issues[.store] = "Needed for a store's own code" } else { issues[.barcode] = "Not a barcode" }
+        }
 
         guard issues.isEmpty else { return (nil, issues) }
         let valid = Valid(
@@ -227,9 +260,12 @@ extension FoodDraft.Valid {
             var next = was
             next.name = size.name
             next.isHidden = isPast && was.isHidden
-            func moved(_ a: Double?, _ b: Double?) -> Bool { b.map { b in abs((a ?? 0) - b) > 0.005 * b } ?? false }
-            if moved(was.grams, size.grams) || moved(was.milliliters, size.milliliters) {
-                (next.grams, next.milliliters, next.isEstimated) = (size.grams, size.milliliters, false)
+            if size.grams.map({ $0 != was.grams }) ?? false || size.milliliters.map({ $0 != was.milliliters }) ?? false {
+                next.isEstimated = false
+                // One that says both keeps the other, which is how the food's volume is known.
+                let both = was.grams != nil && was.milliliters != nil
+                next.grams = size.grams ?? (both ? was.grams : nil)
+                next.milliliters = size.milliliters ?? (both ? was.milliliters : nil)
             }
             return next
         }
@@ -251,12 +287,12 @@ extension FoodDraft.Valid {
                 .sorted { (old[$0.element.id]?.index ?? .max, $0.offset) < (old[$1.element.id]?.index ?? .max, $1.offset) }
                 .map(\.element)
         }
-        version.contents.nutrients = nutrients.isEmpty && !before.components.isEmpty ? nil
-            : Dictionary(uniqueKeysWithValues: nutrients.map { ($0.key, $0.value.unless(typedAs: before.nutrients?[$0.key])) })
         // The rest of what a dish is made of stays around its parts.
         let kept = Dictionary(parts.map { ($0.id, $0.component) }, uniquingKeysWith: { first, _ in first })
         let was = Set(before.components.map(\.id))
         version.contents.components = before.components.compactMap { $0.optional == nil ? $0 : kept[$0.id] } + parts.map(\.component).filter { !was.contains($0.id) }
+        version.contents.nutrients = nutrients.isEmpty && !version.contents.components.isEmpty ? nil
+            : Dictionary(uniqueKeysWithValues: nutrients.map { ($0.key, $0.value.unless(typedAs: before.nutrients?[$0.key])) })
         version.contents.estimated = before.estimated.filter { version.contents.nutrients?[$0] == before.nutrients?[$0] }
         version.ingredients = ingredients
         version.source = source

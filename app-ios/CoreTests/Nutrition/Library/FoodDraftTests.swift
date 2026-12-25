@@ -98,6 +98,45 @@ struct FoodDraftTests {
         #expect(draft.valid?.sizes == [FoodSize("serving", grams: 40), FoodSize("half", grams: 20)])
     }
 
+    /// The server refuses a `per` in anything but g, mL, and servings, and the food's entries go with it.
+    @Test func numbersForAnyWeightOrVolumeAreStoredForGramsOrMilliliters() {
+        for unit in SizeUnit.allCases {
+            var draft = FoodDraft()
+            draft.name = "Bar"
+            draft.sizes[0] = FoodDraft.SizeDraft(name: "bar", weight: "2", unit: unit)
+            #expect(draft.valid?.per == FoodAmount(2 * unit.size, unit.isVolume ? .mL : .g))
+        }
+    }
+
+    @Test func aDishWhoseNumbersAreForTwoServingsKeepsThem() throws {
+        var dish = food("Pie", kind: .dish, per: FoodAmount(servings: 2), [.energy: 600])
+        dish.version.contents.grams = 400
+        var draft = FoodDraft(try #require(dish.helping()))
+        draft.brand = "Bakery"
+        let saved = try #require(book([dish]).applying(draft.valid!.edit(of: dish.food.id), .fix))
+        #expect(saved.version.contents == dish.version.contents)
+        #expect(saved.food.sizes.isEmpty)
+    }
+
+    @Test func aSizeKeepsItsOwnMeasureAndTheSmallestCorrectionCounts() throws {
+        let soup = food("Soup", [.energy: 50], sizes: [FoodSize("bowl", grams: 200), FoodSize("cup", milliliters: 240)])
+        var draft = FoodDraft(try #require(soup.helping()))
+        #expect(draft.issues.isEmpty)
+        draft.sizes[0].weight = "201"
+        let saved = try #require(book([soup]).applying(draft.valid!.edit(of: soup.food.id), .fix))
+        #expect(saved.food.sizes == [FoodSize("bowl", grams: 201), FoodSize("cup", milliliters: 240)])
+    }
+
+    /// A version has nutrients, components, or both, or the server refuses it.
+    @Test func aDishWithoutItsLastPartHasNumbersOfItsOwn() throws {
+        var salad = recipe("Salad", [yogurt.portion(100, "g")])
+        salad.version.contents.components[0].optional = .included
+        var draft = FoodDraft(try book([yogurt, salad]).helping(of: salad.food.id))
+        draft.parts = []
+        let saved = try #require(book([yogurt, salad]).applying(draft.valid!.edit(of: salad.food.id), .fix))
+        #expect(saved.version.contents.nutrients == [:])
+    }
+
     /// Its numbers don't move, so nothing is asked and what was eaten stays.
     @Test func aPartAddedToAFoodWithItsOwnNumbersMovesNoLoggedDay() throws {
         let salad = food("Salad", kind: .dish, per: FoodAmount(servings: 1), [.energy: 400], sizes: [])
@@ -125,11 +164,11 @@ struct FoodDraftReadingTests {
 
     @Test func aReadFillsTheServingAndNutrientsAndKeepsTheBarcode() {
         var opened = FoodDraft()
-        opened.barcode = "210843"
+        opened.barcode = "210843007991"
         let read = opened.reading(label("Chicken Tikka", [.energy: 600, .protein: 33, .fat: 26]))
         var draft = opened
         draft.merge(read, over: opened)
-        #expect(draft.barcode == "210843")
+        #expect(draft.barcode == "210843007991")
         #expect(draft.store == "Whole Foods Market")
         #expect(draft.sizes.map(\.title) == ["1 ea"])
         #expect(draft.nutrients == [.energy: "600", .protein: "33", .fat: "26"])

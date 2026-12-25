@@ -227,21 +227,17 @@ struct EntryEditor: View {
 
     private var isValid: Bool { (NumberText.parse(quantity) ?? 0) > 0 }
 
-    /// Edits the food as it is now. What was eaten then reads as the log has it, which a fix changes and "From Now On"
+    /// Edits the food as it was eaten. What was eaten then reads as the log has it, which a fix changes and "From Now On"
     /// doesn't.
     private func edit() {
-        let id = food.id
         let logged = FoodEntry.filter(key: entry.entry.key)
-        Task {
-            guard let now = try? await store.read({ try Food.helpings($0, Food.filter(key: id)).first }) else { return }
-            sheet = LibraryEditorSheet(.edit(now), saved: { _ in
-                Task {
-                    guard let eaten = try? await store.read({ try LoggedFood.read($0, logged).first })?.helping else { return }
-                    helping = eaten.at(helping.amount) ?? eaten
-                    quantity = NumberText.text(helping.amount.quantity)
-                }
-            })
-        }
+        sheet = LibraryEditorSheet(.logged(helping), saved: { _ in
+            Task {
+                guard let eaten = try? await store.read({ try LoggedFood.read($0, logged).first })?.helping else { return }
+                helping = eaten.at(helping.amount) ?? eaten
+                quantity = NumberText.text(helping.amount.quantity)
+            }
+        })
     }
 
     private func write() {

@@ -24,19 +24,20 @@ struct RecipeDraft: Codable, Equatable, Sendable {
 
         init(_ helping: Helping, id: String = UUID().uuidString.lowercased(), optional: FoodComponent.Switch? = nil, section: UUID? = nil, group: UUID? = nil) {
             self.id = id
-            self.helping = helping
+            self.helping = Self.shared(helping)
             self.optional = optional
             self.section = section
             self.group = group
             quantity = NumberText.text(helping.amount.quantity)
         }
 
-        /// What the recipe stores of it: only ever shares, since what was measured once is no part of a recipe.
-        var component: FoodComponent {
-            var portion = helping.portion
-            portion.changes.removeAll { !$0.isPart }
-            return FoodComponent(id: id, portion, optional: optional, section: section, group: group)
+        /// Only ever with shares, since what was measured once is no part of a recipe.
+        private static func shared(_ helping: Helping) -> Helping {
+            helping.portion.changes.allSatisfy(\.isPart) ? helping : helping.with(helping.portion.changes.filter(\.isPart)) ?? helping
         }
+
+        /// What the recipe stores of it.
+        var component: FoodComponent { FoodComponent(id: id, helping.portion, optional: optional, section: section, group: group) }
 
         mutating func type(_ text: String) {
             quantity = text
@@ -55,6 +56,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         /// Swaps in another food at the same place, keeping the amount: the same number when the new food has the unit
         /// ("5 tbsp" stays 5 tbsp), else the same weight in grams, else the picked amount.
         mutating func replace(with picked: Helping) {
+            let picked = Self.shared(picked)
             helping = picked.at(helping.amount) ?? helping.grams.flatMap { picked.at(FoodAmount($0, .g)) } ?? picked
             quantity = NumberText.text(helping.amount.quantity)
         }
@@ -220,7 +222,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     private static func minutes(_ text: String) -> Int?? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return .some(nil) }
-        guard let minutes = Int(trimmed), minutes >= 0 else { return nil }
+        guard let minutes = Int(trimmed), 0...99_999 ~= minutes else { return nil }
         return .some(minutes)
     }
 }
@@ -294,23 +296,33 @@ extension RecipeDraft.Ingredient {
     init(_ item: IngredientList.Item) { self.init(item.pick.helping, id: item.id) }
 }
 
-extension RecipeDraft {
-    /// The logger's list applied back, in its order. An ingredient whose food and amount the logger left alone keeps
-    /// its quantity as typed, and keeps its section; a new one goes into `section`, the section whose Add opened the logger.
-    mutating func setIngredients(_ list: IngredientList, into section: UUID? = nil) {
+extension IngredientList {
+    /// The logger's list as ingredients, in its order. One whose food and amount the logger left alone keeps its quantity as
+    /// typed; `place` finishes the others, given the one it was, nil for a new one.
+    func applied(to ingredients: [RecipeDraft.Ingredient], place: (inout RecipeDraft.Ingredient, RecipeDraft.Ingredient?) -> Void) -> [RecipeDraft.Ingredient] {
         let current = Dictionary(ingredients.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let grouped = showsGroups
-        ingredients = list.items.map { item in
+        return items.map { item in
             if let kept = current[item.id], kept.listItem == item { return kept }
-            var ingredient = Ingredient(item)
-            if let old = current[item.id] {
+            var ingredient = RecipeDraft.Ingredient(item)
+            place(&ingredient, current[item.id])
+            return ingredient
+        }
+    }
+}
+
+extension RecipeDraft {
+    /// The logger's list applied back. An ingredient keeps its section; a new one goes into `section`, the section whose
+    /// Add opened the logger.
+    mutating func setIngredients(_ list: IngredientList, into section: UUID? = nil) {
+        let grouped = showsGroups
+        ingredients = list.applied(to: ingredients) { ingredient, old in
+            if let old {
                 ingredient.optional = old.optional
                 old.section.map { ingredient.place(in: $0, grouped: false) }
                 old.group.map { ingredient.place(in: $0, grouped: true) }
             } else if let section {
                 ingredient.place(in: section, grouped: grouped)
             }
-            return ingredient
         }
     }
 }

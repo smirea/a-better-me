@@ -22,7 +22,7 @@ struct FoodLogTab: View {
                     case .overview: NutritionOverview(day: state.day)
                     case let .contributors(nutrient): ContributorsView(day: state.day, nutrient: nutrient).id(state.day)
                     case .strategy: StrategyView()
-                    case let .recipe(id): RecipeDetailView(recipeID: id)
+                    case let .recipe(id): FoodPage(food: id)
                     case let .place(id): PlaceDetailView(placeID: id)
                     }
                 }

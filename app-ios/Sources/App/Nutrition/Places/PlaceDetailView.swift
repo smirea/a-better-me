@@ -8,7 +8,7 @@ struct PlaceDetailView: View {
     @Observe private var page: PlacePage?
     @State private var editing = false
     @State private var sheet: LibraryEditorSheet?
-    @State private var openedRecipe: String?
+    @State private var openedFood: String?
     @FocusState private var searching: Bool
     @State private var searchVisible = true
     @State private var focusOnReturn = false
@@ -92,7 +92,7 @@ struct PlaceDetailView: View {
         }
         .sheet(isPresented: $editing) { PlaceEditor(place: place) }
         .sheet(item: $sheet) { $0.editor }
-        .navigationDestination(item: $openedRecipe) { RecipeDetailView(recipeID: $0) }
+        .navigationDestination(item: $openedFood) { FoodPage(food: $0) }
     }
 
     @ViewBuilder private func links(_ place: Place) -> some View {
@@ -188,7 +188,7 @@ struct PlaceDetailView: View {
 
     private func tap(_ item: PlaceMenuItem, pick: LoggerPick) {
         if let open { return open(pick) }
-        if item.helping.food.kind == .recipe { openedRecipe = item.helping.food.id } else { edit(item.helping) }
+        openedFood = item.helping.food.id
     }
 
     private func edit(_ food: Helping) { sheet = LibraryEditorSheet(.edit(food)) }

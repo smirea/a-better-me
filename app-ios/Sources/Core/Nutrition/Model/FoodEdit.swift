@@ -98,6 +98,9 @@ extension FoodBook {
         for portion in again { _ = moves(portion) }
         // Nor may it break a food that is made with it.
         if eating.contains(where: { wholes[$0] != nil && after.wholes[$0] == nil }) { canFix = false }
+        // An extra is in no total until it is switched on.
+        let extras = eating.compactMap { versions[$0] }.flatMap(\.contents.components).filter { $0.optional == .extra }.map(\.portion)
+        if extras.contains(where: { (try? held($0)) != nil && (try? after.held($0)) == nil }) { canFix = false }
         impact.changes = FoodDifference(from: old, in: self, to: version, in: after)
         // A menu's numbers were most likely misread, and a package's or a recipe's most likely changed.
         let scopes: [FoodEdit.Scope] = food.kind == .dish || food.placeID != nil ? [.fix, .fromNowOn] : [.fromNowOn, .fix]
@@ -162,12 +165,14 @@ extension FoodSize {
             return size
         }
         let sizes = edited.map { size -> FoodSize in
-            kept.insert(size.id)
-            guard let was = before[size.id], !fixing || was.isHidden && !size.isHidden, was.grams != size.grams || was.milliliters != size.milliliters else { return size }
+            let isTaken = !kept.insert(size.id).inserted
+            guard isTaken || before[size.id].map({ was in
+                (!fixing || was.isHidden && !size.isHidden) && (was.grams != size.grams || was.milliliters != size.milliliters)
+            }) ?? false else { return size }
             var next = size
             next.id = (2...).lazy.map { "\(size.id)-\($0)" }.first { !taken.contains($0) }!
             taken.insert(next.id)
-            retired.append(hidden(was))
+            if !isTaken, let was = before[size.id] { retired.append(hidden(was)) }
             return next
         }
         return sizes + retired + old.filter { !kept.contains($0.id) }.map(hidden)

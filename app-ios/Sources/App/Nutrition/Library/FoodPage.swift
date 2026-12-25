@@ -1,14 +1,15 @@
 import Feedback
 import SwiftUI
 
-/// A recipe's page in the library: per-serving nutrition, the ingredients, and the steps, flat. Favorite is the toolbar's
-/// heart, and Prepare, Add to Shopping List, Edit, Duplicate, and Delete sit in its Recipe Options menu.
-struct RecipeDetailView: View {
+/// A food's page in the library: the nutrition of one of its first size, what it is made of, a recipe's steps, every
+/// nutrient, and its history, flat. Favorite is the toolbar's heart, and Edit and Delete sit in its ⋯ menu, with
+/// Prepare, Add to Shopping List, and Duplicate for a recipe.
+struct FoodPage: View {
     @Environment(LocalStore.self) private var store
     @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.summaryNutrients) private var columns
-    @Observe private var recipe: Helping?
+    @Observe private var helping: Helping?
     @State private var sheet: LibraryEditorSheet?
     /// The favorite this page saved, which a second tap removes.
     @State private var favorite: UUID?
@@ -16,67 +17,79 @@ struct RecipeDetailView: View {
     @AppStorage(RecipeNutrientsScope.storageKey) private var nutrientsScope = RecipeNutrientsScope.serving
     @State private var shopping = false
 
-    init(recipeID: String) {
-        _recipe = Observe(Food.one(recipeID))
+    init(food: String) {
+        _helping = Observe(Food.one(food))
     }
 
     var body: some View {
-        if let recipe, !recipe.food.isArchived {
-            content(recipe).feedback(self)
+        if let helping, !helping.food.isArchived {
+            content(helping).feedback(self)
         } else {
-            // Deleting from the editor sheet leaves this page behind; it pops once its recipe is gone.
-            ContentUnavailableView("Recipe deleted", systemImage: "trash")
+            // Deleting from the editor sheet leaves this page behind; it pops once its food is gone.
+            ContentUnavailableView("Food deleted", systemImage: "trash")
                 .onAppear { dismiss() }
         }
     }
 
-    /// `recipe` is one serving of it.
-    private func content(_ recipe: Helping) -> some View {
-        let food = recipe.food
-        let whole = recipe.at(recipe.version.contents.per) ?? recipe
+    /// `helping` is one of its first size, a recipe's one serving.
+    private func content(_ helping: Helping) -> some View {
+        let food = helping.food
+        let isRecipe = food.kind == .recipe
+        let whole = isRecipe ? helping.at(helping.version.contents.per) ?? helping : helping
+        let hundred = [FoodAmount(100, .g), FoodAmount(100, .mL)].lazy.compactMap { $0 == helping.amount ? nil : helping.at($0) }.first
         return Form {
             ThemedSection {
                 HStack(spacing: 12) {
                     FoodIcon(food: food, size: 44)
+                    if let brand = food.brand { Text(brand).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary) }
                     Spacer(minLength: 0)
-                    MealRatingBadge(title: food.name, amounts: recipe.amounts)
+                    if isRecipe { MealRatingBadge(title: food.name, amounts: helping.amounts) }
                 }
-                MacroSummary(amounts: recipe.amounts, caption: "Per \(recipe.amountText)")
+                MacroSummary(amounts: helping.amounts, caption: "Per \(helping.amountText)")
             }
-            ThemedSection("Details") {
-                LabeledContent("Makes", value: whole.amountText)
-                if let hundred = recipe.at(FoodAmount(100, .g)) {
-                    LabeledContent("Per 100 g") { Text(macroLine: hundred.amounts, columns: columns) }
+            if isRecipe || hundred != nil {
+                ThemedSection("Details") {
+                    if isRecipe { LabeledContent("Makes", value: whole.amountText) }
+                    if let hundred {
+                        LabeledContent("Per \(hundred.amountText)") { Text(macroLine: hundred.amounts, columns: columns) }
+                    }
+                    if let prep = food.prepMinutes { LabeledContent("Preparation Time", value: "\(prep) min") }
+                    if let cook = food.cookMinutes { LabeledContent("Cooking Time", value: "\(cook) min") }
+                    if let link = food.link, let url = URL(string: link) {
+                        Link(destination: url) { Label(url.host() ?? link, systemImage: "link") }
+                    }
+                    if !food.notes.isEmpty { Text(food.notes).font(AppFont.body(15)) }
                 }
-                if let prep = food.prepMinutes { LabeledContent("Preparation Time", value: "\(prep) min") }
-                if let cook = food.cookMinutes { LabeledContent("Cooking Time", value: "\(cook) min") }
-                if let link = food.link, let url = URL(string: link) {
-                    Link(destination: url) { Label(url.host() ?? link, systemImage: "link") }
-                }
-                if !food.notes.isEmpty { Text(food.notes).font(AppFont.body(15)) }
             }
             IngredientsSection(whole)
+            if let ingredients = helping.version.ingredients {
+                ThemedSection("Ingredients") {
+                    Text(ingredients).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+                }
+            }
             if !food.steps.isEmpty {
                 StepsSection(steps: food.steps)
             }
-            NutrientBreakdown(amounts: nutrientsScope == .serving ? recipe.amounts : whole.amounts) {
-                RecipeNutrientsScopePicker(scope: $nutrientsScope)
+            NutrientBreakdown(amounts: !isRecipe || nutrientsScope == .serving ? helping.amounts : whole.amounts) {
+                if isRecipe { RecipeNutrientsScopePicker(scope: $nutrientsScope) }
             }
+            FoodHistoryRow(food: food.id)
         }
         .flatList()
         .nutrientTableList()
         .listSectionSpacing(.compact)
         .contentMargins(.top, 0, for: .scrollContent)
         .detailTitle(food.name)
-        .toolbar { toolbar(recipe) }
+        .toolbar { toolbar(helping) }
         .sheet(item: $sheet) { $0.editor }
-        .navigationDestination(isPresented: $preparing) { RecipePrepareView(recipe: recipe) }
+        .navigationDestination(isPresented: $preparing) { RecipePrepareView(recipe: helping) }
         .sheet(isPresented: $shopping) { AddToShoppingListSheet(recipe: whole) }
         .sensoryFeedback(.success, trigger: favorite) { _, new in new != nil }
     }
 
     @ToolbarContentBuilder
-    private func toolbar(_ recipe: Helping) -> some ToolbarContent {
+    private func toolbar(_ helping: Helping) -> some ToolbarContent {
+        let isRecipe = helping.food.kind == .recipe
         ToolbarItemGroup(placement: .primaryAction) {
             Button(favorite != nil ? "Remove Favorite" : "Favorite", systemImage: favorite != nil ? "heart.fill" : "heart") {
                 if let favorite {
@@ -84,28 +97,30 @@ struct RecipeDetailView: View {
                     self.favorite = nil
                 } else {
                     let id = UUID()
-                    store.addFavorite(recipe.portion, id: id)
+                    store.addFavorite(helping.portion, id: id)
                     favorite = id
                 }
             }
             .foregroundStyle(favorite != nil ? Theme.favorite : Theme.textPrimary)
-            Menu("Recipe Options", systemImage: "ellipsis") {
-                Button("Prepare", systemImage: "frying.pan") { preparing = true }
-                if !recipe.version.contents.components.isEmpty {
-                    Button("Add to Shopping List", systemImage: "cart.badge.plus") { shopping = true }
+            Menu(isRecipe ? "Recipe Options" : "Food Options", systemImage: "ellipsis") {
+                if isRecipe {
+                    Button("Prepare", systemImage: "frying.pan") { preparing = true }
+                    if !helping.version.contents.components.isEmpty {
+                        Button("Add to Shopping List", systemImage: "cart.badge.plus") { shopping = true }
+                    }
                 }
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(recipe)) }
-                Button("Duplicate", systemImage: "plus.square.on.square") {
-                    sheet = LibraryEditorSheet(.newRecipe(RecipeDraft(recipe).duplicate()))
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }
+                if isRecipe {
+                    Button("Duplicate", systemImage: "plus.square.on.square") { sheet = LibraryEditorSheet(LibraryEditorSheet.duplicate(helping)) }
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { delete(recipe) }
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(helping) }
             }
         }
     }
 
     /// No question asked: the toast's Undo puts it back. Days it was logged on keep it either way.
-    private func delete(_ recipe: Helping) {
-        toasts.deleted(recipe.food.name, store.archive(recipe.food.id), in: store)
+    private func delete(_ helping: Helping) {
+        toasts.deleted(helping.food.name, store.archive(helping.food.id), in: store)
         dismiss()
     }
 }

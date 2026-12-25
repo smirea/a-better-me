@@ -56,6 +56,7 @@ struct FoodDetailView: View {
             NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                 LabeledContent(nutrient.name, value: NutritionFormat.amount(amounts.amount(of: nutrient.id) ?? 0, nutrient.unit))
             }
+            FoodHistoryRow(food: shown.food.id)
         }
         .flatList()
         .nutrientTableList()
@@ -88,6 +89,20 @@ struct FoodDetailView: View {
         guard editing == nil || now.version.id == amount.base.version.id else { return }
         let same = now.with(amount.base.portion.changes) ?? now.with(amount.base.portion.changes.filter(\.isPart)) ?? now
         amount.base = same.at(amount.base.amount) ?? same
+    }
+
+    /// Edits the food as this page shows it: a package just scanned, or the version a logged entry ate, which it then
+    /// shows as it was saved.
+    private func edit() {
+        let (logged, portion) = (editing != nil, amount.base.portion)
+        sheet = LibraryEditorSheet(logged ? .logged(amount.base) : .edit(amount.base, found: stored == nil ? pick.found : nil), saved: { food in
+            Task {
+                let now = try? await session.store.read { db in
+                    logged ? try FoodBook.of([portion], in: db).helping(portion) : try Food.helpings(db, Food.filter(key: food.food.id)).first
+                }
+                if logged, let now { amount.base = now } else if let now { edited(now) }
+            }
+        })
     }
 
     private func header(_ helping: Helping?, _ amounts: NutrientAmounts) -> some View {
@@ -125,16 +140,14 @@ struct FoodDetailView: View {
                 .sensoryFeedback(.success, trigger: favorite) { _, new in new != nil }
             }
             MacroHeader(amounts: amounts)
-            if stored != nil || editing != nil {
+            if food.kind != .quickAdd || editing != nil {
                 FlowLayout {
-                    if let stored {
-                        if isRecipe { Button("Prepare", systemImage: "frying.pan") { prepare(stored) } }
-                        Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(stored)) }
-                        if isRecipe {
-                            // Its Create & Add logs the copy.
-                            Button("Duplicate", systemImage: "plus.square.on.square") {
-                                sheet = LibraryEditorSheet(LibraryEditorSheet.duplicate(stored), add: { session.add($0) })
-                            }
+                    if isRecipe, let stored { Button("Prepare", systemImage: "frying.pan") { prepare(stored) } }
+                    if food.kind != .quickAdd { Button("Edit", systemImage: "pencil", action: edit) }
+                    if isRecipe, let stored {
+                        // Its Create & Add logs the copy.
+                        Button("Duplicate", systemImage: "plus.square.on.square") {
+                            sheet = LibraryEditorSheet(LibraryEditorSheet.duplicate(stored), add: { session.add($0) })
                         }
                     }
                     if let editing {
