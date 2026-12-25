@@ -95,7 +95,7 @@ Two suggestions were turned down. Storing a recipe's total next to its component
 - **The short name table** and its hashed keys, replaced by one field on the food. Plain foods already have short names; the model names only long branded ones.
 - **The `recipes` table** and the paired food-or-recipe branches in search, places, library, and the agent API. The recipe editor and Prepare stay.
 - **Two barcode lookups,** one of them a text scan for store codes, become one lookup in `food_products`.
-- **The MacroFactor food importer,** its check, and its tests (about 1,400 lines). It last created entries on 2026-10-27, would write the old copies, and is the source of the "Other ingredients (MacroFactor totals)" line in 32 places. The workout importer takes five small helpers from it, which move.
+- **The MacroFactor food importer,** its check, and its tests (about 1,400 lines). It last created entries on 2026-10-27, would write the old copies, and is the source of the "Other ingredients (MacroFactor totals)" line in 32 places. The workout importer takes a few helpers from it, which move.
 
 **Refactored:**
 
