@@ -85,3 +85,18 @@ Everything that brings a food in goes through one step: scan, label photo, searc
 3. **A name** finds the food with that name and brand before it makes a new one. A dish only ever finds a dish of the same place.
 
 Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once.
+
+## On screen
+
+The owner sees foods and amounts. Versions, packages, and parts show up only when a food has them, and the app never asks a person to sort out data.
+
+- **One food page,** in the library and in the logger. From the top: the name and what one amount of it is, the switches, the numbers, what it is made of, the ingredients statement. Then two sections most foods don't have: **History**, when there is more than one version, and **Packages**, when there is a barcode. Both are for reading: when each version applied and which numbers changed ("Protein 20 → 24 g"), and which brands are this food.
+- **A switch reads as the part's name,** with its amount and calories beside it ("Dressing, 57 g, 280 cal"). It is on the food page, on a scanned food, and in the entry editor, always right under the amount, so leaving the dressing out is one tap before or after logging. The numbers above it follow at once.
+- **A tile says what was different** in the fewest words, under the name: "no dressing", "half the rice", "with chicken". The same words come from one function for the log, the entry editor, Latest, and VoiceOver.
+- **Alter is the whole list, the switches are its short form.** Both edit the same changes, so a part switched off is off in Alter too. A food with switches and nothing else to change has no Alter.
+- **The editor marks a part.** In a food's ingredients, a row's menu says Always In, Can Leave Out, or Extra. A packaged or restaurant food with its own numbers can get such a part too, by adding the dressing as a food with an amount. Always In is the default, and nothing else asks about it.
+- **Sizes are rows in the editor:** "1 scoop = 31 g". A new row needs a name and a weight or volume. Deleting one that was ever used hides it.
+- **The question after an edit names the days:** "This changes 23 logged days", with Fix Past Entries, From Now On, and Cancel. No question when no logged day moves.
+- **A scan opens the food, with the amount ready.** When a new barcode turns out to be a food we have, it opens that food and names the package in one line. When it is new, Create Food opens filled in. The owner is never asked whether two foods are the same: they are only joined when their numbers agree, so a wrong guess could not change a total.
+- **The library sorts by last eaten** until the owner picks another order.
+- **Not in the app:** merging, splitting, moving a package, going back to an old version, undoing an old change, marking a weight as estimated. An agent does these. The app's own Undo right after an action stays.
