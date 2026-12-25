@@ -228,7 +228,7 @@ struct FoodSearchTests {
         #expect(pick.helping.at(FoodAmount(1, "container"))?.grams == 600)
         store.log([pick.entry(day: monday, minute: 600, section: nil)], keeping: [pick.found].compactMap(\.self))
         #expect(try await store.logged(on: monday).map(\.food.id) == ["eggs", "eggs"])
-        #expect(try store.readBlocking(Food.products(of: "eggs").fetch).map(\.name) == ["Pasture eggs"])
+        #expect(try store.readBlocking { try FoodProduct.fetchAll($0) }.filter { $0.foodID == "eggs" }.map(\.name) == ["Pasture eggs"])
     }
 
     @Test func aPhotoNameMatchesItsExactDescriptionOrOnlyWordsThatCount() async throws {

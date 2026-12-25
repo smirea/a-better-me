@@ -78,11 +78,6 @@ extension FoodDraft {
         source = read.source
         if servingFields == baseline.servingFields {
             basis = read.basis
-            servingWeight = read.servingWeight
-            servingWeightUnit = read.servingWeightUnit
-            servingQuantity = read.servingQuantity
-            servingName = read.servingName
-            servingSize = read.servingSize
             sizes = read.sizes
         }
         if nutrients[.energy] == baseline.nutrients[.energy], energyUnit == baseline.energyUnit {
@@ -95,7 +90,6 @@ extension FoodDraft {
     }
 
     private var servingFields: [String] {
-        [basis.rawValue, servingWeight, servingWeightUnit.rawValue, servingQuantity, servingName]
-            + sizes.flatMap { [$0.id.uuidString, $0.name, $0.weight] }
+        [basis.rawValue] + sizes.flatMap { [$0.quantity, $0.name, $0.weight, $0.unit.rawValue] }
     }
 }

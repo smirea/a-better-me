@@ -6,11 +6,13 @@ import GRDB
 extension LocalStore {
     /// Stores foods found in a database or on a label that are not here yet, as they came. One that is here stays as it
     /// is, and comes back if it was deleted.
-    func keep(_ found: [FoundFood]) {
+    @discardableResult
+    func keep(_ found: [FoundFood]) -> Task<Void, any Error> {
         write { db in for food in found { try Self.keep(food, in: db) } }
     }
 
     nonisolated static func keep(_ found: FoundFood, in db: Database, at date: Date = .now) throws {
+        try keep(found.parts, in: db, at: date)
         if let existing = try Food.fetchOne(db, key: found.food.id) {
             if existing.isArchived, existing.mergedInto == nil {
                 var back = existing
@@ -34,6 +36,22 @@ extension LocalStore {
         }
     }
 
+    /// The foods parts are, which a food made with them names. One that was deleted stays deleted.
+    private nonisolated static func keep(_ parts: [FoundPart], in db: Database, at date: Date) throws {
+        for part in parts {
+            if try !Food.exists(db, key: part.food.id) {
+                var food = part.food
+                (food.createdAt, food.updatedAt) = (date, date)
+                try food.insert(db)
+            }
+            if try !FoodVersion.exists(db, key: part.version.id) {
+                var version = part.version
+                (version.createdAt, version.updatedAt) = (date, date)
+                try version.insert(db)
+            }
+        }
+    }
+
     /// Saves a food the owner made. One with its id, or its name, brand, and place, is that food, which has these numbers
     /// from now on; a recipe is always its own. Resolves to the food as stored.
     @discardableResult
@@ -46,6 +64,7 @@ extension LocalStore {
             try keep(made, in: db)
             return made
         }
+        try keep(made.parts, in: db, at: .now)
         let edit = FoodEdit(known.id) { food, version in
             food.sizes = made.food.sizes + food.sizes.filter { old in !made.food.sizes.contains { $0.id == old.id } }
             food.icon = made.food.icon ?? food.icon
@@ -74,28 +93,33 @@ extension LocalStore {
     // MARK: Correcting
 
     /// What saving the edit would do to the days already logged, by itself and inside other foods.
-    func impact(of edit: FoodEdit) async throws -> FoodImpact {
+    func impact(of edit: FoodEdit, keeping found: FoundFood? = nil) async throws -> FoodImpact {
         try await read { db in
-            try FoodBook.all(db).impact(
+            try FoodBook.all(db).keeping(found).impact(
                 of: edit, on: FoodEntry.readable(db), again: FoodFavorite.readable(db).map(\.portion)
             )
         }
     }
 
-    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. `package` is one
-    /// more package that is this food.
+    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. A food found in a
+    /// database that nobody has yet is stored with it. Resolves to the food as stored.
     @discardableResult
-    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, package: FoodProduct? = nil) -> Task<FoundFood?, any Error> {
+    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, keeping found: FoundFood? = nil) -> Task<FoundFood?, any Error> {
         write { db in
-            let saved = try Self.save(edit, scope, in: db)
-            if let package { try Self.put(package, in: db) }
-            return saved
+            if let found { try Self.keep(found, in: db) }
+            return try Self.save(edit, scope, in: db)
         }
     }
 
     @discardableResult
     nonisolated static func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, in db: Database, at date: Date = .now) throws -> FoundFood? {
+        try keep(edit.parts, in: db, at: date)
         var book = try FoodBook.all(db)
+        if let own = book.ownFood(of: edit, at: date) {
+            try keep(own, in: db, at: date)
+            if let product = own.product { try put(product, in: db) }
+            return own
+        }
         guard let before = book.foods[edit.food], var (food, version) = book.applying(edit, scope, at: date) else { return nil }
         if let old = book.versions[version.id] {
             if version != old { try version.update(db, from: old) }

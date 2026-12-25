@@ -34,7 +34,7 @@ struct FoodBook: Sendable {
     }
 
     mutating func add(_ found: FoundFood) {
-        add(foods: [found.food], versions: [found.version], products: [found.product].compactMap(\.self))
+        add(foods: found.parts.map(\.food) + [found.food], versions: found.parts.map(\.version) + [found.version], products: [found.product].compactMap(\.self))
     }
 
     /// Keeps the whole of a version and of everything it is made of. One that can't be added up is left out, and says
@@ -71,15 +71,26 @@ extension FoodBook: Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(stamp) }
 }
 
+/// What a component of a `FoundFood` that can be left out or added is, by the component's id.
+struct FoundPart: Hashable, Sendable {
+    let id: String
+    let food: Food
+    let version: FoodVersion
+    /// Its amount or its main numbers are a guess, which its row says ("about 40 g").
+    var isEstimated = false
+}
+
 /// A food with the version and package that came with it, from a database or a label: what is saved, whole, the first
 /// time it is logged (`LocalStore.keep`).
 struct FoundFood: Hashable, Sendable {
     var food: Food
     var version: FoodVersion
     var product: FoodProduct?
+    var parts: [FoundPart] = []
 
     /// `version` becomes the food's current one.
-    init(_ food: Food, _ version: FoodVersion, product: FoodProduct? = nil) {
+    init(_ food: Food, _ version: FoodVersion, product: FoodProduct? = nil, parts: [FoundPart] = []) {
+        self.parts = parts
         self.food = food
         self.food.versionID = version.id
         self.version = version

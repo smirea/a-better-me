@@ -36,7 +36,10 @@ struct FoodEditTests {
         store.log(kefir, on: yesterday, minute: 480)
         try await store.settled()
         let edit = try relabeled()
-        #expect(try await store.impact(of: edit) == FoodImpact(days: 1))
+        let impact = try await store.impact(of: edit)
+        #expect(impact.days == 1)
+        #expect(impact.scopes == [.fromNowOn, .fix])
+        #expect(impact.changes.sentence == "Calories 110 → 120 cal per bottle")
 
         try await store.save(edit, .fromNowOn).value
         store.log(kefir, FoodPortion(version: try #require(try store.readBlocking { try Food.fetchOne($0, key: kefir.food.id) }?.versionID), amount: FoodAmount(1, "bottle")), on: today, minute: 480)
@@ -136,5 +139,92 @@ struct FoodEditTests {
         let scanned = try #require(try await search.lookup(ScannedBarcode("0017077001328")!))
         store.log([scanned.entry(day: today, minute: 900, section: nil)], keeping: [scanned.found].compactMap(\.self))
         #expect(try await self.search().local("kefir").map(\.key) == [kefir.food.id])
+    }
+
+    /// The two packages' food, with the numbers its label had.
+    private func twoPackages() -> (food: FoundFood, scanned: String) {
+        var package = kefir
+        package.product = FoodProduct(id: "00017077001328", of: kefir.food.id, name: "Kefir")
+        var other = kefir
+        other.product = FoodProduct(id: "00017077001335", of: kefir.food.id, name: "Kefir, whole milk")
+        store.keep([package, other])
+        store.log(package, on: yesterday, minute: 480)
+        return (package, "00017077001335")
+    }
+
+    @Test func editingAScannedPackageWithOtherNumbersMakesItAFoodOfItsOwn() async throws {
+        let (package, scanned) = twoPackages()
+        var draft = FoodDraft(try #require(kefir.helping()))
+        draft.nutrients[.energy] = "160"
+        let edit = try #require(draft.valid).edit(of: kefir.food.id, package: scanned)
+        #expect(try await store.impact(of: edit).unasked == .fix)
+        let own = try #require(try await store.save(edit, .fix).value)
+
+        #expect(own.food.id != kefir.food.id)
+        #expect(own.food.name == "Kefir, whole milk")
+        let products = try store.readBlocking { try FoodProduct.fetchAll($0) }
+        #expect(products.first { $0.id == scanned }?.foodID == own.food.id)
+        #expect(products.first { $0.id == package.product?.id }?.foodID == kefir.food.id)
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 110)
+    }
+
+    @Test func aPackageWhoseLabelOnlyRoundsOtherwiseStaysTheSameFood() async throws {
+        let (_, scanned) = twoPackages()
+        var draft = FoodDraft(try #require(kefir.helping()))
+        draft.nutrients[.energy] = "115"
+        let saved = try await store.save(try #require(draft.valid).edit(of: kefir.food.id, package: scanned), .fix).value
+        #expect(saved?.food.id == kefir.food.id)
+    }
+
+    /// The version a logged entry used, after the food got new numbers.
+    @Test func anOlderVersionIsOnlyEverFixedAndNothingEatenSinceMoves() async throws {
+        store.log(kefir, on: yesterday, minute: 480)
+        let now = try #require(try await store.save(try relabeled(), .fromNowOn).value)
+        store.log(kefir, FoodPortion(version: now.version.id, amount: FoodAmount(1, "bottle")), on: today, minute: 480)
+
+        let eaten = try #require(try await store.logged(on: yesterday).first?.helping)
+        #expect(eaten.isPast)
+        var draft = FoodDraft(eaten)
+        draft.nutrients[.energy] = "100"
+        let edit = try #require(draft.valid).edit(of: kefir.food.id, version: eaten.version.id)
+        let impact = try await store.impact(of: edit)
+        #expect(impact.scopes == [.fix])
+        #expect(impact.days == 1)
+        try await store.save(edit, .fromNowOn).value
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 100)
+        #expect(try await store.logged(on: today).totals[.energy] == 120)
+        #expect(try store.readBlocking(Food.library.fetch).map(\.version.id) == [now.version.id])
+    }
+
+    @Test func theHistorySaysWhenEachVersionCountedAndWhatChanged() async throws {
+        let beef = food("Ground beef", [.energy: 250])
+        let turkey = food("Ground turkey", [.energy: 150])
+        store.keep([beef, turkey])
+        let chili = recipe("Chili", [beef.portion(200, "g"), yogurt.portion(40, "g")])
+        store.keep([yogurt])
+        store.log(chili, on: today.adding(days: -40), minute: 700)
+        store.log(chili, on: today.adding(days: -3), minute: 700)
+        try await store.settled()
+        var draft = RecipeDraft(try #require(try store.readBlocking(Food.one(chili.food.id).fetch)))
+        draft.ingredients[0].replace(with: try #require(turkey.helping()))
+        draft.ingredients[1].type("50")
+        let edit = try #require(draft.valid).edit(of: chili.food.id)
+        #expect(try await store.impact(of: edit).changes.sentence == "Ground beef → Ground turkey, Yogurt 40 → 50 g")
+        try await store.save(edit, .fromNowOn).value
+
+        let history = try store.readBlocking(Food.history(of: chili.food.id).fetch)
+        #expect(history.map(\.changes) == [["Ground beef → Ground turkey", "Yogurt 40 → 50 g"], []])
+        #expect(history.map { $0.days.hasPrefix("Since ") } == [true, false])
+        #expect(try store.readBlocking(Food.versionCount(of: chili.food.id).fetch) == 2)
+    }
+
+    @Test func theLibraryLeadsWithWhatWasLastEatenAtThatAmount() async throws {
+        let old = food("Old", [.energy: 10], sizes: [FoodSize("cup", grams: 50)])
+        let new = food("New", [.energy: 10])
+        store.keep([new])
+        store.log(kefir, on: yesterday, minute: 480)
+        store.log(old, old.portion(2), on: today.adding(days: -9), minute: 480)
+        try await store.settled()
+        #expect(try store.readBlocking(Food.library.fetch).map(\.typed) == ["1 bottle", "2 cup", try #require(new.helping()).typed])
     }
 }

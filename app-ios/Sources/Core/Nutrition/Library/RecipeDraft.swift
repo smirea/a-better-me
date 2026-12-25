@@ -248,8 +248,8 @@ extension RecipeDraft.Valid {
         return FoundFood(food, version)
     }
 
-    func edit(of food: String) -> FoodEdit {
-        FoodEdit(food) { write(into: &$0, &$1) }
+    func edit(of food: String, version: String? = nil) -> FoodEdit {
+        FoodEdit(food, version: version) { write(into: &$0, &$1) }
     }
 }
 

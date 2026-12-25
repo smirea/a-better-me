@@ -56,20 +56,32 @@ extension Food {
     }
 
     /// The owner's foods and recipes: what they made, scanned, or eat out, and not foods as the USDA
-    /// has them, which are a search away.
+    /// has them, which are a search away. Each at the amount last eaten, that one first, and after them those never eaten,
+    /// the newest first.
     static let library = DatabaseQuery([Helping]()) { db in
-        try helpings(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue))
-            .filter { $0.version.source != .usda }
-            .sorted { $0.food.name.localizedCaseInsensitiveCompare($1.food.name) == .orderedAscending }
+        let last = try Row.fetchAll(db, sql: """
+            SELECT portion ->> 'version' AS version, portion, MAX(day || printf('%04d', minute) || created_at) AS last
+            FROM food_entries WHERE portion IS NOT NULL AND day <= ? GROUP BY version ORDER BY last DESC
+            """, arguments: [CalendarDay.today.description]).compactMap { try? $0.json("portion") as FoodPortion }
+        let foods = try readable(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue))
+        let current = foods.compactMap { food in food.versionID.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) } }
+        let book = try FoodBook.of(last + current, in: db)
+        let listed = Set(foods.map(\.id))
+        var helpings: [String: Helping] = [:]
+        var order: [String] = []
+        for var portion in last {
+            // The food itself, whatever was left out of it that time.
+            portion.changes = []
+            guard let food = book.food(ofVersion: portion.version)?.id, listed.contains(food), helpings[food] == nil, let helping = book.now(portion) else { continue }
+            helpings[food] = helping
+            order.append(food)
+        }
+        let rest = foods.filter { helpings[$0.id] == nil }.sorted { ($0.createdAt, $0.name) > ($1.createdAt, $1.name) }.compactMap { try? book.helping(of: $0.id) }
+        return (order.compactMap { helpings[$0] } + rest).filter { $0.version.source != .usda }
     }
 
     static func one(_ id: String) -> DatabaseQuery<Helping?> {
         DatabaseQuery(nil) { try helpings($0, Food.filter(key: id)).first }
-    }
-
-    /// The packages scanned as the food.
-    static func products(of id: String) -> DatabaseQuery<[FoodProduct]> {
-        DatabaseQuery([]) { try FoodProduct.readable($0, FoodProduct.filter(Column("food_id") == id)).sorted { $0.name < $1.name } }
     }
 }
 
