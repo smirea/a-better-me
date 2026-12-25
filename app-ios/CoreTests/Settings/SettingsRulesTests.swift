@@ -22,7 +22,7 @@ struct SettingsRulesTests {
 @MainActor
 struct NutritionSettingsPersistenceTests {
     @Test func nutritionSettingsSurviveReopeningTheDatabase() async throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: "settings-\(UUID().uuidString)/a.sqlite")
+        let url = try testDatabase()
         let store = try LocalStore(unsyncedAt: url)
         store.updateSettings { settings in
             settings.nutrition.energyUnit = .kj

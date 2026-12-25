@@ -49,7 +49,7 @@ struct MealCatalogTests {
     let tuesday = calendarDay("2026-10-27")
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "meals-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
     }
 
     func breakfast(on day: CalendarDay) async throws -> (MealComponents, [LoggedFood]) {

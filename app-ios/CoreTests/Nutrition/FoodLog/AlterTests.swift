@@ -15,7 +15,7 @@ struct AlterTests {
     let sauce: FoundFood
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "alter-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
         sauce = recipe("Pasta sauce", servings: 2, grams: 600, [beef.portion(400, "g"), tomato.portion(200, "g")])
         store.keep([beef, tomato, basil, sauce])
     }

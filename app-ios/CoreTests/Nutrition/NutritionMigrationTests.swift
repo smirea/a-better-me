@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct NutritionMigrationTests {
     @Test func migratingABeforeNutritionDatabaseAddsTheTablesAndKeepsTheRows() async throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: "nutrition-migration-\(UUID().uuidString)/a.sqlite")
+        let url = try testDatabase()
         let old = try LocalDatabase(at: url)
         try await old.pool.write { db in
             try db.execute(sql: "CREATE TABLE settings (id TEXT PRIMARY KEY, weight_unit TEXT NOT NULL DEFAULT 'kg', rest_compound_upper INTEGER NOT NULL DEFAULT 120, rest_compound_lower INTEGER NOT NULL DEFAULT 180, rest_upper_isolation INTEGER NOT NULL DEFAULT 90, rest_lower_isolation INTEGER NOT NULL DEFAULT 90, rest_core INTEGER NOT NULL DEFAULT 60, workout TEXT NOT NULL DEFAULT '{}', profile TEXT NOT NULL DEFAULT '{}', dashboard TEXT NOT NULL DEFAULT '{}', shortcuts TEXT NOT NULL DEFAULT '{}')")

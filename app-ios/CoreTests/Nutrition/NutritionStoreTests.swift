@@ -11,7 +11,7 @@ struct NutritionStoreTests {
     let tuesday = calendarDay("2026-10-27")
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "nutrition-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
     }
 
     func read<T>(_ query: DatabaseQuery<T>) throws -> T {
