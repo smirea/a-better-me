@@ -92,13 +92,13 @@ extension Food {
         }
     }
 
-    /// The owner's foods and recipes: what they made, scanned, or eat out, and not foods as the USDA
-    /// has them, which are a search away. Each as it was last eaten, that one first, and after them those never eaten, the
-    /// newest first.
+    /// The owner's foods and recipes: what they made or scanned, and neither a place's menu, which is on its page, nor
+    /// foods as the USDA has them, which are a search away. Each as it was last eaten, that one first, and after them
+    /// those never eaten, the newest first.
     static let library = DatabaseQuery([Helping]()) { db in
-        let foods = try readable(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue)
+        let foods = try readable(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue && Column("place_id") == nil)
             .filter(sql: "EXISTS (SELECT 1 FROM food_versions WHERE id = foods.version_id AND source <> ?)", arguments: [FoodVersion.Source.usda.rawValue]))
-        let last = try FoodEntry.last(db).map(\.portion)
+        let last = try FoodEntry.last(db, of: foods.map(\.id)).map(\.portion)
         let current = foods.compactMap { food in food.versionID.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) } }
         let book = try FoodBook.now(last + current, in: db)
         var rest = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -128,10 +128,9 @@ extension FavoriteFood {
 extension FoodBook {
     /// What `now` needs of these portions: they and the current version of everything in them.
     static func now(_ portions: [FoodPortion], in db: Database) throws -> FoodBook {
-        let past = try of(portions, in: db)
-        let current = Set(portions.flatMap(\.versions).compactMap { past.food(ofVersion: $0)?.versionID }).subtracting(past.versions.keys)
-        var book = try of(current.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) }, in: db)
-        book.add(past)
+        var book = try of(portions, in: db)
+        let current = Set(portions.flatMap(\.versions).compactMap { book.food(ofVersion: $0)?.versionID }).subtracting(book.versions.keys)
+        if !current.isEmpty { book.add(try of(current.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) }, in: db)) }
         return book
     }
 
