@@ -151,6 +151,24 @@ struct FoodEditTests {
         #expect(try await store.logged(on: yesterday).totals[.energy] == 200)
     }
 
+    /// The merged row is one nobody sees, so what was typed would be gone.
+    @Test func aFoodCreatedUnderAMergedFoodsBarcodeIsTheFoodItBecame() async throws {
+        let plain = food("Kefir", [.energy: 60])
+        var merged = kefir
+        merged.food.mergedInto = plain.food.id
+        merged.food.isArchived = true
+        store.keep([plain, merged])
+        try await store.settled()
+        var again = kefir
+        again.version.contents.nutrients = [.energy: 130]
+        again.product = FoodProduct(id: "00017077001328", of: kefir.food.id, name: "Kefir")
+        let saved = try await store.create(again).value
+        #expect(saved.food.id == plain.food.id)
+        #expect(saved.product?.foodID == plain.food.id)
+        #expect(try store.readBlocking(Food.library.fetch).map(\.food.id) == [plain.food.id])
+        #expect(try store.readBlocking { try Food.fetchOne($0, key: merged.food.id) }?.isArchived == true)
+    }
+
     @Test func aFoodCreatedFromALabelPhotoIsLoggedAsThePackageInThePhoto() async throws {
         var tub = food("Skyr", kind: .product, brand: "Siggi's", per: FoodAmount(170, .g), [.energy: 110], sizes: [FoodSize("container", grams: 680)], source: .label)
         tub.product = FoodProduct(id: "00898248001015", of: tub.food.id, name: "Skyr")

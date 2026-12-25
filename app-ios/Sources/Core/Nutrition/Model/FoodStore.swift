@@ -83,7 +83,7 @@ extension LocalStore {
     }
 
     private nonisolated static func known(_ made: Food, in db: Database) throws -> Food? {
-        if let same = try Food.fetchOne(db, key: made.id) { return same }
+        if let same = try Food.current(made.id, in: db) { return same }
         guard made.kind != .recipe, made.kind != .quickAdd else { return nil }
         return try Food.readable(db, Food.filter(
             sql: "kind NOT IN ('recipe', 'quick_add') AND archived = 0 AND merged_into IS NULL AND place_id IS ? AND lower(name) = lower(?) AND lower(ifnull(brand, '')) = lower(?)",

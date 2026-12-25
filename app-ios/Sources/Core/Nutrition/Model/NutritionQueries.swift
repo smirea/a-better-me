@@ -70,6 +70,14 @@ extension FoodEntry {
 }
 
 extension Food {
+    /// The food with this id, or the one it turned out to be, as `FoodBook.current`.
+    static func current(_ id: String, in db: Database) throws -> Food? {
+        guard var food = try fetchOne(db, key: id) else { return nil }
+        var seen: Set = [food.id]
+        while let into = food.mergedInto, let next = try fetchOne(db, key: into), seen.insert(into).inserted { food = next }
+        return food
+    }
+
     /// The foods a request finds, each as one of its first size.
     static func helpings(_ db: Database, _ request: QueryInterfaceRequest<Food>) throws -> [Helping] {
         let foods = try readable(db, request)
