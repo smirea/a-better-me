@@ -373,7 +373,7 @@ struct FoodSearchTests {
         // A description USDA lacks loses its last parts first, and its match is still the same kind of food.
         #expect(try bundled.match("Chicken, broiler or fryers, breast, skinless, boneless, meat only, cooked, stir-fried")?.helping.food.name.hasPrefix("Chicken breast") == true)
         #expect(try bundled.match("Oil, vegetable, unspecified")?.helping.food.name == "Vegetable oil")
-        #expect(try bundled.match("Salad greens, mixed, raw") == nil)
+        #expect(try bundled.match("Salad, garden, raw") == nil)
         #expect(try search.index.match("Egg, white, dried, chicken")?.helping.food.name == "Egg, white, raw, fresh")
     }
 }
