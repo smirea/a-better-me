@@ -1,34 +1,34 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { pack } from "../../../scripts/food-db/release";
 import cases from "../../../shared/food/label-cases.json";
 import { testServer } from "../testing";
+import { barcodesKey, namesKey, RELEASE, unscannedKey, type Product } from "./database";
+import { PLAIN, printedPackage } from "./find";
 import { contradiction, differences, type Label } from "./label";
 import { foodReader } from "./reader";
 
 /**
  * How a barcode, a label, and a search end at the one food each is (`docs/decisions/food-data.md`, "Finding and
- * making"), with Open Food Facts and Gemini stood in for by what they would say.
+ * making"), over a release of our own food database, with Gemini stood in for by what it would say.
  */
 
 type Nutrients = Record<string, number>;
-/** A US package on Open Food Facts, whose panel is per `grams`. */
-const offProduct = (code: string, name: string, brand: string, grams: number, panel: Nutrients) => ({
-  code,
-  product_name: name,
-  brands: brand,
-  serving_quantity: grams,
-  serving_quantity_unit: "g",
-  serving_size: `1 serving (${grams} g)`,
-  nutriments: Object.fromEntries(Object.entries(panel).map(([key, value]) => [`${key}_100g`, (value * 100) / grams])),
+/** A product of our own database, whose label is per `grams`. */
+const made = (barcode: string, name: string, brand: string, grams: number, nutrients: Nutrients, more: Partial<Product> = {}): Product => ({
+  barcodes: [barcode], name, brand, per: { quantity: grams, unit: "g" }, nutrients, serving: { quantity: grams, unit: "g" }, source: "open_food_facts", scans: 1, ...more,
 });
-const OATS = { "energy-kcal": 150, fat: 3, carbohydrates: 27, fiber: 4, proteins: 5 };
+/** The id of a food of the plain list, by its name. */
+const plain = (name: string) => [...PLAIN.values()].find((food) => food.name === name)!.id;
+const OATS = { k: 150, f: 3, c: 27, "291": 4, p: 5 };
+const BAR = { k: 250, f: 5, c: 45, p: 9 };
 
 type Part = { number?: number; name: string; plain: string; grams: number; counted?: boolean };
 type World = {
-  products?: ReturnType<typeof offProduct>[];
-  /** What the model says each product is, by a word of its name: a plain food's name, or its own name and parts. */
+  products?: Product[];
+  /** What the model says the product of a photo is, by a word of its name: a plain food's name, or its own name and parts. */
   is?: Record<string, { plain?: string; name?: string; brand?: string; serving?: { quantity: number; unit: string }; parts?: Part[] }>;
-  /** A word in the names of what the model gives no answer for; "" fails the whole call. */
-  silent?: string;
+  /** The model doesn't say what a product is. */
+  silent?: true;
   /** What the photos of a label show. */
   photo?: Record<string, unknown>;
   /** The ingredients they show. */
@@ -38,31 +38,29 @@ type World = {
 /** A server whose outside world is `world`, and the calls a phone and an agent make to it. */
 function serverIn(world: World) {
   const reported: string[] = [];
-  const { agent, config, phone, phoneWrites } = testServer({
+  const { agent, bucket, config, phone, phoneWrites } = testServer({
     report: { captureMessage: (message) => reported.push(message), captureException: () => undefined },
   });
   const text = (answer: unknown) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
-  spyOn(globalThis, "fetch").mockImplementation((async (url: URL | string, init?: RequestInit) => {
-    const code = /product\/(\d+)/.exec(String(url))?.[1];
-    if (code) {
-      const product = world.products?.find((one) => one.code === code);
-      return Response.json({ status: product ? 1 : 0, product });
-    }
-    if (String(url).includes("openfoodfacts")) return Response.json({ hits: world.products ?? [] });
+  spyOn(globalThis, "fetch").mockImplementation((async (_: URL | string, init?: RequestInit) => {
     const request = JSON.parse(String(init!.body));
     if (!request.systemInstruction) {
       const schema = request.generationConfig.responseSchema.properties;
       return text("nutrients" in schema ? world.photo : { ingredients: (world.statement ?? []).map((name) => ({ name })), allergens: [] });
     }
     const asked: { number: number; name: string; brand?: string }[] = JSON.parse(request.contents[0].parts[0].text.split("Products:\n")[1]);
-    if (world.silent === "") return new Response("Overloaded", { status: 503 });
+    if (world.silent) return new Response("Overloaded", { status: 503 });
     return text({
-      products: asked.filter(({ name }) => !world.silent || !name.includes(world.silent)).map(({ number, name, brand }) => ({
+      products: asked.map(({ number, name, brand }) => ({
         number, name, brand, ...Object.entries(world.is ?? {}).find(([word]) => name.includes(word))?.[1],
       })),
     });
   }) as unknown as typeof fetch);
+  const release = pack((world.products ?? []).map((one) => JSON.stringify(one)));
+  const files = [[namesKey(RELEASE), release.names], [unscannedKey(RELEASE), release.unscanned], ...[...release.barcodes].map(([ending, lines]) => [barcodesKey(RELEASE, ending), lines.join("\n")])] as const;
+  const stocked = Promise.all(files.map(([key, text]) => bucket.put(key!, Bun.gzipSync(text!))));
   const call = async (method: string, path: string, body?: unknown) => {
+    await stocked;
     const response = await agent("key")(
       new Request(`http://api.test/api${path}`, {
         method, headers: { authorization: `Bearer ${config.ownerToken}` }, ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -77,6 +75,7 @@ function serverIn(world: World) {
     reported,
     add: (barcode: string) => call("POST", "/foods", { package: { barcode } }),
     look: (barcode: string) => call("GET", `/food-database/barcode/${barcode}`),
+    search: async (query: string): Promise<any[]> => (await call("GET", `/food-database/search?q=${encodeURIComponent(query)}`)).body,
     read: () => call("POST", "/food-database/label", { images: [{ image: btoa("photo"), mediaType: "image/jpeg" }] }),
   };
 }
@@ -85,81 +84,160 @@ afterEach(() => {
   (globalThis.fetch as unknown as { mockRestore?: () => void }).mockRestore?.();
 });
 
-const QUAKER = offProduct("00030000010402", "Old Fashioned Oats", "Quaker", 40, OATS);
-// 400 mg of magnesium is a mistake of the page, since 40 g of oats have 55, and 6 mg of sodium is next to none.
-const STORE = offProduct("00099482434618", "ORGANIC ROLLED OATS 18 OZ", "365", 40, { ...OATS, magnesium: 0.4, sodium: 0.006 });
+const QUAKER = made("00030000010402", "Old Fashioned Oats", "Quaker", 40, OATS, { plain: plain("Rolled oats, dry") });
 const OATS_PHOTO = {
   name: "Old Fashioned Oats", brand: "Quaker", barcode: "030000010402", serving: { quantity: 1, unit: "serving", grams: 40 },
   nutrients: { calories_kcal: 150, protein_g: 5, total_fat_g: 3, total_carbohydrate_g: 27 },
 };
-const oats = { Oats: { plain: "Rolled oats, dry" }, OATS: { plain: "Rolled oats, dry" } };
+const oats = { Oats: { plain: "Rolled oats, dry" } };
 
 describe("a barcode", () => {
-  test("packages of several brands are packages of the one plain food their leading numbers agree with", async () => {
-    const server = serverIn({ products: [QUAKER, STORE], is: oats });
-    const first = await server.add(QUAKER.code);
-    const second = await server.add(STORE.code);
+  test("packages our database calls one plain food are packages of it, each with the label it prints", async () => {
+    // Its label is further from the plain food's numbers than rounding explains, but 40 g of it count the same.
+    const store = made("00099482434618", "Organic Rolled Oats", "365", 40, { ...OATS, k: 165 }, { plain: QUAKER.plain });
+    const photo = { ...OATS_PHOTO, name: "Organic Rolled Oats", brand: "365", barcode: "099482434618", nutrients: { ...OATS_PHOTO.nutrients, calories_kcal: 165 } };
+    const server = serverIn({ products: [QUAKER, store], photo });
+    const first = await server.add(QUAKER.barcodes[0]!);
+    const second = await server.add(store.barcodes[0]!);
     expect([first.body.created, second.body.created]).toEqual([true, false]);
     expect(second.body.food).toMatchObject({ id: first.body.food.id, name: "Rolled oats, dry", brand: null });
-    expect(second.body.food.packages.map((one: any) => one.barcode).toSorted()).toEqual([QUAKER.code, STORE.code]);
+    expect(second.body.food.packages.map((row: any) => [row.barcode, row.name, row.label.nutrients.k])).toEqual([
+      [QUAKER.barcodes[0], "Old Fashioned Oats", 150],
+      [store.barcodes[0], "Organic Rolled Oats", 165],
+    ]);
+    // So a photo of it, the health check, and an agent that moves it back all leave it there.
+    expect((await server.read()).body).toMatchObject({ known: true, food: { id: first.body.food.id } });
+    expect((await server.call("GET", "/food-health?kind=label_disagrees")).body).toEqual([]);
   });
 
-  test("a package whose label differs from the plain food stays a food of its own, whatever the model says", async () => {
-    const sweet = offProduct("00030000010403", "Oats", "Quaker", 40, { ...OATS, "energy-kcal": 165, sugars: 9 });
-    const { body } = await serverIn({ products: [sweet], is: oats }).add(sweet.code);
-    expect(body.food).toMatchObject({ id: `gtin-${sweet.code}`, kind: "product", brand: "Quaker" });
+  test("a packet rounded to nothing much is compared in a usual size of its plain food", async () => {
+    const packet = made("00013000006408", "Tomato Ketchup", "Heinz", 9, { k: 10, p: 0, f: 0, c: 2, "269": 2, "307": 85 }, { plain: plain("Ketchup") });
+    const server = serverIn({ products: [packet] });
+    expect((await server.add(packet.barcodes[0]!)).body.food.id).toBe(packet.plain);
+    expect((await server.call("GET", "/food-health?kind=label_disagrees")).body).toEqual([]);
   });
 
-  test("where a label can't tell, because it rounds to nothing or lacks calories or macros, a product is the plain food it is called", async () => {
+  test("a plain food that was merged away is the food it became, for its packages and in a search", async () => {
+    const server = serverIn({ products: [QUAKER] });
+    const { id } = (await server.call("POST", "/foods", { kind: "plain", name: "My oats", version: { per: { quantity: 40, unit: "g" }, nutrients: OATS, source: "label" } })).body.food;
+    expect((await server.call("POST", `/foods/${id}/merge`, { from: [QUAKER.plain] })).status).toBe(200);
+    expect((await server.look(QUAKER.barcodes[0]!)).body.food.id).toBe(id);
+    expect((await server.search("quaker oats")).map((one) => one.food.id)).toEqual([id]);
+  });
+
+  test("another package of a saved product is that product, also when the owner corrected its numbers", async () => {
+    const [one, other] = ["00722252100900", "00722252100917"] as const;
+    const server = serverIn({ products: [made(one, "Chocolate Chip Bar", "Clif", 68, BAR, { barcodes: [one, other], packages: { [other]: { grams: 408 } } })] });
+    const { id } = (await server.add(one)).body.food;
+    expect((await server.call("PATCH", `/foods/${id}`, { name: "Clif bar", version: { nutrients: { ...BAR, k: 300 } } })).status).toBe(200);
+    const { body } = await server.add(other);
+    expect(body).toMatchObject({ created: false, food: { id, name: "Clif bar" } });
+    expect(body.food.packages.map((row: any) => [row.barcode, row.grams])).toEqual([[one, null], [other, 408]]);
+  });
+
+  test("a store's own code without the store is the one product with that code, and none when two stores have it", async () => {
+    const chips = (id: string) => made(id, "Corn Chips", "Trader Joe's", 28, { k: 150, f: 8, c: 17, p: 2 });
+    const almonds = made("00085239270158", "Roasted Almonds", "Good & Gather", 28, { k: 170, f: 15, c: 6, p: 6 }, { plain: "usda-170158" });
+    const server = serverIn({ products: [chips("trader-joes-170158"), chips("trader-joes-614207"), chips("trader-joes-210843"), almonds] });
+    expect((await server.look("00170158")).body.product).toMatchObject({ id: "trader-joes-170158" });
+    expect((await server.look("00614207")).body.product).toMatchObject({ id: "trader-joes-614207", store: "Trader Joe's" });
+    // With this package's price behind it, as on a scale's label, and as the phone reads that.
+    for (const code of ["210843007991", "210843"]) expect((await server.look(code)).body.product.id).toBe("trader-joes-210843");
+    expect((await serverIn({ products: [chips("trader-joes-614207"), chips("wegmans-614207")] }).look("00614207")).status).toBe(404);
+  });
+
+  test("a package nobody saved is of the food its product's other packages make, and of two such foods the one with its numbers", async () => {
+    const barcodes = ["00722252100900", "00722252100917", "00722252100924"];
+    const server = serverIn({ products: [made(barcodes[0]!, "Chocolate Chip Bar", "Clif", 68, BAR, { barcodes })] });
+    expect(new Set(await Promise.all(barcodes.map(async (one) => (await server.look(one)).body.food.id))).size).toBe(1);
+    const { id } = (await server.add(barcodes[1]!)).body.food;
+    const other = { id: "0d1c7a52-6d0e-4a55-9c5b-3f1f3d3b7a10", kind: "product", name: "New Chip Bar", brand: "Clif", package: { barcode: barcodes[0] }, version: { per: { quantity: 68, unit: "g" }, nutrients: { ...BAR, k: 350, c: 70 }, source: "label" } };
+    expect((await server.call("POST", "/foods", other)).body.food.id).not.toBe(id);
+    expect((await server.look(barcodes[2]!)).body.food.id).toBe(id);
+  });
+
+  test("the store saved with its own code makes the same package again, whatever the brand", async () => {
+    const server = serverIn({ products: [["costco-210843", "Kirkland Signature"], ["h-e-b-614207", "H-E-B"], ["whole-foods-market-60295", "365"]].map(([id, brand]) => made(id!, "Corn Chips", brand!, 28, { k: 150, f: 8, c: 17, p: 2 })) });
+    for (const [code, name] of [["210843007991", "Costco"], ["00614207", "H-E-B"], ["00060295", "Whole Foods Market"]] as const) {
+      const { id, store } = (await server.look(code)).body.product;
+      expect([store, printedPackage(code, store)]).toEqual([name, id]);
+    }
+  });
+
+  test("a product's name that was merged away leads to the food it became", async () => {
+    const [old, into, next] = [["00722252100900", "Chocolate Bar"], ["00722252100917", "Energy Bar"], ["00722252100924", "Chocolate Bar"]].map(
+      ([code, name]) => made(code!, name!, "Clif", 68, BAR),
+    );
+    const server = serverIn({ products: [old!, into!, next!] });
+    const [from, to] = [(await server.add(old!.barcodes[0]!)).body.food.id, (await server.add(into!.barcodes[0]!)).body.food.id];
+    expect((await server.call("POST", `/foods/${to}/merge`, { from: [from] })).status).toBe(200);
+    expect((await server.add(next!.barcodes[0]!)).body).toMatchObject({ created: false, food: { id: to } });
+  });
+
+  test("a product without numbers is never saved", async () => {
+    const { nutrients: _, ...bare } = made("00011110000001", "Walnut Halves", "Kroger", 28, {});
+    const server = serverIn({ products: [bare] });
+    expect((await server.add("00011110000001")).status).toBe(422);
+    expect(await server.phone("foods")).toEqual([]);
+    const { version, problem } = (await server.look("00011110000001")).body;
+    expect(version).toBeUndefined();
+    expect(problem).toBeString();
+  });
+
+  test("a food a phone saves from its answer and one an agent adds by the same barcode are one food", async () => {
+    for (const code of ["00722252100900", "trader-joes-614207"]) {
+      const server = serverIn({ products: [made(code, "Chocolate Chip Bar", "Clif", 68, BAR)] });
+      const { food, version, product } = (await server.look(code)).body;
+      const { body } = await server.add(code);
+      expect(body.food).toMatchObject({ id: food.id, versionId: version.id });
+      expect(body.food.packages[0].barcode).toBe(product.id);
+      const again = (await server.look(code)).body;
+      expect([again.food.saved, again.version.saved, again.product.saved]).toEqual([true, true, true]);
+    }
+  });
+});
+
+describe("a label", () => {
+  const photo = (name: string, brand: string, grams: number, nutrients: Nutrients) => ({ name, brand, serving: { quantity: 1, unit: "serving", grams }, nutrients });
+  const zero = { calories_kcal: 0, protein_g: 0, total_fat_g: 0, total_carbohydrate_g: 0 };
+
+  test("one that differs from the plain food is of a food of its own, whatever the model says", async () => {
+    const sweet = photo("Oats", "Quaker", 40, { ...OATS_PHOTO.nutrients, calories_kcal: 165, total_sugars_g: 9 });
+    const { body } = await serverIn({ photo: sweet, is: oats }).read();
+    expect(body.food).toMatchObject({ kind: "product", brand: "Quaker" });
+  });
+
+  test("one that can't tell, because it rounds to nothing or lacks calories or macros, is of the plain food the product is called", async () => {
+    const is = { Sweetener: { plain: "White sugar" }, Oil: { plain: "Olive oil" }, Cinnamon: { plain: "Cinnamon" }, Garlic: { plain: "Garlic powder" }, Salt: { plain: "Salt" } };
+    const read = async (shown: ReturnType<typeof photo>) => (await serverIn({ photo: shown, is }).read()).body;
     // Sugar's own label would say the same of 1 g as stevia's.
-    const stevia = offProduct("00052100002095", "Sweetener", "Truvia", 1, { "energy-kcal": 0, fat: 0, carbohydrates: 1, proteins: 0 });
-    const partial = offProduct("00052100002101", "Oil", "Bertolli", 15, { sodium: 0 });
-    const jar = offProduct("00052100002125", "Organic Cinnamon", "McCormick", 0.6, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0 });
-    const empty = offProduct("00052100002132", "Simply Organic Garlic Powder", "Simply Organic", 1, {});
-    const is = { Sweetener: { plain: "White sugar" }, Oil: { plain: "Olive oil" }, Cinnamon: { plain: "Cinnamon" }, Garlic: { plain: "Garlic powder" } };
-    const server = serverIn({ products: [stevia, partial, jar, empty], is });
-    for (const { code, brands } of [stevia, partial]) expect((await server.look(code)).body.food).toMatchObject({ kind: "product", brand: brands });
-    for (const [{ code }, name] of [[jar, "Cinnamon"], [empty, "Garlic powder"]] as const) {
-      const { food, version, problem } = (await server.look(code)).body;
+    const stevia = photo("Sweetener", "Truvia", 1, { ...zero, total_carbohydrate_g: 1 });
+    const partial = photo("Oil", "Bertolli", 15, { sodium_mg: 0 });
+    for (const shown of [stevia, partial]) expect((await read(shown)).food).toMatchObject({ kind: "product", brand: shown.brand });
+    const jar = photo("Organic Cinnamon", "McCormick", 0.6, zero);
+    const empty = photo("Simply Organic Garlic Powder", "Simply Organic", 1, {});
+    for (const [shown, name] of [[jar, "Cinnamon"], [empty, "Garlic powder"]] as const) {
+      const { food, version, problem } = await read(shown);
       expect(food).toMatchObject({ kind: "plain", name });
       expect(version.contents.nutrients.k).toBeGreaterThan(0);
       expect(problem).toBeUndefined();
     }
     // Its sodium says what salt is, though nothing else does.
-    const salt = offProduct("00052100002118", "Salt", "Morton", 1.5, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0, sodium: 0.59 });
-    expect((await serverIn({ products: [salt], is: { Salt: { plain: "Salt" } } }).look(salt.code)).body.food).toMatchObject({ kind: "plain" });
+    expect((await read(photo("Salt", "Morton", 1.5, { ...zero, sodium_mg: 590 }))).food).toMatchObject({ kind: "plain" });
   });
 
-  test("whatever the label of is known can be logged without the model, by what its text says", async () => {
-    const bar = offProduct("00722252100900", "Chocolate Chip Bar", "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
-    const nuts = offProduct("00722252100917", "PEANUT BAR 2.4 OZ", "Clif", 68, { "energy-kcal": 260, fat: 11, carbohydrates: 40, proteins: 11 });
-    const down = serverIn({ products: [QUAKER, bar], silent: "" });
-    expect((await down.add(QUAKER.code)).body.food).toMatchObject({ kind: "plain", name: "Rolled oats, dry" });
-    expect((await down.add(bar.code)).body.food).toMatchObject({ kind: "product", name: "Chocolate Chip Bar", brand: "Clif" });
-    expect(down.reported).toHaveLength(2);
-    // One the model leaves out of a search falls back alone.
-    const partly = serverIn({ products: [nuts, bar], is: { PEANUT: { name: "Peanut Bar" } }, silent: "Chocolate" });
-    const { body } = await partly.call("GET", "/food-database/search?q=clif%20bar");
-    expect(body.map((one: any) => one.food.name)).toEqual(["Peanut Bar", "Chocolate Chip Bar"]);
-    expect(partly.reported).toHaveLength(1);
+  test("one that is known can be logged without the model, by what its text says", async () => {
+    const plain = serverIn({ photo: OATS_PHOTO, silent: true });
+    expect((await plain.read()).body.food).toMatchObject({ kind: "plain", name: "Rolled oats, dry" });
+    expect(plain.reported).toHaveLength(1);
+    const bar = photo("Chocolate Chip Bar", "Clif", 68, { calories_kcal: 250, protein_g: 9, total_fat_g: 5, total_carbohydrate_g: 45 });
+    expect((await serverIn({ photo: bar, silent: true }).read()).body.food).toMatchObject({ kind: "product", name: "Chocolate Chip Bar", brand: "Clif" });
   });
 
-  test("a product's name that was merged away leads to the food it became", async () => {
-    const bar = (code: string, name: string) => offProduct(code, name, "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
-    const [old, into, next] = [bar("00722252100900", "Chocolate Bar"), bar("00722252100917", "Energy Bar"), bar("00722252100924", "Chocolate Bar")] as const;
-    const server = serverIn({ products: [old, into, next] });
-    const [from, to] = [(await server.add(old.code)).body.food.id, (await server.add(into.code)).body.food.id];
-    expect((await server.call("POST", `/foods/${to}/merge`, { from: [from] })).status).toBe(200);
-    expect((await server.add(next.code)).body).toMatchObject({ created: false, food: { id: to } });
-  });
-
-  test("numbers that contradict each other are never saved", async () => {
+  test("numbers that contradict each other are never answered", async () => {
     // 28 g of nuts with 6 kcal, and 18 g of fat.
-    const wrong = offProduct("00011110000001", "Walnuts", "Kroger", 28, { "energy-kcal": 6, fat: 18, carbohydrates: 4, proteins: 4 });
-    const server = serverIn({ products: [wrong], is: { Walnuts: { plain: "Walnuts" } } });
-    expect((await server.add(wrong.code)).status).toBe(422);
-    expect(await server.phone("foods")).toEqual([]);
-    const { version, problem } = (await server.look(wrong.code)).body;
+    const wrong = photo("Walnuts", "Kroger", 28, { calories_kcal: 6, protein_g: 4, total_fat_g: 18, total_carbohydrate_g: 4 });
+    const { version, problem } = (await serverIn({ photo: wrong, is: { Walnuts: { plain: "Walnuts" } } }).read()).body;
     expect(version).toBeUndefined();
     expect(problem).toBeString();
   });
@@ -183,26 +261,106 @@ describe("a barcode", () => {
     ];
     for (const why of wrong) expect(why).toBeString();
   });
-
-  test("a food a phone saves from its answer and one an agent adds by the same barcode are one food", async () => {
-    const bar = offProduct("00722252100900", "Chocolate Chip Bar", "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
-    const server = serverIn({ products: [bar] });
-    const { food, version, product } = (await server.look(bar.code)).body;
-    const { body } = await server.add(bar.code);
-    expect(body.food).toMatchObject({ id: food.id, versionId: version.id });
-    expect(body.food.packages[0].barcode).toBe(product.id);
-    const again = (await server.look(bar.code)).body;
-    expect([again.food.saved, again.version.saved, again.product.saved]).toEqual([true, true, true]);
-  });
 });
 
-test("a branded search leaves out what the database has and lists each food once", async () => {
-  const bar = (code: string, name: string) => offProduct(code, name, "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
-  const [saved, once, twice] = [bar("00722252100900", "Chocolate Bar"), bar("00722252100917", "Peanut Bar"), bar("00722252100924", "PEANUT bar")] as const;
-  const server = serverIn({ products: [saved, once, twice] });
-  await server.add(saved.code);
-  const { body } = await server.call("GET", "/food-database/search?q=clif%20bar");
-  expect(body.map((one: any) => one.product.id)).toEqual([once.code]);
+test("a branded search lists each food once: packages of one plain food, and products alike in name and numbers", async () => {
+  const oats = made("00099482434618", "Rolled Oats", "365", 40, OATS, { plain: QUAKER.plain });
+  const [bar, copy, light] = [["00722252100900", "Clif", BAR], ["00722252100917", "Kind", { ...BAR, k: 255 }], ["00722252100924", "Lara", { ...BAR, k: 150, c: 20 }]].map(
+    ([code, brand, nutrients]) => made(code as string, brand === "Kind" ? "Peanut OATS bars" : "Peanut Oats Bar", brand as string, 68, nutrients as Nutrients),
+  ) as [Product, Product, Product];
+  // Neither is USDA's coconut water by its numbers, but both are called that.
+  const [pure, organic] = ["Pure Coconut Water", "Organic Coconut Water"].map((name, at) =>
+    made(`0072225210093${at}`, name, "Clif", 240, { k: 45, p: 0, f: 0, c: 11 }, { like: plain("Coconut water"), scans: 5 - at }),
+  ) as [Product, Product];
+  const server = serverIn({ products: [{ ...QUAKER, name: "Oats", scans: 9 }, { ...bar, scans: 8 }, { ...copy, scans: 7 }, { ...oats, scans: 6 }, pure, organic, light] });
+  await server.add(bar.barcodes[0]!);
+  const found = async (query: string) => (await server.search(query)).filter((one) => one.food.kind !== "dish").map((one) => one.food.brand ?? one.food.name);
+  expect(await found("oats")).toEqual(["Rolled oats, dry", "Clif", "Lara"]);
+  // One that names a brand is about that brand's own.
+  expect(await found("kind oats")).toEqual(["Kind"]);
+  expect((await server.search("coconut water")).map((one) => one.food.name)).toEqual(["Pure Coconut Water"]);
+});
+
+test("a package the owner split off is that food in a search, whatever our database calls it", async () => {
+  const store = made("00099482434618", "Rolled Oats", "365", 40, OATS, { plain: QUAKER.plain });
+  // The one split off is the second of its product's barcodes.
+  const server = serverIn({ products: [{ ...QUAKER, barcodes: ["00030000010204", QUAKER.barcodes[0]!] }, store] });
+  const { id } = (await server.add(QUAKER.barcodes[0]!)).body.food;
+  await server.add(store.barcodes[0]!);
+  const own = (await server.call("POST", `/foods/${id}/split`, { name: "My Quaker", packages: [QUAKER.barcodes[0]] })).body.food;
+  expect((await server.search("quaker oats")).map((one) => one.food.id)).toEqual([own.id]);
+  expect((await server.search("365 oats")).map((one) => one.food.id)).toEqual([id]);
+});
+
+test("a product whose packages were saved as two foods is both in a search, and never a dish made with one", async () => {
+  const [first, second, third] = ["00057000032463", "00057000032470", "00057000032487"] as const;
+  const server = serverIn({ products: [made(first, "Tomato Ketchup", "Heinz", 17, { k: 20, p: 0, f: 0, c: 5 }, { barcodes: [first, second, third] })] });
+  const save = async (barcode: string, name: string, k: number, more = {}) =>
+    (await server.call("POST", "/foods", { kind: "product", name, brand: "Heinz", version: { per: { quantity: 17, unit: "g" }, nutrients: { k, p: 0, f: 0, c: k / 4 }, source: "label" }, package: { barcode }, ...more })).body.food;
+  const dish = await save(first, "Fries with ketchup", 300, { kind: "dish", brand: undefined });
+  expect((await server.search("heinz ketchup")).map((one) => [one.food.id === dish.id, one.food.name])).toEqual([[false, "Tomato Ketchup"]]);
+  // Not even when the product has no other package.
+  const mustard = serverIn({ products: [made(first, "Yellow Mustard", "Heinz", 5, { k: 5, p: 0, f: 0, c: 0 })] });
+  await mustard.call("POST", "/foods", { kind: "dish", name: "Pretzel with mustard", version: { per: { quantity: 1, unit: "serving" }, nutrients: { k: 400 }, source: "label" }, package: { barcode: first } });
+  const [found] = await mustard.search("heinz");
+  expect([found!.food.name, found!.product, (await mustard.look(first)).body.food.name]).toEqual(["Yellow Mustard", undefined, "Pretzel with mustard"]);
+  const [ordinary, light] = [await save(second, "Ketchup", 20), await save(third, "Reduced Sugar Ketchup", 5)];
+  expect((await server.search("heinz ketchup")).map((one) => one.food.id)).toEqual([ordinary.id, light.id]);
+});
+
+test("a food that lacks a macro is no match by name for one that has it, and its own label's photo fills it in", async () => {
+  const yogurt = (barcode: string, p: number) => made(barcode, "Greek Yogurt", "Maker", 170, { k: 120, p, f: 0, c: 29 - p });
+  const [strained, plainer] = [yogurt("00011110000024", 20), yogurt("00011110000031", 6)];
+  const server = serverIn({
+    products: [strained, plainer],
+    photo: { name: "Greek Yogurt", brand: "Maker", barcode: "011110000040", serving: { quantity: 1, unit: "serving", grams: 170 }, nutrients: { calories_kcal: 120, protein_g: 20, total_fat_g: 0, total_carbohydrate_g: 9 } },
+  });
+  const own = { kind: "product", name: "Greek Yogurt", brand: "Maker", version: { per: { quantity: 170, unit: "g" }, nutrients: { k: 120 }, source: "label" }, package: { barcode: "00011110000040" } };
+  const { id } = (await server.call("POST", "/foods", own)).body.food;
+  for (const one of [strained, plainer]) {
+    const { food, version } = (await server.look(one.barcodes[0]!)).body;
+    expect([food.id === id, version.contents.nutrients.p]).toEqual([false, one.nutrients!.p]);
+  }
+  expect((await server.read()).body).toMatchObject({ food: { id }, version: { saved: false, contents: { nutrients: { k: 120, p: 20 } } } });
+});
+
+test("a drink with nothing in it is found by its barcode and by its name", async () => {
+  const water = made("00073360771422", "Lime Sparkling Water", "LaCroix", 100, { k: 0, p: 0, f: 0, c: 0 }, { per: { quantity: 100, unit: "mL" }, serving: { quantity: 355, unit: "mL" } });
+  const server = serverIn({ products: [water] });
+  expect((await server.look(water.barcodes[0]!)).body.version.contents.nutrients.k).toBe(0);
+  expect((await server.search("lacroix lime")).map((one) => one.food.name)).toEqual(["Lime Sparkling Water"]);
+});
+
+test("a search lists the food asked for before what only holds it or starts like it, and then what is scanned most", async () => {
+  const names = ["Eggplant Dip", "Sardines in Olive Oil", "Olive Oil", "Extra Virgin Olive Oil", "Bagel with Egg", "Brown Eggs"];
+  const server = serverIn({ products: names.map((name, at) => made(`0007225210090${at}`, name, "Clif", 100 - at, BAR, { scans: 9 - at })) });
+  const found = async (query: string) => (await server.search(query)).filter((one) => one.food.kind !== "dish").map((one) => one.food.name);
+  expect(await found("olive oil")).toEqual(["Olive Oil", "Extra Virgin Olive Oil", "Sardines in Olive Oil"]);
+  expect(await found("egg")).toEqual(["Brown Eggs", "Bagel with Egg", "Eggplant Dip"]);
+  const tuna = made("00072252100900", "Chunk Light Tuna", "Chicken of the Sea", 85, BAR, { scans: 9 });
+  const chicken = serverIn({ products: [tuna, made("00072252100917", "Chicken Breast", "Tyson", 85, BAR)] });
+  expect((await chicken.search("chicken")).filter((one) => one.food.kind !== "dish").map((one) => one.food.name)).toEqual(["Chicken Breast", "Chunk Light Tuna"]);
+  const seasoning = made("00072252100924", "Clásico Seasoning", "Tajín", 85, BAR, { scans: 9 });
+  const tajin = serverIn({ products: [seasoning, made("00072252100931", "Tajin Peanuts", "Snak Club", 85, BAR)] });
+  expect((await tajin.search("tajin")).map((one) => one.food.name)).toEqual(["Clásico Seasoning", "Tajin Peanuts"]);
+});
+
+test("what nobody scanned is found by name after what was scanned, when that is little", async () => {
+  const all = Array.from({ length: 12 }, (_, at) => made(`000722521000${10 + at}`, `Bar ${"abcdefghijkl"[at]}`, "Clif", 68, BAR));
+  const found = async (scanned: number) => {
+    const products = all.map((one, at) => (at < scanned ? one : { ...one, scans: undefined }));
+    return (await serverIn({ products }).search("clif bar")).map((one) => one.food.name);
+  };
+  expect(await found(3)).toEqual(all.map(({ name }) => name));
+  expect(await found(10)).toEqual(all.slice(0, 10).map(({ name }) => name));
+});
+
+test("a half-typed plural finds what the whole word does", async () => {
+  const server = serverIn({ products: ["Blueberries", "French Fries", "Fried Rice", "Peach"].map((name, at) => made(`0007225210090${at}`, name, "Clif", 100, BAR, { scans: 9 - at })) });
+  const found = async (query: string) => (await server.search(query)).map((one) => one.food.name);
+  for (const typed of ["blueberr", "blueberri", "blueberrie", "blueberries"]) expect(await found(typed)).toContain("Blueberries");
+  expect(await found("peache")).toContain("Peach");
+  expect(await found("frie")).toEqual(expect.arrayContaining(["French Fries", "Fried Rice"]));
 });
 
 test("one container of a four-pack of yogurts weighs one yogurt", async () => {
@@ -216,14 +374,14 @@ test("one container of a four-pack of yogurts weighs one yogurt", async () => {
 });
 
 test("a known package whose label changed is read whole again: its parts, its sizes, and what it weighs", async () => {
-  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 150, fat: 12, carbohydrates: 9, proteins: 4 });
+  const kit = made("00030223047803", "Caesar Salad Kit", "Taylor", 100, { k: 150, f: 12, c: 9, p: 4 });
   const photo = {
     name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803", package: { grams: 340 },
     serving: { quantity: 1, unit: "bowl", grams: 110 }, nutrients: { calories_kcal: 200, protein_g: 4, total_fat_g: 17, total_carbohydrate_g: 9 },
     parts: [{ name: "Dressing", grams: 20, own: { calories_kcal: 90, protein_g: 0, total_fat_g: 9, total_carbohydrate_g: 1 }, counted: true }],
   };
   const server = serverIn({ products: [kit], photo, is: { Salad: { serving: { quantity: 1, unit: "bowl" } } } });
-  const before = (await server.add(kit.code)).body.food;
+  const before = (await server.add(kit.barcodes[0]!)).body.food;
   const { food, version, product, parts } = (await server.read()).body;
   expect(food.id).toBe(before.id);
   expect(version.contents.components).toMatchObject([{ id: "dressing", version: parts[0].version.id, amount: { quantity: 20, unit: "g" } }]);
@@ -232,7 +390,7 @@ test("a known package whose label changed is read whole again: its parts, its si
 });
 
 test("a label that agrees with a known package adds what is missing, and changes nothing that is there", async () => {
-  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 180, fat: 15.5, carbohydrates: 8, proteins: 3.6 });
+  const kit = made("00030223047803", "Caesar Salad Kit", "Taylor", 100, { k: 180, f: 15.5, c: 8, p: 3.6 });
   const panel = { calories_kcal: 200, protein_g: 4, total_fat_g: 17, total_carbohydrate_g: 9 };
   const photo = {
     name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803",
@@ -240,8 +398,8 @@ test("a label that agrees with a known package adds what is missing, and changes
     parts: [{ name: "Dressing", grams: 22, own: { calories_kcal: 90, protein_g: 0, total_fat_g: 9, total_carbohydrate_g: 1 }, counted: true }],
   };
   const server = serverIn({ products: [kit], photo, statement: ["romaine", "oil"], is: { Salad: { serving: { quantity: 1, unit: "bowl" } } } });
-  await server.add(kit.code);
-  const before = (await server.look(kit.code)).body;
+  await server.add(kit.barcodes[0]!);
+  const before = (await server.look(kit.barcodes[0]!)).body;
   const { known, food, version, product, parts } = (await server.read()).body;
   expect(known).toBe(true);
   expect(version).toMatchObject({ id: before.version.id, ingredients: "romaine, oil", saved: false });
@@ -252,30 +410,30 @@ test("a label that agrees with a known package adds what is missing, and changes
 
   // Of a plain food only the package has a label, and what it says first stays.
   const bag = serverIn({ products: [QUAKER], is: oats, photo: OATS_PHOTO, statement: ["whole grain oats"] });
-  await bag.add(QUAKER.code);
-  const plain = (await bag.look(QUAKER.code)).body;
+  await bag.add(QUAKER.barcodes[0]!);
+  const plain = (await bag.look(QUAKER.barcodes[0]!)).body;
   const kept = (await bag.read()).body;
   expect([kept.food, kept.version]).toEqual([plain.food, plain.version]);
   expect(kept.product).toMatchObject({ label: { ingredients: "whole grain oats" }, saved: false });
 
   // And one with nothing new is today's answer.
   const same = serverIn({ products: [QUAKER], is: oats, photo: OATS_PHOTO });
-  await same.add(QUAKER.code);
-  expect((await same.read()).body).toEqual((await same.look(QUAKER.code)).body);
+  await same.add(QUAKER.barcodes[0]!);
+  expect((await same.read()).body).toEqual((await same.look(QUAKER.barcodes[0]!)).body);
 });
 
 test("a photo of another package of a food, or of none it can tell, adds what the food lacks beside the parts it has", async () => {
-  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 180, fat: 15.5, carbohydrates: 8, proteins: 3.6 });
+  const kit = made("00030223047803", "Caesar Salad Kit", "Taylor", 100, { k: 180, f: 15.5, c: 8, p: 3.6 });
   const dressing = { number: 0, name: "dressing", plain: "Caesar dressing", grams: 15 };
   const photo = {
     name: "Caesar Salad Kit", brand: "Taylor", package: { grams: 680 }, serving: { quantity: 1, unit: "bowl", grams: 110 },
     nutrients: { calories_kcal: 200, protein_g: 4, total_fat_g: 17, total_carbohydrate_g: 9 },
   };
   for (const barcode of [undefined, "030223047810"]) {
-    const world: World = { products: [kit], is: { Salad: { parts: [dressing] } }, photo: { ...photo, barcode }, statement: ["romaine", "oil"] };
+    const world: World = { products: [{ ...kit, parts: [{ name: "dressing", closest: plain("Caesar dressing"), grams: 15, counted: true }] }], photo: { ...photo, barcode }, statement: ["romaine", "oil"] };
     const server = serverIn(world);
-    await server.add(kit.code);
-    const before = (await server.look(kit.code)).body;
+    await server.add(kit.barcodes[0]!);
+    const before = (await server.look(kit.barcodes[0]!)).body;
     expect(before.version.contents.components.map((line: any) => line.id)).toEqual(["dressing"]);
     // The model calls the same dressing something else this time.
     world.is = { Salad: { parts: [{ ...dressing, name: "caesar dressing packet" }, { number: 0, name: "croutons", plain: "Croutons", grams: 10 }] } };
@@ -291,10 +449,10 @@ test("a photo of another package of a food, or of none it can tell, adds what th
 });
 
 test("a measured dressing the next photo calls something else stays one part, whatever is listed beside it", async () => {
-  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 150, { "energy-kcal": 270, fat: 22, carbohydrates: 12, proteins: 6 });
+  const kit = made("00030223047803", "Caesar Salad Kit", "Taylor", 150, { k: 270, f: 22, c: 12, p: 6 });
   const world: World = { products: [kit] };
   const server = serverIn(world);
-  const { id } = (await server.add(kit.code)).body.food;
+  const { id } = (await server.add(kit.barcodes[0]!)).body.food;
   const packet = await server.call("POST", "/foods", { kind: "product", name: "Dressing", brand: "Taylor", version: { per: { quantity: 30, unit: "g" }, nutrients: { k: 135, p: 0, f: 14, c: 2 }, source: "label" } });
   const line = { id: "dressing", foodId: packet.body.food.id, amount: { quantity: 20, unit: "g" }, optional: "included" };
   expect((await server.call("PATCH", `/foods/${id}`, { version: { components: [line] } })).status).toBe(200);
@@ -321,11 +479,11 @@ test("a measured dressing the next photo calls something else stays one part, wh
 });
 
 test("a packet that is like nothing the food has is added, also when the photo doesn't show what it has", async () => {
-  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 180, fat: 15.5, carbohydrates: 8, proteins: 3.6 });
-  const croutons = { name: "croutons", plain: "Croutons", grams: 5 };
-  const world: World = { products: [kit], is: { Salad: { parts: [croutons] } } };
+  const kit = made("00030223047803", "Caesar Salad Kit", "Taylor", 100, { k: 180, f: 15.5, c: 8, p: 3.6 });
+  const croutons = { name: "croutons", closest: plain("Croutons"), grams: 5, counted: true };
+  const world: World = { products: [{ ...kit, parts: [croutons] }] };
   const server = serverIn(world);
-  await server.add(kit.code);
+  await server.add(kit.barcodes[0]!);
   world.is = { Salad: { parts: [{ name: "dressing", plain: "Caesar dressing", grams: 15 }] } };
   world.photo = {
     name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803", serving: { quantity: 1, unit: "bowl", grams: 100 },

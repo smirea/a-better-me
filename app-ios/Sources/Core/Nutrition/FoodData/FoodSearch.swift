@@ -3,7 +3,7 @@ import GRDB
 import os
 
 /// Where a result comes from, in the order the logger lists them: the hour's Picks above an empty search, MacroFactor's
-/// From History, then the owner's own foods, then Common (USDA) and Branded (Open Food Facts and menus).
+/// From History, then the owner's own foods, then Common (USDA) and Branded (the products and menus our server knows).
 enum FoodSearchGroup: Int, Comparable, Sendable {
     case picks, history, favorites, custom, recipes, common, branded
 
@@ -103,10 +103,10 @@ struct FoodLibrary: Sendable {
             .map { Item(FoodSearchResult(group: .favorites, helping: $0.helping)) }
         for food in book.foods.values.sorted(by: { ($0.name, $0.id) < ($1.name, $1.id) }) {
             guard let helping = library.helping(of: food.id), offered(helping.portion.version)?.id == food.id else { continue }
-            // The USDA's own rows come up in Common, from the catalog.
+            // The USDA's plain foods come up in Common, from the catalog.
             let group: FoodSearchGroup = switch helping.version.source {
-            case .usda: .common
-            case .openFoodFacts: .branded
+            case .usda where food.kind == .plain: .common
+            case .usda, .openFoodFacts: .branded
             default: food.kind == .recipe ? .recipes : .custom
             }
             if group != .common { library.items[group, default: []].append(Item(FoodSearchResult(group: group, helping: helping))) }
@@ -193,32 +193,44 @@ final class FoodSearch {
             Self.log.info("Branded search failed, showing local results: \(String(describing: error))")
             return results
         }
-        // By name too: a food logged a minute ago may not have reached the server, which then offers it again.
-        var shown = Set(results.flatMap { [$0.key, $0.helping.food.displayName.lowercased()] })
-        let stored = results.count { $0.group == .branded }
-        for result in remote.prefix(max(0, Self.limit - stored)).compactMap(\.found).compactMap({ library.result(.branded, $0) }) {
-            let names = [result.key, result.helping.food.displayName.lowercased()]
-            if shown.isDisjoint(with: names) { results.append(result) }
-            shown.formUnion(names)
+        let named = Dictionary(grouping: results) { $0.helping.food.displayName.lowercased() }
+        /// A food made a minute ago may not have reached the server, which then offers it again. Two that only share a name
+        /// are two foods, and so may one be whose calories or macros nobody wrote down.
+        func isHere(_ found: FoundFood) -> Bool {
+            named[found.food.displayName.lowercased(), default: []].contains { result in
+                var book = library.book
+                if let own = result.found { book.add(own) }
+                let (version, contents) = (result.helping.version.id, found.version.contents)
+                guard let own = try? book.whole(version), book.agrees(version, with: contents) else { return false }
+                return NutrientID.macros.allSatisfy { own[$0] != nil || contents.nutrients?[$0] == nil }
+            }
+        }
+        var shown = Set(results.map(\.key))
+        var room = Self.limit - results.count { $0.group == .branded }
+        for result in remote.compactMap(\.found).compactMap({ library.result(.branded, $0) })
+        where room > 0 && result.found.map(isHere) != true && shown.insert(result.key).inserted {
+            results.append(result)
+            room -= 1
         }
         return results
     }
 
-    /// The food a typed or scanned barcode is: a stored package offline too, and any other from the server. A store item is
-    /// only ever the owner's own food, since no database knows it. Throws when the server is unreachable. Logging what it
+    /// The food a typed or scanned barcode is: a stored package offline too, and any other from the server, which
+    /// knows a store's own code when only one store has it. Throws when the server is unreachable. Logging what it
     /// finds stores what is new.
     func lookup(_ text: String) async throws -> BarcodeOutcome {
         guard let barcode = ScannedBarcode(text) else { return .invalid }
         let id = barcode.productID()
         let stored = try await store.database.pool.read { db in
-            let products = FoodProduct.filter(id.map { Column("id") == $0 } ?? Column("id").like("%-\(barcode.code)"))
+            let isIt = Column("id") == id
+            let products = FoodProduct.filter(barcode.storeCode.map { isIt || Column("id").like("%-\($0)") } ?? isIt)
             return try FoodProduct.readable(db, products.order(Column("store"), Column("id"))).compactMap { product in
                 try StoredFood(product.foodID, in: db)?.pick(product, barcode, isNew: false)
             }
         }
         if stored.count > 1 { return .stores(stored, barcode) }
         if let pick = stored.first { return .found(pick) }
-        guard let id, let answer = try await branded.food(barcode: id) else { return .unknown(barcode) }
+        guard let answer = try await branded.food(barcode: id ?? barcode.code) else { return .unknown(barcode) }
         guard let found = answer.found else { return .unknown(barcode, answer) }
         return .found(try await made(found, barcode))
     }

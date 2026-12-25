@@ -78,7 +78,7 @@ final class RambleCapture {
     @ObservationIgnored private let recorder = RambleRecorder()
     /// The logger's chosen time, where foods said with no day, meal, or time go; nil follows the clock.
     @ObservationIgnored var chosenTime: @MainActor () -> LogTime? = { nil }
-    /// The logger's search with Open Food Facts, for a name the bundled catalog and the owner's foods do not know: most of
+    /// The logger's search with the server's products, for a name the bundled catalog and the owner's foods do not know: most of
     /// those are branded or composite foods ("Diet Coke", "pad thai"). Asked once per name.
     @ObservationIgnored var searchOnline: @MainActor (String) async -> [FoodSearchResult] = { _ in [] }
     @ObservationIgnored private var online: [String: [FoodSearchResult]] = [:]

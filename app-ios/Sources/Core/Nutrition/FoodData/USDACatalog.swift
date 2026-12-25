@@ -2,14 +2,17 @@ import Foundation
 import GRDB
 
 /// The bundled USDA generic foods, `Resources/Nutrition/usda-foods.sqlite`, made by `app-ios/scripts/usda-foods.ts`
-/// from SR Legacy. The foods people really eat have the names and sizes of `shared/food/plain-foods.json`; the rest keep
-/// USDA's description. Names load into memory once, about 6,700 rows; the rest is decoded only for the rows a search
-/// returns.
+/// from SR Legacy and the few staples it lacks. The foods people really eat have the names and sizes of
+/// `shared/food/plain-foods.json`; the rest keep USDA's description. Names load into memory once, about 6,700 rows; the
+/// rest is decoded only for the rows a search returns.
 final class USDACatalog: Sendable {
     struct Entry: Sendable {
         let fdcID: Int
         /// A plain food's name, short name, and aliases, or a USDA description.
         let text: FoodText
+        /// The name and aliases, without the short name, which a food's kinds share. An alias of just the food's word is how
+        /// the list says which kind is meant: "soy milk" is the unsweetened one, "peas" the cooked ones.
+        let said: Set<[String]>
         /// USDA's description of a plain food. It is still searched, but does not earn the food's prior: "chicken soup" is
         /// not the broth USDA files under "Soup, chicken broth". Its first part says what kind of food this is, which
         /// orders names that match alike: for "egg", egg white ("Egg, white") before egg noodles ("Noodles, egg").
@@ -19,7 +22,8 @@ final class USDACatalog: Sendable {
 
         func score(_ terms: [String]) -> Double? {
             guard let description else { return text.score(terms).map { $0 + prior } }
-            return text.score(terms).map { $0 + prior + 2 * description.headCoverage(terms) } ?? description.score(terms)
+            return text.score(terms).map { $0 + prior + 2 * description.headCoverage(terms) + (said.contains(terms) ? 3 : 0) }
+                ?? description.score(terms)
         }
     }
 
@@ -54,6 +58,7 @@ final class USDACatalog: Sendable {
                 let short: String? = row["short_name"], description: String? = row["description"]
                 return Entry(
                     fdcID: row["fdc_id"], text: FoodText(row["name"], aliases: [short].compactMap(\.self) + (aliases ?? [])),
+                    said: Set(([row["name"]] + (aliases ?? [])).map(FoodText.terms)),
                     description: description.map { FoodText($0) }, prior: row["prior"]
                 )
             }

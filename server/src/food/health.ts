@@ -3,7 +3,7 @@ import { MEASURES, volume, type FoodSize, type Portion } from "../../../shared/f
 import { brokenRule, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { nameKey } from "./find";
-import { alike, apart, differences, listed } from "./label";
+import { alike, apart, differences, fits, listed } from "./label";
 import { loggable, stuckFoods } from "./impact";
 import type { FoodTable } from "./keeper";
 import { foodReader, type FoodReader } from "./reader";
@@ -153,7 +153,7 @@ function labels(packages: RowOf<"food_products">[], reader: FoodReader): Issue[]
     const version = food && !food.archived ? reader.at(food) : undefined;
     if (!food || !version || !row.label) return [];
     const found = differences(reader, version, row.label);
-    if (typeof found !== "string" && !found.length) return [];
+    if (fits(reader, food, version, row.label)) return [];
     return [
       {
         kind: "label_disagrees",

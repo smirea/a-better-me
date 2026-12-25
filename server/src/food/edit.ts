@@ -8,7 +8,7 @@ import * as M from "../agent/models";
 import { ApiError } from "../http";
 import { checkParts, checkSizes, comesBack, editable, foodRow, live, named, packageId } from "./find";
 import { attempt, counted, movesNothing, NO_IMPACT, type Impact } from "./impact";
-import { apart, differences, listed } from "./label";
+import { apart, differences, fits, listed } from "./label";
 import { foodNames } from "./lookup";
 import { entriesEating, foodReader, holding, recipesWith } from "./reader";
 import { newVersion, repointed, type Ref } from "./rows";
@@ -421,7 +421,7 @@ export function checkLabel(db: Db, food: Food, label: RowOf<"food_products">["la
   const version = label && reader.at(food);
   if (!version) return;
   const found = differences(reader, version, label);
-  if (typeof found === "string" || found.length)
+  if (!fits(reader, food, version, label))
     throw new ApiError(
       409,
       `The label doesn't agree with ${food.name}: ${listed(found)}. Make it a food of its own (POST /foods with \`package\`), or if ${food.name} itself changed, PATCH /foods/${food.id} with the label's numbers`,

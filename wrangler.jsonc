@@ -20,6 +20,8 @@
     { "binding": "BACKUPS", "bucket_name": "a-better-me-backups" },
     // Picture bytes, reached only through `/api/images` (`server/src/images.ts`). No public address, no S3 key.
     { "binding": "IMAGES", "bucket_name": "a-better-me-images" },
+    // Our own food database (`server/src/food/database.ts`), beside the app's catalog images (`scripts/assets.ts`).
+    { "binding": "ASSETS", "bucket_name": "a-better-me-assets" },
   ],
   "observability": { "enabled": true },
 }

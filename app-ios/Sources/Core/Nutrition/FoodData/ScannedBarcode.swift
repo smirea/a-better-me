@@ -3,7 +3,7 @@ import Foundation
 /// A scanned or typed barcode, read for what identifies the food. A store-packed item (deli, meat, cheese, bakery)
 /// carries the store's item code plus this package's price or weight: GS1 numbers starting with 2 (a UPC-A `2 IIIII
 /// PPPPP C`, an EAN-13 `2X…`, or the same inside a GS1-128 or DataBar's `(01)` GTIN). `code` keeps only the item, so
-/// every package of it finds one food, and the item code alone never reaches Open Food Facts.
+/// every package of it finds one food.
 struct ScannedBarcode: Hashable, Sendable {
     let code: String
     let isStoreItem: Bool
@@ -139,8 +139,16 @@ extension ScannedBarcode {
     /// The `food_products` id: the 14-digit barcode, or `<store>-<item code>` for a store's own label, whose codes mean
     /// nothing in another store.
     func productID(store: String? = nil) -> String? {
-        guard isStoreItem else { return String(repeating: "0", count: 14 - code.count) + code }
-        return store.map { "\(FoodSize.id($0))-\(code)" }
+        if let store, let storeCode { return "\(FoodSize.id(store))-\(storeCode)" }
+        return isStoreItem ? nil : String(repeating: "0", count: 14 - code.count) + code
+    }
+
+    /// The item's code in its store, which its package's id ends with in every store. A short barcode is a store's own too
+    /// (`inStore` on the server): `00614207` is what Trader Joe's prints on its corn chips.
+    var storeCode: String? {
+        if isStoreItem { return code }
+        let digits = code.drop { $0 == "0" }
+        return digits.count < 7 || (digits.count < 9 && digits.first == "2") ? String(digits) : nil
     }
 
     /// The food at the package's weight when the barcode carries one and the food can be weighed, else as it is.

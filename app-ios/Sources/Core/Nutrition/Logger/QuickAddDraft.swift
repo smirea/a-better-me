@@ -49,14 +49,14 @@ struct QuickAddDraft: Hashable, Sendable {
 }
 
 /// When the logger searches as the owner types. Local results (history, the owner's foods, USDA) come on every
-/// keystroke, since they are an in-memory scan; Open Food Facts waits for a pause in typing, so a word typed quickly
+/// keystroke, since they are an in-memory scan; the server's wait for a pause in typing, so a word typed quickly
 /// costs one request instead of one per letter.
 enum SearchPolicy {
-    static let remoteDelay = Duration.milliseconds(400)
-    /// Open Food Facts' search needs a couple of letters to say anything useful; `FoodSearch.search` skips shorter.
+    static let remoteDelay = Duration.milliseconds(250)
+    /// The server's search needs a couple of letters to say anything useful; `FoodSearch.search` skips shorter.
     static let remoteMinimumLength = 2
 
-    /// How long to wait before asking Open Food Facts, nil when this query never does.
+    /// How long to wait before asking the server, nil when this query never does.
     static func remoteDelay(for query: String, branded: Bool) -> Duration? {
         guard branded, query.trimmingCharacters(in: .whitespacesAndNewlines).count >= remoteMinimumLength else { return nil }
         return remoteDelay

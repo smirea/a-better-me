@@ -1,19 +1,20 @@
 #!/usr/bin/env bun
 /**
  * Regenerates the bundled USDA generic foods, `Sources/CoreResources/Nutrition/usda-foods.sqlite`:
- * `bun app-ios/scripts/usda-foods.ts`. It downloads the pinned FoodData Central release once into `.cache/usda/`,
- * checks its sha256, and writes a read-only SQLite file the app's `FoodSearch` opens. Each row holds a food's name, a
+ * `bun app-ios/scripts/usda-foods.ts`. It gets the pinned FoodData Central files once into `.data/food-db/sources/`,
+ * checks their sha256, and writes a read-only SQLite file the app's `FoodSearch` opens. Each row holds a food's name, a
  * ranking prior, its nutrients per 100 g, and its sizes as `foods.sizes` holds them (`docs/decisions/food-data.md`), so a
  * search reads names into memory and decodes the rest only for the rows it shows. The foods in
  * `shared/food/plain-foods.json` take their names and sizes from there and keep USDA's description beside them. A row
  * that is one of the others to anyone but a lab is only a `twins` row, its description and the food it is.
  * `scripts/check-generated.ts` fails when the file is older than this script or that list.
  */
-import { $ } from 'bun';
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { bucket } from '../../scripts/assets';
+import { SOURCES_DIR, streamCmd, streamCsvRows } from '../../scripts/food-db/lib';
 
 export const DATASET = {
 	name: 'FoodData Central SR Legacy',
@@ -22,9 +23,37 @@ export const DATASET = {
 	sha256: 'b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0',
 };
 
+type SupplementalDataset = {
+	name: string;
+	file: string;
+	folder: string;
+	url: string;
+	sha256: string;
+	dataType: string;
+};
+
+/** Only foods named in `plain-foods.json` are pulled from these; their other rows stay out of search. */
+const SUPPLEMENTAL: SupplementalDataset[] = [
+	{
+		name: 'FoodData Central Foundation Foods',
+		file: 'foundation-2026-10-29.zip',
+		folder: 'FoodData_Central_foundation_food_csv_2026-10-29',
+		url: 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_csv_2026-10-29.zip',
+		sha256: 'c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a',
+		dataType: 'foundation_food',
+	},
+	{
+		name: 'FoodData Central FNDDS',
+		file: 'survey-2024-10-31.zip',
+		folder: 'FoodData_Central_survey_food_csv_2024-10-31',
+		url: 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_csv_2024-10-31.zip',
+		sha256: '5ccc25ec2777a8982fbb61378a42f415316173eb11e48c9a8ba4cb19f5a4f29c',
+		dataType: 'survey_fndds_food',
+	},
+];
+
 export const OUT = resolve(import.meta.dir, '../Sources/CoreResources/Nutrition/usda-foods.sqlite');
 const REGISTRY = resolve(import.meta.dir, '../Sources/CoreResources/Nutrition/nutrients.json');
-const CACHE = resolve(import.meta.dir, '../../.cache/usda');
 
 /** This script and the plain foods: a change to either makes the bundled file stale. */
 export const generatorHash = () =>
@@ -119,13 +148,14 @@ const agree = (a: Record<string, number>, b: Record<string, number>) =>
 
 /**
  * The USDA numbers a registry id reads, the first one a food reports winning. A USDA nutrient number is the registry's
- * id unless listed here: the macros have letters, SR Legacy reports total trans fat as 605 while the registry keeps
- * MacroFactor's 693, and most foods report only the undifferentiated 18:3 (619), which is almost all ALA, instead of
- * 851. The omega totals 901 and 902 are MacroFactor's own ids, summed from the fatty acids SR Legacy lists, with the
- * undifferentiated isomers standing in where the n-3 or n-6 form is missing.
+ * id unless listed here: the macros have letters (Foundation Foods often reports Atwater energy 958 or 957 instead of
+ * 208), SR Legacy reports total trans fat as 605 while the registry keeps MacroFactor's 693, and most foods report only
+ * the undifferentiated 18:3 (619), which is almost all ALA, instead of 851. The omega totals 901 and 902 are
+ * MacroFactor's own ids, summed from the fatty acids USDA lists, with the undifferentiated isomers standing in where
+ * the n-3 or n-6 form is missing.
  */
 const SOURCES: Record<string, string[]> = {
-	k: ['208'],
+	k: ['208', '958', '957'],
 	p: ['203'],
 	f: ['204'],
 	c: ['205'],
@@ -146,50 +176,39 @@ const DEFAULT_SIZES = [/^medium\b/, /^large\b/, /^serving$/];
 type Size = { id: string; name: string; grams: number };
 type Row = Record<string, string>;
 
-/** FoodData Central's CSVs quote every field and escape a quote by doubling it. */
-function parseCsv(text: string): Row[] {
-	const rows: string[][] = [];
-	let row: string[] = [];
-	let field = '';
-	let quoted = false;
-	const endField = () => {
-		row.push(field);
-		field = '';
-	};
-	for (let index = 0; index < text.length; index++) {
-		const char = text[index]!;
-		if (quoted) {
-			if (char !== '"') field += char;
-			else if (text[index + 1] === '"') field += text[index++];
-			else quoted = false;
-		} else if (char === '"') quoted = true;
-		else if (char === ',') endField();
-		else if (char === '\n') {
-			endField();
-			rows.push(row);
-			row = [];
-		} else if (char !== '\r') field += char;
+async function readCsv(zip: string, path: string): Promise<Row[]> {
+	let header: string[] | undefined;
+	const rows: Row[] = [];
+	for await (const values of streamCmd(['unzip', '-p', zip, path], streamCsvRows)) {
+		if (!header) header = values;
+		else rows.push(Object.fromEntries(header.map((name, index) => [name, values[index] ?? ''])));
 	}
-	if (field || row.length) {
-		endField();
-		rows.push(row);
-	}
-	const [header, ...body] = rows;
-	return body.map(values => Object.fromEntries(header!.map((name, index) => [name, values[index] ?? ''])));
+	return rows;
 }
 
-async function download(): Promise<string> {
-	mkdirSync(CACHE, { recursive: true });
-	const zip = join(CACHE, `sr-legacy-${DATASET.version}.zip`);
-	if (!existsSync(zip)) {
-		console.log(`Downloading ${DATASET.url}`);
-		const response = await fetch(DATASET.url);
-		if (!response.ok) throw new Error(`${DATASET.url} answered ${response.status}`);
-		await Bun.write(`${zip}.part`, response);
-		renameSync(`${zip}.part`, zip);
+/**
+ * One of USDA's files, in the main checkout for every worktree. USDA has since replaced one by a broken file, so the first to
+ * get one keeps it in the private bucket too, and everyone after reads that copy.
+ */
+async function download(source: { file: string; url: string; sha256: string }): Promise<string> {
+	const zip = join(SOURCES_DIR, source.file);
+	const check = (bytes: Uint8Array, from: string) => {
+		const sha256 = createHash('sha256').update(bytes).digest('hex');
+		if (sha256 !== source.sha256) throw new Error(`${from} has sha256 ${sha256}, expected ${source.sha256}`);
+	};
+	if (existsSync(zip)) {
+		check(readFileSync(zip), zip);
+		return zip;
 	}
-	const sha256 = createHash('sha256').update(readFileSync(zip)).digest('hex');
-	if (sha256 !== DATASET.sha256) throw new Error(`${zip} has sha256 ${sha256}, expected ${DATASET.sha256}`);
+	const copy = (await bucket()).file(`usda/${source.file}`);
+	const kept = await copy.exists();
+	console.log(`Downloading ${kept ? 'our copy of ' : ''}${source.url}`);
+	const bytes = await (kept ? copy : await fetch(source.url)).bytes();
+	check(bytes, source.url);
+	if (!kept) await copy.write(bytes);
+	mkdirSync(SOURCES_DIR, { recursive: true });
+	await Bun.write(`${zip}.part`, bytes);
+	renameSync(`${zip}.part`, zip);
 	return zip;
 }
 
@@ -275,28 +294,15 @@ function sizes(portions: Row[]): Size[] {
 	return found;
 }
 
-async function generate() {
-	const zip = await download();
-	const folder = `FoodData_Central_sr_legacy_food_csv_${DATASET.version}`;
-	const read = async (file: string) => parseCsv(await $`unzip -p ${zip} ${`${folder}/${file}`}`.text());
-	const [foods, categories, nutrients, amounts, portions] = await Promise.all(
-		['food.csv', 'food_category.csv', 'nutrient.csv', 'food_nutrient.csv', 'food_portion.csv'].map(read),
-	);
-	const registry: { id: string; unit: string }[] = await Bun.file(REGISTRY).json();
-
-	const categoryName = new Map(categories!.map(row => [row.id!, row.description!]));
-	const nutrientNumber = new Map(nutrients!.map(row => [row.id!, row]));
-	const byFood = new Map<string, Map<string, number>>();
-	for (const row of amounts!) {
-		const nutrient = nutrientNumber.get(row.nutrient_id!);
-		if (!nutrient || row.amount === '') continue;
-		const values = byFood.get(row.fdc_id!) ?? new Map<string, number>();
-		values.set(nutrient.nutrient_nbr!, Number(row.amount));
-		byFood.set(row.fdc_id!, values);
-	}
-	const portionsByFood = Map.groupBy(portions!, row => row.fdc_id!);
-
-	const unitOf = new Map([...nutrientNumber.values()].map(row => [row.nutrient_nbr!, row.unit_name!]));
+function readNutrients(
+	nutrients: Row[],
+	amounts: Row[],
+	registry: { id: string; unit: string }[],
+	only?: Set<string>,
+): Map<string, Map<string, number>> {
+	const byId = new Map(nutrients.map(row => [row.id!, row.nutrient_nbr!]));
+	const byNbr = new Map(nutrients.map(row => [row.nutrient_nbr!, row.nutrient_nbr!]));
+	const unitOf = new Map(nutrients.map(row => [row.nutrient_nbr!, row.unit_name!]));
 	for (const { id, unit } of registry) {
 		for (const number of [...sources(id), ...(SUMS[id]?.flat() ?? [])]) {
 			const usda = unitOf.get(number);
@@ -306,6 +312,49 @@ async function generate() {
 				throw new Error(`USDA ${number} is ${usda}, registry ${id} is ${unit}`);
 		}
 	}
+	const byFood = new Map<string, Map<string, number>>();
+	for (const row of amounts) {
+		if (only && !only.has(row.fdc_id!)) continue;
+		const number = byId.get(row.nutrient_id!) ?? byNbr.get(row.nutrient_id!);
+		if (!number || row.amount === '') continue;
+		const values = byFood.get(row.fdc_id!) ?? new Map<string, number>();
+		values.set(number, Number(row.amount));
+		byFood.set(row.fdc_id!, values);
+	}
+	return byFood;
+}
+
+function mapNutrition(values: Map<string, number>, registry: { id: string }[]): Record<string, number> {
+	const nutrition: Record<string, number> = {};
+	for (const { id } of registry) {
+		const sum = SUMS[id];
+		if (sum) {
+			const parts = sum.map(options =>
+				options.map(number => values.get(number)).find(value => value !== undefined),
+			);
+			if (parts.some(value => value !== undefined))
+				nutrition[id] = round(parts.reduce((total, value) => total! + (value ?? 0), 0)!);
+			continue;
+		}
+		const value = sources(id)
+			.map(number => values.get(number))
+			.find(amount => amount !== undefined);
+		if (value !== undefined) nutrition[id] = value;
+	}
+	return nutrition;
+}
+
+async function generate() {
+	const zip = await download({ ...DATASET, file: `sr-legacy-${DATASET.version}.zip` });
+	const folder = `FoodData_Central_sr_legacy_food_csv_${DATASET.version}`;
+	const [foods, categories, nutrients, amounts, portions] = await Promise.all(
+		['food.csv', 'food_category.csv', 'nutrient.csv', 'food_nutrient.csv', 'food_portion.csv'].map(file => readCsv(zip, `${folder}/${file}`)),
+	);
+	const registry: { id: string; unit: string }[] = await Bun.file(REGISTRY).json();
+
+	const categoryName = new Map(categories!.map(row => [row.id!, row.description!]));
+	const byFood = readNutrients(nutrients!, amounts!, registry);
+	const portionsByFood = Map.groupBy(portions!, row => row.fdc_id!);
 
 	const list: PlainFood[] = await Bun.file(PLAIN_FOODS).json();
 	const plain = new Map(list.map(food => [food.id, food]));
@@ -313,23 +362,7 @@ async function generate() {
 		.filter(food => !DROPPED_CATEGORIES.has(categoryName.get(food.food_category_id!) ?? ''))
 		.toSorted((a, b) => Number(a.fdc_id) - Number(b.fdc_id))
 		.map(food => {
-			const values = byFood.get(food.fdc_id!) ?? new Map<string, number>();
-			const nutrition: Record<string, number> = {};
-			for (const { id } of registry) {
-				const sum = SUMS[id];
-				if (sum) {
-					const parts = sum.map(options =>
-						options.map(number => values.get(number)).find(value => value !== undefined),
-					);
-					if (parts.some(value => value !== undefined))
-						nutrition[id] = round(parts.reduce((total, value) => total! + (value ?? 0), 0)!);
-					continue;
-				}
-				const value = sources(id)
-					.map(number => values.get(number))
-					.find(amount => amount !== undefined);
-				if (value !== undefined) nutrition[id] = value;
-			}
+			const nutrition = mapNutrition(byFood.get(food.fdc_id!) ?? new Map(), registry);
 			const description = food.description!.replace(NOISE, '');
 			const listed = plain.get(`usda-${food.fdc_id}`);
 			plain.delete(`usda-${food.fdc_id}`);
@@ -347,7 +380,34 @@ async function generate() {
 				sizes: listed?.sizes ?? sizes(portionsByFood.get(food.fdc_id!) ?? []),
 			};
 		});
-	if (plain.size) throw new Error(`Plain foods missing from ${DATASET.name}: ${[...plain.keys()].join(', ')}`);
+	for (const source of SUPPLEMENTAL) {
+		if (!plain.size) break;
+		const extraZip = await download(source);
+		const [extraFoods, extraNutrients, extraAmounts] = await Promise.all(
+			['food.csv', 'nutrient.csv', 'food_nutrient.csv'].map(file => readCsv(extraZip, `${source.folder}/${file}`)),
+		);
+		const matched = extraFoods!.filter(
+			food => food.data_type === source.dataType && plain.has(`usda-${food.fdc_id}`),
+		);
+		if (!matched.length) continue;
+		const extraByFood = readNutrients(extraNutrients!, extraAmounts!, registry, new Set(matched.map(food => food.fdc_id!)));
+		for (const food of matched) {
+			const nutrition = mapNutrition(extraByFood.get(food.fdc_id!) ?? new Map(), registry);
+			const listed = plain.get(`usda-${food.fdc_id}`)!;
+			plain.delete(listed.id);
+			if (!Bun.deepEquals(listed.nutrients, nutrition))
+				throw new Error(`${listed.id} ${listed.name}: plain-foods.json and ${source.name} disagree on its nutrients`);
+			all.push({
+				id: Number(food.fdc_id),
+				description: food.description!.replace(NOISE, ''),
+				listed,
+				nutrition,
+				prior: PLAIN_PRIOR,
+				sizes: listed.sizes,
+			});
+		}
+	}
+	if (plain.size) throw new Error(`Plain foods missing from USDA datasets: ${[...plain.keys()].join(', ')}`);
 
 	// A listed food speaks for its twins, else the plainest row: cooked without salt, in the fewest letters.
 	const describes = new Map(all.map(food => [`usda-${food.id}`, food.description]));

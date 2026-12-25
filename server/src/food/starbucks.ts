@@ -7,7 +7,7 @@ import type { FoundFood } from "./found";
 import type { Label } from "./label";
 import menu from "./starbucks-menu.json";
 import { foodNames } from "./lookup";
-import { stems, words } from "./words";
+import { asked, stems, words } from "./words";
 
 export type MenuItem = { code: string; name: string; per: Label["per"]; sizes: FoodSize[]; nutrients: Nutrients; ingredients?: string };
 const BRAND = "Starbucks";
@@ -31,15 +31,16 @@ export const namesStarbucks = (query: string) => words(query).some((word) => "st
  * an item's sizes smallest first. Those logged before are left out.
  */
 export function searchStarbucks(db: Db, query: string, limit: number, now: string): FoundFood[] {
-  const terms = stems(query);
-  if (!terms.length) return [];
+  const readings = asked(query);
+  if (!readings.length) return [];
   const place = db.all("places").find(({ name }) => words(name)[0] === "starbucks")?.id ?? null;
   const there = foodNames(db).filter((food) => food.kind === "dish" && (food.brand === BRAND || (place && food.placeId === place)));
   const known = new Set(there.flatMap((food) => [food.id, nameKey(food.name, null)]));
   return indexed
     .flatMap((entry) => {
-      if (!terms.every((term) => entry.words.some((word) => word.startsWith(term)))) return [];
-      return [{ ...entry, whole: terms.filter((term) => entry.words.includes(term)).length }];
+      const fitting = readings.filter((terms) => terms.every((term) => entry.words.some((word) => word.startsWith(term))));
+      if (!fitting.length) return [];
+      return [{ ...entry, whole: Math.max(...fitting.map((terms) => terms.filter((term) => entry.words.includes(term)).length)) }];
     })
     .toSorted(
       (a, b) =>

@@ -18,11 +18,10 @@ import { settingsRoutes } from "./settings";
 import { placeRoutes } from "./places";
 import { supplementRoutes } from "./supplements";
 import { workoutRoutes } from "./workouts";
-import type { GeminiHost } from "../food/gemini";
-import { foodRoutes } from "../food/routes";
+import { foodRoutes, type FoodHost } from "../food/routes";
 
 /** The complete REST, OpenAPI and MCP operation registry. */
-export const agentRoutes = (host: GeminiHost, guide: string): Route[] => [
+export const agentRoutes = (host: FoodHost, guide: string): Route[] => [
   route({
     method: "GET",
     path: "/overview",

@@ -93,7 +93,7 @@ struct FoodLogSettingsView: View {
                 SettingToggle(
                     title: "Branded Results",
                     systemImage: "tag",
-                    info: "Include branded foods from Open Food Facts in search", isOn: store.binding(settings, \.nutrition.searchBranded)
+                    info: "Include branded foods in search. Their data is from Open Food Facts and USDA.", isOn: store.binding(settings, \.nutrition.searchBranded)
                 )
             }
             ThemedSection("Logger Options") {

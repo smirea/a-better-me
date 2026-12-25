@@ -18,12 +18,12 @@ type ChangeInput = z.output<typeof M.FoodChange> | (Named & { id?: string; amoun
 
 /** A package's id: any barcode as 14 digits, or `<store>-<item code>`. */
 export function packageId(text: string): string {
-  // "365" is a store too, and `365-201234` its item, where `ScannedBarcode` made it so on the phone.
-  if (/^\d{1,5}-2\d{5,6}$/.test(text)) return text;
   const digits = text.replaceAll(/[\s-]/g, "");
-  if (/^\d{6,14}$/.test(digits)) return digits.padStart(14, "0");
   const code = text.trim().toLowerCase().replaceAll(/\s+/g, "-");
-  if (/[a-z]/.test(code) && /^[a-z0-9]+(-[a-z0-9]+)*-\d+$/.test(code)) return code;
+  // "365" and "7-11" are stores too, so digits with dashes are a barcode only in the groups one is printed in.
+  const isStores = text.includes("-") && !/(^|-)(\d{5}-\d{5}|\d{6}-\d{6})(-|$)|^(\d{4}-\d{4}|[01]-\d{6}-\d)$/.test(code);
+  if (!isStores && /^\d{6,14}$/.test(digits)) return digits.padStart(14, "0");
+  if ((isStores || /[a-z]/.test(code)) && /^[a-z0-9]+(-[a-z0-9]+)*-\d+$/.test(code)) return code;
   throw new ApiError(
     422,
     `"${text}" is not a barcode: 6 to 14 digits, or a store's own code as \`<store>-<item code>\`, such as \`trader-joes-51234\``,
@@ -34,14 +34,19 @@ export function packageId(text: string): string {
 export const inStore = (id: string) => !/^\d+$/.test(id) || /^(02|002|0{6,}2|0{8})/.test(id);
 
 /**
- * The package a label names, whose barcode may be a store's own: that holds the item's code and this package's price or
- * weight (`2 IIIII PPPPP C`), as `ScannedBarcode` reads it, and says nothing without the store.
+ * What a barcode that is a store's own ends with, as `<store>-<item code>`, or undefined for any other. It holds the item's
+ * code, and may hold this package's price or weight too (`2 IIIII PPPPP C`), as `ScannedBarcode` reads it.
  */
+export function itemCode(id: string): string | undefined {
+  if (!inStore(id) || !/^\d+$/.test(id)) return undefined;
+  return id.startsWith("002") ? id.slice(2, 8) : id.startsWith("02") ? id.slice(1, 8) : id.replace(/^0+/, "");
+}
+
+/** The package a label names, whose barcode may be a store's own, which says nothing without the store. */
 export function printedPackage(text: string, store: string | undefined): string | undefined {
   const id = packageId(text);
-  if (!inStore(id) || !/^\d+$/.test(id)) return id;
-  const item = id.startsWith("002") ? id.slice(2, 8) : id.startsWith("02") ? id.slice(1, 8) : id.replace(/^0+/, "");
-  return store && `${slug(store)}-${item}`;
+  const item = itemCode(id);
+  return item === undefined ? id : store && `${slug(store)}-${item}`;
 }
 
 export type PlainFood = { id: string; name: string; shortName?: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
