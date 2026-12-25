@@ -21,7 +21,7 @@ export function packageId(text: string): string {
   const digits = text.replaceAll(/[\s-]/g, "");
   const code = text.trim().toLowerCase().replaceAll(/\s+/g, "-");
   // "365" and "7-11" are stores too, so digits with dashes are a barcode only in the groups one is printed in.
-  const isStores = text.includes("-") && !/(^|-)(\d{5}-\d{5}|\d{6}-\d{6})(-|$)|^\d{4}-\d{4}$/.test(code);
+  const isStores = text.includes("-") && !/(^|-)(\d{5}-\d{5}|\d{6}-\d{6})(-|$)|^(\d{4}-\d{4}|[01]-\d{6}-\d)$/.test(code);
   if (!isStores && /^\d{6,14}$/.test(digits)) return digits.padStart(14, "0");
   if ((isStores || /[a-z]/.test(code)) && /^[a-z0-9]+(-[a-z0-9]+)*-\d+$/.test(code)) return code;
   throw new ApiError(
