@@ -20,6 +20,11 @@ type Parts = {
 };
 
 /**
+ * Raise it when a part of `PARTS` or `Days` holds something else than before, or what decides that changes: the
+ * migration that empties the table is named after it, so a deploy never reads parts an older one made.
+ */
+export const LOOKUP_FORMAT = 1;
+/**
  * What finding a food, or what it is in, takes of every row, each part of it in one row: the space pays for each row it
  * reads, and a search would read them all. The keeper follows every write in its transaction. It can be thrown away at
  * any time (`DELETE FROM _food_lookup`), which a script that writes past the keeper has to do: a part that isn't there is
@@ -79,23 +84,21 @@ export function lookup<P extends keyof Parts>(tables: Tables, name: P): Parts[P]
 }
 
 /** Follows rows that changed. */
-export function followRows(tables: Tables, rows: Iterable<{ table: FoodTable; id: string; before: Row | null; after: Row | null }>) {
+export function followRows(tables: Tables, rows: Iterable<{ table: FoodTable; id: string; after: Row | null }>) {
   const all = [...rows];
   for (const [name, { table, of }] of Object.entries(PARTS)) {
-    const read = (row: Row | null) => row && of(decode(table, row) as never);
-    const changed = all.flatMap((row) => {
-      if (row.table !== table) return [];
-      const now = read(row.after);
-      return stableJson(read(row.before) ?? null) === stableJson(now ?? null) ? [] : [{ id: row.id, now }];
-    });
+    const changed = all.filter((row) => row.table === table);
     const known = changed.length ? stored<Record<string, unknown>>(tables, name) : undefined;
-    const behind = known && changed.filter(({ id, now }) => stableJson(known[id] ?? null) !== stableJson(now ?? null));
-    if (!behind?.length) continue;
-    for (const { id, now } of behind) {
-      if (now) known![id] = now;
-      else delete known![id];
+    if (!known) continue;
+    let behind = false;
+    for (const { id, after } of changed) {
+      const now = after && of(decode(table, after) as never);
+      if (stableJson(known[id] ?? null) === stableJson(now ?? null)) continue;
+      behind = true;
+      if (now) known[id] = now;
+      else delete known[id];
     }
-    store(tables, name, known!);
+    if (behind) store(tables, name, known);
   }
 }
 

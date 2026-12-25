@@ -92,6 +92,21 @@ describe("a phone's changes", () => {
     expect((await server.phone("food_versions")).filter((row) => row.food_id === "dough").length).toBe(2);
   });
 
+  test("a recipe a phone put back to its old version still follows what it is made of", async () => {
+    const server = testServer();
+    await push(
+      server,
+      food("oats", "oats-v1"), version("oats-v1", "oats", 380),
+      food("bowl", "bowl-v1", { kind: "recipe" }), version("bowl-v1", "bowl", ["oats-v1"]),
+    );
+    const becomes = (k: number) => server.ok("PATCH", "/foods/oats", { version: { nutrients: { k } }, apply: "from_now_on" });
+    await becomes(400);
+    await push(server, patch("foods", "bowl", { version_id: "bowl-v1" }));
+    await server.ok("POST", "/foods/oats/split", { name: "Old Oats", versions: ["oats-v1"] });
+    await becomes(800);
+    expect((await server.ok("GET", "/foods/bowl")).nutrients.k).toBe(800);
+  });
+
   test("foods a phone made to contain each other stay as they are, are reported, and refuse no write", async () => {
     const server = testServer();
     await push(
