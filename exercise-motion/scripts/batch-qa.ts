@@ -9,13 +9,12 @@ import { kinematics, type Kinematics, type Sequence } from "../src/exercise";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "../src/grasp";
 import { deg } from "../src/math";
 import { jointRanges } from "../src/solver";
-import { validateGlbMotion } from "../src/glb-collision";
-import { validateSkinMotion } from "../src/skin-collision";
 import { contactSheet } from "../src/sheet";
-import { validateQuality } from "../src/motion-quality";
-import { gate, runChecks, validateLoad, validateMotion } from "../src/validate";
-import { listedMuscles, loadSpec, qualityContext } from "./catalog-io";
-import { generated, warm } from "./motion-cache";
+import { runChecks } from "../src/validate";
+import type { Built } from "./build";
+import { loadSpec } from "./catalog-io";
+import { checkRep } from "./check-rep";
+import { generated, hasBuild, readBuild, warm } from "./motion-cache";
 
 const MAJOR = ["hip_L.flex", "hip_R.flex", "knee_L.flex", "knee_R.flex", "ankle_L.dorsi", "ankle_R.dorsi", "lumbar.flex", "thoracic.flex", "neck.flex", "shoulder_L.elev", "shoulder_R.elev", "elbow_L.flex", "elbow_R.flex", "wrist_L.flex", "wrist_L.dev"];
 
@@ -80,30 +79,24 @@ async function main() {
 
   // A spec that fails to build is reported in its own turn below, so warming the rest in parallel can't stop on it.
   const loaded = await Promise.all(slugs.map((slug) => loadSpec(slug).catch(() => null)));
-  await warm(loaded.filter((spec) => spec !== null)).catch(() => {});
+  await warm(loaded.filter((spec) => spec !== null), hasBuild).catch(() => {});
   for (const slug of slugs) {
     try {
       const spec = await loadSpec(slug);
       const [{ body, built, sequence }] = await generated([spec]);
       const kin = kinematics(body, sequence);
-      const analysis = analyze(body, sequence, kin);
-      const glbIssues = await validateGlbMotion(body, sequence, kin);
-      const meshIssues = await validateSkinMotion(body, sequence, kin);
-      const qualityIssues = await validateQuality(body, sequence, kin, qualityContext(spec, built));
-      const issues = gate([
-        ...validateMotion(body, sequence, kin),
-        ...glbIssues,
-        ...meshIssues,
-        ...qualityIssues,
-        ...validateLoad(sequence, analysis, listedMuscles(spec)),
-      ]);
+      // A draft, or a spec whose build failed, has no cached build to read.
+      const cached = readBuild<Built>(spec);
+      const { motion, load, raised } =
+        cached?.found ?? (await checkRep(spec, built, body, sequence, kin, analyze(body, sequence, kin)));
+      const issues = [...motion, ...load];
       const errors = issues.filter((i) => i.severity === "error");
-      const checks = runChecks(body, built, sequence, kin);
+      const checks = cached?.data.checks ?? runChecks(body, built, sequence, kin);
       const failedChecks = checks.filter((c) => !c.pass);
       const ok = errors.length === 0 && failedChecks.length === 0 && checks.length >= 2;
       if (!ok) failed++;
       console.log(
-        `${ok ? "PASS" : "FAIL"}  ${slug.padEnd(46)} err=${errors.length} warn=${issues.length - errors.length} glb=${glbIssues.length} mesh=${meshIssues.length} quality=${qualityIssues.length} checks=${checks.length - failedChecks.length}/${checks.length}`,
+        `${ok ? "PASS" : "FAIL"}  ${slug.padEnd(46)} err=${errors.length} warn=${issues.length - errors.length} glb=${raised.glb} mesh=${raised.mesh} quality=${raised.quality} checks=${checks.length - failedChecks.length}/${checks.length}`,
       );
       const at = (i: (typeof issues)[number]) =>
         explainAll ? ` (frames ${i.frames.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(", ")})` : "";
