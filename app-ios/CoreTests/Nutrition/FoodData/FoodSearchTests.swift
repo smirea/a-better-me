@@ -232,6 +232,33 @@ struct FoodSearchTests {
         #expect(try store.readBlocking { try FoodProduct.fetchAll($0) }.filter { $0.foodID == "eggs" }.map(\.name) == ["Pasture eggs"])
     }
 
+    /// Last eaten away from the place, with cream that has other numbers since.
+    @Test func whatIsUsuallyEatenIsTheSameWhereverItIsOffered() async throws {
+        let place = Place(name: "Café")
+        store.savePlace(place)
+        let cream = food("Cream", [.energy: 200])
+        var latte = food("Latte", kind: .dish, per: FoodAmount(250, .mL), [.energy: 120], sizes: [FoodSize("mug", milliliters: 250)])
+        latte.food.placeID = place.id
+        latte.product = FoodProduct(id: "00850000000014", of: latte.food.id, name: "Latte")
+        store.keep([cream])
+        store.log(latte, on: .today, minute: 480)
+        var creamy = latte.portion(2)
+        creamy.changes = [.amount(id: "cream", FoodAmount(30, .g), version: cream.version.id)]
+        store.log([FoodEntry(creamy, day: .today, minute: 490, at: .now.addingTimeInterval(1))])
+        store.addFavorite(creamy)
+        let next = try #require(try await store.save(FoodEdit(cream.food.id) { $1.contents.nutrients = [.energy: 300] }, .fromNowOn).value)
+
+        var usual = creamy
+        usual.changes = [.amount(id: "cream", FoodAmount(30, .g), version: next.version.id)]
+        let search = try await search()
+        #expect(try search.local("latte").map(\.helping.portion) == [usual])
+        #expect(search.picks(.hour(8)).map(\.helping.portion) == [usual])
+        #expect(try await search.lookup("850000000014").pick?.helping.portion == usual)
+        #expect(try store.readBlocking(FavoriteFood.all.fetch).map(\.helping.portion) == [usual])
+        #expect(try store.readBlocking(Food.library.fetch).first?.portion == usual)
+        #expect(try store.readBlocking(Place.page(place.id).fetch)?.menu.map(\.helping.portion) == [usual])
+    }
+
     @Test func aCupStartsOnTheWholeCupAndATubOnAServing() async throws {
         var greek = food("Greek yogurt", id: "greek", [.energy: 59], sizes: [FoodSize("serving", grams: 170)])
         func package(_ id: String, _ grams: Double, serving: Double) -> FoodAnswer {

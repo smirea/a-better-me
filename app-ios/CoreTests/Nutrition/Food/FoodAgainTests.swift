@@ -45,6 +45,24 @@ struct FoodAgainTests {
         #expect(sweetened?.portion.changes == sweet)
     }
 
+    /// Another food's numbers would be logged under this one's name. What was eaten names its version, and stays.
+    @Test func aFoodWhoseCurrentVersionIsAnotherFoodsHasNone() throws {
+        let toast = recipe("Toast", [honey.portion(20, "g")])
+        var foods = foods
+        foods.add(toast)
+        var broken = honey.food
+        broken.versionID = yogurt.version.id
+        foods.add(foods: [broken], versions: [])
+        let eaten = honey.portion(20, "g")
+        #expect(foods.now(eaten) == nil)
+        #expect(throws: FoodError.self) { try foods.helping(of: broken.id) }
+        #expect(try foods.helping(eaten).amounts[.energy] == 60)
+        #expect(foods.carried().versions.isEmpty)
+        // In something else it is as it was eaten, not gone.
+        let sweet = [FoodChange.amount(id: "honey", FoodAmount(30, .g), version: honey.version.id)]
+        #expect(foods.now(FoodPortion(version: yogurt.version.id, amount: FoodAmount(200, .g), changes: sweet))?.portion.changes == sweet)
+    }
+
     @Test func aPackageThatIsAnotherFoodsNowIsLeftOutAndItsContainerIsAWeight() {
         var foods = foods
         var moved = small

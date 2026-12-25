@@ -39,7 +39,8 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 - **Names are one or two lowercase singular words** with no brand and no weight in them. `serving` only when there is no better word.
 - **`container` is the package's when one was scanned,** else the food's.
 - **A size is never reused for another weight.** A new scoop is a new size, and the old one is `hidden`, so past amounts keep meaning what they meant. Correcting a wrong weight edits it in place. A package's weight is only ever corrected: a maker who changes how much is in it has to [change the barcode](https://gs1.org/1/gtinrules/en/rule/266/declared-net-content).
-- **The first amount offered is what was last eaten,** else one of the first size.
+- **The first amount offered is what was last eaten,** else one of the first size. That is the entry written last, wherever it was eaten, with the food and everything added to it as they are now, and it is the same in search, Latest, the library, a scan, and a place's menu. Picks take the last one of their hour or section.
+- **A food's current version is its own.** One that names another food's has none until that is put right: it isn't offered and reaches no recipe, since it would log the other's numbers under its name. What was eaten names its version, and stays.
 
 ## Numbers
 
@@ -61,7 +62,7 @@ A component with `optional` is a switch on the food's page and on the logged ent
 
 ## Correcting and changing
 
-- **A save asks once, if it would move a logged day,** by itself or inside something: "Fix past entries" edits the version, so every day and recipe using it follows. "From now on" adds a version, makes it current, and leaves the past alone. Whether it would is calculated, not guessed from which fields changed: the entries that eat this version are added up before and after, and the question says how many days move. A menu item lists the fix first, anything else "from now on". An agent can say since when ("the powder changed last week"): the entries from that day on then eat the new version, in recipes too.
+- **A save asks once, if it would move a logged day,** by itself or inside something: "Fix past entries" edits the version, so every day and recipe using it follows. "From now on" adds a version, makes it current, and leaves the past alone. Whether it would is calculated, not guessed from which fields changed: the entries that eat this version are added up before and after, and the question says how many days move. What follows from other nutrients counts too, such as net carbs from carbs and fiber. A menu item lists the fix first, anything else "from now on". An agent can say since when ("the powder changed last week"): the entries from that day on then eat the new version, in recipes too.
 - **Everything else is just saved:** a name, an icon, steps, or the numbers of something never eaten.
 - **From now on reaches recipes.** Every food made with the old version gets a new one with the new version in it, once each and innermost first. Never in place, since a phone that is offline may have eaten the old one already. Component ids stay the same, so past changes and switches still apply.
 - **Deleting archives.** Undo brings it back.
