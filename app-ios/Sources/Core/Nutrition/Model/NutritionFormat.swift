@@ -49,9 +49,13 @@ enum NutritionFormat {
     /// A recipe tile's ingredient amount, "50 g" or "1 scoop": one decimal under 10, and the measure's name without
     /// its qualifier, so "2 tbsp, ground" and "1 container (170 g)" read "2 tbsp" and "1 container".
     static func shortServing(_ serving: Serving) -> String {
-        let name = serving.measure.name
+        "\(serving.quantity.niceText) \(shortMeasure(serving.measure))"
+    }
+
+    static func shortMeasure(_ measure: Measure) -> String {
+        let name = measure.name
         let cut = [name.firstIndex(of: ","), name.range(of: " (")?.lowerBound].compactMap { $0 }.min() ?? name.endIndex
-        return "\(serving.quantity.niceText) \(name[..<cut])"
+        return String(name[..<cut])
     }
 
     /// A listed row's serving. A recipe adds its weight, "1 serving (365 g)", since its serving is whatever share of

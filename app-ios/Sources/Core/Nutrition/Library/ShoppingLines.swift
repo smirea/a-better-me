@@ -15,7 +15,8 @@ enum ShoppingLines {
     static let maxQuantity = 40
 
     /// The recipe's ingredients as shopping lines, one per name since ShopALotl itself merges names that share a key.
-    /// Ingredients that shorten to the same name add up, and different measures are listed side by side: "17 g + 1 tbsp".
+    /// Ingredients that shorten to the same name add up where their amounts read in the same measure, and other
+    /// measures are listed side by side: "17 g + 1 tbsp".
     static func lines(_ ingredients: [RecipeIngredient], shortNames: [String: String]) -> [ShoppingLine] {
         var order: [String] = []
         var amounts: [String: (name: String, servings: [Serving])] = [:]
@@ -24,7 +25,8 @@ enum ShoppingLines {
             let key = name.lowercased()
             if amounts[key] == nil { order.append(key) }
             var line = amounts[key] ?? (name, [])
-            if let same = line.servings.firstIndex(where: { $0.measure == ingredient.serving.measure }) {
+            let measure = NutritionFormat.shortMeasure(ingredient.serving.measure)
+            if let same = line.servings.firstIndex(where: { NutritionFormat.shortMeasure($0.measure) == measure }) {
                 line.servings[same].quantity += ingredient.serving.quantity
             } else {
                 line.servings.append(ingredient.serving)
@@ -32,9 +34,19 @@ enum ShoppingLines {
             amounts[key] = line
         }
         return order.compactMap { amounts[$0] }.map { line in
-            let quantity = line.servings.map(NutritionFormat.shortServing).joined(separator: " + ")
-            return ShoppingLine(name: line.name, quantity: String(quantity.prefix(maxQuantity)))
+            ShoppingLine(name: line.name, quantity: quantity(line.servings.map(NutritionFormat.shortServing)))
         }
+    }
+
+    /// The amounts within ShopALotl's limit. Those that don't fit become "…", since half a number would read as the
+    /// wrong amount; only a first amount's long measure name is cut.
+    private static func quantity(_ amounts: [String]) -> String {
+        let all = amounts.joined(separator: " + ")
+        guard all.count > maxQuantity, amounts.count > 1 else { return String(all.prefix(maxQuantity)) }
+        let more = " + …"
+        var fitting = amounts.dropLast()
+        while fitting.count > 1, fitting.joined(separator: " + ").count + more.count > maxQuantity { fitting.removeLast() }
+        return fitting.joined(separator: " + ").prefix(maxQuantity - more.count) + more
     }
 
     /// The stored short names of the ingredients' foods, by `FoodShortName.rowID`.
