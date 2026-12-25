@@ -77,6 +77,8 @@ export type InternalProduct = {
   droppedReason?: DropReason;
   /** Curation set the brand, so its spelling wins over the more common raw one. */
   brandRead?: boolean;
+  /** Of joined packages, the labels that must count the same as its numbers: all but the ones a reader joined whatever they say. */
+  labels?: InternalProduct[];
   /** The package by the source that wasn't taken, when valid. */
   other?: BySource;
 };
@@ -238,11 +240,20 @@ export function emptyForms(all: InternalProduct[]): (p: InternalProduct, counted
   };
 }
 
-function pickPackage(off: OffRow | null, usda: UsdaRow | null, unit: "g" | "mL", serv: number | null): { grams?: number; milliliters?: number } | undefined {
-  const raw = usda?.package_weight || off?.quantity || "";
-  let net = parsePackageSize(raw, unit);
-  if (!net && off?.product_quantity && off.product_quantity > 0 && (!serv || off.product_quantity > serv * 1.02)) net = tidy(off.product_quantity);
-  if (net && serv && net <= serv * 1.02 && !/\b(can|bottle|container|package|pack|packet|pouch|bag|bar|box|carton|tub|jar|cup|pint|quart|gallon)s?\b/i.test(`${raw} ${off?.serving_size ?? ""} ${usda?.household_serving ?? ""}`)) net = undefined;
+/**
+ * What a package weighs, by the source its numbers are from, or else by the other. No more than a serving is only taken when it
+ * is said to be a whole can or bar, and less than two of Open Food Facts, where many type a serving's, when USDA says nothing.
+ */
+export function pickPackage(source: InternalProduct["source"], off: Pick<OffRow, "quantity" | "product_quantity" | "serving_size"> | null, usda: Pick<UsdaRow, "package_weight" | "household_serving"> | null, unit: "g" | "mL", serv: number | null): { grams?: number; milliliters?: number } | undefined {
+  const isMore = (net: number) => !serv || net > serv * 1.02;
+  const read = (text = "", serving = "") => {
+    const net = parsePackageSize(text, unit);
+    const isWhole = /\b(can|bottle|container|package|pack|packet|pouch|bag|bar|box|carton|tub|jar)s?\b/i.test(`${text} ${serving}`) || /\b(cup|pint|quart|gallon)s?\b/i.test(text);
+    return net && (isMore(net) || isWhole) ? net : undefined;
+  };
+  const byOff = read(off?.quantity, off?.serving_size) ?? (off?.product_quantity && isMore(off.product_quantity) ? tidy(off.product_quantity) : undefined);
+  const byUsda = read(usda?.package_weight, usda?.household_serving);
+  const net = source === "usda" || !byOff || (serv && byOff < 2 * serv) ? (byUsda ?? byOff) : byOff;
   return net ? (unit === "mL" ? { milliliters: net } : { grams: net }) : undefined;
 }
 
@@ -297,6 +308,18 @@ function containersOf({ containers, barcodes: [barcode], serving }: InternalProd
   return containers ?? (count?.unit === "container" ? { [barcode!]: { [serving!.unit === "mL" ? "milliliters" : "grams"]: tidy(serving!.quantity / count.quantity) } } : {});
 }
 
+/** Whose numbers a product takes comes first, so what is joined is compared with that one: "counts the same" doesn't chain. */
+const byNumbers = (preferred?: InternalProduct) => (a: InternalProduct, b: InternalProduct) => {
+  const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
+  const servRank = (x: InternalProduct) => Math.min(x.serving?.quantity ?? 0, 15);
+  return Number(told(b) >= 4) - Number(told(a) >= 4) || Number(b === preferred) - Number(a === preferred) || told(b) - told(a) ||
+    servRank(b) - servRank(a) || freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) ||
+    Number(b.source === "usda") - Number(a.source === "usda") || b.scans - a.scans || a.barcodes[0]!.localeCompare(b.barcodes[0]!);
+};
+/** Whether every label of one counts the same as the numbers of the other. */
+const canJoin = (first: InternalProduct, one: InternalProduct, fromReader = false) =>
+  (one.labels ?? [one]).every((label) => canCollapse(first, label, fromReader));
+
 function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, preferred?: InternalProduct): InternalProduct {
   list.sort((a, b) =>
     Number(b === preferred) - Number(a === preferred) ||
@@ -304,20 +327,15 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
     Number(b.hasImage) - Number(a.hasImage) || b.date.localeCompare(a.date) || a.barcodes[0]!.localeCompare(b.barcodes[0]!),
   );
   const p = list[0]!;
-  const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
-  const servRank = (x: InternalProduct) => Math.min(x.serving?.quantity ?? 0, 15);
-  const numOk = (x: InternalProduct) => Object.keys(x.nutrients100).length > 0 && !contradiction(productLabel(x));
-  const numList = list.filter(numOk).sort((a, b) =>
-    Number(told(b) >= 4) - Number(told(a) >= 4) ||
-    Number(b === preferred) - Number(a === preferred) ||
-    servRank(b) - servRank(a) || freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) ||
-    Number(b.source === "usda") - Number(a.source === "usda") || b.scans - a.scans || a.barcodes[0]!.localeCompare(b.barcodes[0]!),
-  );
-  const nWin = numList[0] ?? list.find((x) => Object.keys(x.nutrients100).length > 0) ?? p;
+  const numList = list.filter((x) => Object.keys(x.nutrients100).length > 0).sort(byNumbers(preferred));
+  const nWin = numList[0] ?? p;
   const barcodes = [...new Set(list.flatMap((x) => x.barcodes))].sort();
   const packages: Record<string, { grams?: number; milliliters?: number }> = {};
   const nutrients100: Nutrients = { ...nWin.nutrients100 };
-  const serv = list.find((x) => x.serving && x.serving.unit === nWin.perUnit)?.serving ?? list.find((x) => x.serving)?.serving ?? null;
+  const labels = list.flatMap((x) => x.labels ?? [x]);
+  // The serving of the one scanned most, unless a label no longer counts the same in as much.
+  const usual = list.find((x) => x.serving && x.serving.unit === nWin.perUnit)?.serving ?? list.find((x) => x.serving)?.serving ?? null;
+  const serv = labels.every((one) => canCollapse({ ...nWin, serving: usual }, one, true)) ? usual : (nWin.serving ?? usual);
   const containers: InternalProduct["packages"] = {};
   for (const x of list) { Object.assign(packages, x.packages); Object.assign(containers, containersOf(x)); }
   for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
@@ -333,7 +351,7 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   return {
     barcodes, name: p.name, shortName: p.shortName ?? list.find((x) => x.shortName)?.shortName,
     brand: canonicalBrand !== undefined ? canonicalBrand : p.brand, perUnit: nWin.perUnit, nutrients100, macrosRescaled: nWin.macrosRescaled,
-    serving: serv, packages, containers,
+    serving: serv, packages, containers, labels,
     ingredients: list.find((x) => x.source === "usda" && x.ingredients)?.ingredients ?? p.ingredients ?? list.find((x) => x.ingredients)?.ingredients,
     parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: plainHolder?.plainCand,
     source: nWin.source, scans: list.reduce((s, x) => s + x.scans, 0),
@@ -554,36 +572,51 @@ export function applyCuration(
     }
   }
 
+  for (const rec of records) if (contradiction(productLabel(rec))) rec.nutrients100 = {};
+
   // 2. `same` groups. A package can be the same as one that is itself the same as a third, so the links are followed to the
   // end, and the order of the rows doesn't matter.
   const removed = new Set<InternalProduct>();
-  const linked = new Map<string, { target: string; prefer: boolean }>();
+  const linked = new Map<string, NonNullable<CurationEntry["same"]>>();
   for (const c of curation) {
     if (!c.same) continue;
-    const { target: targetBc, force, prefer } = c.same;
-    const rec = byBc.get(c.barcode), target = byBc.get(targetBc);
+    const rec = byBc.get(c.barcode), target = byBc.get(c.same.target);
     if (!target || target.droppedReason || rec?.droppedReason || rec === target) continue;
-    if (!rec && !ADOPT_DROPS.has(droppedBarcodes.get(c.barcode) ?? "")) continue;
-    if (rec && !force && Object.keys(rec.nutrients100).length && Object.keys(target.nutrients100).length && !canCollapse(rec, target, true)) {
-      counts.sameContradictions++;
-      console.warn(`[curation] SAME CONTRADICTION ${c.barcode} (${rec.name}) vs ${targetBc} (${target.name})`);
-      continue;
+    if (rec || ADOPT_DROPS.has(droppedBarcodes.get(c.barcode) ?? "")) linked.set(c.barcode, c.same);
+  }
+  const collect = () => {
+    const groups = new Map<string, { members: InternalProduct[]; prefer: boolean; hubs: string[] }>();
+    for (const [barcode, { prefer }] of linked) {
+      const path = [barcode];
+      for (let next = linked.get(barcode); next && !path.includes(next.target); next = linked.get(next.target)) path.push(next.target);
+      // Two that name each other are one group, of the lower barcode.
+      const end = linked.has(path.at(-1)!) ? path.slice(path.indexOf(linked.get(path.at(-1)!)!.target)).sort()[0]! : path.at(-1)!;
+      if (end === barcode) continue;
+      const group = groups.get(end) ?? groups.set(end, { members: [], prefer: false, hubs: [] }).get(end)!;
+      const rec = byBc.get(barcode);
+      if (rec) group.members.push(rec); else group.hubs.push(barcode);
+      if (rec && prefer) group.prefer = true;
     }
-    linked.set(c.barcode, { target: targetBc, prefer });
-    if (rec) inc(force ? "same:force" : "same");
+    return groups;
+  };
+  const isForced = (rec: InternalProduct) => linked.get(rec.barcodes[0]!)!.force;
+  let groups = collect();
+  // Each has to count the same as the target, and as the one of them whose numbers the product takes. One that doesn't
+  // leaves with what was linked to it, which can change whose numbers those are.
+  for (let apart; ; groups = collect()) {
+    apart = [...groups].flatMap(([end, { members, prefer }]) => {
+      const target = byBc.get(end)!, near = members.filter((x) => isForced(x) || canCollapse(target, x, true));
+      const [first] = [target, ...near].sort(byNumbers(prefer ? target : undefined));
+      return members.filter((x) => !isForced(x) && !(near.includes(x) && canCollapse(first!, x, true)));
+    });
+    if (!apart.length) break;
+    for (const { barcodes: [barcode], name } of apart) {
+      counts.sameContradictions++;
+      console.warn(`[curation] SAME CONTRADICTION ${barcode} (${name}) vs ${linked.get(barcode!)!.target}`);
+      linked.delete(barcode!);
+    }
   }
-  const groups = new Map<string, { members: InternalProduct[]; prefer: boolean; hubs: string[] }>();
-  for (const [barcode, { prefer }] of linked) {
-    const path = [barcode];
-    for (let next = linked.get(barcode); next && !path.includes(next.target); next = linked.get(next.target)) path.push(next.target);
-    // Two that name each other are one group, of the lower barcode.
-    const end = linked.has(path.at(-1)!) ? path.slice(path.indexOf(linked.get(path.at(-1)!)!.target)).sort()[0]! : path.at(-1)!;
-    if (end === barcode) continue;
-    const group = groups.get(end) ?? groups.set(end, { members: [], prefer: false, hubs: [] }).get(end)!;
-    const rec = byBc.get(barcode);
-    if (rec) group.members.push(rec); else group.hubs.push(barcode);
-    if (rec && prefer) group.prefer = true;
-  }
+  for (const [barcode, { force }] of linked) if (byBc.has(barcode)) { inc(force ? "same:force" : "same"); if (force) byBc.get(barcode)!.labels = []; }
   for (const [end, { members, prefer, hubs }] of groups) {
     const target = byBc.get(end)!;
     let merged = target;
@@ -652,12 +685,13 @@ export function buildProducts(
       (byKey.get(k) ?? byKey.set(k, []).get(k)!).push({ item: p, forms: formWordsOf(p.name, canonicalBrand, p.brand) });
     }
     for (const group of byKey.values()) {
-      // Those that tell the most make the products, and the others only join them.
-      group.sort((a, b) => told(b.item) - told(a.item) || b.item.scans - a.item.scans || a.item.barcodes[0]!.localeCompare(b.item.barcodes[0]!));
+      // The ones that tell the most make the products, and the others only join them.
+      const order = byNumbers();
+      group.sort((a, b) => order(a.item, b.item));
       const buckets: { items: InternalProduct[]; forms: Set<string>; seen: number }[] = [];
       for (const entry of group) {
         const tells = told(entry.item), seen = tells ? entry.item.scans + 1 : 0;
-        const fits = buckets.filter((b) => !formsConflict(b.forms, entry.forms) && b.items.every((item, at) => (at && told(item) === 7) || canCollapse(item, entry.item)));
+        const fits = buckets.filter((b) => !formsConflict(b.forms, entry.forms) && b.items.every((item, at) => (at && told(item) === 7) || canJoin(item, entry.item)));
         // Which of several one is that leaves out what they differ in, only a product that is nearly all of what's seen can say.
         const usual = fits.reduce((sum, b) => sum + b.seen, 0) * 0.8;
         const hit = tells === 7 || fits.length < 2 ? fits[0] : fits.find((b) => b.seen > usual);
@@ -692,6 +726,9 @@ export function buildProducts(
     if (plainCand && plainCand !== "none" && PLAIN.has(plainCand)) {
       const m = matchPlainWithTwin(nutrients ? { per, nutrients } : null, plainCand, p.serving, p.name, p.ingredients ?? "");
       plain = m.plain; like = m.like;
+      // The plain food's numbers are what is logged then, so each package has to count the same as those too.
+      const isIt = (one: InternalProduct) => countsAs(macroLabel(productLabel(one)), PLAIN.get(plain!)!, one.serving ?? p.serving);
+      if (plain && !(p.labels ?? []).every(isIt)) [plain, like] = [undefined, plain];
       if (m.dropNutrient && nutrients) { nutrients = { ...nutrients }; delete nutrients[m.dropNutrient]; plainSubDropped++; }
       if (plain) { plainMatched++; if (m.twinSwapped) plainTwinSwapped++; }
       else if (like) plainLiked++;
@@ -789,7 +826,7 @@ async function main() {
       : (usda?.household_serving || (fallbackServOk ? off?.serving_size : ""))))?.trim() || undefined;
     const by = ({ perUnit, nutrients, macrosRescaled = false, servingQty, source }: NonNullable<MergedNutrition["other"]>, text?: string): BySource => {
       const unit = perUnit === "mL" && isWeighed(text, servingQty, name, brand ?? "", off?.categories ?? usda?.category ?? "") ? "g" : perUnit;
-      const servText = cleanServingText(text, servingQty, unit), pkg = pickPackage(off, usda, unit, servingQty);
+      const servText = cleanServingText(text, servingQty, unit), pkg = pickPackage(source, off, usda, unit, servingQty);
       return {
         perUnit: unit, nutrients100: nutrients, macrosRescaled, source, packages: pkg ? { [bc]: pkg } : {},
         serving: servingQty ? { quantity: tidy(servingQty), unit, ...(servText && { text: servText }) } : null,

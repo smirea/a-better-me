@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAIN } from "../../server/src/food/find";
 import { isWeighed } from "./clean";
-import { buildProducts, CURATION_HEADER, emptyForms, loadCuration, parseCuration, type InternalProduct } from "./build";
+import { buildProducts, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
   return {
@@ -198,18 +198,41 @@ test("what one source leaves empty is taken from the other, each by its own serv
   const four = { ...empty, serving: { quantity: 600, unit: "g" as const, text: "1 container" }, other: by({ ...zeros, k: 884, f: 98 }, 150, "1 container") };
   expect(build(four)).toMatchObject({ serving: { quantity: 150 }, size: { unit: "container", quantity: 1 } });
   expect(build({ ...four, other: by({ ...zeros, k: 884, f: 98 }, 150) })?.packages).toBeUndefined();
+  const [off, usda] = [{ quantity: "454 g", product_quantity: 454, serving_size: "" }, { package_weight: "907 g", household_serving: "" }];
+  const weight = (source: InternalProduct["source"], serving: number, text = off.quantity) => pickPackage(source, { ...off, quantity: text }, usda, "g", serving)?.grams;
+  expect([weight("open_food_facts", 150), weight("usda", 150), weight("open_food_facts", 28, "30 g")]).toEqual([454, 907, 907]);
 });
 
 test("a package without numbers joins no two that differ, and one of them only when it is nearly all that's seen", () => {
   const yogurt = (barcode: string, k: number | undefined, scans: number) =>
     pkg(barcode, { name: "Greek Yogurt", scans, nutrients100: k ? { k, p: 10, f: (k - 56) / 9, c: 4 } : {}, serving: { quantity: 170, unit: "g" } });
   const [light, whole, unknown] = [yogurt("00011110000100", 60, 1), yogurt("00011110000101", 120, 1), yogurt("00011110000102", undefined, 50)];
-  const groups = (...some: InternalProduct[]) => buildProducts(some.map((one) => ({ ...one })), curate()).finalRecords.map((r) => r.barcodes).toSorted();
+  const groups = (...some: InternalProduct[]) => linked([], ...some);
+  const linked = (rows: [string, Row][], ...some: InternalProduct[]) => buildProducts(some.map((one) => ({ ...one })), curate(...rows)).finalRecords.map((r) => r.barcodes).toSorted();
   expect(groups(light, whole, unknown)).toEqual([light, whole, unknown].map((one) => one.barcodes));
   // Nor what they have in common.
   for (const nutrients100 of [{ "307": 45 }, { p: 10 }] as InternalProduct["nutrients100"][]) expect(groups(light, whole, { ...unknown, nutrients100 })).toEqual([light, whole, unknown].map((one) => one.barcodes));
   expect(groups(light, unknown)).toEqual([[...light.barcodes, ...unknown.barcodes]]);
   expect(groups(light, { ...whole, scans: 30 }, unknown)).toEqual([light.barcodes, [...whole.barcodes, ...unknown.barcodes]]);
+  // A reader who links both to it says no more, unless they are to be one whatever they say.
+  const to = (same: string): [string, Row][] => [light, whole].map((one) => [one.barcodes[0]!, { same }]);
+  expect(linked(to("00011110000102"), light, whole, { ...unknown, nutrients100: { p: 10 } })).toHaveLength(2);
+  expect(linked(to("!00011110000102"), light, whole, { ...unknown, nutrients100: { p: 10 } })).toHaveLength(1);
+});
+
+test("every package of a product counts the same as the numbers it has, not as another package of it", () => {
+  const yogurt = (barcode: string, serving: number, scans: number, date: string) =>
+    pkg(barcode, { name: "Greek Yogurt", scans, date, nutrients100: { k: serving / 1.7, p: 10, f: (serving / 1.7 - 56) / 9, c: 4 }, serving: { quantity: 170, unit: "g" } });
+  const low = yogurt("00011110000110", 102, 1, "2026-03-01"), middle = yogurt("00011110000111", 116, 50, "2026-02-01"), high = yogurt("00011110000112", 129, 1, "2026-01-01");
+  const one = [[...low.barcodes, ...middle.barcodes], high.barcodes];
+  const build = (...rows: [string, Row][]) => buildProducts([low, middle, high].map((one) => ({ ...one })), curate(...rows)).finalRecords.map((r) => r.barcodes).toSorted();
+  expect(build()).toEqual(one);
+  expect(build([low.barcodes[0]!, { same: middle.barcodes[0] }], [high.barcodes[0]!, { same: middle.barcodes[0] }])).toEqual(one);
+  // Nor is it a plain food that only some of them are: that one has 598 kcal, and counts the same as 640, but not as 690.
+  const butter = (at: number, k: number) => pkg(`0001111000012${at}`, { name: "Peanut Butter", date: `2026-02-0${9 - at}`, plainCand: "usda-172470", nutrients100: { k, p: 22, f: 51, c: 22 }, serving: { quantity: 32, unit: "g" } });
+  const plainOf = (...kcal: number[]) => buildProducts(kcal.map((k, at) => butter(at, k)), curate()).finalRecords.map(({ barcodes, plain, like }) => ({ packages: barcodes.length, plain, like }));
+  expect(plainOf(640, 620)).toEqual([{ packages: 2, plain: "usda-172470", like: undefined }]);
+  expect(plainOf(640, 690)).toEqual([{ packages: 2, plain: undefined, like: "usda-172470" }]);
 });
 
 test("a barcode that is another product now isn't what it was, also when nothing but its name is known", () => {
