@@ -49,4 +49,13 @@ struct RambleRelatedTests {
         #expect(RambleResolver.related(one, many))
         #expect(FoodText(one).holds(FoodText.terms(many)) && FoodText(many).holds(FoodText.terms(one)))
     }
+
+    @Test(arguments: ["cookies", "brownies", "berries", "pies", "peaches", "quiches", "potatoes", "sandwiches", "boxes", "glasses", "fries", "fried", "candied", "zucchini"])
+    func aFoodStaysFoundAtEveryLetterTyped(word: String) {
+        for count in 1...word.count {
+            let typed = String(word.prefix(count))
+            #expect(FoodText(word).score(FoodText.terms(typed)) != nil, "\(typed)")
+            #expect(!FoodText.matches(in: word, terms: FoodText.terms(typed)).isEmpty, "\(typed) is not bold")
+        }
+    }
 }
