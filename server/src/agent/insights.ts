@@ -160,11 +160,8 @@ export function maintenanceFor(db: Db, timeZone: string, now: string) {
 const best = (a: number | null, b: number | null) =>
   a === null ? b : b === null ? a : Math.max(a, b);
 
-/** Every synced table but the token hashes and the retired ones, decoded as the API returns rows. */
-const UNEXPORTED = new Set<SyncedTable>(["api_tokens", "recipes", "food_short_names", "food_log_notes"]);
-const EXPORTED = (Object.keys(SYNCED_TABLES) as SyncedTable[]).filter(
-  (table) => !UNEXPORTED.has(table),
-);
+/** Every synced table but the token hashes, decoded as the API returns rows. */
+const EXPORTED = (Object.keys(SYNCED_TABLES) as SyncedTable[]).filter((table) => table !== "api_tokens");
 
 export const insightRoutes: Route[] = [
   route({

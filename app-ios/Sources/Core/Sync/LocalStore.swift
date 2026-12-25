@@ -35,9 +35,9 @@ final class LocalStore {
     /// growing tables on disk. Kept outside the synced schema because indexes are local read accelerators.
     nonisolated static func ensureIndexes(in pool: DatabasePool) throws {
         try pool.write { db in
+            try dropReplaced(db)
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_day ON food_entries(day)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_place_day ON food_entries(place_id, day) WHERE place_id IS NOT NULL")
-            try db.execute(sql: "DROP INDEX IF EXISTS idx_food_entries_linked")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_body_metrics_kind_day ON body_metrics(kind, day)")
             try SymptomWrite.prepare(db)
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms(started_at)")
@@ -51,11 +51,28 @@ final class LocalStore {
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_workout_sessions_ended_at ON workout_sessions(ended_at)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_whoop_activities_day ON whoop_activities(day, started_at)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_whoop_activities_started ON whoop_activities(started_at)")
-            // Drop retired Garmin tables and any queued outbox/seen rows left on upgraded phones.
-            try db.execute(sql: "DELETE FROM _outbox WHERE \"table\" IN ('garmin_days', 'garmin_activities')")
-            try db.execute(sql: "DELETE FROM _seen WHERE \"table\" IN ('garmin_days', 'garmin_activities')")
-            try db.execute(sql: "DROP TABLE IF EXISTS garmin_days")
-            try db.execute(sql: "DROP TABLE IF EXISTS garmin_activities")
+        }
+    }
+
+    /// Drops what food versions replaced, which the engine leaves in place (`docs/decisions/sync.md`, "Schema changes are
+    /// additive"). SQLite drops no column that an index or a capture trigger names, and a queued write to a dropped table
+    /// would fail every sync.
+    private nonisolated static func dropReplaced(_ db: Database) throws {
+        try db.execute(sql: "DROP INDEX IF EXISTS idx_food_entries_linked")
+        for table in ["recipes", "food_log_notes", "food_short_names"] where try db.tableExists(table) {
+            try db.execute(sql: "DELETE FROM _outbox WHERE \"table\" = ?", arguments: [table])
+            try db.execute(sql: "DROP TABLE \(table)")
+        }
+        for (table, columns) in [
+            "foods": ["source", "barcode", "nutrition", "store", "replaces", "ingredients"],
+            "food_entries": ["food", "serving", "alterations", "linked_id"],
+            "food_favorites": ["food", "serving", "alterations"],
+        ] {
+            let present = Set(try db.columns(in: table).map(\.name))
+            for column in columns where present.contains(column) {
+                try db.execute(sql: "DROP TRIGGER IF EXISTS _ob_u_\(table)_\(column)")
+                try db.execute(sql: "ALTER TABLE \(table) DROP COLUMN \(column)")
+            }
         }
     }
 

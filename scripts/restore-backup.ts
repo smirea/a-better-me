@@ -5,7 +5,6 @@ import { schema } from "../shared/db/schema";
 import { restore } from "../server/src/backup";
 import { DATA_FILE as file } from "../server/src/data-file";
 import { ABM_SERVER_MIGRATION } from "../server/src/db-migration";
-import { localBucket } from "../server/src/local-bucket";
 
 /**
  * Loads a daily backup (`server/src/backup.ts`, `{ at, tables }`) into this checkout's local database, the file
@@ -27,17 +26,6 @@ const backup = (await Bun.file(path).json()) as {
   at: string;
   tables: Record<string, Values[]>;
 };
-// A backup from before pictures moved to the bucket carries them as base64 rows. They go where the local server reads
-// pictures from, under the same ids the supplements list.
-const pictures = localBucket(`${file}.images`);
-for (const { id, jpeg } of backup.tables.supplement_images ?? []) {
-  await pictures.put(String(id), Buffer.from(String(jpeg), "base64"), {
-    httpMetadata: { contentType: "image/jpeg" },
-  });
-}
-delete backup.tables.supplement_images;
-delete backup.tables.garmin_days;
-delete backup.tables.garmin_activities;
 
 const driver = bunSqlite(file);
 const space = createSpace(driver, schema, { serverMigration: ABM_SERVER_MIGRATION });
