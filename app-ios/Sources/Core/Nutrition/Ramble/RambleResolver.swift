@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the owner changed on a row: an option they picked, an amount they typed, or the row removed. It holds while
+/// What the owner changed on a row: an option they picked, an amount or a part they set, or the row removed. It holds while
 /// the model keeps the row's name, so a re-read of the ramble never undoes a tap. A removal also ends when the speaker
 /// says the food again (`RambleCapture`).
 struct RambleChoice: Hashable, Sendable {
@@ -8,13 +8,31 @@ struct RambleChoice: Hashable, Sendable {
     var name: String
     /// `FoodSearchResult.key` of the picked option.
     var option: String?
-    var amount: FoodAmount?
+    var eaten = Eaten()
     var removed = false
     /// For a removal, the transcript word after the removed row's words.
     var through: Int?
-    /// For a copy, the amounts the owner set on the foods it keeps, and the ones they removed, by `FoodEntry.key`.
-    var keptAmounts: [String: FoodAmount] = [:]
+    /// For a copy, what the owner set on the foods it keeps, and the ones they removed, by `FoodEntry.key`.
+    var kept: [String: Eaten] = [:]
     var keptRemoved: Set<String> = []
+
+    /// What the owner set by hand. What they didn't touch still follows the words: "no dressing", said after 2 was
+    /// tapped, is two without dressing.
+    struct Eaten: Hashable, Sendable {
+        var amount: FoodAmount?
+        var changes: [FoodChange]?
+
+        /// The food was opened as `before` and left as `after`.
+        mutating func set(_ after: Helping, from before: Helping) {
+            if amount != nil || after.amount != before.amount { amount = after.amount }
+            if changes != nil || after.portion.changes != before.portion.changes { changes = after.portion.changes }
+        }
+
+        func applied(to heard: Helping) -> Helping {
+            let measured = amount.flatMap(heard.at) ?? heard
+            return changes.flatMap(measured.with) ?? measured
+        }
+    }
 }
 
 /// One food a row will log, at its own day and minute.
@@ -42,6 +60,8 @@ struct RambleRow: Identifiable, Hashable, Sendable {
         var searched = ""
         /// The model was asked to show them ("that pizza is not right").
         var showsOptions: Bool
+        /// What was said to be different about a part the food doesn't have, which the row says ("half the rice").
+        var missing: [String] = []
     }
 
     struct Copy: Hashable, Sendable {
@@ -253,13 +273,17 @@ struct RambleResolver: Sendable {
             }
             let except = Set(item.except).union(choice?.keptRemoved ?? [])
             let kept = (context.mealEntries[mealID] ?? []).filter { !except.contains($0.entry.key) }.map { logged in
-                var helping = again(logged)
-                if let amount = choice?.keptAmounts[logged.entry.key] { helping = helping.at(amount) ?? helping }
-                return RambleRow.Child.kept(logged, LoggerPick(helping))
+                let helping = again(logged)
+                return RambleRow.Child.kept(logged, LoggerPick(choice?.kept[logged.entry.key]?.applied(to: helping) ?? helping))
             }
             return RambleRow(id: id, item: item, day: day, minute: minute, content: .copy(.init(meal: meal, children: kept)))
         case .food:
-            return RambleRow(id: id, item: item, day: day, minute: minute ?? fallback.minute, content: try food(item, previous: previous, choice: choice, search: search))
+            var content = try food(item, previous: previous, choice: choice, search: search)
+            if case var .food(food) = content, choice?.eaten.changes == nil {
+                food.missing = RambleAmount.missing(item, in: food.pick.helping)
+                content = .food(food)
+            }
+            return RambleRow(id: id, item: item, day: day, minute: minute ?? fallback.minute, content: content)
         }
     }
 
@@ -288,14 +312,15 @@ struct RambleResolver: Sendable {
         // The owner's pick outranks a ref the model added later; the row already holds that food, so it stays.
         if let refEntry, let option = choice?.option, option != refEntry.food.id, let earlier, earlier.key == option {
             var pick = earlier.pick
-            pick.helping = choice?.amount.flatMap(pick.helping.at) ?? RambleAmount.heard(item, in: pick.helping)
+            pick.helping = RambleAmount.heard(item, in: pick.helping)
+            pick.helping = choice?.eaten.applied(to: pick.helping) ?? pick.helping
             return .food(.init(pick: pick, key: earlier.key, options: earlier.options, searched: earlier.searched, showsOptions: item.options))
         }
         if let entry = refEntry, choice?.option.map({ $0 == entry.food.id }) ?? true {
             var helping = again(entry)
             if item.amount == 0 { helping = helping.at(helping.amount.scaled(by: item.scale)) ?? helping }
             helping = RambleAmount.heard(item, in: helping)
-            helping = choice?.amount.flatMap(helping.at) ?? helping
+            helping = choice?.eaten.applied(to: helping) ?? helping
             return .food(.init(pick: LoggerPick(helping), key: entry.food.id, options: [], showsOptions: false))
         }
         let options: [FoodSearchResult]
@@ -338,15 +363,18 @@ struct RambleResolver: Sendable {
         var pick = LoggerPick(result)
         pick.helping = RambleAmount.heard(item, in: pick.helping)
         // An amount belongs to the food it was set on; another food in the row's place keeps its own.
-        if choice?.option == result.key { pick.helping = choice?.amount.flatMap(pick.helping.at) ?? pick.helping }
+        if let choice, choice.option == result.key { pick.helping = choice.eaten.applied(to: pick.helping) }
         return .food(.init(pick: pick, key: result.key, options: options, searched: item.name, showsOptions: item.options))
     }
 }
 
 extension RambleResolver {
     static func related(_ a: String, _ b: String) -> Bool {
-        let words = { (text: String) in Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map { singular(String($0)) }) }
-        return !words(a).isDisjoint(with: words(b))
+        !words(a).isDisjoint(with: words(b))
+    }
+
+    static func words(_ text: String) -> Set<String> {
+        Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map { singular(String($0)) })
     }
 
     /// "potatoes" is "potato" and "berries" is "berry", where dropping the "s" alone made "potatoe".
@@ -408,15 +436,33 @@ enum RambleAmount {
     }
 
     /// `current` at the amount the item says, or as it is when it says none, with the parts it says were left out or had
-    /// another share of. A part the food doesn't have is dropped.
+    /// another share of.
     static func heard(_ item: RambleItem, in current: Helping) -> Helping {
         item.changes.reduce(measured(item, in: current)) { helping, change in
-            let parts = helping.version.contents.components.filter { $0.optional != nil }
-            let part = parts.first { part in
-                helping.book.food(ofVersion: part.portion.version).map { RambleResolver.related($0.displayName, change.name) } == true
-            }
-            return part.flatMap { helping.with(change.part, of: $0.id) } ?? helping
+            part(change.name, of: helping).flatMap { helping.with(change.part, of: $0) } ?? helping
         }
+    }
+
+    /// The parts the item says something about that the food doesn't have.
+    static func missing(_ item: RambleItem, in helping: Helping) -> [String] {
+        item.changes.map(\.name).filter { part($0, of: helping) == nil }
+    }
+
+    /// The component a spoken name means, by what it is or by its id ("dressing", which may be a sesame oil). One name has
+    /// to hold every word of the other, so "hot sauce" never leaves out the soy sauce, and the closest one wins: "rice"
+    /// is the rice before the rice vinegar.
+    private static func part(_ spoken: String, of helping: Helping) -> String? {
+        let said = RambleResolver.words(spoken)
+        let named = helping.version.contents.components.compactMap { part -> (id: String, apart: Int)? in
+            let names = [helping.book.food(ofVersion: part.portion.version)?.displayName, UUID(uuidString: part.id) == nil ? part.id : nil]
+            let apart = names.compactMap { name -> Int? in
+                let words = RambleResolver.words(name ?? "")
+                guard !words.isEmpty, !said.isEmpty, words.isSubset(of: said) || said.isSubset(of: words) else { return nil }
+                return words.symmetricDifference(said).count
+            }.min()
+            return apart.map { (part.id, $0) }
+        }
+        return named.min { $0.apart < $1.apart }?.id
     }
 
     private static func measured(_ item: RambleItem, in current: Helping) -> Helping {

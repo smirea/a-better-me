@@ -142,3 +142,48 @@ extension ScannedBarcode {
         grams.flatMap { found.at(FoodAmount($0.rounded(), .g)) } ?? found
     }
 }
+
+/// What a barcode lookup found. The scanner and the manual entry both end here.
+enum BarcodeOutcome: Hashable, Sendable {
+    /// The food, at the package's weight when the barcode carries one.
+    case found(LoggerPick)
+    /// A store item code that the owner's foods from several stores share, by store.
+    case stores([LoggerPick], ScannedBarcode)
+    /// Nobody knows it, or what is known of it has no numbers to trust, for the answer's `problem`.
+    case unknown(ScannedBarcode, FoodAnswer? = nil)
+    /// Neither 8 to 14 digits once spaces and dashes are gone nor a GS1 element string with a GTIN.
+    case invalid
+    case unreachable
+}
+
+extension FoodBook {
+    /// A food from this package, as `last` eaten, else one of its first size. A container is the same again only when it
+    /// weighs the same, and a whole tub is only where to start when the label's serving is all of it.
+    func scanned(_ food: Food, package: String?, last: Helping? = nil) -> Helping? {
+        let again = last.flatMap { last -> Helping? in
+            var portion = last.portion
+            portion.product = package
+            return try? helping(portion)
+        }
+        func isSame(_ a: Helping, _ b: Helping) -> Bool {
+            guard let one = a.grams ?? a.milliliters, let other = a.grams == nil ? b.milliliters : b.grams else { return false }
+            return abs(one - other) <= 0.02 * max(one, other)
+        }
+        if let again, let last, again.amount.unit != FoodAmount.containerUnit || isSame(again, last) { return again }
+        guard var start = try? helping(of: food.id, product: package) else { return nil }
+        if start.amount.unit == FoodAmount.containerUnit, let per = version(of: food)?.contents.per,
+           let label = try? helping(of: food.id, per, product: package), !isSame(start, label) { start = label }
+        return again?.at(start.amount) ?? start
+    }
+}
+
+extension Helping {
+    /// The package it is from, under the food's name: "Fage, 1 container (907 g)". The food's own brand is in its name.
+    var packageText: String? {
+        guard let product else { return nil }
+        let brand = product.brand ?? product.name
+        let weight = product.grams.map { AmountText.text($0, SizeUnit.g.rawValue) } ?? product.milliliters.map { AmountText.text($0, SizeUnit.mL.rawValue) }
+        let text = [brand == food.shownBrand ? nil : brand, weight.map { "1 container (\($0))" }].compactMap(\.self).joined(separator: ", ")
+        return text.isEmpty ? nil : text
+    }
+}

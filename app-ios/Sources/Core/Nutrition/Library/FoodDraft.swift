@@ -289,6 +289,10 @@ extension FoodDraft.Valid {
         var product = FoodProduct(id: code.package, of: food, name: name)
         product.brand = brand
         product.store = store
+        // A store's own label is another weight on every package.
+        if code.food.hasPrefix("gtin-"), let container = sizes.first(where: { $0.id == FoodAmount.containerUnit }) {
+            (product.grams, product.milliliters) = (container.grams, container.milliliters)
+        }
         return product
     }
 }

@@ -35,10 +35,7 @@ struct SupplementEditor: View {
         let issues = showErrors ? draft.issues : [:]
         NavigationStack {
             Form {
-                PhotosSection(
-                    reader: photos,
-                    nothingRead: SupplementLabel()
-                )
+                PhotosSection(reader: photos)
                 identity(issues)
                 if editing == nil { schedule(issues) }
                 facts(issues)

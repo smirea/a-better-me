@@ -2,10 +2,18 @@ import Feedback
 import PhotosUI
 import SwiftUI
 
+/// What photos of a package can say instead of filling the editor in.
+protocol PhotoLabel: Equatable, Sendable {
+    /// Why they fill in nothing.
+    var problem: String? { get }
+}
+
+extension FoodAnswer: PhotoLabel {}
+
 /// An editor's package photos and their read into a `Label`: a food's or a supplement's. Every change to the photos
 /// reads all of them again in one call, replacing a read still running, so the answer always covers every photo shown.
 @MainActor @Observable
-final class PhotoReader<Label: Equatable & Sendable> {
+final class PhotoReader<Label: PhotoLabel> {
     enum State: Equatable {
         case idle, reading
         case read(Label)
@@ -17,12 +25,15 @@ final class PhotoReader<Label: Equatable & Sendable> {
 
     private(set) var photos: [PhotoUpload]
     private(set) var state = State.idle
+    /// Why the editor asks for photos, until they are read.
+    let reason: String?
     @ObservationIgnored private let reading: @Sendable ([Data]) async throws -> Label
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var restored: Set<PhotoUpload.ID> = []
 
-    init(photos: [PhotoUpload] = [], reading: @escaping @Sendable ([Data]) async throws -> Label) {
+    init(photos: [PhotoUpload] = [], reason: String? = nil, reading: @escaping @Sendable ([Data]) async throws -> Label) {
         self.photos = photos
+        self.reason = reason
         self.reading = reading
         read()
     }
@@ -71,20 +82,19 @@ final class PhotoReader<Label: Equatable & Sendable> {
     }
 }
 
-typealias FoodPhotoReader = PhotoReader<FoodLabel>
+typealias FoodPhotoReader = PhotoReader<FoodAnswer>
 
-extension PhotoReader where Label == FoodLabel {
-    convenience init(photos: [PhotoUpload] = [], reader: any FoodLabelReader = FoodLabelClient.live) {
-        self.init(photos: photos) { try await reader.read(jpegs: $0) }
+extension PhotoReader where Label == FoodAnswer {
+    /// `barcode` is the scanned package's, as 14 digits, so the photos are read as that package.
+    convenience init(photos: [PhotoUpload] = [], barcode: String? = nil, reason: String? = nil) {
+        self.init(photos: photos, reason: reason) { try await LabelClient<FoodAnswer>.live.read(jpegs: $0, barcode: barcode) }
     }
 }
 
 /// Photos of the package at the top of an editor: thumbnails, the camera, and the library (several at once).
-/// `nothingRead` is the label of photos that show nothing to fill in. With `chosen`, tapping a thumbnail picks it as the
-/// item's picture, marked with a ring and a check, and tapping it again unpicks it.
-struct PhotosSection<Label: Equatable & Sendable>: View {
+/// With `chosen`, tapping a thumbnail picks it as the item's picture, marked with a ring and a check, and tapping it again unpicks it.
+struct PhotosSection<Label: PhotoLabel>: View {
     let reader: PhotoReader<Label>
-    let nothingRead: Label
     var chosen: Binding<PhotoUpload.ID?>?
     @State private var choosing = false
     @State private var picked: [PhotosPickerItem] = []
@@ -92,6 +102,9 @@ struct PhotosSection<Label: Equatable & Sendable>: View {
 
     var body: some View {
         ThemedSection("Photos") {
+            if let reason = reader.reason, !isRead {
+                Text(reason).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary)
+            }
             if !reader.photos.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
@@ -171,6 +184,8 @@ struct PhotosSection<Label: Equatable & Sendable>: View {
         }
     }
 
+    private var isRead: Bool { if case let .read(label) = reader.state { label.problem == nil } else { false } }
+
     @ViewBuilder private var status: some View {
         switch reader.state {
         case .idle: EmptyView()
@@ -181,7 +196,7 @@ struct PhotosSection<Label: Equatable & Sendable>: View {
                     .foregroundStyle(Theme.textSecondary)
             }
         case let .read(label):
-            SwiftUI.Label(label == nothingRead ? "Nothing to read in the photos" : "Filled in from the photos", systemImage: label == nothingRead ? "questionmark.circle" : "checkmark.circle")
+            SwiftUI.Label(label.problem ?? "Filled in from the photos", systemImage: label.problem == nil ? "checkmark.circle" : "questionmark.circle")
                 .foregroundStyle(Theme.textSecondary)
         case let .failed(message):
             HStack {

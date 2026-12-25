@@ -100,17 +100,21 @@ func fixtureCatalog(_ rows: [(id: Int, name: String, prior: Double, nutrients: N
 
 /// Answers from fixed foods, or fails like a phone without a network.
 struct StubBranded: BrandedFoodSource {
-    var products: [String: FoundFood] = [:]
+    var products: [String: FoodAnswer] = [:]
     var hits: [FoundFood] = []
     var offline = false
 
-    func food(barcode: String) async throws -> FoundFood? {
+    func food(barcode: String) async throws -> FoodAnswer? {
         if offline { throw URLError(.notConnectedToInternet) }
         return products[barcode]
     }
 
-    func search(_ query: String, limit: Int) async throws -> [FoundFood] {
+    func search(_ query: String, limit: Int) async throws -> [FoodAnswer] {
         if offline { throw URLError(.notConnectedToInternet) }
-        return hits
+        return hits.map(FoodAnswer.init)
     }
+}
+
+extension BarcodeOutcome {
+    var pick: LoggerPick? { if case let .found(pick) = self { pick } else { nil } }
 }
