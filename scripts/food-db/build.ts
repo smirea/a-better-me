@@ -470,7 +470,8 @@ export function applyCuration(
   for (const r of records) for (const bc of r.barcodes) byBc.set(bc, r);
   const changed = new Set(all.flatMap((c) => { const rec = byBc.get(c.barcode); return rec && isAnother(rec, c) ? c.barcode : []; }));
   counts.stalePackages = changed.size;
-  const curation = all.filter((c) => !changed.has(c.barcode) && !(c.same && changed.has(c.same.target)));
+  // A package whose twin became another product only loses that link.
+  const curation = all.flatMap((c) => (changed.has(c.barcode) ? [] : c.same && changed.has(c.same.target) ? { ...c, same: undefined } : c));
 
   // 1. Per-package drop & numbers (strictly before joining packages so one bad package never empties its siblings)
   for (const c of curation) {

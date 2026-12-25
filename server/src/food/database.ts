@@ -8,7 +8,7 @@ import { asked, stems } from "./words";
  * built on the Mac by `scripts/food-db` (`docs/decisions/food-data.md`, "Our own food database"). A release is a folder
  * that never changes, so a newer one, or the way back, is a deploy of this line.
  */
-export const RELEASE = "2026-12-25-6ed14f0b";
+export const RELEASE = "2026-12-25-0170251b";
 
 const positive = z.number().positive();
 const text = z.string().min(1);
@@ -48,11 +48,11 @@ export const unscannedKey = (release: string) => `food/${release}/names-unscanne
 /** Fewer foods than this are few: less than a screen of them. */
 const FEW = 10;
 /**
- * A line of it: the product's first barcode, what it is the same food as (a plain food's id, or the first barcode of a more
+ * A line of it: the product's barcodes, what it is the same food as (a plain food's id, or the first barcode of a more
  * scanned product), and the words of its name and brand, each after a space. The words are as `stems` makes them, so that a
  * search just waked only has to unpack the file; after a change to `words.ts`, `scripts/food-db/release.ts` makes it again.
  */
-export const namesLine = (barcode: string, same: string, name: string, brand = "") => [barcode, same, ...[name, brand].map((text) => stems(text).map((word) => ` ${word}`).join(""))].join("\t");
+export const namesLine = (barcodes: string[], same: string, name: string, brand = "") => [barcodes.join(","), same, ...[name, brand].map((text) => stems(text).map((word) => ` ${word}`).join(""))].join("\t");
 
 export type FoodDatabase = ReturnType<typeof foodDatabase>;
 export function foodDatabase(bucket: R2Bucket) {
@@ -89,8 +89,8 @@ export function foodDatabase(bucket: R2Bucket) {
     const [longest, ...rest] = words.map((word) => ` ${word}`).toSorted((a, b) => b.length - a.length) as [string, ...string[]];
     return [...linesWith(all, longest)].flatMap(({ at, line }) => {
       if (!rest.every((word) => line.includes(word))) return [];
-      const [barcode, same, name, brand] = line.split("\t") as [string, string, string, string];
-      return { at, barcode, same, rank: rank(words, name.split(" ").slice(1), brand.split(" ").slice(1)) };
+      const [barcodes, same, name, brand] = line.split("\t") as [string, string, string, string];
+      return { at, barcodes: barcodes.split(","), same, rank: rank(words, name.split(" ").slice(1), brand.split(" ").slice(1)) };
     });
   }
 
@@ -108,8 +108,8 @@ export function foodDatabase(bucket: R2Bucket) {
     /**
      * The foods whose name and brand have every word asked for, or a word it begins: a plain food by its id, a product by a
      * barcode. The best match comes first, then the most scanned, and of what is the same food only the first. When those
-     * are few, what nobody has scanned follows, read from its file each time: its names would take 23 MB to keep. A package
-     * that was saved is the food it was saved as (`savedAs`), whatever is said of it here, and is answered by its barcode.
+     * are few, what nobody has scanned follows, read from its file each time: its names would take 23 MB to keep. A product
+     * with a package that was saved is the food that was saved as (`savedAs`), as in a scan, and is answered by that barcode.
      */
     async search(query: string, limit: number, savedAs: (barcode: string) => string | undefined = () => undefined): Promise<string[]> {
       names ??= read(namesKey(RELEASE)).catch((error: unknown) => {
@@ -120,11 +120,15 @@ export function foodDatabase(bucket: R2Bucket) {
       const readings = asked(query);
       const hitsIn = (some: string, before = 0) => readings.flatMap((words) => hitsOf(some, words)).map((hit) => ({ ...hit, at: before + hit.at }));
       const found = new Map<string, string>();
+      /** The saved food of each product that has one, by its first barcode, which is what another names as the same. */
+      const homes = new Map<string, string>();
       const add = (hits: ReturnType<typeof hitsIn>) => {
-        for (const { barcode, same } of hits.toSorted((a, b) => b.rank - a.rank || a.at - b.at)) {
-          const saved = savedAs(barcode);
-          const food = saved ?? (same ? (savedAs(same) ?? same) : barcode);
-          if (!found.has(food)) found.set(food, !saved && same.startsWith("usda-") ? same : barcode);
+        const each = hits.map((hit) => ({ ...hit, saved: hit.barcodes.find(savedAs) }));
+        for (const { barcodes, saved } of each) if (saved) homes.set(barcodes[0]!, savedAs(saved)!);
+        for (const { barcodes, same, saved } of each.toSorted((a, b) => b.rank - a.rank || a.at - b.at)) {
+          const [barcode] = barcodes as [string];
+          const food = saved ? savedAs(saved)! : same ? (homes.get(same) ?? savedAs(same) ?? same) : barcode;
+          if (!found.has(food)) found.set(food, saved ?? (same.startsWith("usda-") ? same : barcode));
         }
       };
       add(hitsIn(all));

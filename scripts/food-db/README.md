@@ -40,7 +40,7 @@ Columns (`\t`-separated, header required):
 
 - **`drop`**: `foreign` or `notfood` — drops the package to `out/dropped.ndjson.gz`.
 - **`numbers`**: `serving` (whole serving typed as per 100 — rescale all nutrients by `100/serving`), `macros` (calories per 100, macros per serving — rescale non-calorie nutrients), or `wrong` (fall back to alternate source, else clear). Skipped as stale when current clean source numbers no longer match `seen_macros`.
-- **`seen_name`**, **`seen_macros`** (`k/p/f/c/sug/na` per 100): what the sources said when it was decided, on every row. When neither is what they say now, the barcode is another product's, and nothing on the row is applied, nor a `same` that leads to it.
+- **`seen_name`**, **`seen_macros`** (`k/p/f/c/sug/na` per 100): what the sources said when it was decided, on every row. When neither is what they say now, the barcode is another product's, and nothing on the row is applied. A `same` that leads to it isn't either, but the rest of that row is.
 - **`same`**: `<target-barcode>` (merge if numbers agree), `!<target-barcode>` (force-merge regardless of macro disagreement, preferring target), or `^<target-barcode>` (merge if numbers agree, preferring target). Followed to the end, so A same as B same as C is one product in any order of the rows. Applied before group metadata; dropped stale/empty packages with a live target are adopted as aliases.
 - **`name`**, **`short`**, **`brand`**, **`plain`**, **`parts`**: settled product metadata (`none` clears `short`/`brand` or blocks auto-plain matching). A generic `name` override is skipped as stale if the source later gains strictly more specific words beyond `seen_name`.
 

@@ -283,7 +283,8 @@ test("a branded search lists each food once: packages of one plain food, and pro
 
 test("a package the owner split off is that food in a search, whatever our database calls it", async () => {
   const store = made("00099482434618", "Rolled Oats", "365", 40, OATS, { plain: QUAKER.plain });
-  const server = serverIn({ products: [QUAKER, store] });
+  // The one split off is the second of its product's barcodes.
+  const server = serverIn({ products: [{ ...QUAKER, barcodes: ["00030000010204", QUAKER.barcodes[0]!] }, store] });
   const { id } = (await server.add(QUAKER.barcodes[0]!)).body.food;
   await server.add(store.barcodes[0]!);
   const own = (await server.call("POST", `/foods/${id}/split`, { name: "My Quaker", packages: [QUAKER.barcodes[0]] })).body.food;

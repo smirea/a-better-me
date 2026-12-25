@@ -127,7 +127,7 @@ export function pack(lines: Iterable<string>): { names: string; unscanned: strin
       }
       if (!same) kept.set(key, [...alike, product]);
     }
-    (scans ? names : unscanned).push(namesLine(product.barcodes[0]!, plain ?? same?.barcodes[0] ?? "", name, brand));
+    (scans ? names : unscanned).push(namesLine(product.barcodes, plain ?? same?.barcodes[0] ?? "", name, brand));
   }
   if (wrong.length) throw new Error(`${wrong.length} records break the contract, such as:\n${wrong.slice(0, 20).join("\n")}`);
   // Nothing says which of these people buy, and the shorter name is more likely the food itself.

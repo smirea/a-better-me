@@ -114,6 +114,15 @@ test("a decision about another product that had the barcode isn't applied", () =
   expect(finalRecords.map((r) => r.barcodes)).toEqual([["00011110000030"], ["00011110000031"]]);
 });
 
+test("a package keeps its own decisions when the one it was the same as became another product", () => {
+  const bar = pkg("00011110000032", { name: "Granola Bar", nutrients100: { k: 200, p: 5, f: 6, c: 32 }, serving: { quantity: 50, unit: "g" } });
+  const { finalRecords } = buildProducts([bar, pkg("00011110000033", { name: "Wheat Crackers" })], curate(
+    ["00011110000032", { numbers: "serving", same: "!00011110000033", seenName: "Granola Bar", seenMacros: "200/5/6/32/?/?" }],
+    ["00011110000033", { brand: "Acme", seenName: "Oat Granola Bar", seenMacros: "900/0/100/0/?/?" }],
+  ));
+  expect(finalRecords.find((r) => r.name === "Granola Bar")).toMatchObject({ barcodes: ["00011110000032"], per: { quantity: 50 }, nutrients: { k: 200 } });
+});
+
 test("a package that is the same as one that is the same as a third is that one, in any order of the rows", () => {
   const rows: [string, Row][] = [["00011110000040", { same: "!00011110000041" }], ["00011110000041", { same: "!00011110000042" }]];
   for (const order of [rows, rows.toReversed()]) {
