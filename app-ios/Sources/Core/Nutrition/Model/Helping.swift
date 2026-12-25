@@ -171,7 +171,6 @@ extension Helping {
 
     /// Whether the food can be measured in the unit.
     func measures(_ unit: String) -> Bool { book.measures(unit, of: portion.version, product: portion.product) }
-    func measures(_ unit: SizeUnit) -> Bool { measures(unit.rawValue) }
 }
 
 // MARK: Lines
