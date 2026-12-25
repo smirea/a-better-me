@@ -36,7 +36,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
 
         /// Only ever with shares, since what was measured once is no part of a recipe.
         private static func shared(_ helping: Helping) -> Helping {
-            helping.portion.changes.allSatisfy(\.isPart) ? helping : helping.with(helping.portion.changes.filter(\.isPart)) ?? helping
+            helping.portion.changes.allSatisfy(\.isPart) ? helping : helping.with(helping.portion.changes.filter(\.isPart)) ?? helping.unchanged
         }
 
         /// What the recipe stores of it.
@@ -89,6 +89,8 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         var servings: Double
         /// What all of it weighs once cooked.
         var grams: Double?
+        /// Whether that was typed, and isn't only what the ingredients weigh.
+        var hasTotalWeight: Bool
         var steps: [String]
         var prepMinutes: Int?
         var cookMinutes: Int?
@@ -215,7 +217,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         let steps = self.steps.map { String($0.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.stepLimit)) }.filter { !$0.isEmpty }
         return (
             Valid(
-                name: name, icon: icon, components: ingredients.map(\.component), sections: sections, servings: servings, grams: cookedGrams, steps: steps,
+                name: name, icon: icon, components: ingredients.map(\.component), sections: sections, servings: servings, grams: cookedGrams, hasTotalWeight: NumberText.parse(totalWeight) != nil, steps: steps,
                 prepMinutes: prep, cookMinutes: cook, link: link,
                 notes: String(notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.notesLimit)), placeID: placeID
             ),
@@ -244,8 +246,10 @@ extension RecipeDraft.Valid {
         food.notes = notes
         food.placeID = placeID
         version.contents.per = FoodAmount(servings: servings.unless(typedAs: version.contents.per.quantity))
+        if hasTotalWeight || version.contents.grams != nil || version.contents.components != components {
+            version.contents.grams = grams.map { $0.unless(typedAs: version.contents.grams) }
+        }
         version.contents.components = components
-        version.contents.grams = grams.map { $0.unless(typedAs: version.contents.grams) }
     }
 
     func newFood() -> FoundFood {
