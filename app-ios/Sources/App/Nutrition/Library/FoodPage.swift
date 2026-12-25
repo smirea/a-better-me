@@ -41,7 +41,7 @@ struct FoodPage: View {
             ThemedSection {
                 HStack(spacing: 12) {
                     FoodIcon(food: food, size: 44)
-                    if let brand = food.brand { Text(brand).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary) }
+                    if let brand = food.shownBrand { Text(brand).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary) }
                     Spacer(minLength: 0)
                     if isRecipe { MealRatingBadge(title: food.name, amounts: helping.amounts) }
                 }

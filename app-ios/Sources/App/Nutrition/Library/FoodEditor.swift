@@ -62,7 +62,7 @@ struct FoodEditor: View {
                 )
                 if let editing, editing.isPast { PastVersionSection(editing) }
                 identity(issues)
-                sizes(issues)
+                if !draft.isPast { sizes(issues) }
                 basis
                 ThemedSection("Ingredients") {
                     TextField("As listed on the package", text: $draft.ingredients, axis: .vertical)
@@ -82,7 +82,7 @@ struct FoodEditor: View {
             }
             .flatList()
             .scrollDismissesKeyboard(.interactively)
-            .focusToolbar(draft.focusOrder(expanded: expanded, package: showsPackage), focus: $focus)
+            .focusToolbar(draft.focusOrder(expanded: expanded, brand: hasBrand, package: showsPackage), focus: $focus)
             .detailTitle(editing != nil ? "Edit Food" : "Create Food")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -123,7 +123,7 @@ struct FoodEditor: View {
             .sheet(item: $partSheet) { IngredientSheetView(sheet: $0, ingredients: $draft.parts, inside: editing?.food.id) { list, _ in draft.setParts(list) } }
         }
         // A read takes seconds and fills dozens of fields; a stray swipe should not throw that away. Close still does.
-        .interactiveDismissDisabled(draft != opened || !photos.photos.isEmpty)
+        .interactiveDismissDisabled(draft != opened || photos.hasNew)
         .savesFood($saving, saved: finish)
         .persistDraft($draft, key: draftKey, restored: expandFilledSections)
         .feedback(self)
@@ -145,9 +145,11 @@ struct FoodEditor: View {
                     .accessibilityLabel("Food Name")
             }
             FieldIssue(issues[.name])
-            TextField("Brand Name", text: $draft.brand)
-                .focused($focus, equals: .brand)
-                .accessibilityLabel("Brand Name")
+            if hasBrand {
+                TextField("Brand Name", text: $draft.brand)
+                    .focused($focus, equals: .brand)
+                    .accessibilityLabel("Brand Name")
+            }
             PlacePicker(selection: $draft.placeID)
             // A package's own two fields, while the food is being made from its scan.
             if showsPackage {
@@ -163,6 +165,8 @@ struct FoodEditor: View {
         }
     }
 
+    /// Not a plain food, which many brands' packages can be.
+    private var hasBrand: Bool { editing?.food.kind != .plain }
     private var showsPackage: Bool { editing == nil && !(opened.barcode + baseline.barcode).isEmpty }
 
     private var basis: some View {
@@ -176,22 +180,18 @@ struct FoodEditor: View {
     }
 
     private func sizes(_ issues: [FoodDraft.Field: String]) -> some View {
-        let isPast = draft.isPast
-        return ThemedSection("Sizes") {
+        ThemedSection("Sizes") {
             ForEach(draft.sizes) { size in
                 SizeRow(size: following(\.sizes).element(size), focus: $focus, issues: issues)
-                    .deleteDisabled(isPast)
             }
             .onDelete { offsets in for id in offsets.map({ draft.sizes[$0].id }) { draft.removeSize(id) } }
         } actions: {
-            if !isPast {
-                Button("Add") {
-                    let size = FoodDraft.SizeDraft()
-                    draft.sizes.append(size)
-                    focus = .sizeName(size.id)
-                }
-                .accessibilityLabel("Add Size")
+            Button("Add") {
+                let size = FoodDraft.SizeDraft()
+                draft.sizes.append(size)
+                focus = .sizeName(size.id)
             }
+            .accessibilityLabel("Add Size")
         }
     }
 
@@ -269,36 +269,15 @@ struct FoodEditor: View {
     private func save(adding: Bool) {
         showErrors = true
         guard var valid = draft.valid else { return }
-        // The picture the editor opened with is stored already: the food's own.
-        if valid.image != opened.image {
-            // A new picture's bytes are queued before the row names it (docs/decisions/images.md). A draft restored after
-            // its photos were lost has nothing to queue, so it keeps the icon.
-            if let photo = pickedPhoto {
-                do {
-                    try PictureFiles.shared.add(NewPicture(id: photo.id, jpeg: photo.jpeg))
-                } catch {
-                    LocalStore.log.error("Queueing a food's picture failed: \(String(describing: error))")
-                    valid.image = opened.image
-                }
-            } else if valid.image != nil {
-                valid.image = opened.image
-            }
-        }
-        if let editing {
-            saving = FoodSave(edit: valid.edit(of: editing.food.id, version: editing.isPast ? editing.version.id : nil, package: package), found: found)
-        } else {
-            // The food as stored: one that is already here by its name keeps its id.
-            Task {
-                do {
-                    let food = try await store.create(valid.newFood()).value
-                    if adding { onCreateAndAdd?(try await store.pick(food)) }
-                    finish(food)
-                } catch {
-                    LocalStore.log.error("Creating a food failed: \(String(describing: error))")
-                    toasts.show("Couldn't save it")
-                }
-            }
-        }
+        // The picture the editor opened with is stored already: the food's own. A draft restored after its photos were lost
+        // has none to store, so it keeps the icon.
+        let picture = valid.image == opened.image ? nil : pickedPhoto
+        if picture == nil, valid.image != nil { valid.image = opened.image }
+        saving = FoodSave(
+            editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: found) }
+                ?? .new(valid.newFood(), add: adding ? onCreateAndAdd : nil),
+            picture: picture.map { NewPicture(id: $0.id, jpeg: $0.jpeg) }
+        )
     }
 
     /// The photos are of a food there is already, so the package joins it and there is nothing to create.
@@ -406,11 +385,11 @@ private struct NutrientInputRow: View {
 
 extension FoodDraft {
     /// Every field top to bottom; a collapsed breakdown's nutrients are skipped.
-    func focusOrder(expanded: Set<NutrientSection>, package: Bool) -> FocusOrder<Field> {
-        let sizes = sizes.flatMap { [Field.sizeQuantity($0.id), .sizeName($0.id), .sizeWeight($0.id)] }
+    func focusOrder(expanded: Set<NutrientSection>, brand: Bool, package: Bool) -> FocusOrder<Field> {
+        let sizes = isPast ? [] : sizes.flatMap { [Field.sizeQuantity($0.id), .sizeName($0.id), .sizeWeight($0.id)] }
         let nutrients = NutrientSection.allCases.filter { !$0.collapses || expanded.contains($0) }.map { ($0, $0.nutrients.map { Field.nutrient($0.id) }) }
         return FocusOrder(
-            [.name, .brand] + (package ? [.store, .barcode] : []) + sizes + nutrients.filter { $0.0 == .macros }.flatMap(\.1)
+            [.name] + (brand ? [.brand] : []) + (package ? [.store, .barcode] : []) + sizes + nutrients.filter { $0.0 == .macros }.flatMap(\.1)
                 + parts.map { .part($0.id) } + nutrients.filter { $0.0 != .macros }.flatMap(\.1) + [.ingredients]
         )
     }

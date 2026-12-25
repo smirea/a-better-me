@@ -6,11 +6,9 @@ import SwiftUI
 struct LibraryEditorSheet: Identifiable {
     enum Kind {
         case newFood(FoodDraft), newRecipe(RecipeDraft)
-        /// Edits a food as it is shown: as a package, about that package; at an older version, only that one. `found` is a
-        /// food nobody has stored yet.
-        case edit(Helping, found: FoundFood? = nil)
-        /// Edits what a logged entry ate, which is never only about its package.
-        case logged(Helping)
+        /// Edits a food as it is shown: at an older version, only that one. `found` is what nobody has stored yet of it, and
+        /// `package` the one the edit is about.
+        case edit(Helping, found: FoundFood? = nil, package: String? = nil)
     }
 
     let id = UUID()
@@ -31,13 +29,9 @@ struct LibraryEditorSheet: Identifiable {
         switch kind {
         case let .newFood(draft): FoodEditor(draft: draft, onSave: saved, onCreateAndAdd: add)
         case let .newRecipe(draft): RecipeEditor(draft: draft, onSave: saved, onCreateAndAdd: add)
-        case let .edit(food, found): edit(food, found: found, package: food.portion.product)
-        case let .logged(food): edit(food)
+        case let .edit(food, found, package):
+            if food.food.kind == .recipe { RecipeEditor(recipe: food, onSave: saved) } else { FoodEditor(food: food, found: found, package: package, onSave: saved) }
         }
-    }
-
-    @MainActor @ViewBuilder private func edit(_ food: Helping, found: FoundFood? = nil, package: String? = nil) -> some View {
-        if food.food.kind == .recipe { RecipeEditor(recipe: food, onSave: saved) } else { FoodEditor(food: food, found: found, package: package, onSave: saved) }
     }
 }
 

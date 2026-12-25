@@ -38,6 +38,9 @@ final class PhotoReader<Label: PhotoLabel> {
         read()
     }
 
+    /// Whether there are photos the editor didn't open with.
+    var hasNew: Bool { photos.contains { !restored.contains($0.id) } }
+
     func add(_ added: [PhotoUpload]) {
         let room = Self.limit - photos.count
         guard room > 0, !added.isEmpty else { return }
@@ -59,7 +62,7 @@ final class PhotoReader<Label: PhotoLabel> {
 
     func read() {
         task?.cancel()
-        guard photos.contains(where: { !restored.contains($0.id) }) else {
+        guard hasNew else {
             state = .idle
             return
         }

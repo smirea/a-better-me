@@ -4,6 +4,8 @@ import Foundation
 struct LoggerPick: Hashable, Sendable {
     var helping: Helping
     var found: FoundFood?
+    /// The package just scanned, which an edit is then about. Any other pick is of the food, whatever package was eaten last.
+    var package: String?
     /// Where it is eaten, for a pick from a place's last visit that is no menu item of it. A menu item needs none: a log
     /// of one is eaten at its place (`LocalStore.log`).
     var placeID: UUID?

@@ -103,6 +103,8 @@ struct ScanTab: View {
     /// A detail covers the tab from the moment it is pushed, so the scanner stops now rather than once the push ends.
     private func show(_ pick: LoggerPick) {
         visible = false
+        var pick = pick
+        pick.package = pick.helping.portion.product
         open(pick)
     }
 

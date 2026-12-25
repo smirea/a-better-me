@@ -218,20 +218,7 @@ struct RecipeEditor: View {
     private func save(adding: Bool) {
         showErrors = true
         guard let valid = draft.valid else { return }
-        if let editing {
-            saving = FoodSave(edit: valid.edit(of: editing.food.id, version: editing.isPast ? editing.version.id : nil))
-        } else {
-            Task {
-                do {
-                    let recipe = try await store.create(valid.newFood()).value
-                    if adding { onCreateAndAdd?(try await store.pick(recipe)) }
-                    finish(recipe)
-                } catch {
-                    LocalStore.log.error("Creating a recipe failed: \(String(describing: error))")
-                    toasts.show("Couldn't save it")
-                }
-            }
-        }
+        saving = FoodSave(editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil)) } ?? .new(valid.newFood(), add: adding ? onCreateAndAdd : nil))
     }
 
     private func finish(_ recipe: FoundFood) {
@@ -345,7 +332,10 @@ struct IngredientRow<Field: Hashable>: View {
     private func unitMenu(_ helping: Helping) -> some View {
         Menu {
             Picker("\(helping.food.name) unit", selection: Binding { helping.amount.unit } set: { ingredient.switchUnit(to: $0) }) {
-                ForEach(helping.units().all) { Text($0.name).tag($0.id) }
+                let units = helping.units().all
+                ForEach(units) { Text($0.name).tag($0.id) }
+                // One replaced since, which the food no longer offers.
+                if !units.contains(where: { $0.id == helping.amount.unit }) { Text(helping.unitName).tag(helping.amount.unit) }
             }
         } label: {
             HStack(spacing: 3) {

@@ -63,7 +63,7 @@ struct FoodDetailView: View {
             NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                 LabeledContent(nutrient.name, value: NutritionFormat.amount(amounts.amount(of: nutrient.id) ?? 0, nutrient.unit))
             }
-            FoodHistoryRow(food: shown.food.id, inLogger: true)
+            FoodHistoryRow(food: shown.food.id, inLogger: true).id(shown.food.id)
         }
         .flatList()
         .nutrientTableList()
@@ -79,7 +79,10 @@ struct FoodDetailView: View {
         .onAppear { preview(helping) }
         .onChange(of: helping) { preview(helping) }
         .onChange(of: amount.base) { parts.follow(amount.base) }
-        .onChange(of: stored) { old, new in if old != nil, let new { edited(new) } }
+        .onChange(of: stored) { old, new in
+            // Not once its package became a food of its own.
+            if old != nil, let new, new.food.id == amount.base.food.id { edited(new) }
+        }
         .onDisappear { session.pending = nil }
         .sheet(item: $sheet) { $0.editor }
         .sheet(isPresented: $altering) {
@@ -100,14 +103,16 @@ struct FoodDetailView: View {
     /// logged one follows only a fix of its own version.
     private func edited(_ now: Helping) {
         guard editing == nil || now.version.id == amount.base.version.id else { return }
-        amount.base = amount.base.edited(now)
+        let next = (amount.helping ?? amount.base).edited(now)
+        // What was typed counted a size that may be gone.
+        if next.amount.quantity == amount.quantity.value { amount.base = next } else { amount = TypedAmount(next) }
     }
 
     /// Edits the food as this page shows it: a package just scanned, or the version a logged entry ate, which it then
     /// shows as it was saved.
     private func edit() {
         let (logged, portion) = (editing != nil, amount.base.portion)
-        sheet = LibraryEditorSheet(logged ? .logged(amount.base) : .edit(amount.base, found: stored == nil ? pick.found : nil), saved: { food in
+        sheet = LibraryEditorSheet(.edit(amount.base, found: pick.found, package: pick.package), saved: { food in
             Task {
                 let now = try? await session.store.read { db in
                     logged ? try FoodBook.of([portion], in: db).helping(portion) : try Food.helpings(db, Food.filter(key: food.food.id)).first

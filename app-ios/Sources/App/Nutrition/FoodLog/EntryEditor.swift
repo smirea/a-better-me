@@ -264,7 +264,7 @@ struct EntryEditor: View {
     /// doesn't.
     private func edit() {
         let logged = FoodEntry.filter(key: entry.entry.key)
-        sheet = LibraryEditorSheet(.logged(helping), saved: { _ in
+        sheet = LibraryEditorSheet(.edit(helping), saved: { _ in
             Task {
                 guard let eaten = try? await store.read({ try LoggedFood.read($0, logged).first })?.helping else { return }
                 helping = helping.edited(eaten)
