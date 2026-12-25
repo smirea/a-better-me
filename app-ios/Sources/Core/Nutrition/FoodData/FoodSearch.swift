@@ -195,12 +195,14 @@ final class FoodSearch {
         }
         let named = Dictionary(grouping: results) { $0.helping.food.displayName.lowercased() }
         /// A food made a minute ago may not have reached the server, which then offers it again. Two that only share a name
-        /// are two foods.
+        /// are two foods, and so may one be whose calories or macros nobody wrote down.
         func isHere(_ found: FoundFood) -> Bool {
             named[found.food.displayName.lowercased(), default: []].contains { result in
                 var book = library.book
                 if let own = result.found { book.add(own) }
-                return book.agrees(result.helping.version.id, with: found.version.contents)
+                let (version, contents) = (result.helping.version.id, found.version.contents)
+                guard let own = try? book.whole(version), book.agrees(version, with: contents) else { return false }
+                return NutrientID.macros.allSatisfy { own[$0] != nil || contents.nutrients?[$0] == nil }
             }
         }
         var shown = Set(results.map(\.key))

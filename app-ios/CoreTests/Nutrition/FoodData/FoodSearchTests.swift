@@ -203,14 +203,14 @@ struct FoodSearchTests {
 
     /// One the owner made before the server heard of it is the server's too when its numbers are.
     @Test func brandedResultsOfOneNameAreAsManyAsTheirNumbers() async throws {
-        func yogurt(_ id: String, _ kcal: Double) -> FoundFood {
-            food("Greek Yogurt", kind: .product, id: id, brand: "Maker", [.energy: kcal], sizes: [FoodSize("serving", grams: 170)], source: .openFoodFacts)
+        func yogurt(_ id: String, _ nutrients: NutrientAmounts) -> FoundFood {
+            food("Greek Yogurt", kind: .product, id: id, brand: "Maker", nutrients, sizes: [FoodSize("serving", grams: 170)], source: .openFoodFacts)
         }
-        let hits = [yogurt("gtin-05000000000024", 60), yogurt("gtin-05000000000031", 76)]
+        let hits = [yogurt("gtin-05000000000024", [.energy: 70, .protein: 12]), yogurt("gtin-05000000000031", [.energy: 70, .protein: 4])]
         func found() async throws -> [String] { try await search(StubBranded(hits: hits)).search("maker yogurt").map(\.key) }
         #expect(try await found() == hits.map(\.food.id))
-        store.keep([yogurt("mine", 60)])
-        #expect(try await found() == ["mine", hits[1].food.id])
+        store.keep([yogurt("mine", [.energy: 70, .protein: 12]), yogurt("unsure", [.energy: 70])])
+        #expect(try await found() == ["mine", "unsure", hits[1].food.id])
     }
 
     @Test func aScannedPackageLoggedOnceScansOffline() async throws {

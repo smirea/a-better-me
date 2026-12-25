@@ -308,6 +308,22 @@ test("a product whose packages were saved as two foods is both in a search, and 
   expect((await server.search("heinz ketchup")).map((one) => one.food.id)).toEqual([ordinary.id, light.id]);
 });
 
+test("a food that lacks a macro is no match by name for one that has it, and its own label's photo fills it in", async () => {
+  const yogurt = (barcode: string, p: number) => made(barcode, "Greek Yogurt", "Maker", 170, { k: 120, p, f: 0, c: 29 - p });
+  const [strained, plainer] = [yogurt("00011110000024", 20), yogurt("00011110000031", 6)];
+  const server = serverIn({
+    products: [strained, plainer],
+    photo: { name: "Greek Yogurt", brand: "Maker", barcode: "011110000040", serving: { quantity: 1, unit: "serving", grams: 170 }, nutrients: { calories_kcal: 120, protein_g: 20, total_fat_g: 0, total_carbohydrate_g: 9 } },
+  });
+  const own = { kind: "product", name: "Greek Yogurt", brand: "Maker", version: { per: { quantity: 170, unit: "g" }, nutrients: { k: 120 }, source: "label" }, package: { barcode: "00011110000040" } };
+  const { id } = (await server.call("POST", "/foods", own)).body.food;
+  for (const one of [strained, plainer]) {
+    const { food, version } = (await server.look(one.barcodes[0]!)).body;
+    expect([food.id === id, version.contents.nutrients.p]).toEqual([false, one.nutrients!.p]);
+  }
+  expect((await server.read()).body).toMatchObject({ food: { id }, version: { saved: false, contents: { nutrients: { k: 120, p: 20 } } } });
+});
+
 test("a drink with nothing in it is found by its barcode and by its name", async () => {
   const water = made("00073360771422", "Lime Sparkling Water", "LaCroix", 100, { k: 0, p: 0, f: 0, c: 0 }, { per: { quantity: 100, unit: "mL" }, serving: { quantity: 355, unit: "mL" } });
   const server = serverIn({ products: [water] });

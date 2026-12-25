@@ -7,9 +7,9 @@ import { ApiError } from "../http";
 import { inStore, itemCode, live, newFood, packageId, PLAIN, plainRows, sameName } from "./find";
 import type { FoodDatabase, Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
-import { contradiction, differences, fits, isCalled, pers, printsSame, proves, share, type Label } from "./label";
+import { contradiction, differences, fits, isCalled, MACROS, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames, homeOf, lookup } from "./lookup";
-import { foodReader, weighs } from "./reader";
+import { foodReader, weighs, type FoodReader } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
 
@@ -57,11 +57,17 @@ export function knownPackage(db: Db, id: string): FoundFood | undefined {
   return row && known(db, live(db, row.foodId), is(row, true));
 }
 
-const agrees = (db: Db, { food, version }: FoundFood, label: Label | undefined) =>
-  !label || Boolean(version && !differences(readerOf(db, { food, version }), version.id, label).length);
+/** Calories and macros a food has no number for are unknown, so one that lacks what the label says of them is no match for it. */
+const matching = (rule: (reader: FoodReader, food: Food, version: string, label: Label) => boolean) =>
+  (db: Db, { food, version }: FoundFood, label: Label | undefined) => {
+    if (!label) return true;
+    if (!version) return false;
+    const reader = readerOf(db, { food, version });
+    return MACROS.every((id) => label.nutrients[id] === undefined || reader.math.whole(version.id)[id] !== undefined) && rule(reader, food, version.id, label);
+  };
+const agrees = matching((reader, _, version, label) => !differences(reader, version, label).length);
 /** The same for a package that was said to be this food before, which leaves a plain food more room (`fits`). */
-const stays = (db: Db, { food, version }: FoundFood, label: Label | undefined) =>
-  !label || Boolean(version && fits(readerOf(db, { food, version }), food, version.id, label));
+const stays = matching(fits);
 
 /**
  * The one food a product is, by what is printed on it and what it is said to be: the food of its package, the food it is

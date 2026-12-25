@@ -115,7 +115,7 @@ export function fits(reader: FoodReader, food: Pick<RowOf<"foods">, "kind" | "si
   return read?.error === undefined && read !== undefined && countsTheSame(label, { per, nutrients: read.nutrients }, comparedAt(per, food.sizes));
 }
 
-const MACROS = ["k", "p", "f", "c"];
+export const MACROS = ["k", "p", "f", "c"];
 const near = (a = 0, b = 0, least = 0) => Math.abs(a - b) <= Math.max(least, 0.05 * Math.max(a, b));
 /** Within 5% or half a gram (5 kcal) on energy, protein, fat, and carbs. */
 export const alike = (a: Nutrients, b: Nutrients) => MACROS.every((id) => near(a[id], b[id], id === "k" ? 5 : 0.5));
