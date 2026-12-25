@@ -52,7 +52,7 @@ final class LoggerSession {
     /// would leave.
     var pending: Helping?
     private(set) var query = ""
-    /// Whether the last query asked Open Food Facts, so re-ranking for a new section asks the same.
+    /// Whether the last query asked the server, so re-ranking for a new section asks the same.
     @ObservationIgnored private var branded = false
     private(set) var results: [FoodSearchResult] = []
     private(set) var isSearchingBranded = false
@@ -108,7 +108,7 @@ final class LoggerSession {
         ramble.searchOnline = { [search] name in (try? await search.search(name, branded: true)) ?? [] }
     }
 
-    /// Local results at once, then Open Food Facts after a pause in typing when `branded` is on. A failed branded
+    /// Local results at once, then the server's after a pause in typing when `branded` is on. A failed branded
     /// search keeps the local results without an error (`FoodSearch.search`).
     func setQuery(_ text: String, branded: Bool) {
         query = text

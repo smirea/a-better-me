@@ -316,6 +316,27 @@ struct FoodSearchTests {
         #expect(try await search().lookup("210843012346").pick?.helping.food.name == "Deli Turkey")
     }
 
+    /// `00614207` says neither that it is a store's own nor whose.
+    @Test func aStoresShortCodeScansOfflineAsThePackageSavedUnderItsStore() async throws {
+        var chips = food("Corn chips", kind: .product, brand: "Trader Joe's", [.energy: 536])
+        chips.product = FoodProduct(id: "trader-joes-614207", of: chips.food.id, name: "Corn chips")
+        store.keep([chips])
+        #expect(try await search(StubBranded(offline: true)).lookup("00614207").pick?.helping.food.id == chips.food.id)
+    }
+
+    @Test func aDeliLabelNobodySavedIsLookedUpByItsItemAlone() async throws {
+        var turkey = food("Sliced turkey", kind: .product, brand: "H-E-B", [.energy: 100])
+        turkey.product = FoodProduct(id: "heb-210843", of: turkey.food.id, name: "Sliced turkey")
+        #expect(try await search(StubBranded(products: ["210843": FoodAnswer(turkey)])).lookup("210843007991").pick?.found == turkey)
+    }
+
+    /// Only the plain foods among the USDA's are the catalog's, which search lists by itself.
+    @Test func aProductWithTheUSDAsNumbersIsListedLikeAnyOther() async throws {
+        store.keep([food("Corn chips", kind: .product, id: "chips", brand: "Late July", [.energy: 500], source: .usda)])
+        #expect(names(try await search().local("corn chips")) == ["branded Corn chips"])
+        #expect(try store.readBlocking(Food.library.fetch).map(\.food.id) == ["chips"])
+    }
+
     /// The server answers a kit with the foods its parts are; logging it has to keep them all, or it can't be read back.
     /// A weight is what was on the plate, so 100 g without dressing is more of the rest.
     @Test func aScannedKitIsLoggedWithoutAPartNobodyHadSaved() async throws {

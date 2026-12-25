@@ -39,8 +39,8 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
     }
 }
 
-/// Branded foods by barcode and by name. The app reaches Open Food Facts only through our server
-/// (`server/src/food/`), which answers with the rows to store, so the phone never parses Open Food Facts itself.
+/// Branded foods by barcode and by name, from our own food database, which is on the server only (`server/src/food/`,
+/// `docs/decisions/food-data.md`). It answers with the rows to store.
 protocol BrandedFoodSource: Sendable {
     /// The food a 14-digit barcode is, with its package, nil when nobody knows it. A package that agrees with a food
     /// there is comes as that food.
@@ -70,9 +70,9 @@ struct FoodDatabaseClient: BrandedFoodSource {
         return try decode([FoodAnswer].self, data, response)
     }
 
-    /// The server asks Open Food Facts and then a model, up to 13 seconds together.
+    /// The server answers in well under a second, so without an answer by then the connection is what fails.
     private func get(_ url: URL) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: url, timeoutInterval: 30)
+        var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
