@@ -258,6 +258,8 @@ struct FoodEditTests {
         let (_, scanned) = twoPackages()
         var draft = FoodDraft(try #require(kefir.helping()))
         draft.nutrients[.energy] = "115"
+        // A vitamin or mineral makes no other food.
+        draft.nutrients["301"] = "900"
         let saved = try await store.save(try #require(draft.valid).edit(of: kefir.food.id, package: scanned), .fix).value
         #expect(saved?.food.id == kefir.food.id)
     }

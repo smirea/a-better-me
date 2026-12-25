@@ -194,9 +194,8 @@ extension FoodSize {
 }
 
 extension FoodContents {
-    /// Whether both could be the same food's label: every number both report is within what label rounding explains, at
-    /// this one's amount. The server compares every nutrient (`server/src/food/label.ts`); this is its calories, macros, and sodium,
-    /// which are what makes a package another food to the owner.
+    /// Whether both could be the same food's label: every number labels lead with that both report is within what label
+    /// rounding explains, at this one's amount. The server compares the same ones (`LEADING` in `server/src/food/label.ts`).
     func agrees(with label: FoodContents) -> Bool {
         guard let own = nutrients, let printed = label.nutrients else { return self == label }
         guard let unit = SizeUnit(rawValue: per.unit), let other = SizeUnit(rawValue: label.per.unit), unit.isVolume == other.isVolume else {
@@ -207,15 +206,16 @@ extension FoodContents {
         func slack(_ id: NutrientID, _ amount: Double) -> Double {
             let step: Double = switch id {
             case .energy: amount < 50 ? 5 : 10
-            case .fat: amount < 5 ? 0.5 : 1
+            case .fat, "606": amount < 5 ? 0.5 : 1
             case "307": amount < 140 ? 5 : 10
             default: 1
             }
             return amount == 0 ? step : step / 2
         }
-        return (NutrientID.macros + ["307"]).allSatisfy { id in
+        return (NutrientID.macros + ["606", .fiber, "269", "307"]).allSatisfy { id in
             guard let printed = printed[id], let own = own[id] else { return true }
-            return abs(printed - own * scale) <= slack(id, printed) + slack(id, own) * scale + 1e-6
+            let off = abs(printed - own * scale)
+            return off < slack(id, 0) || off <= slack(id, printed) + slack(id, own) * scale + 1e-6
         }
     }
 }

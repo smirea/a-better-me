@@ -9,11 +9,12 @@ export type Label = Pick<NonNullable<RowOf<"food_products">["label"]>, "per" | "
 /** What a label and a food say about one nutrient, at the label's own amount. */
 export type Difference = { nutrient: string; label: number; food: number };
 
-/** Daily values (21 CFR 101.9(c)(8)(iv)), of which vitamins and minerals are printed in steps of 2% at the least. */
-const DAILY: Record<string, number> = {
-  "301": 1300, "303": 18, "304": 420, "305": 1250, "306": 4700, "309": 11, "312": 0.9, "315": 2.3, "317": 55, "320": 900,
-  "323": 15, "328": 20, "401": 90, "404": 1.2, "405": 1.3, "406": 16, "410": 5, "415": 1.7, "417": 400, "418": 2.4, "421": 550, "430": 120,
-};
+/**
+ * The numbers every label leads with: energy, protein, fat, saturated fat, carbs, fiber, sugar, and sodium. They decide
+ * whether a package is a food. Vitamins, minerals, and the rest don't: they are mistyped most, and two samples of one food
+ * differ in them. `FoodContents.agrees` on the phone lists the same.
+ */
+const LEADING = ["k", "p", "f", "606", "c", "291", "269", "307"];
 
 /**
  * How far off a US label's number can be by rounding alone (21 CFR 101.9(c)). Zero is printed for a whole step less, and
@@ -26,29 +27,11 @@ function step(nutrient: string, amount: number): number {
       return amount < 50 ? 5 : 10;
     case "f":
     case "606":
-    case "693":
-    case "645":
-    case "646":
-    case "851":
-    case "901":
-    case "902":
       return amount < 5 ? 0.5 : 1;
-    case "601":
-    case "262":
-      return 5;
     case "307":
       return amount < 140 ? 5 : 10;
-    case "p":
-    case "c":
-    case "291":
-    case "269":
-    case "539":
-    case "209":
-    case "sa":
-      return 1;
-    // A printed amount may have been worked out from a percentage of a daily value that was rounded itself.
     default:
-      return Math.max(amount * 0.4, 0.02 * (DAILY[nutrient] ?? 0));
+      return 1;
   }
 }
 
@@ -57,7 +40,7 @@ const weightSlack = ({ quantity, unit }: Label["per"]) =>
   unit === "serving" ? 0 : (quantity < 2 ? 0.05 : quantity < 5 ? 0.25 : 0.5) / quantity;
 
 /**
- * Where a label disagrees with a food's version by more than rounding explains, on the nutrients both report. Both
+ * Where a label disagrees with a food's version by more than rounding explains, on the leading numbers both report. Both
  * numbers may be rounded ones, each at its own serving, so each side brings its slack. A string says why the two
  * can't be compared.
  */
@@ -71,12 +54,15 @@ export function differences(reader: FoodReader, version: string, label: Label): 
     read.grams && full.grams ? read.grams / full.grams
     : read.milliliters && full.milliliters ? read.milliliters / full.milliliters
     : label.per.quantity / per.quantity;
-  return Object.entries(label.nutrients).flatMap(([nutrient, printed]) => {
-    const food = (read.nutrients as Nutrients)[nutrient];
-    if (food === undefined) return [];
+  return LEADING.flatMap((nutrient) => {
+    const [printed, food] = [label.nutrients[nutrient], (read.nutrients as Nutrients)[nutrient]];
+    if (printed === undefined || food === undefined) return [];
     const own = whole[nutrient]!;
     const allowed = slack(nutrient, printed) + slack(nutrient, own) * scale + food * weightSlack(label.per);
-    return Math.abs(printed - food) > allowed + 1e-6 ? [{ nutrient, label: printed, food }] : [];
+    const off = Math.abs(printed - food);
+    // What a label prints as zero, such as 4 mg of sodium, tells no two foods apart, also where the food's own number is
+    // for much more and so was hardly rounded.
+    return off < slack(nutrient, 0) || off <= allowed + 1e-6 ? [] : [{ nutrient, label: printed, food }];
   });
 }
 

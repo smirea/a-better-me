@@ -83,11 +83,12 @@ afterEach(() => {
 });
 
 const QUAKER = offProduct("00030000010402", "Old Fashioned Oats", "Quaker", 40, OATS);
-const STORE = offProduct("00099482434618", "ORGANIC ROLLED OATS 18 OZ", "365", 40, OATS);
+// 400 mg of magnesium is a mistake of the page, since 40 g of oats have 55, and 6 mg of sodium is next to none.
+const STORE = offProduct("00099482434618", "ORGANIC ROLLED OATS 18 OZ", "365", 40, { ...OATS, magnesium: 0.4, sodium: 0.006 });
 const oats = { Oats: { plain: "Rolled oats, dry" }, OATS: { plain: "Rolled oats, dry" } };
 
 describe("a barcode", () => {
-  test("packages of several brands are packages of the one plain food their labels agree with", async () => {
+  test("packages of several brands are packages of the one plain food their leading numbers agree with", async () => {
     const server = serverIn({ products: [QUAKER, STORE], is: oats });
     const first = await server.add(QUAKER.code);
     const second = await server.add(STORE.code);
@@ -284,12 +285,15 @@ test("two labels agree when both could be printed of the same food, at whatever 
     return typeof found !== "string" && !found.length;
   };
   const of = (quantity: number, unit: "g" | "mL", nutrients: Nutrients): Label => ({ per: { quantity, unit }, nutrients });
-  // A mineral rounded to zero is a little of it, not any amount.
-  expect(compare(of(240, "mL", { k: 30, "301": 0 }), of(240, "mL", { k: 30, "301": 20 }))).toBe(true);
-  expect(compare(of(240, "mL", { k: 30, "301": 0 }), of(240, "mL", { k: 30, "301": 1000 }))).toBe(false);
+  // Fiber rounded to zero is a little of it, not any amount.
+  expect(compare(of(240, "mL", { k: 30, "291": 0 }), of(240, "mL", { k: 30, "291": 1 }))).toBe(true);
+  expect(compare(of(240, "mL", { k: 30, "291": 0 }), of(240, "mL", { k: 30, "291": 4 }))).toBe(false);
   // A zero is measured at the label's own serving, also across grams and milliliters.
   expect(compare(of(1000, "g", { f: 0 }), of(10, "mL", { f: 0.5 }))).toBe(false);
   expect(compare(of(100, "g", { f: 0 }), of(240, "mL", { f: 1 }))).toBe(true);
+  // Nor does what a label prints as zero tell two foods apart.
+  expect(compare(of(100, "g", { p: 10.4 }), of(30, "g", { p: 4 }))).toBe(true);
+  expect(compare(of(100, "g", { p: 10.4 }), of(30, "g", { p: 5 }))).toBe(false);
   // 54 kcal prints as 50, and 144 mg of sodium as 140.
   expect(compare(of(1000, "g", { k: 540, "307": 1440 }), of(100, "g", { k: 50, "307": 140 }))).toBe(true);
 });
