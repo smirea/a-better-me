@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, sideSign, type Body, type Side } from "../body";
 import { footContact, palmContact, type Contact, type FormCheck, type RequiredContact } from "../exercise";
 import { plyoBoxMachine } from "../machines";
 import { checkAnchorTravel, checkNeutralNeck, plantBothToes, POSTURE_HINTS } from "../postures";
@@ -7,6 +7,7 @@ import { composeExercise } from "../scene";
 import { angleWithin, braceHandOnSurface, keepAbove, mirrored, palmFlatOn, pin, restOnPlane, within, type Goal } from "../solver";
 import { angleEveryFrame, bothWithinAt, hipOffLine, onFloorCheck, straightLineCheck } from "./_g01-p3";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { offPlumb } from "./_g01-reverse-plank";
 
 /** Where the hands (or forearms) rest: the floor, or the top of a plyo box for the incline version. */
 export type SerratusSupport = "hands" | "forearms" | "box";
@@ -42,13 +43,6 @@ interface Placement {
   contacts: Contact[];
   required: RequiredContact[];
   checks: FormCheck[];
-}
-
-/** How far the line from one joint to another leans off plumb, in degrees. */
-function offPlumb(body: Body, frame: Frame, from: string, to: string) {
-  const a = frame.pos[body.index[from]];
-  const b = frame.pos[body.index[to]];
-  return (Math.acos(Math.min(1, (a.y - b.y) / a.distanceTo(b))) * 180) / Math.PI;
 }
 
 /** "your elbows should be stacked underneath your shoulders with your arms pointing straight down toward the ground" */

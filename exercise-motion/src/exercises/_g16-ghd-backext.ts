@@ -8,7 +8,7 @@ import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { heldArms, type ChestHold } from "./_g16-chest-weight";
 import { ghdStation, mirroredLegs, padGap } from "./_g16-ghd";
-import { thoraxBelowLevel } from "./_g16-ghr";
+import { thoraxBelowLevel } from "./_g16-ghd-situp";
 
 /**
  * The hip joints a few centimetres past the pad's apex, so the front of the pelvis rests on it, "the front of your hip
@@ -136,7 +136,7 @@ export function ghdBackExtension(o: GhdBackExtensionOptions) {
           label: "Torso near level at the top",
           cue: BACK_EXTENSION_CUES.top,
           evaluate: ({ frames, top }) => {
-            const level = thoraxBelowLevel(body, frames[top]);
+            const level = thoraxBelowLevel(body, frames[top], -1);
             return { pass: Math.abs(level) <= 10, measured: `thorax ${level.toFixed(0)}° below level at the top` };
           },
         },
@@ -195,7 +195,7 @@ export function ghdBackExtension(o: GhdBackExtensionOptions) {
             angleWithin(body, "lumbar.flex", -5, 0, 200),
             angleWithin(body, "thoracic.flex", 0, 4, 200),
             angleWithin(body, "neck.flex", -2, 4, 60),
-            within(({ frame }) => rad(thoraxBelowLevel(body, frame)), rad(-8), rad(8), 200),
+            within(({ frame }) => rad(thoraxBelowLevel(body, frame, -1)), rad(-8), rad(8), 200),
           ],
           end: [
             angleWithin(body, "lumbar.flex", 33, 38, 200),
@@ -204,7 +204,7 @@ export function ghdBackExtension(o: GhdBackExtensionOptions) {
           ],
         },
         stiffness: { default: 0.3, root: 0.3 },
-        progress: (frame) => rad(thoraxBelowLevel(body, frame)),
+        progress: (frame) => rad(thoraxBelowLevel(body, frame, -1)),
         ground: "heel_L",
         loads: [],
         ...arms.plan,

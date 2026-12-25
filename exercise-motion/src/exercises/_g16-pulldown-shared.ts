@@ -37,6 +37,10 @@ export const elbowOut = (body: Body, frame: Frame, side: Side) =>
 export const elbowOutsideWrist = (body: Body, frame: Frame, side: Side) =>
   sideSign(side) * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`wrist_${side}`]].x);
 
+/** How far an elbow sits in front of the shoulders' plane, in metres; negative is behind the torso. */
+export const elbowAhead = (body: Body, frame: Frame, side: Side) =>
+  frame.pos[body.index[`elbow_${side}`]].z - frame.pos[body.index[`shoulder_${side}`]].z;
+
 const forearm = new Vector3();
 const cable = new Vector3();
 /** How far a forearm points off the line from its wrist to the pulley, in degrees. */

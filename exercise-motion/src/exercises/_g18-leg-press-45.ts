@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Side } from "../body";
+import { anchorPoint, SIDES, sideSign, type Body, type Side, otherSide } from "../body";
 import { footContact, type FormCheck, type RequiredContact } from "../exercise";
 import { carried, holdGrasp, type LiveProps } from "../grasp";
 import { legPress45Machine } from "../machines";
@@ -7,7 +7,14 @@ import { checkFlatBack, checkJointRange, checkNeutralNeck, POSTURE_HINTS, restBa
 import { composeExercise } from "../scene";
 import { angleWithin, kneeOffFootLine, lockAngle, mirrored, pin, plantFootFlat, restOnPlane, within, type Goal } from "../solver";
 import { pointOnPad } from "../equipment";
-import { checkKnees, checkKneesOverToes, checkRestingLegStill, otherSide, sideName, workingSides, type PressFeet } from "./_g18-press-common";
+import {
+  checkKnees,
+  checkKneesOverToes,
+  checkRestingLegStill,
+  sideName,
+  workingSides,
+  type PressFeet,
+} from "./_g18-press-common";
 
 /** Along the 45° rails, only that share of the sled's weight pushes back on the feet. */
 const ALONG_RAIL = Math.SQRT1_2;

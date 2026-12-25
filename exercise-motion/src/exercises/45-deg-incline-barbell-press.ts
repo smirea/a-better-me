@@ -13,6 +13,7 @@ import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { lieOnBench, type BenchSeat } from "./_bench";
 import { gripWidthCheck } from "./_form";
 import { checkControlledLowering } from "./_tempo";
+import { forearmLean, barCentre, barPastShoulders } from "./_specialty-bench";
 
 const LOAD_KG = 50;
 /** Half the grip between the middles of the hands: about 1.5 shoulder widths, "moderately outside shoulder width". */
@@ -34,10 +35,6 @@ const lo = new Vector3();
 const hi = new Vector3();
 const out = new Vector3();
 
-function barCentre(body: Body, frame: Frame, at = new Vector3()) {
-  return anchorPoint(body, frame, "press_L", at).add(anchorPoint(body, frame, "press_R")).multiplyScalar(0.5);
-}
-
 /** The point of the upper chest nearest the bar, and how far the bar's surface sits off it along the chest's normal. */
 function barOffChest(body: Body, frame: Frame): { gap: number; along: number } {
   barCentre(body, frame, bar);
@@ -51,25 +48,12 @@ function barOffChest(body: Body, frame: Frame): { gap: number; along: number } {
 }
 
 /** Angle between the upper arm and the torso seen square onto the chest: 0 tucked at the side, 90 a "T". */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
+export function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
   const q = frame.rot[body.index.thoracic];
   const up = new Vector3(0, 1, 0).applyQuaternion(q);
   const left = new Vector3(1, 0, 0).applyQuaternion(q);
   const arm = frame.pos[body.index[`elbow_${side}`]].clone().sub(frame.pos[body.index[`shoulder_${side}`]]);
   return deg(Math.atan2((side === "L" ? 1 : -1) * arm.dot(left), -arm.dot(up)));
-}
-
-/** How far the forearm leans off vertical seen from the side, in degrees. */
-function forearmLean(body: Body, frame: Frame, side: Side): number {
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const wrist = frame.pos[body.index[`wrist_${side}`]];
-  return deg(Math.atan2(Math.abs(wrist.z - elbow.z), wrist.y - elbow.y));
-}
-
-/** How far the bar sits forward (toward the feet) of plumb over the shoulder joints, in metres. */
-function barPastShoulders(body: Body, frame: Frame): number {
-  const shoulders = (frame.pos[body.index.shoulder_L].z + frame.pos[body.index.shoulder_R].z) / 2;
-  return barCentre(body, frame).z - shoulders;
 }
 
 function barOnUpperChest(body: Body, weight: number): Goal {

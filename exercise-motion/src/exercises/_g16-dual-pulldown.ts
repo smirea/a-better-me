@@ -9,6 +9,7 @@ import { composeExercise } from "../scene";
 import { angleWithin, keepApart, limbAlongForce, lockAngle, mirrored, pin, plantFoot, restOnPlane, within, type Goal } from "../solver";
 import { elbowBelow, elbowOut, forearmOffCable, LEANING, pelvisTilt, SHARED_CUES, torsoLean, upperChest } from "./_g16-pulldown-shared";
 import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { feetFlatCheck } from "./_dumbbells";
 
 /**
  * Cable from each pulley to its handle's eye with the stack on its pin. Shorter than the reach of a straight arm, so the
@@ -243,18 +244,7 @@ function dualChecks(options: DualPulldownOptions, body: Body, pulleys: Record<Si
         return { pass: end <= start - 8, measured: `shoulder blades finish ${(start - end).toFixed(0)}° lower than at the top` };
       },
     },
-    {
-      id: "feet-flat",
-      label: "Feet stay flat",
-      cue: SHARED_CUES.feet,
-      evaluate: (context) =>
-        everyFrame(
-          context,
-          (frame) => Math.max(...SIDES.flatMap((s) => ["heel", "ballIn", "ballOut", "toe"].map((p) => Math.abs(anchorPoint(body, frame, `${p}_${s}`).y)))) * 1000,
-          12,
-          " mm off the floor",
-        ),
-    },
+    feetFlatCheck(SHARED_CUES.feet),
     controlledReturn(cues.lower),
   ];
   if (cues.forearms) {

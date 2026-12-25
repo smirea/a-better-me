@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
@@ -10,15 +10,11 @@ import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from ".
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, within } from "../solver";
 import { armsStraight, bladesApart, bladesTogether, controlledReturn, elbowBehind, elbowsReachTorso, flareDeg, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { elbowOut } from "./_g16-pulldown-shared";
 
 type Hints = Record<string, number>;
 
 const spine = new Vector3();
-
-/** How far an elbow sits out from its shoulder, in metres, seen from above: negative is inside it. */
-function elbowOut(body: Body, frame: Frame, side: Side) {
-  return sideSign(side) * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`shoulder_${side}`]].x);
-}
 
 /** How far the trunk rises above level, in degrees: 0 flat, 90 upright. */
 function trunkRise(body: Body, frame: Frame) {

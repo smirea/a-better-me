@@ -3,7 +3,7 @@ import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { CheckContext, FormCheck, RequiredContact } from "../exercise";
 import { smithMachineMachine } from "../machines";
-import type { Vec3 } from "../math";
+import { deg, type Vec3 } from "../math";
 import type { HandGrip } from "../contracts";
 import type { Grasp } from "../grasp";
 import type { Goal } from "../solver";
@@ -292,7 +292,6 @@ export function alongBar(machine: ReturnType<typeof smithCarriage>, x: number): 
   return x * Math.sign(machine.handles!.bar.axis[0]);
 }
 
-
 const ARM_DOFS = [
   "clavicle_?.prot",
   "clavicle_?.elev",
@@ -317,4 +316,18 @@ export function torsoAngle(body: Body, frame: Frame): number {
   const hip = new Vector3().addVectors(frame.pos[body.index.hip_L], frame.pos[body.index.hip_R]).multiplyScalar(0.5);
   const shoulder = new Vector3().addVectors(frame.pos[body.index.shoulder_L], frame.pos[body.index.shoulder_R]).multiplyScalar(0.5);
   return (Math.atan2(shoulder.z - hip.z, shoulder.y - hip.y) * 180) / Math.PI;
+}
+
+/** The hips flexed and the trunk leaned as far as the hamstrings let a hinge go. */
+export function hipsToEndRange(cue: string): FormCheck {
+  return {
+    id: "to-end-range",
+    label: "Hinges to the hamstrings' end range",
+    cue,
+    evaluate: ({ body, frames, angles, bottom }) => {
+      const hip = Math.min(deg(angles[bottom]["hip_L.flex"]), deg(angles[bottom]["hip_R.flex"]));
+      const lean = torsoAngle(body, frames[bottom]);
+      return { pass: hip >= 85 && lean >= 65, measured: `hips flex ${hip.toFixed(0)}°, torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
+    },
+  };
 }

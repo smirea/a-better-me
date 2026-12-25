@@ -1,20 +1,19 @@
 import { Vector3 } from "three";
 import { anchorPoint, SIDES, type Body } from "../body";
-import { everyFrame } from "../checks";
 import { footContact, type FormCheck } from "../exercise";
 import { carried, holdGrasp } from "../grasp";
 import { legPress45Machine } from "../machines";
 import {
   checkFlatBack,
   checkJointRange,
-  checkJointWithinAt,
   checkNeutralNeck,
   plantBothFeetOnPlate,
   POSTURE_HINTS,
   restBackOnPad,
 } from "../postures";
 import { composeExercise } from "../scene";
-import { kneeOffFootLine, lockAngle, mirrored, restOnPlane } from "../solver";
+import { lockAngle, mirrored, restOnPlane } from "../solver";
+import { checkKnees, checkKneesOverToes } from "./_g18-press-common";
 
 const KG = 100;
 const STANCE_X = 0.22;
@@ -30,37 +29,10 @@ const machine = legPress45Machine({ drive: (_frame, extras) => ({ sledTravel: ex
 
 const checks = (body: Body): FormCheck[] => [
   ...(["L", "R"] as const).flatMap((side) => [
-    checkJointWithinAt(
-      `depth-${side}`,
-      `${side === "L" ? "Left" : "Right"} knee bends to at least 90°`,
-      "People can commonly lower the sled until their knees are bent by at least 90 degrees.",
-      `knee_${side}.flex`,
-      "peak",
-      88,
-      115,
-    ),
-    checkJointWithinAt(
-      `soft-lockout-${side}`,
-      `${side === "L" ? "Left" : "Right"} knee straight or just bent at the top`,
-      "Based on your preference, you can finish with your knees fully straightened or ever so slightly bent.",
-      `knee_${side}.flex`,
-      "start",
-      0,
-      15,
-    ),
+    ...checkKnees([side], "depth", "knee bends to at least 90°", "People can commonly lower the sled until their knees are bent by at least 90 degrees.", "peak", 88, 115),
+    ...checkKnees([side], "soft-lockout", "knee straight or just bent at the top", "Based on your preference, you can finish with your knees fully straightened or ever so slightly bent.", "start", 0, 15),
   ]),
-  {
-    id: "knees-track-toes",
-    label: "Knees track over the toes",
-    cue: "Strive to keep each knee aligned with the second toe (the toe next to your big toe) or the third toe of that side's foot as you avoid letting your knees cave inward relative to your feet.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) => Math.max(...(["L", "R"] as const).map((s) => Math.abs(kneeOffFootLine(body, frame, s)))) * 100,
-        4,
-        " cm off the foot line",
-      ),
-  },
+  checkKneesOverToes(body, ["L", "R"], "Strive to keep each knee aligned with the second toe (the toe next to your big toe) or the third toe of that side's foot as you avoid letting your knees cave inward relative to your feet."),
   checkJointRange("knee-range", "Knees travel through the rep", "Lower the sled toward you in a controlled manner by simultaneously bending at your knees and hips.", "knee_L.flex", 55),
   checkFlatBack("Continue lowering the sled through the full range of motion you can while keeping your buttocks firmly on the seat, lower back flat against the backrest"),
   checkNeutralNeck("Regardless, keep your neck near a neutral position, like when you are normally looking straight ahead while standing upright."),

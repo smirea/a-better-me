@@ -24,7 +24,7 @@ import {
   solesPlanted,
   stack,
   stackedTop,
-  torsoAngle,
+  hipsToEndRange,
 } from "./_smith";
 
 const LOAD_KG = 60;
@@ -89,16 +89,7 @@ const checks = (body: Body): FormCheck[] => [
       return { pass: gap >= 0, measured: `bar finishes ${gap.toFixed(1)} cm below the knees` };
     },
   },
-  {
-    id: "to-end-range",
-    label: "Hinges to the hamstrings' end range",
-    cue: "Continue hinging at your hips through the full range of motion in which you can comfortably move.",
-    evaluate: ({ body, frames, angles, bottom }) => {
-      const hip = Math.min(deg(angles[bottom]["hip_L.flex"]), deg(angles[bottom]["hip_R.flex"]));
-      const lean = torsoAngle(body, frames[bottom]);
-      return { pass: hip >= 85 && lean >= 65, measured: `hips flex ${hip.toFixed(0)}°, torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
-    },
-  },
+  hipsToEndRange("Continue hinging at your hips through the full range of motion in which you can comfortably move."),
   {
     id: "bar-over-midfoot",
     label: "Bar over the middle of the feet",

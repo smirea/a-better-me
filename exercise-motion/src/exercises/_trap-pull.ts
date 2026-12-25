@@ -10,6 +10,8 @@ import { carryPlumb, PULL_BLOCK_HEIGHT, propHandles, pullBlockStack, type Loaded
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, kneeOffFootLine, lockAngle, mirrored, within } from "../solver";
+import { soleContacts } from "./_smith";
+import { soleLift } from "./_dumbbells";
 
 const STANCE_X = 0.14;
 /** Heels this far behind the handles' centres, so the handles hang over the middle of the feet. */
@@ -103,16 +105,7 @@ export function trapPull(o: TrapPullOptions) {
           id: "soles-planted",
           label: "Feet stay planted",
           cue: "Start pressing the middle of your feet into the ground.",
-          evaluate: (context) =>
-            everyFrame(context, (frame) => {
-              let worst = 0;
-              for (const side of SIDES) {
-                for (const part of ["heel", "ballIn", "ballOut", "toe"]) {
-                  worst = Math.max(worst, Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y));
-                }
-              }
-              return worst * 1000;
-            }, 12, " mm off the floor"),
+          evaluate: (context) => everyFrame(context, (frame) => soleLift(context.body, frame), 12, " mm off the floor"),
         },
         checkNeutralNeck("Throughout this exercise, keep your neck near a neutral position, like when you are normally looking straight ahead while standing upright."),
         checkFlatBack("Prioritize keeping your chest up, lower back flat, and your core braced throughout the entire exercise.", 8),
@@ -145,13 +138,7 @@ export function trapPull(o: TrapPullOptions) {
         grasps,
         loads: [{ anchor: "grip_L", with: "grip_R", share: 1, grip: "hang" }],
         support: { kind: "standing", bars: [["grip_L", "grip_R"]] },
-        required: SIDES.flatMap((side) =>
-          (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-            label: `${side === "L" ? "Left" : "Right"} ${part}`,
-            anchor: `${part}_${side}`,
-            surfaceY: 0,
-          })),
-        ),
+        required: soleContacts(),
         checks,
         cameraHint: { view: "Angle", azimuthDeg: -50, elevationDeg: 12 },
       };

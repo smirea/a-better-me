@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../../body";
+import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side, otherSide } from "../../body";
 import { everyFrame } from "../../checks";
 import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
 import { carryProp, graspProp } from "../../grasp";
@@ -8,6 +8,7 @@ import { dumbbellProp, propHandles } from "../../machines";
 import { POSTURE_HINTS } from "../../postures";
 import { composeExercise } from "../../scene";
 import { angleWithin, lockAngle, plantFootFlat, within, type Goal } from "../../solver";
+import { torsoLean, sideName, pelvisTilt } from "../_dumbbells";
 
 const LOAD_KG = 24;
 /** Feet this far off the midline, about hip width. */
@@ -25,25 +26,13 @@ const TO_STRIKE = 0.1;
  */
 const DOUBLE_SUPPORT = 0.1;
 
-const other = (side: Side): Side => (side === "L" ? "R" : "L");
 const name = (side: Side) => (side === "L" ? "left" : "right");
-
-function torsoLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
 
 /** How far the shoulders tip off level, in degrees. */
 function shouldersTilt(body: Body, frame: Frame): number {
   const l = frame.pos[body.index.shoulder_L];
   const r = frame.pos[body.index.shoulder_R];
   return deg(Math.atan2(Math.abs(l.y - r.y), Math.abs(l.x - r.x)));
-}
-
-/** How far the hip bones tip off level, in degrees. */
-function pelvisTilt(body: Body, frame: Frame): number {
-  const across = new Vector3(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return deg(Math.asin(Math.min(1, Math.abs(across.y))));
 }
 
 /** How far a palm turns away from facing its thigh, in degrees, seen from above. */
@@ -66,8 +55,7 @@ function atSides(body: Body, weight: number): Goal {
 // The toe is listed with the sole so the flat foot and its toes are one foot to the schedule: a heel that rises while
 // the toes stay down is the foot rolling, not leaving the floor.
 const sole = (side: Side): RequiredContact[] =>
-  (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${sideSide(side)} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 }));
-const sideSide = (side: Side) => (side === "L" ? "Left" : "Right");
+  (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${sideName(side)} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 }));
 
 const checks: FormCheck[] = [
   {
@@ -139,15 +127,15 @@ export const spec = composeExercise({
         goals: TOES_ONLY.map((part) => within(({ frame }) => anchorPoint(body, frame, `${part}_${side}`).y, 0, 0.006, 300)),
         contacts: [footContact(side, { points: TOES_ONLY })],
         required: [
-          { label: `${sideSide(side)} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
-          { label: `${sideSide(side)} toes`, anchor: `toe_${side}`, surfaceY: 0 },
+          { label: `${sideName(side)} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
+          { label: `${sideName(side)} toes`, anchor: `toe_${side}`, surfaceY: 0 },
         ],
         lift: 0.05,
       },
     ]);
     /** The heel of `side` just down a step ahead, the other foot pushing off its toes behind. */
     const strike = (side: Side): WaypointSpec => {
-      const back = other(side);
+      const back = otherSide(side);
       return {
         hints: {
           ...upright,
@@ -165,12 +153,12 @@ export const spec = composeExercise({
         duration: TO_STRIKE,
         hold: 0,
         ease: "linear",
-        label: `${sideSide(side)} step`,
+        label: `${sideName(side)} step`,
       };
     };
     /** Both feet down: weight rolling onto the heel of `side` ahead as the other pushes off its toes behind. */
     const loading = (side: Side): WaypointSpec => {
-      const back = other(side);
+      const back = otherSide(side);
       const struck = strike(side);
       return {
         hints: {
@@ -187,12 +175,12 @@ export const spec = composeExercise({
         duration: DOUBLE_SUPPORT,
         hold: 0,
         ease: "linear",
-        label: `${sideSide(side)} loading`,
+        label: `${sideName(side)} loading`,
       };
     };
     /** Standing on `side` over its foot, the other swinging through. */
     const midstance = (side: Side): WaypointSpec => {
-      const swing = other(side);
+      const swing = otherSide(side);
       return {
         hints: {
           ...upright,
@@ -209,12 +197,12 @@ export const spec = composeExercise({
         hold: 0,
         ease: "linear",
         side: swing,
-        label: `${sideSide(swing)} swing`,
+        label: `${sideName(swing)} swing`,
       };
     };
     /** Still flat on `side`, the weight passing ahead of it and the other leg reaching for its step. */
     const heelOff = (side: Side): WaypointSpec => {
-      const swing = other(side);
+      const swing = otherSide(side);
       const mid = midstance(side);
       return {
         hints: {
@@ -231,7 +219,7 @@ export const spec = composeExercise({
         hold: 0,
         ease: "linear",
         side: swing,
-        label: `${sideSide(swing)} reach`,
+        label: `${sideName(swing)} reach`,
       };
     };
     return {

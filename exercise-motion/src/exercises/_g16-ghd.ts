@@ -7,7 +7,7 @@ import type { Brace, CheckContext, FormCheck, RequiredContact, RuleWaiver } from
 import { deg, type Vec3 } from "../math";
 import { ghdMachine, machineSpec } from "../machines";
 import { bodyBrace, type BodyBrace } from "../postures";
-import { angleWithin, keepApart, lockAngle, plantFootFlat, squareHips, type Goal } from "../solver";
+import { angleWithin, keepApart, lockAngle, plantFootFlat, squareHips, type Goal, LEG_JOINTS, mirrorPairs } from "../solver";
 
 const hipPad = machineSpec("ghd").parts.find((p) => p.id === "hip_pad")!;
 export interface Pad {
@@ -143,21 +143,13 @@ export function armHold(body: Body, hold: ArmHold) {
   return { ...h, plan, held: (cue: string) => checkArmsHeld(cue, 10, hold !== "sides") };
 }
 
-const LEGS = /^(hip|knee|ankle|toes)_/;
 /**
  * The legs mirror each other and the spine and pelvis stay square, but the arms are left to their braces: crossed on
  * the chest, one forearm lies over the other, which a full mirror pushes through each other.
  */
 export function mirroredLegs(body: Body, weight: number): Goal {
-  const pairs: [number, number, number][] = [];
-  const zero: number[] = [0];
-  for (const joint of body.joints) {
-    if (joint.side === null && joint.kind === "ball") zero.push(joint.dofStart + 1, joint.dofStart + 2);
-    if (joint.side !== "L" || !LEGS.test(joint.name)) continue;
-    const twin = body.joints[body.index[`${joint.name.slice(0, -2)}_R`]];
-    if (joint.kind === "ball") pairs.push([joint.dofStart, twin.dofStart, 1], [joint.dofStart + 1, twin.dofStart + 1, -1], [joint.dofStart + 2, twin.dofStart + 2, -1]);
-    else joint.dofs.forEach((_, n) => pairs.push([joint.dofStart + n, twin.dofStart + n, 1]));
-  }
+  const { pairs, centred } = mirrorPairs(body, (name) => LEG_JOINTS.test(name));
+  const zero = [0, ...centred];
   return ({ q, push }) => {
     for (const [left, right, sign] of pairs) push(weight * (q[left] - sign * q[right]));
     for (const index of zero) push(weight * q[index]);

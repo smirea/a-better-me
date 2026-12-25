@@ -7,7 +7,9 @@ import { deg } from "../math";
 import { aerobicStepMachine, dumbbellProp, propHandles } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
-import { angleWithin, keepAbove, kneeOffFootLine, lockAngle, pin, plantFootFlat, restOnPlane, within, type Goal } from "../solver";
+import { angleWithin, keepAbove, kneeOffFootLine, pin, plantFootFlat, restOnPlane, within, type Goal } from "../solver";
+import { armOffPlumb } from "./_dumbbells";
+import { frontThighAboveParallel, FRONT_SOLE, rearKneeOffFoot, splitStanceChecks, softLockout, uprightTrunk } from "./bodyweight-bulgarian-split-squat";
 
 const LOAD_KG = 16;
 /** Feet about hip width apart, the left in front and the right behind on the step. */
@@ -34,25 +36,6 @@ const pad = stepAt.surfaces!.top;
 
 const stand = POSTURE_HINTS.standing;
 
-/** How far the torso leans forward off vertical, in degrees. */
-function torsoLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
-
-/** How far the hip bones tip off level, in degrees: the pelvis's side-to-side axis against the floor. */
-function pelvisTilt(body: Body, frame: Frame): number {
-  const across = new Vector3(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return deg(Math.asin(Math.min(1, Math.abs(across.y))));
-}
-
-/** The front thigh's hip above its knee, in metres. Zero is parallel to the floor. */
-function frontThighAboveParallel(body: Body, frame: Frame): number {
-  return frame.pos[body.index.hip_L].y - frame.pos[body.index.knee_L].y;
-}
-
-const FRONT_SOLE = ["heel_L", "ballIn_L", "ballOut_L", "forefoot_L", "toe_L"];
-
 /**
  * The share of the weight, the lifter's and the dumbbells', that the front foot carries standing still: where the
  * centre of mass falls between the middle of the front sole and the rear foot's rest on the step.
@@ -66,24 +49,10 @@ function frontShare(body: Body, frame: Frame): number {
   return (com.z - rear.z) / (front.z - rear.z);
 }
 
-/**
- * How far the rear knee sits to one side of its foot seen from the front, in metres. The rear foot points down and
- * back from the step, so the line from its heel to its toes says nothing about where the knee should track.
- */
-function rearKneeOffFoot(body: Body, frame: Frame): number {
-  return frame.pos[body.index.knee_R].x - frame.pos[body.index.ankle_R].x;
-}
-
 /** How far a palm turns away from facing its thigh, in degrees, seen from above. */
 function palmOffThigh(body: Body, frame: Frame, side: "L" | "R"): number {
   const palm = new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).setY(0).normalize();
   return deg(Math.acos(Math.min(1, -sideSign(side) * palm.x)));
-}
-
-/** How far an arm, shoulder to grip, hangs off plumb, in degrees. */
-function armOffPlumb(body: Body, frame: Frame, side: "L" | "R"): number {
-  const arm = anchorPoint(body, frame, `grip_${side}`).sub(frame.pos[body.index[`shoulder_${side}`]]).normalize();
-  return deg(Math.acos(Math.min(1, -arm.y)));
 }
 
 /**
@@ -115,55 +84,7 @@ const checks: FormCheck[] = [
     cue: "Keep most of your weight shifted onto your front foot while you are primarily using your rear foot to assist with balance.",
     evaluate: (context) => everyFrame(context, (frame) => -frontShare(context.body, frame) * 100, -66, "% (negative: share on the front foot)"),
   },
-  {
-    id: "front-sole",
-    label: "Front foot stays planted",
-    cue: "Continue keeping your torso fairly upright and the entirety (heel, inside of forefoot, and outside of forefoot) of your front foot in contact with the ground.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) => Math.max(...["heel_L", "ballIn_L", "ballOut_L"].map((a) => Math.abs(anchorPoint(context.body, frame, a).y))) * 1000,
-        12,
-        " mm off the floor",
-      ),
-  },
-  {
-    id: "knee-tap",
-    label: "Rear knee taps the ground",
-    cue: "From your split stance position, allow your knees to bend as you lower your body in a controlled manner until you are able to tap the ground gently with the kneecap of your rear leg.",
-    evaluate: ({ body, frames, bottom }) => {
-      const gap = anchorPoint(body, frames[bottom], "kneeFront_R").y * 100;
-      return { pass: gap <= 2.5 && gap >= -0.5, measured: `rear kneecap ${gap.toFixed(1)} cm above the floor at the bottom` };
-    },
-  },
-  {
-    id: "front-thigh-parallel",
-    label: "Front thigh near parallel",
-    cue: "At the end of the lowering phase, your front leg’s thigh should be close to parallel to the ground.",
-    evaluate: ({ body, frames, bottom }) => {
-      const above = frontThighAboveParallel(body, frames[bottom]) * 100;
-      return { pass: above >= -5 && above <= 8, measured: `front hip ${above.toFixed(1)} cm above the knee at the bottom` };
-    },
-  },
-  {
-    id: "torso-upright",
-    label: "Torso stays fairly upright",
-    cue: "Once you have situated your rear foot into the elevated position, you can return to keeping your torso in a fairly upright position",
-    evaluate: (context) => everyFrame(context, (frame) => torsoLean(context.body, frame), 20, "° of forward lean"),
-  },
-  {
-    id: "hips-level",
-    label: "Hip bones stay level",
-    cue: "Keep the entire sole of your front foot firmly planted on the ground and the top of your hip bones level with each other to the best of your ability, rather than letting the hip bone on the side of your back leg drop down.",
-    evaluate: (context) => everyFrame(context, (frame) => pelvisTilt(context.body, frame), 6, "° of pelvic tilt"),
-  },
-  {
-    id: "knees-over-feet",
-    label: "Knees stay over the feet",
-    cue: "Keep your knees aligned with your feet rather than letting either knee cave inward relative to that side’s foot (when viewed from the front or the back).",
-    evaluate: (context) =>
-      everyFrame(context, (frame) => Math.max(Math.abs(kneeOffFootLine(context.body, frame, "L")), Math.abs(rearKneeOffFoot(context.body, frame))) * 100, 4, " cm off the foot line"),
-  },
+  ...splitStanceChecks,
   {
     id: "arms-down",
     label: "Arms hang by the sides",
@@ -180,15 +101,7 @@ const checks: FormCheck[] = [
       return { pass: apart >= 14 && apart <= 32, measured: `feet ${apart.toFixed(0)} cm apart` };
     },
   },
-  {
-    id: "soft-lockout",
-    label: "Front knee near straight at the top",
-    cue: "You can finish the ascent with a slight bend in your front knee rather than fully locking it out.",
-    evaluate: ({ angles, top }) => {
-      const knee = deg(angles[top]["knee_L.flex"]);
-      return { pass: knee <= 20, measured: `front knee bent ${knee.toFixed(0)}° at the top` };
-    },
-  },
+  softLockout,
 ];
 
 export const spec = composeExercise({
@@ -268,15 +181,7 @@ export const spec = composeExercise({
         within(({ frame }) => frontShare(body, frame), 0.7, 1, 1000),
         // The kneecap may tap the floor; the knee itself stays on it, not in it.
         keepAbove(body, "knee_R", 0.064, 300),
-        within(({ frame }) => pelvisTilt(body, frame), 0, 4, 3),
-        within(({ frame }) => torsoLean(body, frame), -5, 18, 3),
-        lockAngle(body, "lumbar.flex", 0, 16),
-        lockAngle(body, "thoracic.flex", 0, 14),
-        lockAngle(body, "neck.flex", 0, 8),
-        lockAngle(body, "neck.twist", 0, 20),
-        lockAngle(body, "neck.bend", 0, 20),
-        lockAngle(body, "lumbar.twist", 0, 20),
-        lockAngle(body, "thoracic.twist", 0, 20),
+        ...uprightTrunk(body),
       ],
       effort: true,
       // The hips sink straight down between the feet rather than drifting toward one of them.

@@ -11,6 +11,7 @@ import { checkFeetPlanted, checkJointWithinAt, plantBothFeet, restBackOnPad, sit
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { forearmRise } from "./_g17-lever-press";
 
 const KG = 60;
 const SEAT = 0;
@@ -32,13 +33,6 @@ const press = (body: Body, grasp: Grasp) => {
   const turn = handOnLever(body, grasp, pivots[grasp.side], bindHandles[grasp.side]);
   return (frame: Frame) => -deg(turn(frame));
 };
-
-/** How far the forearm rises above level, elbow to wrist, seen from the side, in degrees. */
-function forearmRise(body: Body, frame: Frame, side: Side) {
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const wrist = frame.pos[body.index[`wrist_${side}`]];
-  return deg(Math.atan2(wrist.y - elbow.y, wrist.z - elbow.z));
-}
 
 /** Which way the handle travels as it is pressed, seen from the side, in degrees above level. */
 function pressRise(body: Body, frame: Frame, grasp: Grasp) {

@@ -97,7 +97,7 @@ const stand: PoseHints = {
 /** Standing still and straight, feet hip-width, both arms hanging with the elbows nearly straight. */
 const facing = new Vector3();
 /** How far the pelvis has turned off facing +Z, in degrees, positive toward the lifter's left. */
-function pelvisYaw(frame: Frame): number {
+export function pelvisYaw(frame: Frame): number {
   facing.set(0, 0, 1).applyQuaternion(frame.rot[0]);
   return deg(Math.atan2(facing.x, facing.z));
 }

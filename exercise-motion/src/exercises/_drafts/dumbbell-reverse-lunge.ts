@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame } from "../../body";
+import { anchorPoint, SIDES } from "../../body";
 import { everyFrame } from "../../checks";
 import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch } from "../../exercise";
 import { carryProp, graspProp } from "../../grasp";
@@ -8,7 +8,9 @@ import { dumbbellProp, propHandles } from "../../machines";
 import { POSTURE_HINTS } from "../../postures";
 import { composeExercise } from "../../scene";
 import { holdShouldersSet } from "../_arms";
-import { angleWithin, keepAbove, kneeOffFootLine, lockAngle, plantFootFlat, plantFootOnToeBreak, within, type Goal } from "../../solver";
+import { angleWithin, keepAbove, kneeOffFootLine, lockAngle, plantFootFlat, plantFootOnToeBreak, within } from "../../solver";
+import { torsoLean, pelvisTilt, armOffPlumb, atSides } from "../_dumbbells";
+import { frontThighAboveParallel } from "../bodyweight-bulgarian-split-squat";
 
 const LOAD_KG = 14;
 /** Feet hip width apart, each this far off the midline. */
@@ -20,38 +22,6 @@ const FOOT_X = 0.1;
 const REAR_BALL_Z = -0.68;
 
 const stand = POSTURE_HINTS.standing;
-
-function torsoLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
-
-/** How far the hip bones tip off level, in degrees. */
-function pelvisTilt(body: Body, frame: Frame): number {
-  const across = new Vector3(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return deg(Math.asin(Math.min(1, Math.abs(across.y))));
-}
-
-function frontThighAboveParallel(body: Body, frame: Frame): number {
-  return frame.pos[body.index.hip_L].y - frame.pos[body.index.knee_L].y;
-}
-
-/** How far an arm, shoulder to grip, hangs off plumb, in degrees. */
-function armOffPlumb(body: Body, frame: Frame, side: "L" | "R"): number {
-  const arm = anchorPoint(body, frame, `grip_${side}`).sub(frame.pos[body.index[`shoulder_${side}`]]).normalize();
-  return deg(Math.acos(Math.min(1, -arm.y)));
-}
-
-/** Each dumbbell hangs a hand's width outside its thigh, so the front thigh passes it at the bottom. */
-function atSides(body: Body, weight: number): Goal {
-  const grip = new Vector3();
-  return ({ frame, push }) => {
-    for (const side of SIDES) {
-      anchorPoint(body, frame, `grip_${side}`, grip);
-      push(weight * Math.min(0, sideSign(side) * (grip.x - frame.pos[body.index[`hip_${side}`]].x) - 0.2));
-    }
-  };
-}
 
 const sole = (side: "L" | "R", name: string): RequiredContact[] =>
   (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${name} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 }));

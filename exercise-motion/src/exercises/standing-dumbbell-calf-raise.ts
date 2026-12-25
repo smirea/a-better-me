@@ -9,6 +9,7 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, plantFootOnToeBreak, within, type Goal } from "../solver";
+import { trunkTilt } from "./_g02-ankle-raise";
 
 const LOAD_KG = 20;
 /** Balls of the feet this far either side of the midline: a shoulder-width stance. */
@@ -17,12 +18,6 @@ const BALL_Z = 0.1;
 const TOE_OUT = 0.12;
 
 const stand = POSTURE_HINTS.standing;
-
-/** How far the torso leans off vertical, in degrees, either way. */
-function trunkTilt(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.acos(Math.min(1, up.y)));
-}
 
 const heelHeight = (body: Body, frame: Frame, side: Side) => anchorPoint(body, frame, `heel_${side}`).y;
 

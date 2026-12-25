@@ -21,7 +21,7 @@ const KNEE_X = 0.1;
 const KNEE_Z = 0;
 
 /** The thigh's slope off level, in degrees: positive with the knee above the hip. */
-function thighSlope(body: Body, frame: Frame, side: Side): number {
+export function thighSlope(body: Body, frame: Frame, side: Side): number {
   const hip = frame.pos[body.index[`hip_${side}`]];
   const knee = frame.pos[body.index[`knee_${side}`]];
   return deg(Math.atan2(knee.y - hip.y, Math.hypot(knee.x - hip.x, knee.z - hip.z)));
@@ -35,7 +35,7 @@ function offVertical(body: Body, frame: Frame, a: string, b: string): number {
 }
 
 /** How far the pelvis rolls, in degrees: the left hip joint above the right. */
-function pelvisRoll(body: Body, frame: Frame): number {
+export function pelvisRoll(body: Body, frame: Frame): number {
   const l = frame.pos[body.index.hip_L];
   const r = frame.pos[body.index.hip_R];
   return deg(Math.atan2(l.y - r.y, l.x - r.x));

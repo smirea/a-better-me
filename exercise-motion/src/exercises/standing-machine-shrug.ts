@@ -26,7 +26,7 @@ const horns = Object.fromEntries(
   }),
 ) as Record<"L" | "R", Vec3>;
 
-const shrug = (body: Body, frame: Frame) => SIDES.reduce((sum, side) => sum + anchorPoint(body, frame, `shoulderTop_${side}`).y, 0) / 2;
+export const shrug = (body: Body, frame: Frame) => SIDES.reduce((sum, side) => sum + anchorPoint(body, frame, `shoulderTop_${side}`).y, 0) / 2;
 
 const checks: FormCheck[] = [
   ...leverShrugChecks(),

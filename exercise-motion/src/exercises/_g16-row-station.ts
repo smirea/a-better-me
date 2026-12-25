@@ -14,12 +14,6 @@ const latBar = propHandles("prop-lat-bar");
 /** How far the lat bar's eye rides from the grips, toward the pulley. */
 const EYE = Math.hypot(...cableEye("prop-lat-bar"));
 
-const up = new Vector3();
-/** How far the thorax leans back of vertical, in degrees: negative leans forward. */
-export function torsoLean(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.z, up.y));
-}
 const pelvisUp = new Vector3();
 /** How far the pelvis tips forward of upright, in degrees. */
 export function pelvisTilt(body: Body, frame: Frame) {

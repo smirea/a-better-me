@@ -18,7 +18,7 @@ const pads = SIDES.map((side) => machine.surfaces![`arm_pad_${side}`]);
 const PAD_TOP = pads[0].origin[1];
 
 /** How far each thigh points off straight down, in degrees, the worse of the two. */
-function thighOffVertical(body: Body, frame: Frame): number {
+export function thighOffVertical(body: Body, frame: Frame): number {
   return Math.max(
     ...SIDES.map((side) => {
       const d = new Vector3().subVectors(frame.pos[body.index[`knee_${side}`]], frame.pos[body.index[`hip_${side}`]]).normalize();

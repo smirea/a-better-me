@@ -1,4 +1,3 @@
-import { Vector3 } from "three";
 import { SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck, Tempo } from "../exercise";
@@ -6,18 +5,13 @@ import { deg, rad } from "../math";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { armHold, ghdStation, mirroredLegs, PAD, PAD_CURVE, padGap, thighsOnPad, type ArmHold } from "./_g16-ghd";
+import { thoraxBelowLevel } from "./_g16-ghd-situp";
 
 /** Where the carriage puts the lower thighs against the back of the pad with the shins between the rollers. */
 const TRAVEL = 0.1;
 /** "You should actively be in control the entire time rather than letting gravity rapidly pull you downward." */
 const GHR_TEMPO: Tempo = { lower: 2.5, bottom: 0.2, raise: 1.8, top: 0.3 };
 
-const up = new Vector3();
-/** How far the thorax points below level toward the head's side (+Z), in degrees: 0 lying level, −90 upright. */
-export function thoraxBelowLevel(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.y, up.z));
-}
 /** How far the hips and shoulders sit ahead of the knees, in metres (the larger of the two). */
 const aheadOfKnees = (body: Body, frame: Frame) => {
   const i = body.index;
@@ -87,7 +81,7 @@ export function gluteHamRaise(o: GluteHamRaiseOptions) {
           label: "Knees straight, body level at the bottom",
           cue: GHR_CUES.bottom,
           evaluate: ({ frames, angles, bottom }) => {
-            const level = thoraxBelowLevel(body, frames[bottom]);
+            const level = thoraxBelowLevel(body, frames[bottom], -1);
             const knee = Math.max(deg(angles[bottom]["knee_L.flex"]), deg(angles[bottom]["knee_R.flex"]));
             return { pass: Math.abs(level) <= 10 && knee <= 12, measured: `thorax ${level.toFixed(0)}° below level, knees ${knee.toFixed(0)}° at the bottom` };
           },
@@ -148,11 +142,11 @@ export function gluteHamRaise(o: GluteHamRaiseOptions) {
           ],
           end: [
             ...SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, 0, 10, 120)),
-            within(({ frame }) => rad(thoraxBelowLevel(body, frame)), rad(-7), rad(6), 300),
+            within(({ frame }) => rad(thoraxBelowLevel(body, frame, -1)), rad(-7), rad(6), 300),
           ],
         },
         stiffness: { default: 0.3, root: 0.3 },
-        progress: (frame) => rad(thoraxBelowLevel(body, frame)),
+        progress: (frame) => rad(thoraxBelowLevel(body, frame, -1)),
         ground: "heel_L",
         loads: [],
         ...arms.plan,

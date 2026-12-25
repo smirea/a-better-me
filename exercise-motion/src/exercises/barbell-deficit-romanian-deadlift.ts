@@ -4,13 +4,14 @@ import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
 import { BAR_RADIUS } from "../equipment";
-import { closestSegments, deg } from "../math";
+import { closestSegments } from "../math";
 import { deficitPlateMachine, loadedBarbell, machineSpec, propHandles } from "../machines";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
-import { midfoot, stack, torsoAngle } from "./_smith";
+import { midfoot, stack, hipsToEndRange, elbowsStraight, stackedTop } from "./_smith";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
+import { barCentre, barBelowKnees } from "./barbell-romanian-deadlift";
 
 const LOAD_KG = 60;
 const STANCE_X = 0.13;
@@ -22,10 +23,6 @@ const PLATE_Z = 0.045;
 const DEFICIT = machineSpec("deficit-plate").anchors.surfaces!.top.origin[1];
 
 const stand = POSTURE_HINTS.standing;
-
-function barCentre(body: Body, frame: Frame, out = new Vector3()) {
-  return anchorPoint(body, frame, "grip_L", out).add(anchorPoint(body, frame, "grip_R")).multiplyScalar(0.5);
-}
 
 /** The gap between the shaft and the nearest leg's skin, as `barbell-romanian-deadlift.ts` measures it. */
 function barGap(body: Body, frame: Frame): number {
@@ -62,24 +59,8 @@ const checks: FormCheck[] = [
         return worst * 1000;
       }, 12, " mm off the plate"),
   },
-  {
-    id: "elbows-straight",
-    label: "Elbows stay straight",
-    cue: "Continue keeping your elbows straight with the bar just in front of your legs.",
-    evaluate: (context) =>
-      everyFrame(context, (_, angles) => Math.max(deg(angles["elbow_L.flex"]), deg(angles["elbow_R.flex"])), 12, "° of elbow bend"),
-  },
-  {
-    id: "below-knees",
-    label: "Bar passes below the knees",
-    cue: "Lifters with normal flexibility can typically lower the bar at least below their knees",
-    evaluate: ({ body, frames, bottom }) => {
-      const frame = frames[bottom];
-      const knee = Math.min(...SIDES.map((side) => frame.pos[body.index[`knee_${side}`]].y));
-      const below = knee - barCentre(body, frame).y;
-      return { pass: below >= 0, measured: `bar finishes ${(below * 100).toFixed(1)} cm below the knees` };
-    },
-  },
+  elbowsStraight("Continue keeping your elbows straight with the bar just in front of your legs."),
+  barBelowKnees,
   {
     id: "plates-clear",
     label: "Plates stay off the floor",
@@ -91,16 +72,7 @@ const checks: FormCheck[] = [
       return { pass: clear >= 0, measured: `plates' rims ${clear.toFixed(1)} cm off the floor at their lowest` };
     },
   },
-  {
-    id: "to-end-range",
-    label: "Hinges to the hamstrings' end range",
-    cue: "Continue hinging at your hips through the full range of motion in which you can comfortably move.",
-    evaluate: ({ body, frames, angles, bottom }) => {
-      const hip = Math.min(deg(angles[bottom]["hip_L.flex"]), deg(angles[bottom]["hip_R.flex"]));
-      const lean = torsoAngle(body, frames[bottom]);
-      return { pass: hip >= 85 && lean >= 65, measured: `hips flex ${hip.toFixed(0)}°, torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
-    },
-  },
+  hipsToEndRange("Continue hinging at your hips through the full range of motion in which you can comfortably move."),
   {
     id: "bar-over-midfoot",
     label: "Bar travels over the middle of the feet",
@@ -108,15 +80,7 @@ const checks: FormCheck[] = [
     evaluate: (context) =>
       everyFrame(context, (frame) => Math.abs(barCentre(context.body, frame).z - midfoot(context.body, frame).z) * 100, 5, " cm off the middle of the feet"),
   },
-  {
-    id: "stacked-top",
-    label: "Stands stacked at the top",
-    cue: "When you have finished lifting the bar, you should be able to draw a straight line from your shoulders through your hips to the middle of your feet when viewed from the side.",
-    evaluate: ({ body, frames, top }) => {
-      const { hipCm, behindCm } = stack(body, frames[top]);
-      return { pass: hipCm <= 5 && behindCm <= 1, measured: `hip is ${hipCm.toFixed(1)} cm off the shoulder-to-midfoot line, shoulders ${behindCm.toFixed(1)} cm behind the hips` };
-    },
-  },
+  stackedTop("When you have finished lifting the bar, you should be able to draw a straight line from your shoulders through your hips to the middle of your feet when viewed from the side."),
 ];
 
 /**

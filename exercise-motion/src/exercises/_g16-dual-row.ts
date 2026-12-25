@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Side } from "../body";
 import { everyFrame } from "../checks";
 import { pointOnPad } from "../equipment";
 import type { FormCheck } from "../exercise";
@@ -10,6 +10,8 @@ import { POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, limbAlongForce, lockAngle, mirrored, plantFootFlat, within } from "../solver";
 import { bladesTogether, controlledReturn, flareDeg, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { torsoLean, forearmOffCable, elbowAhead } from "./_g16-pulldown-shared";
+import { ROW_CUES } from "./_g16-cable-row";
 
 /**
  * Cable length, pulley to the D-handle's eye, with the stack on its pin: just short of the outstretched arms, so the
@@ -19,8 +21,6 @@ const REST_CABLE = 0.3;
 const HEEL_ALONG = 0.04;
 const SEAT_Z = -0.6;
 
-export const SETUP_KNEES =
-  "Allow your knees to bend to an angle that allows you to feel stable and comfortable, which can be a mild to moderately mild knee bend for many people.";
 export const STILL_TRUNK =
   "Movement should occur at your shoulders, shoulder blades, and elbows, but your knees, hips, and lower back should remain nearly stationary in a stable position throughout the set as you keep your torso upright.";
 export const FOREARMS_ON_CABLES =
@@ -28,28 +28,8 @@ export const FOREARMS_ON_CABLES =
 export const FULL_RANGE = "Pull through your full range of motion, which will typically result in your elbows finishing slightly behind your torso.";
 export const PINCH =
   "As a cue for training your upper back muscles, you can think about squeezing your shoulder blades together at the end of the pull as if you were trying to pinch a pencil with your shoulder blades.";
-export const OUTSTRETCHED = "Finish with your arms fully outstretched in front of you.";
 export const RETURN =
   "While you do not have to perform this step extremely slowly, you should avoid letting the weight abruptly yank your arms forward in an uncontrolled fashion.";
-
-const up = new Vector3();
-/** How far the torso leans back of vertical, in degrees: negative leans forward. */
-export function torsoLean(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.z, up.y));
-}
-/** How far an elbow sits in front of the shoulders' plane, in metres; negative is behind the torso. */
-const elbowAhead = (body: Body, frame: Frame, side: Side) =>
-  frame.pos[body.index[`elbow_${side}`]].z - frame.pos[body.index[`shoulder_${side}`]].z;
-
-const forearm = new Vector3();
-const cable = new Vector3();
-function forearmOffCable(body: Body, frame: Frame, side: Side, pulley: Vec3) {
-  const wrist = frame.pos[body.index[`wrist_${side}`]];
-  forearm.subVectors(wrist, frame.pos[body.index[`elbow_${side}`]]);
-  cable.set(pulley[0], pulley[1], pulley[2]).sub(wrist);
-  return deg(forearm.angleTo(cable));
-}
 
 export interface DualRowOptions {
   id: string;
@@ -102,7 +82,7 @@ export function dualCableRow(o: DualRowOptions) {
         {
           id: "knees-mild",
           label: "Knees mildly bent",
-          cue: SETUP_KNEES,
+          cue: ROW_CUES.knees,
           evaluate: (context) =>
             everyFrame(context, (_, a) => Math.max(...SIDES.map((s) => Math.max(10 - deg(a[`knee_${s}.flex`]), deg(a[`knee_${s}.flex`]) - 45))), 0, "° outside a mild knee bend"),
         },
@@ -115,7 +95,7 @@ export function dualCableRow(o: DualRowOptions) {
         {
           id: "arms-out",
           label: "Arms fully outstretched",
-          cue: OUTSTRETCHED,
+          cue: ROW_CUES.reach,
           evaluate: ({ angles, top }) => {
             const elbow = Math.max(deg(angles[top]["elbow_L.flex"]), deg(angles[top]["elbow_R.flex"]));
             return { pass: elbow <= 15, measured: `elbows bent ${elbow.toFixed(0)}° at full reach` };

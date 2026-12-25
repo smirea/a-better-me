@@ -11,6 +11,7 @@ import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { gripWidthCheck } from "./_form";
 import { checkControlledLowering } from "./_tempo";
 import { alongBar, barCentre, barGrasp, barNear, smithCarriage } from "./_smith";
+import { forearmLean } from "./_specialty-bench";
 
 const LOAD_KG = 60;
 /** The rails' plane, over the lower chest of a lifter lying with his hips just onto the backrest. */
@@ -50,13 +51,6 @@ function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
   const tz = hip.z - shoulder.z;
   const cos = (ax * tx + az * tz) / (Math.hypot(ax, az) * Math.hypot(tx, tz));
   return deg(Math.acos(Math.min(1, Math.max(-1, cos))));
-}
-
-/** How far the elbow sits off plumb under the wrist, seen from the side, in degrees of forearm lean. */
-function forearmLean(body: Body, frame: Frame, side: Side): number {
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const wrist = frame.pos[body.index[`wrist_${side}`]];
-  return deg(Math.atan2(Math.abs(wrist.z - elbow.z), wrist.y - elbow.y));
 }
 
 const barAt = (context: CheckContext, index: number) => barCentre(context, index);

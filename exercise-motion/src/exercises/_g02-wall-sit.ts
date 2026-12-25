@@ -9,6 +9,7 @@ import { composeExercise } from "../scene";
 import { angleWithin, kneeOffFootLine, lockAngle, mirrored, plantFootFlat, restOnPlane, within, type Goal } from "../solver";
 import { sideName, SOLE_POINTS } from "./_dumbbells";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { thighSlope } from "./_g02-donkey-kick";
 
 /**
  * Wall sits and squats (g02 dossier, "Wall squats and sits"): the back and pelvis on a wall, the feet "about two foot
@@ -19,20 +20,13 @@ import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
  */
 
 /** The wall's face, 1 cm behind where the heels stood before stepping out "two foot lengths" (about 52 cm). */
-const WALL_Z = -0.48;
-const HEEL_Z = WALL_Z + 0.52;
+export const WALL_Z = -0.48;
+export const HEEL_Z = WALL_Z + 0.52;
 const BACK = ["sacrum", "upperBack"] as const;
 const OUT = new Vector3(0, 0, 1);
 
 /** How far a body point sits in front of the wall's face, in metres. */
-const offWall = (body: Body, frame: Frame, anchor: string) => anchorPoint(body, frame, anchor).z - WALL_Z;
-
-/** The thigh's slope off level, in degrees: positive with the knee above the hip. */
-function thighSlope(body: Body, frame: Frame, side: Side): number {
-  const hip = frame.pos[body.index[`hip_${side}`]];
-  const knee = frame.pos[body.index[`knee_${side}`]];
-  return deg(Math.atan2(knee.y - hip.y, Math.hypot(knee.x - hip.x, knee.z - hip.z)));
-}
+export const offWall = (body: Body, frame: Frame, anchor: string) => anchorPoint(body, frame, anchor).z - WALL_Z;
 
 /** How far the pelvis tips toward the left, in degrees: the left hip joint below the right. */
 function pelvisTip(body: Body, frame: Frame): number {

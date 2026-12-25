@@ -6,8 +6,10 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, pin, within, type Goal } from "../solver";
 import { bladesTogether, elbowBehind } from "./_rows";
-import { pelvisTilt, rowStation, shouldersAheadOfHips, torsoLean } from "./_g16-row-station";
+import { pelvisTilt, rowStation, shouldersAheadOfHips } from "./_g16-row-station";
 import { Vector3 } from "three";
+import { torsoLean } from "./_g16-pulldown-shared";
+import { span } from "./_g16-seated-hinge";
 
 /**
  * "Reasonably slow" or "fairly slow" on the way back to the rounded stretch: 1.5 s up, a short squeeze, 2.5 s down
@@ -15,11 +17,6 @@ import { Vector3 } from "three";
  */
 const SPINE_TEMPO: Tempo = { lower: 1.5, bottom: 0.4, raise: 2.5, top: 0.4 };
 const SEAT_Z = -0.64;
-
-const span = (context: CheckContext, key: string) => {
-  const v = context.angles.map((a) => deg(a[key]));
-  return Math.max(...v) - Math.min(...v);
-};
 
 /** The frame, in seconds from the start of the lift, by which a joint covers 90% of its travel in the lifting phase. */
 function ninetyPercent(context: CheckContext, read: (a: Record<string, number>) => number) {

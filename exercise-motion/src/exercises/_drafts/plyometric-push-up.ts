@@ -2,9 +2,11 @@ import { Vector3 } from "three";
 import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../../body";
 import { everyFrame } from "../../checks";
 import { footContact, palmContact, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
-import { checkFlatBack, checkNeutralNeck, plantBothToes, POSTURE_HINTS } from "../../postures";
+import { checkFlatBack, checkNeutralNeck, plantBothToes } from "../../postures";
 import { composeExercise } from "../../scene";
-import { angleWithin, keepAbove, lockAngle, mirrored, palmOnFloor, within } from "../../solver";
+import { angleWithin, keepAbove, mirrored, palmOnFloor, within } from "../../solver";
+import { elbowFlareDeg, hipOffLine } from "../_g02-push-up";
+import { TALL_PLANK, rigidPlank } from "../push-up";
 
 /** Hands "mildly outside shoulder width", as in the push-up. */
 const HAND_X = 0.31;
@@ -17,38 +19,6 @@ const FINGERS = new Vector3(0.18, 0, 0.984).normalize();
  * centre of mass about 6 cm up and the hands about 8 cm.
  */
 const AIR_TIME = 0.24;
-
-/** Angle between the upper arm and the torso, viewed from above. 0° is tucked along the body, 90° is a T. */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
-  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const hip = frame.pos[body.index[`hip_${side}`]];
-  const ax = elbow.x - shoulder.x;
-  const az = elbow.z - shoulder.z;
-  const tx = hip.x - shoulder.x;
-  const tz = hip.z - shoulder.z;
-  const arm = Math.hypot(ax, az);
-  const torso = Math.hypot(tx, tz);
-  if (arm < 0.06 || torso < 0.05) return 0;
-  const cos = Math.min(1, Math.max(-1, (ax * tx + az * tz) / (arm * torso)));
-  return (Math.acos(cos) * 180) / Math.PI;
-}
-
-/** How far the hip sits off the shoulder-to-knee line, in the side view. */
-function hipOffLine(body: Body, frame: Frame): number {
-  let worst = 0;
-  for (const side of SIDES) {
-    const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-    const hip = frame.pos[body.index[`hip_${side}`]];
-    const knee = frame.pos[body.index[`knee_${side}`]];
-    const alongY = knee.y - shoulder.y;
-    const alongZ = knee.z - shoulder.z;
-    const len = Math.hypot(alongY, alongZ);
-    const cross = Math.abs(alongZ * (hip.y - shoulder.y) - alongY * (hip.z - shoulder.z));
-    worst = Math.max(worst, cross / len);
-  }
-  return worst;
-}
 
 const palmHeight = (body: Body, frame: Frame) => Math.min(...SIDES.map((side) => anchorPoint(body, frame, `palm_${side}`).y));
 
@@ -99,31 +69,8 @@ export const spec = composeExercise({
   defaultLoadKg: 0,
   loadUnit: "total",
   setup(body) {
-    const plank = POSTURE_HINTS.pronePlank;
     const fingers = (side: Side) => new Vector3(side === "L" ? FINGERS.x : -FINGERS.x, 0, FINGERS.z);
-    const tall = {
-      ...plank,
-      "root.y": 0.44,
-      "root.z": -0.25,
-      "root.pitch": 72,
-      "hip.flex": 0,
-      "hip.abd": 2,
-      "knee.flex": 3,
-      "ankle.dorsi": 12,
-      "toes.ext": 52,
-      "lumbar.flex": 0,
-      "thoracic.flex": 0,
-      "neck.flex": 2,
-      "clavicle.elev": 8,
-      "clavicle.prot": 0,
-      "shoulder.elev": 70,
-      "shoulder.plane": 80,
-      "shoulder.twist": 5,
-      "elbow.flex": 5,
-      "forearm.pron": 50,
-      "wrist.flex": -78,
-      "wrist.dev": -10,
-    };
+    const tall = TALL_PLANK;
     const low = {
       ...tall,
       "root.y": 0.17,
@@ -173,15 +120,7 @@ export const spec = composeExercise({
       touches,
       goals: [
         ...plantBothToes(body, FOOT_X, FOOT_Z, 0, 70),
-        lockAngle(body, "knee_L.flex", 3, 20),
-        lockAngle(body, "knee_R.flex", 3, 20),
-        lockAngle(body, "hip_L.flex", 0, 16),
-        lockAngle(body, "hip_R.flex", 0, 16),
-        lockAngle(body, "lumbar.flex", 0, 12),
-        lockAngle(body, "thoracic.flex", 0, 8),
-        lockAngle(body, "neck.flex", 2, 6),
-        angleWithin(body, "clavicle_L.elev", -5, 12, 40),
-        angleWithin(body, "clavicle_R.elev", -5, 12, 40),
+        ...rigidPlank(body),
         keepAbove(body, "chestFront", 0.01, 180),
         keepAbove(body, "elbowTip_L", 0.07, 28),
         keepAbove(body, "elbowTip_R", 0.07, 28),

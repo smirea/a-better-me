@@ -1,11 +1,11 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../../body";
+import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side, otherSide } from "../../body";
 import { everyFrame } from "../../checks";
 import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
-import { deg } from "../../math";
 import { POSTURE_HINTS } from "../../postures";
 import { composeExercise } from "../../scene";
 import { angleWithin, lockAngle, plantFootFlat, within } from "../../solver";
+import { torsoLean, sideName, pelvisTilt } from "../_dumbbells";
 
 /** Feet this far off the midline, about hip width. */
 const FOOT_X = 0.09;
@@ -19,26 +19,14 @@ const TO_STRIKE = 0.1;
 /** How far each hand swings ahead of or behind its shoulder at heel strike. */
 const SWING = 0.1;
 
-const other = (side: Side): Side => (side === "L" ? "R" : "L");
 const name = (side: Side) => (side === "L" ? "left" : "right");
-const Name = (side: Side) => (side === "L" ? "Left" : "Right");
-
-function torsoLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
-
-function pelvisTilt(body: Body, frame: Frame): number {
-  const across = new Vector3(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return deg(Math.asin(Math.min(1, Math.abs(across.y))));
-}
 
 /** How far a hand hangs ahead of its shoulder. */
 const handAhead = (body: Body, frame: Frame, side: Side) =>
   anchorPoint(body, frame, `palm_${side}`).z - frame.pos[body.index[`shoulder_${side}`]].z;
 
 const sole = (side: Side): RequiredContact[] =>
-  (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${Name(side)} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 }));
+  (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${sideName(side)} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 }));
 
 const checks: FormCheck[] = [
   {
@@ -96,20 +84,20 @@ export const spec = composeExercise({
         goals: TOES_ONLY.map((part) => within(({ frame }) => anchorPoint(body, frame, `${part}_${side}`).y, 0, 0.006, 300)),
         contacts: [footContact(side, { points: TOES_ONLY })],
         required: [
-          { label: `${Name(side)} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
-          { label: `${Name(side)} toes`, anchor: `toe_${side}`, surfaceY: 0 },
+          { label: `${sideName(side)} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
+          { label: `${sideName(side)} toes`, anchor: `toe_${side}`, surfaceY: 0 },
         ],
         lift: 0.04,
       },
     ]);
     /** Each arm swung with the opposite leg: `side`'s leg forward, its arm back. */
     const armsWith = (side: Side, share: number) => [
-      within(({ frame }) => handAhead(body, frame, other(side)), share * SWING - 0.02, share * SWING + 0.02, 100),
+      within(({ frame }) => handAhead(body, frame, otherSide(side)), share * SWING - 0.02, share * SWING + 0.02, 100),
       within(({ frame }) => handAhead(body, frame, side), -share * SWING - 0.02, -share * SWING + 0.02, 100),
     ];
     /** The heel of `side` just down a step ahead, the other foot pushing off its toes behind. */
     const strike = (side: Side): WaypointSpec => {
-      const back = other(side);
+      const back = otherSide(side);
       return {
         hints: {
           ...upright,
@@ -128,12 +116,12 @@ export const spec = composeExercise({
         duration: TO_STRIKE,
         hold: 0,
         ease: "linear",
-        label: `${Name(side)} step`,
+        label: `${sideName(side)} step`,
       };
     };
     /** Both feet down: the weight rolling onto the heel ahead as the other foot pushes off its toes behind. */
     const loading = (side: Side): WaypointSpec => {
-      const back = other(side);
+      const back = otherSide(side);
       const struck = strike(side);
       return {
         hints: {
@@ -151,12 +139,12 @@ export const spec = composeExercise({
         duration: DOUBLE_SUPPORT,
         hold: 0,
         ease: "linear",
-        label: `${Name(side)} loading`,
+        label: `${sideName(side)} loading`,
       };
     };
     /** Standing on `side` over its foot, the other swinging through. */
     const midstance = (side: Side): WaypointSpec => {
-      const swing = other(side);
+      const swing = otherSide(side);
       return {
         hints: {
           ...upright,
@@ -174,12 +162,12 @@ export const spec = composeExercise({
         hold: 0,
         ease: "linear",
         side: swing,
-        label: `${Name(swing)} swing`,
+        label: `${sideName(swing)} swing`,
       };
     };
     /** Still flat on `side`, the weight passing ahead of it and the other leg reaching for its step. */
     const heelOff = (side: Side): WaypointSpec => {
-      const swing = other(side);
+      const swing = otherSide(side);
       const mid = midstance(side);
       return {
         hints: {
@@ -197,7 +185,7 @@ export const spec = composeExercise({
         hold: 0,
         ease: "linear",
         side: swing,
-        label: `${Name(swing)} reach`,
+        label: `${sideName(swing)} reach`,
       };
     };
     return {

@@ -15,6 +15,7 @@ import { checkOnAxle, hornLoads, holdOnAxle, leverAngles, stackLoads, handleReac
 import { checkShouldersSet, checkWristsNeutral, holdShouldersSet } from "./_arms";
 import { BIACROMIAL } from "./_form";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { pelvisYaw } from "./_g02-plate-sides";
 
 /**
  * How far the back of the upper arm is off the pad, in metres. The elbow is read at its joint centre, less the arm's
@@ -28,7 +29,41 @@ const HIGH_TOP = 128;
 
 const sideName = (side: Side) => (side === "L" ? "Left" : "Right");
 
-function trunkStill(body: Body, cue: string): FormCheck {
+export const elbowOffAxle = (body: Body, pivot: PivotSpec, frame: Frame, side: Side) => {
+  const e = frame.pos[body.index[`elbow_${side}`]];
+  return Math.hypot(e.y - pivot.origin[1], e.z - pivot.origin[2]);
+};
+
+/** The upper arms flat on the preacher pad, the elbows in line with the lever's pivot. */
+export function preacherPadChecks(body: Body, sides: Side[], padPoint: Vector3, padNormal: Vector3, pivot: PivotSpec, cues: { pad: string; pivot: string }): FormCheck[] {
+  return [
+    {
+      id: "arms-on-pad",
+      label: sides.length > 1 ? "Elbows and upper arms stay on the pad" : "Elbow and upper arm stay on the pad",
+      cue: cues.pad,
+      evaluate: (context) =>
+        everyFrame(
+          context,
+          (frame) =>
+            Math.max(
+              ...sides.flatMap((s) =>
+                [anchorPoint(body, frame, `upperArmBack_${s}`).sub(padPoint).dot(padNormal), frame.pos[body.index[`elbow_${s}`]].clone().sub(padPoint).dot(padNormal) - ARM_HALF].map((gap) => gap * 100),
+              ),
+            ),
+          2,
+          " cm off the pad",
+        ),
+    },
+    {
+      id: "elbows-on-axle",
+      label: sides.length > 1 ? "Elbows in line with the lever's pivot" : "Elbow in line with the lever's pivot",
+      cue: cues.pivot,
+      evaluate: (context) => everyFrame(context, (frame) => Math.max(...sides.map((s) => elbowOffAxle(body, pivot, frame, s))) * 100, 4, " cm from the axle"),
+    },
+  ];
+}
+
+export function trunkStill(body: Body, cue: string): FormCheck {
   return {
     id: "body-still",
     label: "Trunk stays still",
@@ -100,10 +135,6 @@ export function preacherCurl(o: PreacherOptions) {
   const pivot: PivotSpec = still.pivots!.lever;
   const bindHandles: Record<Side, Vec3> = { L: still.handles!.handle_L.pos, R: still.handles!.handle_R.pos };
   const part = (name: string) => `${machineId}.${name}`;
-  const elbowOffAxle = (body: Body, frame: Frame, side: Side) => {
-    const e = frame.pos[body.index[`elbow_${side}`]];
-    return Math.hypot(e.y - pivot.origin[1], e.z - pivot.origin[2]);
-  };
   const hornAt = o.plate
     ? (() => {
         const horn = machineSpec("preacher-curl-machine").anchors.points!.horn_L;
@@ -145,29 +176,7 @@ export function preacherCurl(o: PreacherOptions) {
         loads = grasps.map((g) => leverLoad(g, cam, pivot, -1));
       }
       const checks: FormCheck[] = [
-        {
-          id: "arms-on-pad",
-          label: both ? "Elbows and upper arms stay on the pad" : "Elbow and upper arm stay on the pad",
-          cue: o.cues.pad,
-          evaluate: (context) =>
-            everyFrame(
-              context,
-              (frame) =>
-                Math.max(
-                  ...o.working.flatMap((s) =>
-                    [anchorPoint(body, frame, `upperArmBack_${s}`).sub(padPoint).dot(padNormal), frame.pos[body.index[`elbow_${s}`]].clone().sub(padPoint).dot(padNormal) - ARM_HALF].map((gap) => gap * 100),
-                  ),
-                ),
-              2,
-              " cm off the pad",
-            ),
-        },
-        {
-          id: "elbows-on-axle",
-          label: both ? "Elbows in line with the lever's pivot" : "Elbow in line with the lever's pivot",
-          cue: o.cues.pivot,
-          evaluate: (context) => everyFrame(context, (frame) => Math.max(...o.working.map((s) => elbowOffAxle(body, frame, s))) * 100, 4, " cm from the axle"),
-        },
+        ...preacherPadChecks(body, o.working, padPoint, padNormal, pivot, o.cues),
         ...(both
           ? [
               {
@@ -253,7 +262,7 @@ export function preacherCurl(o: PreacherOptions) {
             restOnPlane(body, `upperArmBack_${s}`, padPoint, padNormal, 200, 0.008),
             within(({ frame }) => frame.pos[body.index[`elbow_${s}`]].clone().sub(padPoint).dot(padNormal), ARM_HALF - 0.01, ARM_HALF + 0.005, 300),
             within(({ frame }) => sideSign(s) * frame.pos[body.index[`elbow_${s}`]].x, 0.16, 0.19, 300),
-            within(({ frame }) => elbowOffAxle(body, frame, s), 0, 0.012, 600),
+            within(({ frame }) => elbowOffAxle(body, pivot, frame, s), 0, 0.012, 600),
             angleWithin(body, `wrist_${s}.flex`, -15, 15, 30),
           ]),
           ...grasps.flatMap((g) => holdGrasp(body, g, ctx.live, { style: "underhand", weight: free ? 800 : 400, align: 16 })),
@@ -344,13 +353,6 @@ const highCues = {
   lower: "Reverse the motion by letting the handles move forward in a controlled manner as your elbows straighten toward the starting position.",
   seat: "After selecting your desired weight with the machine’s loading pin(s), sit down on the seat",
 };
-
-const facing = new Vector3();
-/** How far the pelvis has turned off facing +Z, in degrees, positive toward the lifter's left. */
-function pelvisYaw(frame: Frame): number {
-  facing.set(0, 0, 1).applyQuaternion(frame.rot[0]);
-  return deg(Math.atan2(facing.x, facing.z));
-}
 
 /** How far a point sits along a pivot's axle from its origin (m). */
 function alongAxle(p: Vector3, pivot: { origin: number[]; axis: number[] }) {
