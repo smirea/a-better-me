@@ -184,7 +184,7 @@ struct PingTimeline: Equatable, Sendable {
 
     /// A marker per meal section that holds food, at its first food's time.
     private static func meals(on day: CalendarDay, sections: [MealSection], in db: Database, calendar: Calendar) throws -> [TimelineMarker] {
-        let entries = try FoodEntry.filter(Column("day") == day.description).fetchAll(db)
+        let entries = try LoggedFood.on(day).fetch(db)
         return FoodLog.sections(entries, sections: sections, hideEmpty: true).compactMap { group in
             guard case let .section(section) = group.slot, let first = group.rows.first else { return nil }
             let foods = group.rows.count == 1 ? "1 food" : "\(group.rows.count) foods"

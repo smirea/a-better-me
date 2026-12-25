@@ -26,7 +26,7 @@ final class NutritionHealth {
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private var store: LocalStore?
     @ObservationIgnored private var observation: AnyDatabaseCancellable?
-    @ObservationIgnored private var digests: [String: String]?
+    @ObservationIgnored private var digests: [CalendarDay: Int]?
     @ObservationIgnored private var pending: Set<CalendarDay> = []
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var listing: Task<Void, Never>?
@@ -73,35 +73,28 @@ final class NutritionHealth {
         while let task = listing ?? worker { await task.value }
     }
 
-    /// One text per day that changes whenever an entry of the day is added, edited, moved, or deleted, or its override
-    /// changes, so a change re-writes only its days. Every entry is in it, so an edit that syncs in with an older
-    /// timestamp than another entry's still shows. A copy's snapshot is left out: it never changes without
-    /// `updated_at`, except for an inferred icon, which Health never sees. A linked entry's nutrients are in, since
-    /// saving the item it follows rewrites them and leaves `updated_at` (`LocalStore.relink`).
-    static let dayDigests: @Sendable (Database) throws -> [String: String] = { db in
-        var digests: [String: String] = [:]
-        let entries = """
-            SELECT day, group_concat(
-                id || ' ' || minute || ' ' || updated_at || ' ' || serving
-                    || CASE WHEN linked_id IS NULL THEN '' ELSE ' ' || json_extract(food, '$.nutrition.nutrients') END,
-                char(10)
-            ) AS digest
-            FROM (SELECT * FROM food_entries ORDER BY day, id) GROUP BY day
-            """
-        for row in try Row.fetchAll(db, sql: entries) {
-            digests[row["day"] as String] = row["digest"] as String
+    /// One number per day that changes with what Health would hold for it: an entry added, edited, moved, or deleted, the
+    /// override, and a corrected food, which moves the days that ate it without touching their entries. Only the days
+    /// whose number changed are written again.
+    static let dayDigests: @Sendable (Database) throws -> [CalendarDay: Int] = { db in
+        var hashers: [CalendarDay: Hasher] = [:]
+        for logged in try FoodBook.all(db).logged(FoodEntry.readable(db, FoodEntry.order(Column("day"), Column("id")))) {
+            hashers[logged.day, default: Hasher()].combine(logged.id)
+            hashers[logged.day]!.combine(logged.minute)
+            hashers[logged.day]!.combine(logged.food.name)
+            hashers[logged.day]!.combine(logged.amounts)
         }
-        for row in try Row.fetchAll(db, sql: "SELECT id, override FROM nutrition_days WHERE override IS NOT NULL") {
-            digests[row["id"] as String, default: ""] += " \(row["override"] as String)"
+        for day in try NutritionDay.filter(Column("override") != nil).fetchAll(db) {
+            hashers[day.id, default: Hasher()].combine(day.override)
         }
-        return digests
+        return hashers.mapValues { $0.finalize() }
     }
 
-    private func receive(_ next: [String: String]) {
+    private func receive(_ next: [CalendarDay: Int]) {
         defer { digests = next }
         guard let digests else { return syncRecent() }
         let changed = Set(next.keys).union(digests.keys).filter { next[$0] != digests[$0] }
-        enqueue(changed.compactMap(CalendarDay.init))
+        enqueue(Array(changed))
     }
 
     private func enqueue(_ days: [CalendarDay]) {
@@ -123,7 +116,7 @@ final class NutritionHealth {
         guard isEnabled, let store else { return }
         do {
             let (entries, override) = try await store.read { db in
-                (try FoodEntry.on(day).fetch(db), try NutritionDay.fetchOne(db, key: NutritionDay.key(day))?.override)
+                (try LoggedFood.on(day).fetch(db), try NutritionDay.fetchOne(db, key: NutritionDay.key(day))?.override)
             }
             try await DietaryHealth.sync(day, entries: entries, override: override, today: CalendarDay(.now, in: calendar), calendar: calendar, in: target)
             let samples = try await target.samples(on: day).count

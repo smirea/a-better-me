@@ -29,32 +29,22 @@ struct RestorePointTests {
     @Test func undoingADeletePutsBackEveryRowItRemovedUnderItsOwnId() async throws {
         let ping = Ping(name: "Water", icon: "drop", kind: .boolean)
         let logs = (0..<3).map { PingLog(pingID: ping.id, note: "glass \($0)", at: Date(timeIntervalSince1970: 1_000_000 + Double($0) * 60)) }
-        var bowl = Recipe(name: "Bowl")
-        bowl.ingredients = [RecipeIngredient(FoodPortion(yogurt))]
-        let recipe = bowl
         try await store.write { db in
             try ping.insert(db)
             for log in logs { try log.insert(db) }
-            try recipe.insert(db)
         }.value
-        let stored = try read { db in (try Ping.fetchOne(db, key: ping.key), Set(try PingLog.fetchAll(db)), try Recipe.fetchOne(db, key: recipe.key)) }
+        let stored = try read { db in (try Ping.fetchOne(db, key: ping.key), Set(try PingLog.fetchAll(db))) }
 
         let pingPoint = store.deletePing(ping.id)
-        let recipePoint = store.deleteRecipe(recipe.id)
         try await settle()
         #expect(try read { try PingLog.fetchCount($0) } == 0)
-        #expect(try read { try Recipe.fetchCount($0) } == 0)
 
         store.restore(pingPoint)
-        store.restore(recipePoint)
         try await settle()
         #expect(try read { try Ping.fetchOne($0, key: ping.key) } == stored.0)
         #expect(Set(try read { try PingLog.fetchAll($0) }) == stored.1)
         #expect(stored.1.count == logs.count)
-        #expect(try read { try Recipe.fetchOne($0, key: recipe.key) } == stored.2)
-        #expect(stored.2?.ingredients.count == 1)
         #expect(try lastOutboxOp(Ping.table, ping.key) == "insert")
-        #expect(try lastOutboxOp(Recipe.table, recipe.key) == "insert")
     }
 
     @Test func undoingARemovedProgramDayPutsItsWorkoutBackAndTheDayWhereItWas() async throws {

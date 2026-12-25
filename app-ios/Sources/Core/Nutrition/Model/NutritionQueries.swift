@@ -1,54 +1,30 @@
 import Foundation
 import GRDB
 
-extension FoodEntry {
+extension LoggedFood {
     /// The day's entries by time, then in the order they were logged.
-    static func on(_ day: CalendarDay) -> DatabaseQuery<[FoodEntry]> {
-        DatabaseQuery([]) { db in
-            try FoodEntry.filter(Column("day") == day.description).fetchAll(db).sorted { ($0.minute, $0.createdAt) < ($1.minute, $1.createdAt) }
-        }
-    }
-
-    /// The tile lines of the day's logged recipes, by entry id. An entry holds a snapshot of its recipe's nutrition,
-    /// not its ingredients, so they come from the recipe as it is now, as Explode reads them; a deleted one lists none.
-    /// An altered one lists its own alterations, and still reads its recipe when present so multi-serving recipes keep
-    /// the compact tile style. Each line takes its food's stored short name, so this observation also redraws the tiles
-    /// when `FoodShortNaming` writes one.
-    static func recipeIngredients(on day: CalendarDay) -> DatabaseQuery<[UUID: RecipeTileIngredients]> {
-        DatabaseQuery([:]) { db in
-            let entries = try FoodEntry.filter(Column("day") == day.description)
-                .filter(sql: "json_extract(food, '$.source') = ?", arguments: [FoodSource.recipe.rawValue]).fetchAll(db)
-            let recipeIDs = Set(entries.compactMap(\.food.foodID))
-            let recipes = Dictionary(uniqueKeysWithValues: try Recipe.filter(keys: recipeIDs).fetchAll(db).map { ($0.key, $0) })
-            var lists: [(id: UUID, lines: [IngredientAlteration], style: RecipeTileIngredients.Style)] = []
-            for entry in entries {
-                let recipe = entry.food.foodID.flatMap { recipes[$0] }
-                let lines = FoodLog.ingredients(entry.serving, of: entry, recipe: recipe)
-                if !lines.isEmpty {
-                    lists.append((entry.id, lines, FoodLog.tileStyle(for: recipe)))
-                }
-            }
-            let foods = lists.flatMap { $0.lines.map(\.food) }
-            var labels = IngredientLabels()
-            for name in try FoodShortName.filter(keys: Set(foods.map { FoodShortName.rowID(for: $0) })).fetchAll(db) {
-                labels.shortNames[name.id] = name.name
-            }
-            let iconless = Set(foods.filter { $0.icon == nil }.compactMap(\.foodID))
-            for row in try Food.select(Column("id"), Column("icon")).filter(keys: iconless).filter(Column("icon") != nil)
-                .asRequest(of: Row.self).fetchAll(db) {
-                labels.icons[row["id"]] = row["icon"]
-            }
-            return Dictionary(uniqueKeysWithValues: lists.map { ($0.id, FoodLog.tileIngredients($0.lines, labels: labels, style: $0.style)) })
-        }
+    static func on(_ day: CalendarDay) -> DatabaseQuery<[LoggedFood]> {
+        between(day, day)
     }
 
     /// Entries from `start` through `end`, oldest day first.
-    static func between(_ start: CalendarDay, _ end: CalendarDay) -> DatabaseQuery<[FoodEntry]> {
+    static func between(_ start: CalendarDay, _ end: CalendarDay) -> DatabaseQuery<[LoggedFood]> {
         DatabaseQuery([]) { db in
-            try FoodEntry.filter(Column("day") >= start.description && Column("day") <= end.description).fetchAll(db)
-                .sorted { ($0.day, $0.minute, $0.createdAt) < ($1.day, $1.minute, $1.createdAt) }
+            try read(db, FoodEntry.filter(Column("day") >= start.description && Column("day") <= end.description)).inOrder
         }
     }
+
+    /// The tile lines of the day's logged foods that are made of others, by entry id.
+    static func tiles(on day: CalendarDay) -> DatabaseQuery<[UUID: TileIngredients]> {
+        DatabaseQuery([:]) { db in
+            let logged = try read(db, FoodEntry.filter(Column("day") == day.description))
+            return Dictionary(uniqueKeysWithValues: logged.compactMap { food in FoodLog.tileIngredients(food.helping).map { (food.id, $0) } })
+        }
+    }
+}
+
+extension Sequence<LoggedFood> {
+    var inOrder: [LoggedFood] { sorted { ($0.day, $0.minute, $0.createdAt) < ($1.day, $1.minute, $1.createdAt) } }
 }
 
 extension NutritionDay {
@@ -65,26 +41,51 @@ extension NutritionDay {
 }
 
 extension Food {
-    static let library = DatabaseQuery([Food]()) { db in
-        try Food.filter(Column("archived") == false).fetchAll(db)
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    /// The foods a request finds, each as one of its first size.
+    static func helpings(_ db: Database, _ request: QueryInterfaceRequest<Food>) throws -> [Helping] {
+        let foods = try readable(db, request)
+        let book = try FoodBook.of(foods.compactMap { food in food.versionID.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) } }, in: db)
+        return foods.compactMap { food in
+            do {
+                return try book.helping(of: food.id)
+            } catch {
+                LocalStore.log.error("\(food.id) can't be read: \(error)")
+                return nil
+            }
+        }
     }
 
-    static func one(_ id: String) -> DatabaseQuery<Food?> {
-        DatabaseQuery(nil) { try Food.fetchOne($0, key: id) }
+    /// The owner's foods and recipes: what they made, scanned, or eat out, and not foods as the USDA
+    /// has them, which are a search away.
+    static let library = DatabaseQuery([Helping]()) { db in
+        try helpings(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue))
+            .filter { $0.version.source != .usda }
+            .sorted { $0.food.name.localizedCaseInsensitiveCompare($1.food.name) == .orderedAscending }
+    }
+
+    static func one(_ id: String) -> DatabaseQuery<Helping?> {
+        DatabaseQuery(nil) { try helpings($0, Food.filter(key: id)).first }
+    }
+
+    /// The packages scanned as the food.
+    static func products(of id: String) -> DatabaseQuery<[FoodProduct]> {
+        DatabaseQuery([]) { try FoodProduct.readable($0, FoodProduct.filter(Column("food_id") == id)).sorted { $0.name < $1.name } }
     }
 }
 
-extension Recipe {
-    static let library = DatabaseQuery([Recipe]()) { db in
-        try Recipe.filter(Column("archived") == false).fetchAll(db)
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+extension FavoriteFood {
+    static let all = DatabaseQuery([FavoriteFood]()) { try read($0) }
+
+    static func read(_ db: Database) throws -> [FavoriteFood] {
+        let favorites = try FoodFavorite.readable(db).sorted { $0.createdAt < $1.createdAt }
+        // The version a favorite names says which food; what it logs is that food's current one.
+        return try FoodBook.all(db).favorites(favorites)
     }
 }
 
-extension FoodFavorite {
-    static let all = DatabaseQuery([FoodFavorite]()) { db in
-        try FoodFavorite.fetchAll(db).sorted { $0.createdAt < $1.createdAt }
+extension FoodBook {
+    func favorites(_ favorites: [FoodFavorite]) -> [FavoriteFood] {
+        favorites.compactMap { favorite in now(favorite.portion).map { FavoriteFood(id: favorite.id, helping: $0) } }
     }
 }
 

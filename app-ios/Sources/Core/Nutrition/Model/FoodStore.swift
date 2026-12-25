@@ -1,0 +1,189 @@
+import Foundation
+import GRDB
+
+/// What changes a food, and what brings one in. Foods, versions, and packages are never deleted: past entries name them
+/// (`docs/decisions/food-data.md`).
+extension LocalStore {
+    /// Stores foods found in a database or on a label that are not here yet, as they came. One that is here stays as it
+    /// is, and comes back if it was deleted.
+    func keep(_ found: [FoundFood]) {
+        write { db in for food in found { try Self.keep(food, in: db) } }
+    }
+
+    nonisolated static func keep(_ found: FoundFood, in db: Database, at date: Date = .now) throws {
+        if let existing = try Food.fetchOne(db, key: found.food.id) {
+            if existing.isArchived, existing.mergedInto == nil {
+                var back = existing
+                back.isArchived = false
+                try back.update(db, from: existing)
+            }
+        } else {
+            var food = found.food
+            (food.createdAt, food.updatedAt) = (date, date)
+            try food.insert(db)
+        }
+        // A food's version arrives with it, except for one stored before its version reached this phone.
+        if try !FoodVersion.exists(db, key: found.version.id) {
+            var version = found.version
+            (version.createdAt, version.updatedAt) = (date, date)
+            try version.insert(db)
+        }
+        if var product = found.product, try !FoodProduct.exists(db, key: product.id) {
+            (product.createdAt, product.updatedAt) = (date, date)
+            try product.insert(db)
+        }
+    }
+
+    /// Saves a food the owner made. One with its id, or its name, brand, and place, is that food, which has these numbers
+    /// from now on; a recipe is always its own. Resolves to the food as stored.
+    @discardableResult
+    func create(_ made: FoundFood) -> Task<FoundFood, any Error> {
+        write { try Self.create(made, in: $0) }
+    }
+
+    nonisolated static func create(_ made: FoundFood, in db: Database) throws -> FoundFood {
+        guard let known = try known(made.food, in: db), let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }) else {
+            try keep(made, in: db)
+            return made
+        }
+        let edit = FoodEdit(known.id) { food, version in
+            food.sizes = made.food.sizes + food.sizes.filter { old in !made.food.sizes.contains { $0.id == old.id } }
+            food.icon = made.food.icon ?? food.icon
+            food.image = made.food.image ?? food.image
+            food.isArchived = false
+            version.contents = made.version.contents
+            version.ingredients = made.version.ingredients ?? version.ingredients
+            version.source = made.version.source
+        }
+        let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
+        guard var product = made.product else { return saved }
+        product.foodID = known.id
+        try put(product, in: db)
+        return FoundFood(saved.food, saved.version, product: product)
+    }
+
+    private nonisolated static func known(_ made: Food, in db: Database) throws -> Food? {
+        if let same = try Food.fetchOne(db, key: made.id) { return same }
+        guard made.kind != .recipe, made.kind != .quickAdd else { return nil }
+        return try Food.readable(db, Food.filter(
+            sql: "kind NOT IN ('recipe', 'quick_add') AND archived = 0 AND merged_into IS NULL AND place_id IS ? AND lower(name) = lower(?) AND lower(ifnull(brand, '')) = lower(?)",
+            arguments: [made.placeID.map(Place.key), made.name, made.brand ?? ""]
+        )).first
+    }
+
+    // MARK: Correcting
+
+    /// What saving the edit would do to the days already logged, by itself and inside other foods.
+    func impact(of edit: FoodEdit) async throws -> FoodImpact {
+        try await read { db in
+            try FoodBook.all(db).impact(
+                of: edit, on: FoodEntry.readable(db), again: FoodFavorite.readable(db).map(\.portion)
+            )
+        }
+    }
+
+    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along.
+    @discardableResult
+    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope) -> Task<FoundFood?, any Error> {
+        write { try Self.save(edit, scope, in: $0) }
+    }
+
+    @discardableResult
+    nonisolated static func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, in db: Database, at date: Date = .now) throws -> FoundFood? {
+        var book = try FoodBook.all(db)
+        guard let before = book.foods[edit.food], var (food, version) = book.applying(edit, scope, at: date) else { return nil }
+        if let old = book.versions[version.id] {
+            if version != old { try version.update(db, from: old) }
+        } else {
+            try version.insert(db)
+        }
+        if food != before { try food.update(db, from: before) }
+        book.add(foods: [food], versions: [version])
+        if food.versionID != before.versionID { try carry(book, in: db, at: date) }
+        return FoundFood(food, version)
+    }
+
+    /// Gives every food made of others its ingredients' current versions (`FoodBook.carried`), in the write that moved
+    /// one, so it holds offline. The server does the same and finds nothing left.
+    nonisolated static func carry(_ book: FoodBook, in db: Database, at date: Date = .now) throws {
+        for version in book.carried(at: date).versions {
+            if try !FoodVersion.exists(db, key: version.id) { try version.insert(db) }
+            guard let old = book.foods[version.foodID] else { continue }
+            var food = old
+            food.versionID = version.id
+            try food.update(db, from: old)
+        }
+    }
+
+    /// Changes a quick add's name and numbers. Each is its own food, so one that a copy, a favorite, or a recipe also
+    /// names stays as it is, and this entry gets a new one.
+    func editQuickAdd(_ id: UUID, name: String, amounts: NutrientAmounts? = nil) {
+        write { db in
+            guard let entry = try FoodEntry.fetchOne(db, key: FoodEntry.key(id)), let version = try FoodVersion.fetchOne(db, key: entry.portion.version),
+                  let food = try Food.fetchOne(db, key: version.foodID), food.kind == .quickAdd else { return }
+            let name = Food.quickAddName(name)
+            let nutrients = amounts ?? version.contents.nutrients
+            guard name != food.name || nutrients != version.contents.nutrients else { return }
+            let shared = try Bool.fetchOne(db, sql: """
+                SELECT EXISTS (SELECT 1 FROM food_entries WHERE id <> :entry AND instr(portion, :version))
+                    OR EXISTS (SELECT 1 FROM food_favorites WHERE instr(portion, :version))
+                    OR EXISTS (SELECT 1 FROM food_versions WHERE instr(contents, :version))
+                """, arguments: ["entry": entry.key, "version": version.id]) ?? false
+            if shared {
+                var made = FoundFood.quickAdd(nutrients ?? [:], name: name)
+                made.food.icon = food.icon
+                try Self.keep(made, in: db)
+                var changed = entry
+                changed.portion.version = made.version.id
+                return try changed.update(db, from: entry)
+            }
+            var (renamed, corrected) = (food, version)
+            renamed.name = name
+            corrected.contents.nutrients = nutrients
+            try renamed.update(db, from: food)
+            try corrected.update(db, from: version)
+        }
+    }
+
+    // MARK: Looks
+
+    /// The owner's icon for a food, nil for Default (the app's choice, which lets the model pick again).
+    func setIcon(_ icon: String?, of food: String) {
+        edit(Food.self, id: food) { $0.icon = icon }
+    }
+
+    /// Gives a food without an icon the one `FoodIconInference` picked. One that got an icon meanwhile, the model's or the
+    /// owner's, keeps it.
+    func setInferredIcon(_ icon: String, of food: String) {
+        modify(Food.self, id: food) { $0.icon = $0.icon ?? icon }
+    }
+
+    // MARK: Deleting
+
+    /// Deletes a food as the owner sees it: it leaves the library, search, and Latest, and every day and recipe that has
+    /// it stays as it is.
+    @discardableResult
+    func archive(_ food: String) -> RestorePoint {
+        restorably { db, point in try point.modify(Food.self, id: food, in: db) { $0.isArchived = true } }
+    }
+
+    // MARK: Favorites
+
+    /// Saves a favorite. At the limit it replaces the oldest, as MacroFactor replaces one when full. A screen that can
+    /// take the favorite back passes its `id`.
+    func addFavorite(_ portion: FoodPortion, keeping found: FoundFood? = nil, id: UUID = UUID()) {
+        write { db in
+            if let found { try Self.keep(found, in: db) }
+            var favorite = FoodFavorite(portion)
+            favorite.id = id
+            let excess = try FoodFavorite.fetchCount(db) - FoodFavorite.limit + 1
+            if excess > 0 { try FoodFavorite.order(Column("created_at")).limit(excess).deleteAll(db) }
+            try favorite.insert(db)
+        }
+    }
+
+    @discardableResult
+    func deleteFavorite(_ id: UUID) -> RestorePoint {
+        delete(FoodFavorite.self, id: id)
+    }
+}

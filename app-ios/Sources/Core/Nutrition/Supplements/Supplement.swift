@@ -313,7 +313,7 @@ struct Supplement: Stamped {
 }
 
 /// Per-member adjustment for a group supplement on a single day, stored on `supplement_doses.alterations`.
-/// Parallels `IngredientAlteration`: no `count` means removed/excluded for that day; no `originalCount` means added.
+/// No `count` means removed/excluded for that day; no `originalCount` means added.
 struct SupplementAlteration: Codable, Hashable, Identifiable, Sendable {
     enum Change: Hashable, Sendable {
         case kept, changed, removed, added

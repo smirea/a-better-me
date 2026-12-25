@@ -37,7 +37,7 @@ final class LocalStore {
         try pool.write { db in
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_day ON food_entries(day)")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_place_day ON food_entries(place_id, day) WHERE place_id IS NOT NULL")
-            try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_food_entries_linked ON food_entries(linked_id) WHERE linked_id IS NOT NULL")
+            try db.execute(sql: "DROP INDEX IF EXISTS idx_food_entries_linked")
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_body_metrics_kind_day ON body_metrics(kind, day)")
             try SymptomWrite.prepare(db)
             try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms(started_at)")
@@ -130,7 +130,7 @@ final class LocalStore {
 
     nonisolated static func put<R: SyncedRecord>(_ record: R, in db: Database) throws {
         guard let existing = try R.fetchOne(db, key: record.key) else { return try record.insert(db) }
-        var changed = record
+        let changed = record
         try changed.updateChanges(db, from: existing)
     }
 

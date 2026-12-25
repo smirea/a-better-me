@@ -130,10 +130,15 @@ struct ScannedBarcode: Hashable, Sendable {
 }
 
 extension ScannedBarcode {
-    /// The food at the package's weight when the barcode carries one and the food can be weighed, else its default.
-    func portion(of food: Food) -> FoodPortion {
-        guard let grams, food.nutrition.baseGrams != nil,
-              let measure = food.nutrition.allMeasures.first(where: { $0.name == SizeUnit.g.rawValue }) else { return FoodPortion(food.snapshot) }
-        return FoodPortion(food.snapshot, serving: Serving(measure: measure, quantity: grams.rounded()))
+    /// The `food_products` id: the 14-digit barcode, or `<store>-<item code>` for a store's own label, whose codes mean
+    /// nothing in another store.
+    func productID(store: String? = nil) -> String? {
+        guard isStoreItem else { return String(repeating: "0", count: 14 - code.count) + code }
+        return store.map { "\(FoodSize.id($0))-\(code)" }
+    }
+
+    /// The food at the package's weight when the barcode carries one and the food can be weighed, else as it is.
+    func helping(_ found: Helping) -> Helping {
+        grams.flatMap { found.at(FoodAmount($0.rounded(), .g)) } ?? found
     }
 }

@@ -1,34 +1,5 @@
 import Foundation
 
-/// Recipe and measure arithmetic. `Recipe.nutrition` owns the per-serving amounts; these add the weights, per-gram
-/// amounts, and scaling the editor and Prepare show.
-enum RecipeMath {
-    /// MacroFactor's "Weight of ingredients": the sum over the ingredients whose weight is known.
-    static func ingredientGrams(_ ingredients: [RecipeIngredient]) -> Double {
-        ingredients.reduce(0) { $0 + ($1.food.nutrition.grams($1.serving) ?? 0) }
-    }
-
-    /// Everything the recipe makes, before dividing into servings.
-    static func total(_ ingredients: [RecipeIngredient]) -> NutrientAmounts {
-        ingredients.reduce(into: NutrientAmounts()) { $0 = $0 + $1.food.amounts($1.serving) }
-    }
-
-    /// Amounts in one gram of the cooked recipe; nil without a cooked weight.
-    static func perGram(_ recipe: Recipe) -> NutrientAmounts? {
-        guard let cookedGrams = recipe.cookedGrams, cookedGrams > 0 else { return nil }
-        return total(recipe.ingredients).scaled(by: 1 / cookedGrams)
-    }
-
-    /// The ingredients for `servings` servings of a recipe that makes `yield`, as Prepare lists them.
-    static func scaled(_ ingredients: [RecipeIngredient], from yield: Double, to servings: Double) -> [RecipeIngredient] {
-        ingredients.map {
-            var scaled = $0
-            scaled.serving.quantity *= servings / yield
-            return scaled
-        }
-    }
-}
-
 /// The recipe editor's fields as typed.
 struct RecipeDraft: Codable, Equatable, Sendable {
     struct Step: Codable, Equatable, Identifiable, Sendable {
@@ -36,54 +7,62 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         var text = ""
     }
 
-    /// An ingredient and its quantity as typed. Typing a positive number sets the serving; switching the measure
-    /// converts the serving at full precision and only displays it rounded, so a round trip never drifts.
-    struct Ingredient: Codable, Equatable, Identifiable, Sendable {
-        private(set) var value: RecipeIngredient
+    /// An ingredient and its quantity as typed. Typing a positive number sets the amount; switching the unit keeps the
+    /// number, as the owner corrects what they meant by it.
+    struct Ingredient: Identifiable, Sendable {
+        /// The component's id, the same in every version of the recipe.
+        let id: String
+        private(set) var helping: Helping
         private(set) var quantity: String
+        /// Whether a switch leaves it out (`FoodComponent.Switch`).
+        var optional: FoodComponent.Switch?
+        /// Its section in the owner's layout, and its automatic group.
+        private(set) var section: UUID?
+        private(set) var group: UUID?
 
-        var id: UUID { value.id }
         var isValid: Bool { (NumberText.parse(quantity) ?? 0) > 0 }
 
-        init(_ value: RecipeIngredient) {
-            self.value = value
-            quantity = NumberText.text(value.serving.quantity)
+        init(_ helping: Helping, id: String = UUID().uuidString.lowercased(), optional: FoodComponent.Switch? = nil, section: UUID? = nil, group: UUID? = nil) {
+            self.id = id
+            self.helping = helping
+            self.optional = optional
+            self.section = section
+            self.group = group
+            quantity = NumberText.text(helping.amount.quantity)
+        }
+
+        /// What the recipe stores of it: only ever shares, since what was measured once is no part of a recipe.
+        var component: FoodComponent {
+            var portion = helping.portion
+            portion.changes.removeAll { !$0.isPart }
+            return FoodComponent(id: id, portion, optional: optional, section: section, group: group)
         }
 
         mutating func type(_ text: String) {
             quantity = text
-            if let typed = NumberText.parse(text), typed > 0 { value.serving.quantity = typed }
+            if let typed = NumberText.parse(text), typed > 0, let next = helping.at(FoodAmount(typed, helping.amount.unit)) { helping = next }
         }
 
-        mutating func switchMeasure(to measure: Measure) {
-            value.serving.measure = measure
+        mutating func switchUnit(to unit: String) {
+            if let next = helping.at(FoodAmount(helping.amount.quantity, unit)) { helping = next }
         }
 
         /// Puts it in one of the owner's sections, or in one of the automatic groups.
         mutating func place(in section: UUID, grouped: Bool) {
-            if grouped { value.group = section } else { value.section = section }
+            if grouped { group = section } else { self.section = section }
         }
 
-        /// Swaps in another food at the same place, keeping the amount: the same quantity when the new food has a
-        /// measure of the same name ("5 tbsp" stays 5 tbsp), else the same weight in grams, else the picked serving.
-        mutating func replace(with portion: FoodPortion) {
-            let old = value.serving
-            let measures = portion.food.nutrition.allMeasures
-            if let same = measures.first(where: { $0.name == old.measure.name }) {
-                value.serving = Serving(measure: same, quantity: old.quantity)
-            } else if let grams = value.food.nutrition.grams(old), let gram = measures.first(where: { $0.name == SizeUnit.g.rawValue }) {
-                value.serving = Serving(measure: gram, quantity: grams)
-            } else {
-                value.serving = portion.serving
-            }
-            value.food = portion.food
-            quantity = NumberText.text(value.serving.quantity)
+        /// Swaps in another food at the same place, keeping the amount: the same number when the new food has the unit
+        /// ("5 tbsp" stays 5 tbsp), else the same weight in grams, else the picked amount.
+        mutating func replace(with picked: Helping) {
+            helping = picked.at(helping.amount) ?? helping.grams.flatMap { picked.at(FoodAmount($0, .g)) } ?? picked
+            quantity = NumberText.text(helping.amount.quantity)
         }
 
         /// What Swap searches for: the food's kind, so the results are alternatives to it. A name's first comma part
         /// names the kind ("Shallots, raw"); a longer one ends in it ("San Marzano Tomatoes", "Grass-Fed Ground
         /// Venison"), so it keeps only its last word.
-        static func swapQuery(_ food: FoodSnapshot) -> String {
+        static func swapQuery(_ food: Food) -> String {
             let head = food.name.split(separator: ",").first.map(String.init) ?? food.name
             let words = head.split(whereSeparator: \.isWhitespace)
             return words.count > 2 ? String(words[words.count - 1]) : words.joined(separator: " ")
@@ -92,16 +71,17 @@ struct RecipeDraft: Codable, Equatable, Sendable {
 
     enum Field: Hashable, Sendable {
         case name, servings, totalWeight, ingredients, prepMinutes, cookMinutes, link
-        case ingredientQuantity(UUID)
+        case ingredientQuantity(String)
     }
 
     struct Valid: Equatable, Sendable {
         var name: String
         var icon: String?
-        var ingredients: [RecipeIngredient]
+        var components: [FoodComponent]
         var sections: IngredientSections
         var servings: Double
-        var cookedGrams: Double?
+        /// What all of it weighs once cooked.
+        var grams: Double?
         var steps: [String]
         var prepMinutes: Int?
         var cookMinutes: Int?
@@ -132,36 +112,41 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     init() {}
 
     /// A cooked weight equal to the ingredients' weight reads back blank, so it keeps following the ingredients.
-    init(_ recipe: Recipe) {
-        icon = recipe.icon
-        name = recipe.name
-        servings = NumberText.text(recipe.servings)
-        ingredients = recipe.ingredients.map(Ingredient.init)
-        sections = recipe.sections
-        if let cookedGrams = recipe.cookedGrams, abs(cookedGrams - RecipeMath.ingredientGrams(recipe.ingredients)) > 0.001 {
-            totalWeight = NumberText.text(cookedGrams)
+    init(_ recipe: Helping) {
+        let (food, contents) = (recipe.food, recipe.version.contents)
+        icon = food.icon
+        name = food.name
+        servings = NumberText.text(contents.per.quantity)
+        ingredients = contents.components.compactMap { component in
+            (try? recipe.book.helping(component.portion)).map {
+                Ingredient($0, id: component.id, optional: component.optional, section: component.section, group: component.group)
+            }
         }
-        prepMinutes = recipe.prepMinutes.map(String.init) ?? ""
-        cookMinutes = recipe.cookMinutes.map(String.init) ?? ""
-        link = recipe.link ?? ""
-        notes = recipe.notes
-        placeID = recipe.placeID
-        steps = recipe.steps.enumerated().map { Step(id: UUID(draftRow: $0), text: $1) }
+        sections = food.sections
+        if let grams = contents.grams, abs(grams - (ingredientGrams ?? 0)) > 0.001 { totalWeight = NumberText.text(grams) }
+        prepMinutes = food.prepMinutes.map(String.init) ?? ""
+        cookMinutes = food.cookMinutes.map(String.init) ?? ""
+        link = food.link ?? ""
+        notes = food.notes
+        placeID = food.placeID
+        steps = food.steps.enumerated().map { Step(id: UUID(draftRow: $0), text: $1) }
     }
 
     func duplicate() -> RecipeDraft {
         var copy = self
         copy.name = "\(name) (Copy)"
-        copy.ingredients = ingredients.map {
-            var fresh = $0.value
-            fresh.id = UUID()
-            return Ingredient(fresh)
-        }
+        copy.ingredients = ingredients.map { Ingredient($0.helping, optional: $0.optional, section: $0.section, group: $0.group) }
         copy.steps = steps.map { Step(text: $0.text) }
         return copy
     }
 
-    var ingredientGrams: Double { RecipeMath.ingredientGrams(ingredients.map(\.value)) }
+    /// What the ingredients weigh together, without the extras; nil when one of them can't be weighed.
+    var ingredientGrams: Double? {
+        ingredients.reduce(0) { total, ingredient in
+            guard ingredient.optional != .extra else { return total }
+            return total.flatMap { sum in ingredient.helping.grams.map { sum + $0 } }
+        }
+    }
 
     /// The typed number of servings when it is a positive number, which Save waits for.
     var servingCount: Double? { NumberText.parse(servings).flatMap { $0 > 0 ? $0 : nil } }
@@ -171,21 +156,29 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         return servingCount == nil ? "Serving quantity cannot be zero" : nil
     }
 
-    /// The cooked weight the recipe saves with: the typed total, else the ingredients' weight when any is known.
+    /// The cooked weight the recipe saves with: the typed total, else the ingredients' weight when all of it is known.
     var cookedGrams: Double? {
         if let typed = NumberText.parse(totalWeight), typed > 0 { return typed }
-        let grams = ingredientGrams
-        return grams > 0 ? grams : nil
+        return ingredientGrams.flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// The draft as a recipe for the live nutrition preview, read leniently while fields are mid-edit.
-    var preview: Recipe {
-        var recipe = Recipe(name: name, servings: servingCount ?? 1)
-        recipe.icon = icon
-        recipe.ingredients = ingredients.map(\.value)
-        recipe.sections = sections
-        recipe.cookedGrams = cookedGrams
-        return recipe
+    /// The draft as a recipe at one serving for the live preview, read leniently while fields are mid-edit. Its `at`
+    /// tells the whole recipe or a gram of it.
+    var preview: Helping? {
+        var food = Food(id: "draft", .recipe, name: name)
+        food.icon = icon
+        food.sections = sections
+        var version = FoodVersion(id: "draft-v1", of: food.id, contents(servings: servingCount ?? 1))
+        version.updatedAt = version.createdAt
+        food.versionID = version.id
+        var book = FoodBook()
+        for ingredient in ingredients { book.add(ingredient.helping.book.only([ingredient.helping.portion])) }
+        book.add(foods: [food], versions: [version])
+        return try? book.helping(of: food.id, FoodAmount(servings: 1))
+    }
+
+    private func contents(servings: Double) -> FoodContents {
+        FoodContents(per: FoodAmount(servings: servings), components: ingredients.map(\.component), grams: cookedGrams)
     }
 
     var issues: [Field: String] { validate().issues }
@@ -215,7 +208,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         let steps = self.steps.map { String($0.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.stepLimit)) }.filter { !$0.isEmpty }
         return (
             Valid(
-                name: name, icon: icon, ingredients: ingredients.map(\.value), sections: sections, servings: servings, cookedGrams: cookedGrams, steps: steps,
+                name: name, icon: icon, components: ingredients.map(\.component), sections: sections, servings: servings, grams: cookedGrams, steps: steps,
                 prepMinutes: prep, cookMinutes: cook, link: link,
                 notes: String(notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.notesLimit)), placeID: placeID
             ),
@@ -243,44 +236,76 @@ struct RecipeDraft: Codable, Equatable, Sendable {
 }
 
 extension RecipeDraft.Valid {
-    func write(into recipe: inout Recipe) {
-        recipe.name = name
-        recipe.icon = icon
-        recipe.ingredients = ingredients
-        recipe.sections = sections
-        recipe.servings = servings
-        recipe.cookedGrams = cookedGrams
-        recipe.steps = steps
-        recipe.prepMinutes = prepMinutes
-        recipe.cookMinutes = cookMinutes
-        recipe.link = link
-        recipe.notes = notes
-        recipe.placeID = placeID
+    private func write(into food: inout Food, _ version: inout FoodVersion) {
+        food.name = name
+        food.icon = icon
+        food.sections = sections
+        food.steps = steps
+        food.prepMinutes = prepMinutes
+        food.cookMinutes = cookMinutes
+        food.link = link
+        food.notes = notes
+        food.placeID = placeID
+        version.contents.per = FoodAmount(servings: servings.unless(typedAs: version.contents.per.quantity))
+        version.contents.components = components
+        version.contents.grams = grams.map { $0.unless(typedAs: version.contents.grams) }
     }
 
-    func newRecipe() -> Recipe {
-        var recipe = Recipe(name: name, servings: servings)
-        write(into: &recipe)
-        return recipe
+    func newFood() -> FoundFood {
+        var food = Food(.recipe, name: name)
+        var version = FoodVersion(of: food.id, FoodContents(per: FoodAmount(servings: servings)))
+        write(into: &food, &version)
+        return FoundFood(food, version)
+    }
+
+    func edit(of food: String) -> FoodEdit {
+        FoodEdit(food) { write(into: &$0, &$1) }
+    }
+}
+
+extension RecipeDraft.Ingredient: SectionedLine {
+    var grams: Double? { helping.grams }
+    var isAdded: Bool { false }
+}
+
+extension RecipeDraft.Ingredient: Equatable {
+    /// What its food says is no part of the draft: an icon that landed meanwhile is no edit.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.component == rhs.component && lhs.helping.portion == rhs.helping.portion && lhs.quantity == rhs.quantity
+    }
+}
+
+extension RecipeDraft.Ingredient: Codable {
+    private enum Key: String, CodingKey { case component, portion, quantity, book }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Key.self)
+        let component = try container.decode(FoodComponent.self, forKey: .component)
+        let helping = try container.decode(FoodBook.self, forKey: .book).helping(container.decode(FoodPortion.self, forKey: .portion))
+        self.init(helping, id: component.id, optional: component.optional, section: component.section, group: component.group)
+        quantity = try container.decode(String.self, forKey: .quantity)
+    }
+
+    /// With the foods it needs, so a draft restored after a relaunch reads without the database.
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        try container.encode(component, forKey: .component)
+        try container.encode(helping.portion, forKey: .portion)
+        try container.encode(quantity, forKey: .quantity)
+        try container.encode(helping.book.only([helping.portion]), forKey: .book)
     }
 }
 
 extension RecipeDraft.Ingredient {
     /// The ingredient as the logger lists it, under the same id.
-    var listItem: IngredientList.Item {
-        IngredientList.Item(id: id, pick: LoggerPick(FoodPortion(value.food, serving: value.serving)))
-    }
+    var listItem: IngredientList.Item { IngredientList.Item(id: id, pick: LoggerPick(helping)) }
 
     /// A new ingredient for a logger item, under the item's id.
-    init(_ item: IngredientList.Item) {
-        var value = RecipeIngredient(item.pick.portion)
-        value.id = item.id
-        self.init(value)
-    }
+    init(_ item: IngredientList.Item) { self.init(item.pick.helping, id: item.id) }
 }
 
 extension RecipeDraft {
-    /// The logger's list applied back, in its order. An ingredient whose food and serving the logger left alone keeps
+    /// The logger's list applied back, in its order. An ingredient whose food and amount the logger left alone keeps
     /// its quantity as typed, and keeps its section; a new one goes into `section`, the section whose Add opened the logger.
     mutating func setIngredients(_ list: IngredientList, into section: UUID? = nil) {
         let current = Dictionary(ingredients.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -289,8 +314,9 @@ extension RecipeDraft {
             if let kept = current[item.id], kept.listItem == item { return kept }
             var ingredient = Ingredient(item)
             if let old = current[item.id] {
-                old.value.section.map { ingredient.place(in: $0, grouped: false) }
-                old.value.group.map { ingredient.place(in: $0, grouped: true) }
+                ingredient.optional = old.optional
+                old.section.map { ingredient.place(in: $0, grouped: false) }
+                old.group.map { ingredient.place(in: $0, grouped: true) }
             } else if let section {
                 ingredient.place(in: section, grouped: grouped)
             }

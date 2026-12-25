@@ -75,7 +75,7 @@ enum DietaryHealth {
 
     /// What Health should hold for `day`: each entry's mapped nutrients at its minute, except the nutrients the override
     /// sets, which it writes once at noon. That matches `NutritionDay.totals`. Zero amounts are left out.
-    static func samples(on day: CalendarDay, entries: [FoodEntry], override: NutrientAmounts?, calendar: Calendar) -> [DietarySample] {
+    static func samples(on day: CalendarDay, entries: [LoggedFood], override: NutrientAmounts?, calendar: Calendar) -> [DietarySample] {
         func samples(_ amounts: NutrientAmounts, key: String, minute: Int, food: String?) -> [DietarySample] {
             typeIdentifiers.keys.sorted { $0.rawValue < $1.rawValue }.compactMap { nutrient in
                 guard let amount = amounts[nutrient], amount > 0 else { return nil }
@@ -103,7 +103,7 @@ enum DietaryHealth {
     /// Re-writes `day` in `store` idempotently. A day before the recent window is left alone unless the app wrote it.
     @MainActor
     static func sync(
-        _ day: CalendarDay, entries: [FoodEntry], override: NutrientAmounts?, today: CalendarDay, calendar: Calendar, in store: some DietaryStore
+        _ day: CalendarDay, entries: [LoggedFood], override: NutrientAmounts?, today: CalendarDay, calendar: Calendar, in store: some DietaryStore
     ) async throws {
         let stored = try await store.samples(on: day)
         guard day > today.adding(days: -recentDays) || !stored.isEmpty else { return }

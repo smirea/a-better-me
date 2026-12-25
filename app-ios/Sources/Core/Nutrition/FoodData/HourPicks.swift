@@ -6,6 +6,8 @@ enum HourPicks {
     /// One logged food, as the picks read the log.
     struct Entry: Sendable {
         let portion: FoodPortion
+        /// The food's id.
+        let food: String
         let day: CalendarDay
         let minute: Int
         /// The meal section it was logged into, nil before sections existed.
@@ -23,7 +25,7 @@ enum HourPicks {
     }
 
     /// Per slot (an hour, or a section id), the foods logged on the most days within that slot over the `days` up to
-    /// `today`, each at its latest serving there; ties go to the food logged there most recently. Future days (copies
+    /// `today`, each as it was last eaten there; ties go to the food logged there most recently. Future days (copies
     /// ahead of time) don't count, and neither do the foods `hidden` from that slot, so the next one takes their place.
     static func picks<Slot: Hashable>(
         _ entries: [Entry], today: CalendarDay, by slot: (Entry) -> Slot, hidden: [Slot: Set<String>] = [:]
@@ -31,7 +33,7 @@ enum HourPicks {
         let first = today.adding(days: -(days - 1))
         var tallies: [Slot: [String: Tally]] = [:]
         for entry in entries where entry.day >= first && entry.day <= today {
-            let key = FoodSearchResult.key(entry.portion.food)
+            let key = entry.food
             let slot = slot(entry)
             if hidden[slot]?.contains(key) == true { continue }
             var tally = tallies[slot, default: [:]][key] ?? Tally(latest: entry)
@@ -43,7 +45,7 @@ enum HourPicks {
             foods.values
                 .sorted { a, b in
                     let lhs = (a.days.count, a.latest.day, a.latest.minute), rhs = (b.days.count, b.latest.day, b.latest.minute)
-                    return lhs != rhs ? lhs > rhs : a.latest.portion.food.name < b.latest.portion.food.name
+                    return lhs != rhs ? lhs > rhs : a.latest.food < b.latest.food
                 }
                 .prefix(limit)
                 .map(\.latest.portion)

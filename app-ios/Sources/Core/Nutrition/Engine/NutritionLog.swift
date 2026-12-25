@@ -10,7 +10,7 @@ struct NutritionLogDay: Equatable, Sendable {
     /// What the expenditure and energy balance count.
     var intake: DayIntake
 
-    init(day: CalendarDay, entries: [FoodEntry], row: NutritionDay?) {
+    init(day: CalendarDay, entries: [LoggedFood], row: NutritionDay?) {
         self.day = day
         consumed = (row ?? NutritionDay(id: day)).totals(entries)
         entryCount = entries.count
@@ -24,7 +24,7 @@ struct NutritionLogDay: Equatable, Sendable {
 
     /// Every day with entries or a day row, oldest first.
     static let all = DatabaseQuery([NutritionLogDay]()) { db in
-        let entries = try Dictionary(grouping: FoodEntry.fetchAll(db), by: \.day)
+        let entries = try Dictionary(grouping: FoodBook.all(db).logged(FoodEntry.readable(db)), by: \.day)
         let rows = try Dictionary(NutritionDay.fetchAll(db).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         return Set(entries.keys).union(rows.keys).sorted().map { NutritionLogDay(day: $0, entries: entries[$0] ?? [], row: rows[$0]) }
     }

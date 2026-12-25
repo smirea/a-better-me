@@ -7,16 +7,10 @@ struct FoodLogMathTests {
     let monday = calendarDay("2026-10-26")
 
     /// 300 kcal, 25 g protein, 10 g fat, 30 g carbs, and 6 g fiber per serving.
-    let bowl = FoodSnapshot(
-        source: .custom, name: "Bowl",
-        nutrition: FoodNutrition(nutrients: [.energy: 300, .protein: 25, .fat: 10, .carbs: 30, .fiber: 6], measures: [Measure(name: "bowl", quantity: 1, servings: 1)])
-    )
+    let bowl = food("Bowl", kind: .dish, per: FoodAmount(servings: 1), [.energy: 300, .protein: 25, .fat: 10, .carbs: 30, .fiber: 6])
 
-    func entry(_ food: FoodSnapshot, minute: Int, quantity: Double = 1, day: CalendarDay? = nil, loggedAt seconds: TimeInterval = 0) -> FoodEntry {
-        FoodEntry(
-            FoodPortion(food, serving: Serving(measure: food.nutrition.measures[0], quantity: quantity)),
-            day: day ?? monday, minute: minute, at: Date(timeIntervalSince1970: 1_800_000_000 + seconds)
-        )
+    func entry(_ food: FoundFood, minute: Int, quantity: Double = 1, day: CalendarDay? = nil, section: String? = nil, loggedAt seconds: TimeInterval = 0) -> LoggedFood {
+        LoggedFood(food, food.portion(quantity), day: day ?? monday, minute: minute, section: section, at: Date(timeIntervalSince1970: 1_800_000_000 + seconds))
     }
 
     @Test func groupsEntriesByHourOverTheConfiguredRange() {
@@ -155,60 +149,53 @@ struct FoodLogMathTests {
         ])
     }
 
-    @Test func explodesARecipeIntoItsIngredientsAtTheAmountEaten() {
-        let chicken = FoodSnapshot(
-            source: .usda, name: "Chicken", nutrition: FoodNutrition(nutrients: [.energy: 165, .protein: 31], baseGrams: 100, measures: [Measure(name: "g", quantity: 100, servings: 1)])
-        )
-        let pasta = FoodSnapshot(
-            source: .usda, name: "Pasta", nutrition: FoodNutrition(nutrients: [.energy: 105, .carbs: 21], baseGrams: 28.349523125, measures: [Measure(name: "oz", quantity: 1, servings: 1)])
-        )
-        var recipe = Recipe(name: "Chicken Pasta", servings: 2)
-        recipe.ingredients = [
-            RecipeIngredient(FoodPortion(chicken, serving: Serving(measure: chicken.nutrition.measures[0], quantity: 360))),
-            RecipeIngredient(FoodPortion(pasta, serving: Serving(measure: pasta.nutrition.measures[0], quantity: 6))),
-        ]
-
-        let half = FoodLog.exploded(Serving(measure: Measure(name: "serving", quantity: 1, servings: 1), quantity: 0.5), of: recipe)
-        #expect(half.map(\.food.name) == ["Chicken", "Pasta"])
-        #expect(half.map(\.serving.quantity) == [90, 1.5])
-        #expect(half.map(\.serving.measure.name) == ["g", "oz"])
-        #expect(half.map { FoodEntry($0, day: monday, minute: 0) }.totals[.energy]?.rounded() == 306)
-    }
-
-    @Test func draftsARecipeFromTheSelectionAtItsLoggedServings() {
+    @Test func draftsARecipeFromTheSelectionAtItsLoggedAmounts() {
         let draft = FoodLog.recipeDraft([entry(bowl, minute: 600, quantity: 2), entry(yogurt, minute: 610, quantity: 0.5)])
         #expect(draft.name == "")
         #expect(draft.servings == "1")
         #expect(draft.valid == nil)
-        #expect(draft.ingredients.map(\.value.food.name) == ["Bowl", "Yogurt"])
+        #expect(draft.ingredients.map(\.helping.food.name) == ["Bowl", "Yogurt"])
         #expect(draft.ingredients.map(\.quantity) == ["2", "0.5"])
-        #expect(draft.preview.nutrition.nutrients[.energy] == 690)
+        #expect(draft.preview?.amounts[.energy] == 690)
     }
 
     @Test func replacesTheSelectionWithTheWholeRecipeAtItsEarliestEntry() throws {
-        var first = entry(yogurt, minute: 600, quantity: 0.5)
-        first.section = "breakfast"
-        let selection = [entry(bowl, minute: 610, quantity: 2), first, entry(bowl, minute: 620)]
+        let selection = [entry(bowl, minute: 610, quantity: 2), entry(yogurt, minute: 600, quantity: 0.5, section: "breakfast"), entry(bowl, minute: 620)]
         var draft = FoodLog.recipeDraft(selection)
         draft.name = "Breakfast Bowl"
-        draft.servings = "1"
 
-        let recipe = try #require(draft.valid).newRecipe()
-        let single = try #require(FoodLog.replacement(for: selection, with: recipe))
-        #expect(single.food.name == "Breakfast Bowl")
-        #expect(single.food.source == .recipe)
-        #expect(single.serving.quantity == 1)
-        #expect(single.serving.measure.name == "serving")
-        #expect(single.day == monday)
-        #expect(single.minute == 600)
-        #expect(single.section == "breakfast")
-        #expect([single].totals[.energy] == selection.totals[.energy])
+        for (servings, eaten) in [("1", 1.0), ("4", 4.0)] {
+            draft.servings = servings
+            let recipe = try #require(draft.valid).newFood()
+            #expect(recipe.food.kind == .recipe)
+            let replacement = try #require(FoodLog.replacement(for: selection, with: recipe))
+            #expect(replacement.portion.amount == FoodAmount(servings: eaten))
+            #expect(replacement.time == EntryTime(day: monday, minute: 600, section: "breakfast"))
+            #expect(try book([bowl, yogurt, recipe]).helping(replacement.portion).amounts[.energy] == selection.totals[.energy])
+        }
+    }
 
-        draft.servings = "4"
-        let batchRecipe = try #require(draft.valid).newRecipe()
-        let batch = try #require(FoodLog.replacement(for: selection, with: batchRecipe))
-        #expect(batch.serving.quantity == 4)
-        #expect([batch].totals[.energy] == selection.totals[.energy])
+    /// Half the dressing, twice the measured chicken, bacon added, and the croutons left off.
+    @Test func aRecipeMadeFromEntriesWithChangesAddsUpToWhatWasEaten() throws {
+        let leaves = food("Leaves", [.energy: 20, .protein: 1]), dressing = food("Dressing", [.energy: 400, .fat: 40])
+        let chicken = food("Chicken", [.energy: 165, .protein: 31]), croutons = food("Croutons", [.energy: 450]), bacon = food("Bacon", [.energy: 540, .protein: 37])
+        let parts = [leaves, dressing, chicken, croutons, bacon]
+        let salad = recipe("Salad", servings: 2, grams: 420, [leaves.portion(200, "g"), dressing.portion(60, "g"), chicken.portion(100, "g"), croutons.portion(60, "g")])
+        let changes: [FoodChange] = [
+            .part(id: "line-1", 0.5), .amount(id: "line-2", FoodAmount(100, .g)), .part(id: "line-3", 0),
+            .amount(id: "bacon", FoodAmount(15, .g), version: bacon.version.id),
+        ]
+        for amount in [FoodAmount(servings: 1), FoodAmount(servings: 2.5), FoodAmount(350, .g)] {
+            let eaten = LoggedFood(salad, FoodPortion(version: salad.version.id, amount: amount, changes: changes), day: monday, minute: 720, made: parts)
+            let made = try #require(FoodLog.mealRecipe("Lunch", from: [eaten, entry(yogurt, minute: 730)]))
+            #expect(made.version.contents.components.map(\.portion.version) == [salad, bacon, yogurt].map(\.version.id))
+            #expect(made.version.contents.components.allSatisfy { $0.portion.changes.allSatisfy(\.isPart) })
+            let total = try book(parts + [salad, yogurt, made]).helping(of: made.food.id, FoodAmount(servings: 1)).amounts
+            for nutrient in [NutrientID.energy, .protein, .fat] {
+                let expected = (eaten.amounts[nutrient] ?? 0) + (yogurt.version.contents.nutrients?[nutrient] ?? 0) * 1.5
+                #expect(abs((total[nutrient] ?? 0) - expected) < 1e-6 * expected, "\(nutrient) of \(amount)")
+            }
+        }
     }
 
     @Test func countsDaysBetweenCalendarDays() {
@@ -255,19 +242,13 @@ struct FoodLogMathTests {
 
     @Test func ranksNutrientContributorsLargestFirstWithResolvedIconsAndPictures() {
         let photoID = UUID().uuidString.lowercased()
-        let chili = FoodSnapshot(
-            source: .recipe, name: "Chilli", icon: "stew",
-            nutrition: FoodNutrition(nutrients: [.energy: 520, .carbs: 55, .fiber: 17], measures: [Measure(name: "bowl", quantity: 1, servings: 1)])
-        )
-        let pancake = FoodSnapshot(
-            source: .custom, name: "Morning Pancake", image: photoID,
-            nutrition: FoodNutrition(nutrients: [.energy: 500, .carbs: 38, .fiber: 6], measures: [Measure(name: "serving", quantity: 1, servings: 1)])
-        )
-        let gnocchi = FoodSnapshot(
-            source: .openFoodFacts, name: "Potato Gnocchi",
-            nutrition: FoodNutrition(nutrients: [.energy: 320, .carbs: 41, .fiber: 2], measures: [Measure(name: "serving", quantity: 1, servings: 1)])
-        )
-        let quickAdd = FoodSnapshot.quickAdd([.energy: 100])
+        func serving(_ name: String, _ kind: Food.Kind, _ nutrients: NutrientAmounts) -> FoundFood { food(name, kind: kind, per: FoodAmount(servings: 1), nutrients) }
+        var chili = serving("Chilli", .recipe, [.energy: 520, .carbs: 55, .fiber: 17])
+        chili.food.icon = "stew"
+        var pancake = serving("Morning Pancake", .plain, [.energy: 500, .carbs: 38, .fiber: 6])
+        pancake.food.image = photoID
+        let gnocchi = serving("Potato Gnocchi", .product, [.energy: 320, .carbs: 41, .fiber: 2])
+        let quickAdd = FoundFood.quickAdd([.energy: 100])
 
         let chiliEntry = entry(chili, minute: 720)
         let pancakeEntry = entry(pancake, minute: 480)
@@ -277,16 +258,16 @@ struct FoodLogMathTests {
 
         let topFiber = FoodLog.contributors(entries, of: .fiber, limit: 2)
         #expect(topFiber == [
-            Contributor(entryID: chiliEntry.id, name: "Chilli", amount: 17, emoji: "🍲", source: .recipe, image: nil),
-            Contributor(entryID: pancakeEntry.id, name: "Morning Pancake", amount: 6, emoji: "🥞", source: .custom, image: photoID),
+            Contributor(entryID: chiliEntry.id, name: "Chilli", amount: 17, emoji: "🍲", kind: .recipe, image: nil),
+            Contributor(entryID: pancakeEntry.id, name: "Morning Pancake", amount: 6, emoji: "🥞", kind: .plain, image: photoID),
         ])
 
         let allEnergy = FoodLog.contributors(entries, of: .energy)
         #expect(allEnergy.map(\.entryID) == [chiliEntry.id, pancakeEntry.id, gnocchiEntry.id, quickEntry.id])
         #expect(allEnergy[2].emoji == "🥔")
-        #expect(allEnergy[2].source == .openFoodFacts)
+        #expect(allEnergy[2].kind == .product)
         #expect(allEnergy[3].emoji == nil)
-        #expect(allEnergy[3].source == .quickAdd)
+        #expect(allEnergy[3].kind == .quickAdd)
 
         let table = FoodLog.contributors(entries, for: [.fiber, .netCarbs, .energy, .fiber], limit: 2)
         #expect(table[.fiber] == topFiber)

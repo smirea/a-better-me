@@ -1,27 +1,27 @@
 import Foundation
 
-/// What the food's nutrition is entered for, MacroFactor's Serving | 100 g | 100 ml. All three become a base serving
-/// with its size, so the log scales them the same way.
+/// What the food's nutrition is entered for, MacroFactor's Serving | 100 g | 100 ml.
 enum NutritionBasis: String, CaseIterable, Codable, Identifiable, Sendable {
     case serving = "Serving", hundredGrams = "100 g", hundredMilliliters = "100 ml"
 
     var id: Self { self }
 }
 
-/// The custom food editor's fields as typed, so the form binds text and validation and conversion stay testable.
+/// The food editor's fields as typed, so the form binds text and validation and conversion stay testable.
 struct FoodDraft: Codable, Equatable, Sendable {
-    /// A named measure beyond the base serving: `quantity` `name` is `size`, in the food's size unit or, for a food
-    /// with no weight or volume, in base servings.
-    struct MeasureDraft: Codable, Equatable, Identifiable, Sendable {
+    /// One more way the food comes: a scoop, a container.
+    struct SizeDraft: Codable, Equatable, Identifiable, Sendable {
         var id = UUID()
-        var quantity = "1"
+        /// The `FoodSize` it was read from.
+        var size: String?
         var name = ""
-        var size = ""
+        /// What one of it weighs or holds, in grams, or in mL for a food measured by volume.
+        var weight = ""
     }
 
     enum Field: Hashable, Sendable {
         case name, brand, store, barcode, servingWeight, servingQuantity, servingName, ingredients
-        case measureQuantity(UUID), measureName(UUID), measureSize(UUID)
+        case sizeName(UUID), sizeWeight(UUID)
         case nutrient(NutrientID)
     }
 
@@ -29,12 +29,16 @@ struct FoodDraft: Codable, Equatable, Sendable {
     struct Valid: Equatable, Sendable {
         var name: String
         var brand: String?
+        /// The package it was read from or scanned as, by its barcode.
         var barcode: String?
         var store: String?
         var icon: String?
         var image: String?
         var ingredients: String?
-        var nutrition: FoodNutrition
+        var per: FoodAmount
+        var nutrients: NutrientAmounts
+        var sizes: [FoodSize]
+        var source: FoodVersion.Source
         var placeID: UUID?
     }
 
@@ -43,60 +47,74 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var image: String?
     var name = ""
     var brand = ""
+    /// A package to add. The ones the food already has are its `FoodProduct`s.
     var barcode = ""
     var store = ""
     var basis = NutritionBasis.serving
+    /// What the serving weighs. Without it the food is only ever counted in servings.
     var servingWeight = ""
     var servingWeightUnit = SizeUnit.g
+    /// How many of `servingName` the serving is, "2" "cookie".
     var servingQuantity = "1"
-    var servingName = "portion"
-    var measures: [MeasureDraft] = []
+    var servingName = FoodAmount.servingUnit
+    /// The `FoodSize` the serving is counted in.
+    var servingSize: String?
+    var sizes: [SizeDraft] = []
     /// Energy is typed in this unit and stored in kcal.
     var energyUnit = NutritionSettings.EnergyUnit.kcal
     var nutrients: [NutrientID: String] = [:]
     var ingredients = ""
     /// The place whose menu item it is; nil for a food of the library.
     var placeID: UUID?
+    /// Where the numbers are from: typed, unless a label was read.
+    var source = FoodVersion.Source.owner
 
     init() {}
 
-    /// Reads a saved food back into its fields. A base serving of exactly 100 g or 100 mL named for its unit is the
-    /// 100 g or 100 ml basis. Anything else is the default measure as the serving, with the nutrients rescaled to it
-    /// when the food's base serving differs (an imported food may default to 1 container of 1.5 base servings).
-    init(_ food: Food) {
+    /// Reads a saved food back into its fields. The numbers stay for the amount they were given for; the serving is
+    /// counted in the size that goes into it a round number of times, or has no name when none does. A dish's blank
+    /// nutrients are the sum of its parts.
+    init(_ helping: Helping) {
+        let (food, version) = (helping.food, helping.version)
         placeID = food.placeID
         icon = food.icon
         image = food.image
-        ingredients = food.ingredients ?? ""
+        ingredients = version.ingredients ?? ""
         name = food.name
         brand = food.brand ?? ""
-        barcode = food.barcode ?? ""
-        store = food.store ?? ""
-        let nutrition = food.nutrition
-        let base = nutrition.measures.first ?? Measure(name: "serving", quantity: 1, servings: 1)
-        var factor = 1.0
-        if base.name == SizeUnit.g.rawValue, base.quantity == 100, base.servings == 1, nutrition.baseGrams == 100 {
-            basis = .hundredGrams
-        } else if base.name == SizeUnit.mL.rawValue, base.quantity == 100, base.servings == 1, nutrition.baseMilliliters == 100 {
-            basis = .hundredMilliliters
-        } else {
-            basis = .serving
-            factor = base.servings
-            servingQuantity = NumberText.text(base.quantity)
-            servingName = base.name
-            if let grams = nutrition.baseGrams {
-                servingWeight = NumberText.text(grams * factor)
-            } else if let milliliters = nutrition.baseMilliliters {
-                servingWeight = NumberText.text(milliliters * factor)
-                servingWeightUnit = .mL
+        source = version.source
+        read(per: version.contents.per, nutrients: version.contents.nutrients ?? [:], sizes: food.sizes)
+    }
+
+    mutating func read(per: FoodAmount, nutrients: NutrientAmounts, sizes: [FoodSize]) {
+        var sizes = sizes.filter { !$0.isHidden }
+        self.nutrients = nutrients.mapValues { NumberText.text($0) }
+        (basis, servingWeight, servingWeightUnit, servingQuantity, servingName, servingSize) = (.serving, "", .g, "1", FoodAmount.servingUnit, nil)
+        if let unit = SizeUnit(rawValue: per.unit) {
+            servingWeightUnit = unit
+            servingWeight = NumberText.text(per.quantity)
+            let base = per.quantity * unit.size
+            let counted = sizes.indices.lazy.compactMap { index -> (Int, Double)? in
+                guard let one = unit.isVolume ? sizes[index].milliliters : sizes[index].grams, one > 0 else { return nil }
+                let count = base / one
+                // Halves and thirds are how labels count: "2 cookies", "1/2 cup".
+                return abs((count * 12).rounded() - count * 12) < 0.02 && count <= 24 ? (index, count) : nil
+            }.first
+            if per == FoodAmount(100, .g) {
+                basis = .hundredGrams
+            } else if per == FoodAmount(100, .mL) {
+                basis = .hundredMilliliters
+            } else if let (index, count) = counted {
+                let size = sizes.remove(at: index)
+                (servingName, servingSize, servingQuantity) = (size.name, size.id, NumberText.text(count))
+            } else {
+                servingName = ""
             }
         }
-        let sizePerServing = nutrition.baseGrams ?? nutrition.baseMilliliters
-        measures = nutrition.measures.dropFirst().enumerated().map { index, measure in
-            let size = sizePerServing.map { measure.servings * $0 } ?? measure.servings / factor
-            return MeasureDraft(id: UUID(draftRow: index), quantity: NumberText.text(measure.quantity), name: measure.name, size: NumberText.text(size))
+        let isVolume = weighsVolume
+        self.sizes = sizes.enumerated().map { index, size in
+            SizeDraft(id: UUID(draftRow: index), size: size.id, name: size.name, weight: (isVolume ? size.milliliters : size.grams).map { NumberText.text($0) } ?? "")
         }
-        nutrients = nutrition.nutrients.mapValues { NumberText.text($0 * factor) }
     }
 
     /// A copy for Duplicate: the same fields under a new name, without the barcode, which has to find one food.
@@ -104,38 +122,35 @@ struct FoodDraft: Codable, Equatable, Sendable {
         var copy = self
         copy.name = "\(name) (Copy)"
         copy.barcode = ""
-        copy.measures = measures.map { MeasureDraft(quantity: $0.quantity, name: $0.name, size: $0.size) }
+        copy.servingSize = nil
+        copy.sizes = sizes.map { SizeDraft(name: $0.name, weight: $0.weight) }
         return copy
     }
 
-    var baseSize: (grams: Double?, milliliters: Double?) {
+    /// Whether the food's sizes are typed in mL.
+    private var weighsVolume: Bool { basis == .hundredMilliliters || basis == .serving && servingWeightUnit.isVolume }
+    var sizeUnit: SizeUnit { weighsVolume ? .mL : .g }
+
+    /// The amount the nutrients are for, in grams or mL whenever its weight is typed.
+    private var per: FoodAmount {
         switch basis {
-        case .hundredGrams: return (100, nil)
-        case .hundredMilliliters: return (nil, 100)
+        case .hundredGrams: FoodAmount(100, .g)
+        case .hundredMilliliters: FoodAmount(100, .mL)
         case .serving:
-            guard let weight = NumberText.parse(servingWeight), weight > 0 else { return (nil, nil) }
-            let size = weight * servingWeightUnit.size
-            return servingWeightUnit.isVolume ? (nil, size) : (size, nil)
+            if let weight = NumberText.parse(servingWeight), weight > 0 { FoodAmount(weight, servingWeightUnit) } else { FoodAmount(servings: 1) }
         }
     }
 
-    /// What a measure's size is typed in: grams, milliliters, or base servings when the food has neither.
-    var measureSizeUnit: String {
-        let size = baseSize
-        if size.grams != nil { return "g" }
-        if size.milliliters != nil { return "mL" }
-        return "servings"
-    }
-
-    /// The serving the nutrients describe, as the editor's header shows it: "1 portion (50 g)", "100 g".
+    /// The serving the nutrients describe, as the editor's header shows it: "1 scoop (50 g)", "100 g".
     var basisLabel: String {
         switch basis {
         case .hundredGrams: return "100 g"
         case .hundredMilliliters: return "100 ml"
         case .serving:
-            let serving = "\(servingQuantity.trimmingCharacters(in: .whitespaces)) \(servingName.trimmingCharacters(in: .whitespaces))"
-            guard let weight = NumberText.parse(servingWeight), weight > 0 else { return serving }
-            return "\(serving) (\(NumberText.text(weight)) \(servingWeightUnit.rawValue))"
+            guard let weight = NumberText.parse(servingWeight), weight > 0 else { return "1 serving" }
+            let size = "\(NumberText.text(weight)) \(servingWeightUnit.rawValue)"
+            let name = servingName.trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? size : "\(servingQuantity.trimmingCharacters(in: .whitespaces)) \(name) (\(size))"
         }
     }
 
@@ -147,36 +162,34 @@ struct FoodDraft: Codable, Equatable, Sendable {
         let name = self.name.trimmingCharacters(in: .whitespaces)
         if name.isEmpty { issues[.name] = "Food name is required" }
 
-        let size = baseSize
-        var base = Measure(name: "g", quantity: 100, servings: 1)
-        switch basis {
-        case .hundredGrams: break
-        case .hundredMilliliters: base.name = "mL"
-        case .serving:
-            if !servingWeight.trimmingCharacters(in: .whitespaces).isEmpty, (NumberText.parse(servingWeight) ?? 0) <= 0 {
-                issues[.servingWeight] = "Must be greater than 0"
-            }
-            let quantity = NumberText.parse(servingQuantity)
-            if servingQuantity.trimmingCharacters(in: .whitespaces).isEmpty {
-                issues[.servingQuantity] = "Serving quantity is required"
-            } else if (quantity ?? 0) <= 0 {
-                issues[.servingQuantity] = "Serving quantity cannot be zero"
-            }
-            let servingName = self.servingName.trimmingCharacters(in: .whitespaces)
-            if servingName.isEmpty { issues[.servingName] = "Serving name is required" }
-            base = Measure(name: servingName, quantity: quantity ?? 1, servings: 1)
+        let per = per
+        var made: [FoodSize] = []
+        /// Ids are words, so a second size of a name takes a number.
+        func add(_ id: String?, _ name: String, _ weight: Double) {
+            let base = id ?? FoodSize.id(name)
+            let free = ([base] + (2...20).map { "\(base)-\($0)" }).first { id in !made.contains { $0.id == id } } ?? base
+            made.append(FoodSize(id: free, name, grams: weighsVolume ? nil : weight, milliliters: weighsVolume ? weight : nil))
         }
-
-        let sizePerServing = size.grams ?? size.milliliters ?? 1
-        var all = [base]
-        for measure in measures {
-            let quantity = NumberText.parse(measure.quantity) ?? 0
-            let amount = NumberText.parse(measure.size) ?? 0
-            let name = measure.name.trimmingCharacters(in: .whitespaces)
-            if quantity <= 0 { issues[.measureQuantity(measure.id)] = "Must be greater than 0" }
-            if name.isEmpty { issues[.measureName(measure.id)] = "Serving name is required" }
-            if amount <= 0 { issues[.measureSize(measure.id)] = "Must be greater than 0" }
-            all.append(Measure(name: name, quantity: quantity, servings: amount / sizePerServing))
+        if basis == .serving {
+            let typed = !servingWeight.trimmingCharacters(in: .whitespaces).isEmpty
+            if typed, (NumberText.parse(servingWeight) ?? 0) <= 0 { issues[.servingWeight] = "Must be greater than 0" }
+            if !typed, !sizes.isEmpty { issues[.servingWeight] = "Needed for the other sizes" }
+            let servingName = self.servingName.trimmingCharacters(in: .whitespaces)
+            let quantity = NumberText.parse(servingQuantity) ?? 0
+            if typed, !servingName.isEmpty {
+                if quantity > 0 {
+                    add(servingSize, servingName, per.quantity * servingWeightUnit.size / quantity)
+                } else {
+                    issues[.servingQuantity] = "Serving quantity cannot be zero"
+                }
+            }
+        }
+        for size in sizes {
+            let weight = NumberText.parse(size.weight) ?? 0
+            let name = size.name.trimmingCharacters(in: .whitespaces)
+            if name.isEmpty { issues[.sizeName(size.id)] = "Name is required" }
+            if weight <= 0 { issues[.sizeWeight(size.id)] = "Must be greater than 0" }
+            add(size.size, name, weight)
         }
 
         var amounts = NutrientAmounts()
@@ -189,8 +202,11 @@ struct FoodDraft: Codable, Equatable, Sendable {
         }
 
         guard issues.isEmpty else { return (nil, issues) }
-        let nutrition = FoodNutrition(nutrients: amounts, baseGrams: size.grams, baseMilliliters: size.milliliters, measures: all)
-        return (Valid(name: name, brand: Self.optional(brand), barcode: Self.optional(barcode).map { ScannedBarcode($0)?.code ?? $0 }, store: Self.optional(store), icon: icon, image: image, ingredients: Self.optional(ingredients), nutrition: nutrition, placeID: placeID), [:])
+        let valid = Valid(
+            name: name, brand: Self.optional(brand), barcode: Self.optional(barcode), store: Self.optional(store), icon: icon, image: image,
+            ingredients: Self.optional(ingredients), per: per, nutrients: amounts, sizes: made, source: source, placeID: placeID
+        )
+        return (valid, [:])
     }
 
     private static func optional(_ text: String) -> String? {
@@ -200,21 +216,70 @@ struct FoodDraft: Codable, Equatable, Sendable {
 }
 
 extension FoodDraft.Valid {
-    func write(into food: inout Food) {
+    private func write(into food: inout Food, _ version: inout FoodVersion) {
         food.name = name
         food.brand = brand
-        food.barcode = barcode
-        food.store = store
         food.icon = icon
         food.image = image
-        food.ingredients = ingredients
-        food.nutrition = nutrition
         food.placeID = placeID
+        // What a size says besides its weight stays, unless the weight was corrected: a guess is one no longer.
+        let old = Dictionary(food.sizes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        food.sizes = sizes.map { size in
+            guard let was = old[size.id] else { return size }
+            var next = was
+            next.name = size.name
+            next.isHidden = false
+            func moved(_ a: Double?, _ b: Double?) -> Bool { b.map { b in abs((a ?? 0) - b) > 0.005 * b } ?? false }
+            if moved(was.grams, size.grams) || moved(was.milliliters, size.milliliters) {
+                (next.grams, next.milliliters, next.isEstimated) = (size.grams, size.milliliters, false)
+            }
+            return next
+        }
+        let before = version.contents
+        version.contents.per = FoodAmount(per.quantity.unless(typedAs: per.unit == before.per.unit ? before.per.quantity : nil), per.unit)
+        version.contents.nutrients = nutrients.isEmpty && !before.components.isEmpty ? nil
+            : Dictionary(uniqueKeysWithValues: nutrients.map { ($0.key, $0.value.unless(typedAs: before.nutrients?[$0.key])) })
+        version.contents.estimated = before.estimated.filter { version.contents.nutrients?[$0] == before.nutrients?[$0] }
+        version.ingredients = ingredients
+        version.source = source
     }
 
-    func newFood() -> Food {
-        var food = Food(name: name, nutrition: nutrition)
-        write(into: &food)
-        return food
+    /// The scanned package, as itself and as the food first met by it.
+    private var code: (package: String, food: String)? {
+        guard let barcode, let read = ScannedBarcode(barcode), let package = read.productID(store: store) else { return nil }
+        return (package, read.isStoreItem ? UUID().uuidString.lowercased() : "gtin-\(package)")
+    }
+
+    /// A food of its own. A place's is a dish, and one with a brand or a barcode is that brand's product.
+    func newFood() -> FoundFood {
+        let code = code
+        let kind: Food.Kind = placeID != nil ? .dish : brand != nil || code != nil ? .product : .plain
+        var food = code.map { Food(id: $0.food, kind, name: name) } ?? Food(kind, name: name)
+        var version = FoodVersion(of: food.id, FoodContents(per: per))
+        if code != nil { version.id = "\(food.id)-v1" }
+        write(into: &food, &version)
+        return FoundFood(food, version, product: product(of: food.id))
+    }
+
+    func edit(of food: String) -> FoodEdit {
+        FoodEdit(food) { write(into: &$0, &$1) }
+    }
+
+    /// The package typed or scanned, as a package of the food.
+    func product(of food: String) -> FoodProduct? {
+        guard let code else { return nil }
+        var product = FoodProduct(id: code.package, of: food, name: name)
+        product.brand = brand
+        product.store = store
+        return product
+    }
+}
+
+extension Double {
+    /// `old` when it reads the same in a field, which shows three decimals: saving a food nobody changed the numbers of
+    /// must not round them.
+    func unless(typedAs old: Double?) -> Double {
+        guard let old, NumberText.text(old) == NumberText.text(self) else { return self }
+        return old
     }
 }

@@ -1,11 +1,12 @@
 import Foundation
 
 /// Branded foods by barcode and by name. The app reaches Open Food Facts only through our server
-/// (`server/src/food/`), which maps its nutriments to registry ids, so the phone never parses Open Food Facts itself.
+/// (`server/src/food/`), which answers with the rows to store, so the phone never parses Open Food Facts itself.
 protocol BrandedFoodSource: Sendable {
-    /// Nil when the database has no usable product for the barcode.
-    func food(barcode: String) async throws -> Food?
-    func search(_ query: String, limit: Int) async throws -> [Food]
+    /// The food a 14-digit barcode is, with its package, nil when nobody knows it. A package that agrees with a food
+    /// there is comes as that food.
+    func food(barcode: String) async throws -> FoundFood?
+    func search(_ query: String, limit: Int) async throws -> [FoundFood]
 }
 
 /// `GET /api/food-database/...` with the bundled owner token, the same server and token sync uses.
@@ -16,33 +17,18 @@ struct FoodDatabaseClient: BrandedFoodSource {
     let token: String
     var session = URLSession.shared
 
-    /// The server's answer: the app's `Food` row, which it caches as is.
-    private struct Product: Decodable {
-        let name: String
-        let brand: String?
-        let barcode: String
-        let ingredients: String?
-        let nutrition: FoodNutrition
-
-        var food: Food {
-            var food = Food(.openFoodFacts(barcode: barcode), name: name, brand: brand, nutrition: nutrition)
-            food.ingredients = ingredients
-            return food
-        }
-    }
-
-    func food(barcode: String) async throws -> Food? {
+    func food(barcode: String) async throws -> FoundFood? {
         let (data, response) = try await get(endpoint.appending(path: "barcode/\(barcode)"))
         if response.statusCode == 404 { return nil }
-        return try decode(Product.self, data, response).food
+        return try decode(FoundFood.self, data, response)
     }
 
-    func search(_ query: String, limit: Int) async throws -> [Food] {
+    func search(_ query: String, limit: Int) async throws -> [FoundFood] {
         let url = endpoint.appending(path: "search").appending(queryItems: [
             URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit)),
         ])
         let (data, response) = try await get(url)
-        return try decode([Product].self, data, response).map(\.food)
+        return try decode([FoundFood].self, data, response)
     }
 
     private func get(_ url: URL) async throws -> (Data, HTTPURLResponse) {
