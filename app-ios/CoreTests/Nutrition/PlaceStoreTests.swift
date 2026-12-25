@@ -32,4 +32,16 @@ struct PlaceStoreTests {
         #expect(page.visits.map { $0.totals[.energy] } == [500])
         #expect(page.menu.map(\.timesLogged) == [1])
     }
+
+    @Test func aMenuItemIsOfferedAsSearchOffersItWhenTwoOfItWereSavedAtOnce() async throws {
+        let place = Place(name: "Taquería")
+        store.savePlace(place)
+        var taco = food("Taco", kind: .dish, per: FoodAmount(servings: 1), [.energy: 200])
+        taco.food.placeID = place.id
+        store.log(taco, taco.portion(3), on: today, minute: 720)
+        store.log(taco, taco.portion(2), on: today, minute: 480)
+        try await store.write { try $0.execute(sql: "UPDATE food_entries SET updated_at = '2026-12-20T12:00:00.000Z'") }.value
+        let page = try #require(try store.readBlocking(Place.page(place.id).fetch))
+        #expect(page.menu.map(\.helping.amount.quantity) == [3])
+    }
 }

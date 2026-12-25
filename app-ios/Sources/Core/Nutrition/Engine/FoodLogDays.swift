@@ -24,7 +24,8 @@ enum FoodLogDays {
     }
 
     private struct Kept: Sendable {
-        /// What of a food, a version, or a package decides what an entry holds, by table and id.
+        /// What of a food, a version, or a package decides what an entry holds, by table and id. A merge counts once the
+        /// food it names is here.
         var foods: [String: String] = [:]
         var days: [CalendarDay: Day] = [:]
     }
@@ -36,10 +37,16 @@ enum FoodLogDays {
         for row in try Row.fetchAll(db, sql: """
             SELECT day, count(*) AS count, group_concat(concat_ws(' ', id, minute, portion), char(10) ORDER BY id) AS text
             FROM food_entries GROUP BY day
-            """) { entries[try row.day("day")] = Entries(text: row["text"], count: row["count"]) }
-        let rows = try Dictionary(NutritionDay.fetchAll(db).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            """) {
+            guard let day = try? row.day("day") else {
+                LocalStore.log.error("\(row["count"] as Int) entries have no day that can be read")
+                continue
+            }
+            entries[day] = Entries(text: row["text"], count: row["count"])
+        }
+        let rows = try Dictionary(NutritionDay.readable(db).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         let foods = try Dictionary(uniqueKeysWithValues: Row.fetchAll(db, sql: """
-            SELECT 'food ' || id, json_array(name, sizes, merged_into) FROM foods
+            SELECT 'food ' || id, json_array(name, sizes, (SELECT id FROM foods home WHERE home.id = foods.merged_into)) FROM foods
             UNION ALL SELECT 'version ' || id, json_array(food_id, contents) FROM food_versions
             UNION ALL SELECT 'product ' || id, json_array(food_id, grams, milliliters) FROM food_products
             """).map { ($0[0] as String, $0[1] as String) })
