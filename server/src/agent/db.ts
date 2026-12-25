@@ -3,7 +3,7 @@ import type { Row, ServerWrite, Space, SqlDriver, SqlValue, Values } from "sync-
 import type { z } from "zod";
 import {
   SYNCED_TABLES,
-  foodRules,
+  rules,
   type foodContents,
   type foodPer,
   type ingredientSections,
@@ -87,10 +87,10 @@ export function encode<T extends SyncedTable>(table: T, values: Partial<RowOf<T>
   return encoded;
 }
 
-/** Why a food row, or the columns of one in a write, breaks `foodRules`. Undefined when it doesn't. */
-export function brokenRule(table: keyof typeof foodRules, id: string, row: Row): string | undefined {
-  const values: Record<string, unknown> = { ...decode(table, row), id };
-  for (const [key, rule] of Object.entries<z.ZodType>(foodRules[table])) {
+/** Why a row, or the columns of one in a write, breaks `rules`. Undefined when it doesn't. */
+export function brokenRule<T extends SyncedTable>(table: T, row: Partial<RowOf<T>>): string | undefined {
+  const values: Record<string, unknown> = row;
+  for (const [key, rule] of Object.entries<z.ZodType>((rules as Partial<Record<SyncedTable, Record<string, z.ZodType>>>)[table] ?? {})) {
     const issue = values[key] == null ? undefined : rule.safeParse(values[key]).error?.issues[0];
     if (issue) return `${[key, ...issue.path].join(".")}: ${issue.message}`;
   }
@@ -132,9 +132,16 @@ class Preview extends Error {
 export function openDb(
   space: Space,
   driver: SqlDriver,
-  { as, change }: { as: <T>(write: () => T) => T; change: () => number | null } = { as: (write) => write(), change: () => null },
+  { as, change }: { as: <T>(write: () => T, restores: boolean) => T; change: () => number | null } = { as: (write) => write(), change: () => null },
 ) {
   const tables = openTables(driver);
+  function apply(changes: Change[], restores: boolean) {
+    if (!changes.length) return;
+    const { rejected } = as(() => space.write(changes as ServerWrite[], undefined, { atomic: true }), restores);
+    if (rejected.length) {
+      throw new ApiError(422, rejected.map((r) => `${r.table} ${r.id}: ${r.reason}`).join("; "));
+    }
+  }
   return {
     ...tables,
     /** What this request's food writes are kept as in the history, or null when it made none. */
@@ -165,15 +172,9 @@ export function openDb(
     }),
     delete: (table: SyncedTable, id: string): Change => ({ table, id, op: "delete" }),
     /** Applies the changes in order, all of them or, when the engine refuses one, none. */
-    commit(...changes: Change[]) {
-      if (!changes.length) return;
-      const { rejected } = as(() =>
-        space.write(changes as ServerWrite[], undefined, { atomic: true }),
-      );
-      if (rejected.length) {
-        throw new ApiError(422, rejected.map((r) => `${r.table} ${r.id}: ${r.reason}`).join("; "));
-      }
-    },
+    commit: (...changes: Change[]) => apply(changes, false),
+    /** The same for what a row held before, which may break a rule since a phone's rows may. */
+    restore: (...changes: Change[]) => apply(changes, true),
     /** Runs `fn` in one transaction, which a throw undoes. With `keep` false nothing is kept either way: a preview. */
     transaction<T>(fn: () => T, keep = true): T {
       try {

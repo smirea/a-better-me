@@ -121,7 +121,7 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
   const routes = agentRoutes({ geminiApiKey: host.geminiApiKey }, domainGuide);
   const tables = openTables(host.driver);
   const dbFor = (author: Author) =>
-    openDb(host.space, host.driver, { as: (write) => host.keeper.as(author, write), change: () => author.change ?? null });
+    openDb(host.space, host.driver, { as: (write, restores) => host.keeper.as(author, write, restores), change: () => author.change ?? null });
   const now = () => (host.clock?.() ?? new Date()).toISOString();
 
   async function execute(by: string, route: Route, args: Record<string, unknown>) {

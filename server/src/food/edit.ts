@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { sameAmount } from "../../../shared/food/carry";
-import type { FoodComponent, Portion } from "../../../shared/food/food";
+import { foodSize, nutrientAmounts } from "../../../shared/db/schema";
+import type { FoodComponent, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import { stableJson, type Change, type Db, type RowOf } from "../agent/db";
 import * as M from "../agent/models";
@@ -41,6 +42,18 @@ function components(db: Db, inputs: NonNullable<VersionInput["components"]>, old
   });
 }
 
+/*
+ * A request can't name a size that is hidden or a version's own, or a nutrient that doesn't exist, so what a phone wrote
+ * there that breaks a rule goes with the next edit of its row. Anything else an agent replaces by its name.
+ */
+const soundSizes = (sizes: FoodSize[]) =>
+  sizes.filter((size, index) => foodSize.safeParse(size).success && sizes.findIndex((one) => one.id === size.id) === index);
+function soundContents({ nutrients, sizes, ...contents }: Contents): Contents {
+  const sound = Object.entries(nutrients ?? {}).filter(([id, value]) => nutrientAmounts.safeParse({ [id]: value }).success);
+  const own = soundSizes(sizes ?? []);
+  return { ...contents, ...(sound.length && { nutrients: Object.fromEntries(sound) }), ...(own.length && { sizes: own }) };
+}
+
 /** The version's own numbers with the ones a request gives in place of theirs, `null` taking one out, or null for none. */
 function ownNumbers(old: Contents, { per, nutrients }: VersionInput): Nutrients | null {
   const was = old.nutrients;
@@ -57,7 +70,8 @@ function ownNumbers(old: Contents, { per, nutrients }: VersionInput): Nutrients 
 }
 
 /** A version's row with what a request changes, `null` clearing a field. */
-function withInput(db: Db, old: Version, input: VersionInput, now: string): Version {
+function withInput(db: Db, stored: Version, input: VersionInput, now: string): Version {
+  const old = { ...stored, contents: soundContents(stored.contents) };
   const { ingredients, source, sourceUrl, sourceNote, components: lines, ...numbers } = input;
   const nutrients = ownNumbers(old.contents, input);
   if (nutrients && !old.contents.nutrients && !source) throw new ApiError(422, "It had no numbers of its own, so say the `source` of these");
@@ -116,9 +130,10 @@ export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>,
   if (asked && !version) throw new ApiError(400, "`versionId` says which version `version` fixes. Send both");
   if (asked && fromNowOn) throw new ApiError(400, "An older version can only be corrected: send `apply: \"fix\"`");
   if (since && !fromNowOn) throw new ApiError(400, "`since` is the day a change began, so it goes with `apply: \"from_now_on\"`. A fix reaches every day");
-  // The version a phone points a food at may not have arrived.
-  const old = asked ? db.find("food_versions", asked, "food version") : food.versionId ? db.get("food_versions", food.versionId) : undefined;
-  if (old && old.foodId !== food.id) throw new ApiError(422, `Version ${old.id} is not of ${food.name}`);
+  const found = asked ? db.find("food_versions", asked, "food version") : food.versionId ? db.get("food_versions", food.versionId) : undefined;
+  if (asked && found!.foodId !== food.id) throw new ApiError(422, `Version ${asked} is not of ${food.name}`);
+  // The version a phone points a food at may not have arrived, or be another food's. It has no current one then.
+  const old = found?.foodId === food.id ? found : undefined;
   if (version && !old && !version.per)
     throw new ApiError(422, `${food.name} has no current version, so \`version\` needs \`per\`, and \`nutrients\` or \`components\``);
 
@@ -132,13 +147,14 @@ export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>,
       ...(next ? [db.put("food_versions", { ...next, updatedAt: now })] : []),
       db.patch("foods", food.id, {
         ...fields,
-        ...(resized && { sizes: resized.sizes }),
+        ...(resized && { sizes: soundSizes(resized.sizes) }),
         ...(added && { versionId: next.id }),
         updatedAt: now,
       }),
     );
     if (next) checkVersion(db, next.id, food);
-    if (since) moveSince(db, food.id, since, resized?.renamed ?? new Map(), now);
+    const current = since && db.get("food_versions", db.get("foods", food.id)!.versionId ?? "");
+    if (current && current.foodId === food.id) moveSince(db, current, since, resized?.renamed ?? new Map(), now);
   };
   if (!sizes && !version && !since) {
     save();
@@ -158,15 +174,12 @@ export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>,
 }
 
 /**
- * Points the entries from `since` on at what the food is now, inside whatever they ate it in: each version made with an
- * older one of the food gets a copy with the current one in its place, unless its food has one like that already.
+ * Points the entries from `since` on at `target`, what the food is now, inside whatever they ate it in: each version made
+ * with an older one of the food gets a copy with the current one in its place, unless its food has one like that already.
  * `renamed` are the food's sizes that are another weight now, under a new id.
  */
-function moveSince(db: Db, foodId: string, since: string, renamed: Map<string, string>, now: string) {
-  const current = db.get("foods", foodId)?.versionId;
-  if (!current) return;
-  const target = db.get("food_versions", current)!;
-  const older = new Set(db.all("food_versions", "food_id = ?", [foodId]).flatMap((row) => (row.id === current ? [] : [row.id])));
+function moveSince(db: Db, target: Version, since: string, renamed: Map<string, string>, now: string) {
+  const older = new Set(db.all("food_versions", "food_id = ?", [target.foodId]).flatMap((row) => (row.id === target.id ? [] : [row.id])));
   const holds = holding(db, older);
   const entries = entriesEating(db, holds).filter((row) => row.day >= since);
   const followed = new Map<string, string>();
@@ -192,7 +205,7 @@ function moveSince(db: Db, foodId: string, since: string, renamed: Map<string, s
     if (older.has(id)) {
       // Sizes it brought from a food merged into this one stay what they were.
       const { sizes } = row.contents;
-      next = !sizes || stableJson(sizes) === stableJson(target.contents.sizes) ? current! : copy(target, { ...target.contents, sizes });
+      next = !sizes || stableJson(sizes) === stableJson(target.contents.sizes) ? target.id : copy(target, { ...target.contents, sizes });
     } else {
       const lines = row.contents.components!.map((line) => ({ ...line, version: follow(line.version) }));
       next = copy(row, { ...row.contents, components: lines });

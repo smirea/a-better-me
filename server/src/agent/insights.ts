@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SETTINGS_ID, SYNCED_TABLES, type SyncedTable } from "../../../shared/db/schema";
+import { isDay, SETTINGS_ID, SYNCED_TABLES, type SyncedTable } from "../../../shared/db/schema";
 import { exerciseLookup } from "./catalog";
 import type { Db, RowOf } from "./db";
 import {
@@ -26,15 +26,29 @@ const range = z.object({
 const within = (day: Day, query: { from?: Day; to?: Day }) =>
   (!query.from || day >= query.from) && (!query.to || day <= query.to);
 
+/*
+ * What is worked out here goes through every day there is. A phone's row on a day that isn't one, which is kept
+ * (`docs/decisions/sync.md`), is left out on the way in.
+ */
+
 function nutritionInputs(db: Db, row?: RowOf<"settings">) {
   const settingsRow = row ?? db.get("settings", SETTINGS_ID);
-  const nutrition = (settingsRow?.nutrition ?? {}) as { expenditure?: ExpenditureSettings };
-  return { settings: nutrition.expenditure ?? {}, profile: (settingsRow?.profile ?? {}) as Profile };
+  const settings = ((settingsRow?.nutrition ?? {}) as { expenditure?: ExpenditureSettings }).expenditure ?? {};
+  return {
+    settings: isDay(settings.calculationStart) ? settings : { ...settings, calculationStart: null },
+    profile: (settingsRow?.profile ?? {}) as Profile,
+  };
+}
+
+/** The day an instant falls on, as a list of none when the instant or its day isn't a real one. */
+function realDay(instant: string, timeZone: string): Day[] {
+  const day = Number.isNaN(Date.parse(instant)) ? undefined : dayIn(instant, timeZone);
+  return isDay(day) ? [day] : [];
 }
 
 /** Every weigh-in on the owner's calendar, the phone's copies of Apple Health's among them. */
 function weighIns(rows: RowOf<"body_weights">[], timeZone: string) {
-  return rows.map((row) => ({ day: dayIn(row.measuredAt, timeZone), value: row.weightKg }));
+  return rows.flatMap((row) => realDay(row.measuredAt, timeZone).map((day) => ({ day, value: row.weightKg })));
 }
 
 function trendFor(
@@ -51,7 +65,7 @@ function trendFor(
 /** `NutritionExpenditure.countedDays`: the days `DayIntake` counts, with what the incomplete-day screen compares. */
 function countedDaysFrom(days: ReturnType<typeof wholeLog>): CountedDay[] {
   return days.flatMap((day) =>
-    day.countedKcal === null
+    day.countedKcal === null || !isDay(day.day)
       ? []
       : [
           {
@@ -68,7 +82,7 @@ function countedDaysFrom(days: ReturnType<typeof wholeLog>): CountedDay[] {
 function stepsOf(db: Db) {
   return db
     .all("body_metrics", "kind = ?", ["steps"])
-    .map((row) => ({ day: row.day, value: row.value }));
+    .flatMap((row) => (isDay(row.day) ? [{ day: row.day, value: row.value }] : []));
 }
 
 export type ExpenditurePreload = {
@@ -120,14 +134,16 @@ export function maintenanceFor(db: Db, timeZone: string, now: string) {
     : bmr === null
       ? null
       : { kcal: bmr, source: "bmr" as const };
-  const workouts = db.all("workout_sessions", "ended_at IS NOT NULL").map((session) => ({
-    day: dayIn(session.startedAt, timeZone),
-    minutes:
-      Math.max(
-        0,
-        Date.parse(session.endedAt!) - Date.parse(session.startedAt) - session.pausedSeconds * 1000,
-      ) / 60_000,
-  }));
+  const workouts = db.all("workout_sessions", "ended_at IS NOT NULL").flatMap((session) =>
+    realDay(session.startedAt, timeZone).map((day) => ({
+      day,
+      minutes:
+        Math.max(
+          0,
+          Date.parse(session.endedAt!) - Date.parse(session.startedAt) - session.pausedSeconds * 1000,
+        ) / 60_000,
+    })),
+  );
   const result = maintenance({
     days: countedDaysFrom(summaries),
     weighIns: points,

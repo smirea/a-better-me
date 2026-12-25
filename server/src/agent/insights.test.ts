@@ -300,6 +300,31 @@ describe("agent API insights", () => {
     expect((await call("GET", "?tz=nowhere")).status).toBe(400);
   });
 
+  test("a meal on a day that isn't one is named and changes nothing that is worked out from the days", async () => {
+    const at = "2026-10-22T12:00:00.000Z";
+    const server = testServer({ clock: () => new Date(at) });
+    await server.ok("PATCH", "/settings", { nutrition: { expenditure: { initialKcal: 2500 } } });
+    for (const day of ["2026-10-19", "2026-10-20"]) {
+      await server.ok("POST", "/body-weights", { measuredAt: `${day}T07:00:00Z`, weightKg: 90 });
+      await server.ok("POST", "/food-entries", { day, minute: 600, items: [quick(2000)] });
+    }
+    const derived = async () => {
+      const { unresolved: _, ...expenditure } = await server.ok("GET", "/expenditure");
+      return [expenditure, (await server.ok("GET", "/maintenance")).estimate];
+    };
+    const before = await derived();
+    const [entry] = (await server.phone("food_entries")) as Record<string, unknown>[];
+    for (const [index, day] of ["", "2025-bad", "2026-02-31", "0001-01-01"].entries()) {
+      const { rejected } = await server.phoneWrites([
+        { seq: index + 1, table: "food_entries", id: `bad-${index}`, op: "put", values: { day, portion: entry!.portion, created_at: at, updated_at: at } },
+      ]);
+      expect(rejected).toEqual([]);
+      expect([day, await derived()]).toEqual([day, before]);
+    }
+    const named = await server.ok("GET", "/food-health?kind=broken_rule");
+    expect(named.flatMap((issue: any) => issue.entryIds).toSorted()).toEqual(["bad-0", "bad-1", "bad-2", "bad-3"]);
+  });
+
   test("the export holds every table but the tokens", async () => {
     const dump = await ok("GET", "/export");
     expect(Object.keys(dump.tables)).not.toContain("api_tokens");

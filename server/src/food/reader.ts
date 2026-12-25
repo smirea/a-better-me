@@ -31,6 +31,23 @@ export function foodReader(tables: Tables) {
       const key = `${kind} ${id}`;
       return !asked.has(key) && asked.add(key);
     });
+  const keep = (row: RowOf<"food_versions">) => {
+    // A row that arrived without its contents says nothing yet.
+    if (!row.contents.per) return false;
+    versions.set(row.id, flat(row));
+    return true;
+  };
+  /** Every row there is, for what looks at all of them. None is read again. */
+  function loadAll() {
+    const all = { foods: tables.all("foods"), food_versions: tables.all("food_versions"), food_products: tables.all("food_products") };
+    unasked("food", all.foods.map((row) => row.id));
+    unasked("version", all.food_versions.map((row) => row.id));
+    unasked("product", all.food_products.map((row) => row.id));
+    for (const row of all.foods) foods.set(row.id, row);
+    for (const row of all.food_versions) keep(row);
+    for (const row of all.food_products) products.set(row.id, row);
+    return all;
+  }
   const loadFoods = (ids: Iterable<string>) => {
     for (const row of tables.byIds("foods", unasked("food", ids))) foods.set(row.id, row);
   };
@@ -42,9 +59,7 @@ export function foodReader(tables: Tables) {
     for (let next = unasked("version", versionIds); next.length; ) {
       const inside: string[] = [];
       for (const row of tables.byIds("food_versions", next)) {
-        // A row that arrived without its contents says nothing yet.
-        if (!row.contents.per) continue;
-        versions.set(row.id, flat(row));
+        if (!keep(row)) continue;
         homes.add(row.foodId);
         for (const line of row.contents.components ?? []) {
           inside.push(line.version);
@@ -144,12 +159,13 @@ export function foodReader(tables: Tables) {
     return versions.get(version)?.components?.map((line) => read(line).error).find((error) => error !== undefined);
   }
 
-  /** A version's numbers per 100 g, 100 mL, or serving, which is how two foods compare. */
+  /** A version's numbers per 100 g, 100 mL, or one of any other unit, which is how two foods compare. */
   function numbers(version: string): { per: VersionRow["per"]; nutrients: Nutrients } | { error: string } {
     load([version]);
     const per = versions.get(version)?.per;
     if (!per) return { error: `No food version ${version}` };
-    const amount = { quantity: per.unit === "serving" ? 1 : 100, unit: per.unit };
+    // A phone may have written numbers for ounces, which 100 of would be nonsense.
+    const amount = { quantity: per.unit === "g" || per.unit === "mL" ? 100 : 1, unit: per.unit };
     try {
       return { per: amount, nutrients: scaled(math.whole(version), amount.quantity / per.quantity) };
     } catch (error) {
@@ -158,7 +174,7 @@ export function foodReader(tables: Tables) {
     }
   }
 
-  return { math, source, versions, foods, products, load, loadFoods, loadPortions, foodOf, units, shown, read, current, problem, numbers };
+  return { math, source, versions, foods, products, load, loadAll, loadFoods, loadPortions, foodOf, units, shown, read, current, problem, numbers };
 }
 export type FoodReader = ReturnType<typeof foodReader>;
 
