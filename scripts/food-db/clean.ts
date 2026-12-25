@@ -6,7 +6,7 @@ import { tidy } from "./lib";
 
 export type DropReason = "not_us" | "invalid_barcode" | "store_packed" | "no_usable_name" | "no_numbers_and_no_ingredients" | "supplement" | "non_food" | "stale" | "discontinued" | "reading_foreign" | "reading_notfood";
 export type SourceRecord = { source: "off" | "usda"; date: string; perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; nutrients: Nutrients; name: string; brand?: string; ingredients: string; categories?: string; modifiedBy?: string; isStaleUsdaCopy?: boolean };
-export type MergedNutrition = { perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; nutrients: Nutrients; primarySource: "off" | "usda" | "none"; date: string; macrosRescaled?: boolean; other?: { nutrients: Nutrients; perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; source: "open_food_facts" | "usda" } };
+export type MergedNutrition = { perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; nutrients: Nutrients; primarySource: "off" | "usda" | "none"; date: string; macrosRescaled?: boolean; other?: { nutrients: Nutrients; perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; macrosRescaled?: boolean; source: "open_food_facts" | "usda" } };
 
 const TRACE_MIN = ["303", "309", "312", "315"] as const;
 const MACRO_MIN = ["301", "304", "305", "306", "307"] as const;
@@ -419,7 +419,7 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
   return {
     perUnit: pSrc.perUnit, servingQty: winServ, servingText: winServText, nutrients: merged, primarySource: primary,
     date: pSrc.date, macrosRescaled: primary === "off" ? offRes.macrosRescaled : usdaRes.macrosRescaled,
-    ...(sOk && { other: { nutrients: sN, perUnit: sSrc.perUnit, servingQty: sSrc.servingQty, servingText: sSrc.servingText, source: sSrc.source === "off" ? "open_food_facts" : "usda" } }),
+    ...(sOk && { other: { nutrients: sN, perUnit: sSrc.perUnit, servingQty: sSrc.servingQty, servingText: sSrc.servingText, macrosRescaled: (primary === "off" ? usdaRes : offRes).macrosRescaled, source: sSrc.source === "off" ? "open_food_facts" : "usda" } }),
   };
 }
 

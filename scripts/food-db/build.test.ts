@@ -181,14 +181,23 @@ test("what one source leaves empty is taken from the other, each by its own serv
   const zeros = { k: 0, p: 0, f: 0, c: 0 };
   const many = (name: string, k: number, quantity: number) =>
     Array.from({ length: 30 }, (_, at) => pkg(`0003${quantity === 14 ? 1 : 2}${String(at).padStart(9, "0")}`, { name, brand: `Maker ${at}`, nutrients100: { ...zeros, k, f: k / 9 }, serving: { quantity, unit: "g" } }));
+  const by = (nutrients100: InternalProduct["nutrients100"], quantity: number, text?: string): InternalProduct["other"] =>
+    ({ nutrients100, perUnit: "g", macrosRescaled: false, serving: { quantity, unit: "g", ...(text && { text }) }, packages: {}, source: "open_food_facts" });
   const both = (barcode: string, k: number, first: number, other: number) =>
-    pkg(barcode, { name: "Olive Oil", nutrients100: { ...zeros, k, f: k / 9 }, serving: { quantity: first, unit: "g" }, other: { nutrients: zeros, perUnit: "g", servingQty: other, source: "open_food_facts" } });
+    pkg(barcode, { name: "Olive Oil", nutrients100: { ...zeros, k, f: k / 9 }, serving: { quantity: first, unit: "g" }, other: by(zeros, other) });
   const build = (one: InternalProduct, numbers = "") =>
-    buildProducts([...many("Olive Oil", 884, 14), ...many("Olive Oil Spray", 0, 0.25), one], curate([one.barcodes[0]!, { numbers, seenMacros: "884/0/98/0/?/?" }])).finalRecords.find((r) => r.barcodes.includes(one.barcodes[0]!));
+    buildProducts([...many("Olive Oil", 884, 14), ...many("Olive Oil Spray", 0, 0.25), { ...one }], curate([one.barcodes[0]!, { numbers, seenMacros: "884/0/98/0/?/?" }])).finalRecords.find((r) => r.barcodes.includes(one.barcodes[0]!));
   expect(build(both("00011110000090", 884, 14, 0.25), "wrong")).toMatchObject({ serving: { quantity: 0.25 }, nutrients: { k: 0 } });
   expect(build(both("00011110000091", 884, 0.25, 14), "wrong")?.nutrients).toBeUndefined();
-  const empty = { ...both("00011110000092", 0, 14, 14), other: { nutrients: { ...zeros, k: 884, f: 98 }, perUnit: "g" as const, servingQty: 14, source: "usda" as const } };
+  const empty = { ...both("00011110000092", 0, 14, 14), other: by({ ...zeros, k: 884, f: 98 }, 14) };
   expect(build(empty)).toMatchObject({ nutrients: { k: 124 } });
+  // Two empty forms of one package are no two that say it counts nothing.
+  const twice = { ...both("00011110000093", 0, 14, 14), name: "Roasted Walnut Oil", other: by(zeros, 14) };
+  expect(build(twice)?.nutrients).toBeUndefined();
+  // Nor is a container what the source says that was wrong.
+  const four = { ...empty, serving: { quantity: 600, unit: "g" as const, text: "1 container" }, other: by({ ...zeros, k: 884, f: 98 }, 150, "1 container") };
+  expect(build(four)).toMatchObject({ serving: { quantity: 150 }, size: { unit: "container", quantity: 1 } });
+  expect(build({ ...four, other: by({ ...zeros, k: 884, f: 98 }, 150) })?.packages).toBeUndefined();
 });
 
 test("a package without numbers joins no two that differ, and one of them only when it is nearly all that's seen", () => {
@@ -197,6 +206,8 @@ test("a package without numbers joins no two that differ, and one of them only w
   const [light, whole, unknown] = [yogurt("00011110000100", 60, 1), yogurt("00011110000101", 120, 1), yogurt("00011110000102", undefined, 50)];
   const groups = (...some: InternalProduct[]) => buildProducts(some.map((one) => ({ ...one })), curate()).finalRecords.map((r) => r.barcodes).toSorted();
   expect(groups(light, whole, unknown)).toEqual([light, whole, unknown].map((one) => one.barcodes));
+  // Nor what they have in common.
+  for (const nutrients100 of [{ "307": 45 }, { p: 10 }] as InternalProduct["nutrients100"][]) expect(groups(light, whole, { ...unknown, nutrients100 })).toEqual([light, whole, unknown].map((one) => one.barcodes));
   expect(groups(light, unknown)).toEqual([[...light.barcodes, ...unknown.barcodes]]);
   expect(groups(light, { ...whole, scans: 30 }, unknown)).toEqual([light.barcodes, [...whole.barcodes, ...unknown.barcodes]]);
 });
