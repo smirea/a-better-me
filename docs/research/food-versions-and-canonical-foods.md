@@ -1,6 +1,6 @@
 # One food, its versions, its packages
 
-Proposal from 2026-12-24 by claude-code/claude-opus-5-6 (high), argued through with codex/gpt-6-3-astra and antigravity/gemini-4-neon, for the owner's ask: "a system that has minimal to no duplicates both in the database and in the logging system". It joins two ideas: versions instead of copies, and one plain food behind many barcodes (`canonical-foods.md` on the `canonical-branded-products-research` branch). Nothing here is built yet.
+Proposal from 2026-12-24 by claude-code/claude-opus-5-6 (high), argued through with codex/gpt-6-3-astra and antigravity/gemini-4-neon, for the owner's ask: "a system that has minimal to no duplicates both in the database and in the logging system". It joins two ideas: versions instead of copies, and one plain food behind many barcodes (`canonical-foods.md` on the `canonical-branded-products-research` branch). What was built is in [`docs/decisions/food-data.md`](../decisions/food-data.md).
 
 ## The problem, measured on production
 
