@@ -58,6 +58,9 @@ class OwnerSpace extends SpaceObject<Env> {
       hooks: keeper.hooks,
       quota: {
         project: "a-better-me",
+        // Ten times the library's, at the owner's ask: converting the food log used up a day's. Cloudflare's own free limits
+        // are 5,000,000 and 100,000 for all apps together, so the one for writes comes first.
+        limits: { rowsRead: 2_500_000, rowsWritten: 200_000 },
         webhook: config.quotaWebhook ?? undefined,
         tripSecret: config.quotaTripSecret ?? undefined,
       },
