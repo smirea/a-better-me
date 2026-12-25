@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAIN } from "../../server/src/food/find";
-import { isWeighed } from "./clean";
+import { isCleanIngredients, isWeighed } from "./clean";
 import { buildProducts, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
@@ -275,4 +275,9 @@ test("a barcode that is another product now isn't what it was, also when nothing
 
 test("a missing curation file stops the build", () => {
   expect(() => loadCuration(join(tmpdir(), `missing-curation-${crypto.randomUUID()}.tsv`))).toThrow();
+});
+
+test("an ingredients list is kept under its English heading, and a French one is not", () => {
+  expect(isCleanIngredients("INGREDIENTS: OATS, HONEY, SALT.")).toBe("OATS, HONEY, SALT.");
+  expect(isCleanIngredients("Ingrédients : avoine, miel, sel.")).toBeUndefined();
 });

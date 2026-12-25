@@ -772,7 +772,7 @@ export const printedNum = (v: number) =>
   v === 0 ? 0 : Number(v.toPrecision(v >= 100 ? Math.trunc(v).toString().length : v >= 1 ? 3 : 2));
 
 const OCR_NOISE_RE = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|org|net|gov|co\.uk)\b|\b1?-?8(?:00|44|55|66|77|88)[-\s.]?\d{3}[-\s.]?\d{4}\b|\bnutrition\s+facts\b|\bservings?\s+per\s+container\b|\b(?:%\s*)?daily\s+value\b|\bcalories\s+from\s+fat\b|\btotal\s+fat\s+\d|\bsaturated\s+fat\s+\d|\bcholesterol\s+\d|\bsodium\s+\d+\s*mg\b|\btotal\s+carbohydrate\b|\b\d+%\s+\d+%|\b(?:distributed|manufactured|packed|imported)\s+(?:by|for)\b|\bquestions\s+(?:or|&)\s+comments\b|\bsatisfaction\s+guaranteed\b|\bvisit\s+us\s+at\b|\bcertified\s+nsf\b|\bhow2recycle\b|\bnet\s+wt\.?\b|\bcopyright\b|\btrademark\b|\bkeep\s+refrigerated\b|\*\s*\*|&(?:gt|lt);|>{3,}|[€£|{}~^_\\]|={2,}|\*{3,})/i;
-const NON_EN_ING_RE = /^(?:ingr[eé]dients|zutaten|ingredientes|ingredienti)\s*:/i;
+const NON_EN_ING_RE = /^(?:ingrédients|zutaten|ingredientes|ingredienti)\s*:/i;
 
 export function isCleanIngredients(raw: string | undefined | null): string | undefined {
   if (!raw) return undefined;

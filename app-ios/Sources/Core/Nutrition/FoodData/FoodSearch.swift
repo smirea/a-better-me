@@ -193,16 +193,22 @@ final class FoodSearch {
             Self.log.info("Branded search failed, showing local results: \(String(describing: error))")
             return results
         }
-        // By name too: a food logged a minute ago may not have reached the server, which then offers it again.
-        var shown = Set(results.flatMap { [$0.key, $0.helping.food.displayName.lowercased()] })
-        var room = Self.limit - results.count { $0.group == .branded }
-        for result in remote.compactMap(\.found).compactMap({ library.result(.branded, $0) }) where room > 0 {
-            let names = [result.key, result.helping.food.displayName.lowercased()]
-            if shown.isDisjoint(with: names) {
-                results.append(result)
-                room -= 1
+        let named = Dictionary(grouping: results) { $0.helping.food.displayName.lowercased() }
+        /// A food made a minute ago may not have reached the server, which then offers it again. Two that only share a name
+        /// are two foods.
+        func isHere(_ found: FoundFood) -> Bool {
+            named[found.food.displayName.lowercased(), default: []].contains { result in
+                var book = library.book
+                if let own = result.found { book.add(own) }
+                return book.agrees(result.helping.version.id, with: found.version.contents)
             }
-            shown.formUnion(names)
+        }
+        var shown = Set(results.map(\.key))
+        var room = Self.limit - results.count { $0.group == .branded }
+        for result in remote.compactMap(\.found).compactMap({ library.result(.branded, $0) })
+        where room > 0 && result.found.map(isHere) != true && shown.insert(result.key).inserted {
+            results.append(result)
+            room -= 1
         }
         return results
     }

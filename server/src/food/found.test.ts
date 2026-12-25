@@ -299,6 +299,11 @@ test("a product whose packages were saved as two foods is both in a search, and 
     (await server.call("POST", "/foods", { kind: "product", name, brand: "Heinz", version: { per: { quantity: 17, unit: "g" }, nutrients: { k, p: 0, f: 0, c: k / 4 }, source: "label" }, package: { barcode }, ...more })).body.food;
   const dish = await save(first, "Fries with ketchup", 300, { kind: "dish", brand: undefined });
   expect((await server.search("heinz ketchup")).map((one) => [one.food.id === dish.id, one.food.name])).toEqual([[false, "Tomato Ketchup"]]);
+  // Not even when the product has no other package.
+  const mustard = serverIn({ products: [made(first, "Yellow Mustard", "Heinz", 5, { k: 5, p: 0, f: 0, c: 0 })] });
+  await mustard.call("POST", "/foods", { kind: "dish", name: "Pretzel with mustard", version: { per: { quantity: 1, unit: "serving" }, nutrients: { k: 400 }, source: "label" }, package: { barcode: first } });
+  const [found] = await mustard.search("heinz");
+  expect([found!.food.name, found!.product, (await mustard.look(first)).body.food.name]).toEqual(["Yellow Mustard", undefined, "Pretzel with mustard"]);
   const [ordinary, light] = [await save(second, "Ketchup", 20), await save(third, "Reduced Sugar Ketchup", 5)];
   expect((await server.search("heinz ketchup")).map((one) => one.food.id)).toEqual([ordinary.id, light.id]);
 });

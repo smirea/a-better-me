@@ -201,6 +201,18 @@ struct FoodSearchTests {
         #expect(names(try await offline.search("greek yogurt", branded: false)) == ["branded Nonfat Greek Yogurt"])
     }
 
+    /// One the owner made before the server heard of it is the server's too when its numbers are.
+    @Test func brandedResultsOfOneNameAreAsManyAsTheirNumbers() async throws {
+        func yogurt(_ id: String, _ kcal: Double) -> FoundFood {
+            food("Greek Yogurt", kind: .product, id: id, brand: "Maker", [.energy: kcal], sizes: [FoodSize("serving", grams: 170)], source: .openFoodFacts)
+        }
+        let hits = [yogurt("gtin-05000000000024", 60), yogurt("gtin-05000000000031", 76)]
+        func found() async throws -> [String] { try await search(StubBranded(hits: hits)).search("maker yogurt").map(\.key) }
+        #expect(try await found() == hits.map(\.food.id))
+        store.keep([yogurt("mine", 60)])
+        #expect(try await found() == ["mine", hits[1].food.id])
+    }
+
     @Test func aScannedPackageLoggedOnceScansOffline() async throws {
         let barcode = "0894700010137"
         let online = try await search(StubBranded(products: ["00894700010137": FoodAnswer(chobani)]))

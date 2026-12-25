@@ -18,8 +18,9 @@ type ChangeInput = z.output<typeof M.FoodChange> | (Named & { id?: string; amoun
 
 /** A package's id: any barcode as 14 digits, or `<store>-<item code>`. */
 export function packageId(text: string): string {
-  // "365" is a store too, and `365-201234` its item, where `ScannedBarcode` made it so on the phone.
-  if (/^\d{1,5}-2\d{5,6}$/.test(text)) return text;
+  // "365" is a store too, and `365-614207` its item, where `ScannedBarcode` made it so on the phone. No printed barcode has
+  // its only dash after one to three digits and so few behind it.
+  if (/^([1-9]\d{0,2}-[1-9]\d{0,7}|\d{1,5}-2\d{5,6})$/.test(text)) return text;
   const digits = text.replaceAll(/[\s-]/g, "");
   if (/^\d{6,14}$/.test(digits)) return digits.padStart(14, "0");
   const code = text.trim().toLowerCase().replaceAll(/\s+/g, "-");
