@@ -5,10 +5,12 @@
 import { bunSqlite } from "sync-engine/bun-sqlite";
 import { createSpace, type SqlDriver, type SqlValue } from "sync-engine/core";
 import { ABM_SERVER_MIGRATION } from "../server/src/db-migration";
-import { TIMES_EATEN } from "../server/src/food/find";
+import { ON_DAYS } from "../server/src/agent/nutrition";
+import { EATEN } from "../server/src/food/find";
 import { changesAsked, HISTORY } from "../server/src/food/history";
 import { FIRST } from "../server/src/food/keeper";
-import { CHANGED, EATS, MADE, SCANNED } from "../server/src/food/reader";
+import { ADDS } from "../server/src/food/lookup";
+import { EATS, SCANNED, VERSIONS_OF } from "../server/src/food/reader";
 import { schema } from "../shared/db/schema";
 
 type QueryCheck = {
@@ -51,16 +53,17 @@ const HOT_QUERIES: QueryCheck[] = [
     forbid: [/SCAN food_versions/i],
   },
   {
-    name: "the versions of a food",
-    sql: "SELECT id FROM food_versions WHERE food_id = ?",
-    params: ["usda-1"],
+    name: "the versions of foods",
+    sql: `SELECT id, food_id AS foodId FROM food_versions WHERE ${VERSIONS_OF}`,
+    params: ['["usda-1"]'],
     mustInclude: [/SEARCH food_versions USING COVERING INDEX idx_food_versions_food/i],
+    forbid: [/SCAN food_versions/i],
   },
   {
-    name: "the versions made of others",
-    sql: `SELECT id, contents FROM food_versions WHERE ${MADE}`,
-    mustInclude: [/SCAN food_versions USING INDEX idx_food_versions_made/i],
-    forbid: [/\bUSE TEMP B-TREE\b/i],
+    name: "a part of the food lookup",
+    sql: "SELECT value FROM _food_lookup WHERE part = ?",
+    params: ["foods"],
+    mustInclude: [/SEARCH _food_lookup USING PRIMARY KEY/i],
   },
   {
     name: "the packages of a food",
@@ -84,22 +87,23 @@ const HOT_QUERIES: QueryCheck[] = [
   },
   {
     name: "entries with changes",
-    sql: `SELECT id, day, portion FROM food_entries WHERE ${CHANGED}`,
+    sql: `SELECT id, day, portion FROM food_entries WHERE ${ADDS}`,
     mustInclude: [/SCAN food_entries USING INDEX idx_food_entries_changed/i],
     forbid: [/\bUSE TEMP B-TREE\b/i],
   },
   {
-    name: "how often every version was eaten",
-    sql: TIMES_EATEN.all,
-    mustInclude: [/USING INDEX idx_food_entries_version/i],
-    forbid: [/\bUSE TEMP B-TREE\b/i],
+    name: "how often versions were eaten",
+    sql: EATEN.times,
+    params: ['["a"]'],
+    mustInclude: [/SEARCH food_entries USING (COVERING )?INDEX idx_food_entries_version/i],
+    forbid: [/SCAN food_entries/i],
   },
   {
-    name: "how often some versions were eaten",
-    sql: TIMES_EATEN.some,
+    name: "when versions were eaten last",
+    sql: EATEN.last,
     params: ['["a"]'],
-    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_version/i],
-    forbid: [/SCAN food_entries/i],
+    mustInclude: [/SEARCH food_entries USING (COVERING )?INDEX idx_food_entries_version/i],
+    forbid: [/SCAN food_entries/i, /\bUSE TEMP B-TREE\b/i],
   },
   {
     name: "the newest food changes",
@@ -187,6 +191,13 @@ const HOT_QUERIES: QueryCheck[] = [
     sql: "SELECT * FROM food_entries WHERE day = ?",
     params: ["2026-12-06"],
     mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_day/i],
+  },
+  {
+    name: "food entries of some days",
+    sql: `SELECT id, day, portion FROM food_entries WHERE ${ON_DAYS}`,
+    params: ['["2026-12-06"]'],
+    mustInclude: [/SEARCH food_entries USING INDEX idx_food_entries_day/i],
+    forbid: [/SCAN food_entries/i],
   },
   {
     name: "last food log day top-1",

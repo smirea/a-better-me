@@ -8,7 +8,7 @@ import { ApiError } from "../http";
 import { checkParts, editable, foodRow, live, named, packageId } from "./find";
 import { attempt, counted, movesNothing, NO_IMPACT, type Impact } from "./impact";
 import { differences, listed } from "./label";
-import { entriesEating, foodReader, holding, MADE } from "./reader";
+import { entriesEating, foodReader, holding, recipesWith } from "./reader";
 import { newVersion, repointed } from "./rows";
 import { editedSizes, joinedSizes, ownSizes, sizesIn } from "./sizes";
 import { freeSlug } from "./words";
@@ -221,14 +221,11 @@ export function replacing(db: Db, food: Food, old: Version, lines: FoodComponent
   ];
 }
 
-/** The foods made of others that a new log would use, with their current versions. */
-export function currentRecipes(db: Db) {
-  const made = new Map(db.all("food_versions", MADE).map((row) => [row.id, row]));
-  const foods = db.byIds("foods", [...made.values()].map((row) => row.foodId));
-  return foods.flatMap((food) => {
-    const version = food.versionId ? made.get(food.versionId) : undefined;
-    return version && !food.mergedInto ? [{ food, version }] : [];
-  });
+/** The foods a new log would use that are made with one of these versions or packages, with their current versions. */
+export function currentRecipes(db: Db, holds: Iterable<string>) {
+  const recipes = recipesWith(db, holds);
+  const versions = new Map(db.byIds("food_versions", recipes.map((one) => one.versionId)).map((row) => [row.id, row]));
+  return db.byIds("foods", recipes.map((one) => one.foodId)).map((food) => ({ food, version: versions.get(food.versionId!)! }));
 }
 
 /** `POST /foods/{id}/merge`: the foods in `from` are this one. Their versions and packages move, and no entry does. */
@@ -282,14 +279,15 @@ export function mergeFoods(db: Db, id: string, body: z.output<typeof M.FoodMerge
         `${food.name} is used by the ${portion.amount.unit}, and ${target.name} can't be measured like that. It takes ${then.shown(lead.versionId)}. Give it a size that weighs the same first`,
       );
     }
-    const recipes = currentRecipes(db);
+    const versionIds = new Set([...own, ...versions].map((row) => row.id));
+    const recipes = currentRecipes(db, versionIds);
     was.load(recipes.map(({ version }) => version.id));
     const lines = recipes.flatMap(({ food, version }) => {
       const next = version.contents.components!.map(restated);
       return next.some((line, index) => line !== version.contents.components![index]) ? replacing(db, food, version, next, now) : [];
     });
     const favorites = db.all("food_favorites").flatMap(({ id, portion }) => {
-      const logs = portion && was.current(portion);
+      const logs = portion && versionIds.has(portion.version) ? was.current(portion) : portion;
       const next = logs && restated(logs);
       return next === logs ? [] : [db.patch("food_favorites", id, { portion: next })];
     });
@@ -372,7 +370,7 @@ export function splitFood(db: Db, id: string, body: z.output<typeof M.FoodSplit>
       ...moved("food_entries", entriesEating(db, new Set(), [...packages]), taken),
       ...moved("food_favorites", db.all("food_favorites"), kept),
     ];
-    const recipes = currentRecipes(db).flatMap(({ food, version }) => {
+    const recipes = currentRecipes(db, packages).flatMap(({ food, version }) => {
       const lines = version.contents.components!.map(taken);
       return lines.some((line, index) => line !== version.contents.components![index]) ? replacing(db, food, version, lines, now) : [];
     });

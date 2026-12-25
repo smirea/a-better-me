@@ -262,7 +262,7 @@ describe("an agent's changes", () => {
       entry("mixed", "2026-12-04", { version: "mix-v1", amount: grams(30) }),
       put("food_favorites", "favorite", { portion: { version: "rolled-v1", amount: { quantity: 1, unit: "scoop" } }, created_at: AT }),
     );
-    const totals = async () => (await server.ok("GET", "/food-log")).map((day: any) => [day.day, Math.round(day.totals.k * 1e6) / 1e6, day.unresolved]);
+    const totals = async () => (await server.ok("GET", "/food-log?from=2026-12-01")).map((day: any) => [day.day, Math.round(day.totals.k * 1e6) / 1e6, day.unresolved]);
     const entries = await server.phone("food_entries");
     const [days, foods] = [await totals(), await server.phone("foods")];
 
@@ -299,6 +299,36 @@ describe("an agent's changes", () => {
     // Both cups are 240 mL, and one holds twice as much.
     await server.ok("POST", "/foods/flour/merge", { from: ["flakes"] });
     expect(await cupful()).toBeCloseTo(800, 9);
+  });
+
+  test("what is kept for finding food and for expenditure is never behind the food data", async () => {
+    const server = await kitchen();
+    const kept = async () => {
+      await server.ok("GET", "/foods?q=oats");
+      await server.ok("GET", "/foods/oats");
+      await server.ok("GET", "/food-entries?foodId=oats");
+      await server.ok("GET", "/expenditure");
+      return new Map(server.driver.exec("SELECT part, value FROM _food_lookup").map((row) => [row.part, JSON.parse(String(row.value))]));
+    };
+    await kept();
+    const bag = { food_id: "oats", name: "Bag", grams: 500, created_at: AT, updated_at: AT };
+    await push(server, food("flakes", "flakes-v1"), version("flakes-v1", "flakes", 380), put("food_products", "00000000000024", bag));
+    await push(server, entry("bag", "2026-12-05", { version: "oats-v1", product: "00000000000024", amount: { quantity: 0.1, unit: "container" } }));
+    await kept();
+    const changes: [string, string, object][] = [
+      ["PATCH", "/foods/oats", { version: { nutrients: { k: 400 } }, apply: "fix" }],
+      ["PATCH", "/foods/oats", { version: { nutrients: { k: 390 } }, apply: "from_now_on", since: "2026-12-02" }],
+      ["PUT", "/food-packages/00000000000024", { grams: 450, apply: "fix" }],
+      ["PATCH", "/food-entries/bag", { day: "2026-12-06", changes: [{ foodId: "flakes", amount: grams(10) }] }],
+      ["POST", "/foods/oats/split", { name: "Steel-Cut Oats", packages: ["00000000000024"] }],
+      ["POST", "/foods/oats/merge", { from: ["flakes"] }],
+    ];
+    for (const [method, path, body] of changes) {
+      await server.ok(method, path, body);
+      const found = await kept();
+      server.driver.exec("DELETE FROM _food_lookup");
+      expect([path, found]).toEqual([path, await kept()]);
+    }
   });
 
   test("the two foods of a split recipe each keep a version of their own", async () => {
@@ -580,7 +610,7 @@ describe("an agent that runs the log", () => {
     expect(recipe.nutrients.k).toBeCloseTo(toast.nutrients.k * 0.3 + butter.nutrients.k * 0.1, 6);
     await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [{ foodId: butter.id, amount: grams(5) }] });
     const found = (await server.ok("GET", "/foods?q=butter")).items.filter((one: any) => one.id === butter.id);
-    expect(found).toMatchObject([{ saved: true, timesEaten: 1 }]);
+    expect(found).toMatchObject([{ saved: true, lastEaten: "2026-12-10" }]);
     expect((await server.phone("foods")).length).toBe(3);
   });
 

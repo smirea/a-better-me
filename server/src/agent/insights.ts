@@ -15,7 +15,7 @@ import {
 import { maintenance, screenIntake, type CountedDay } from "./maintenance";
 import { sessionStats } from "./metrics";
 import * as M from "./models";
-import { logDays } from "./nutrition";
+import { wholeLog } from "./nutrition";
 import { route, type Route } from "./route";
 
 const range = z.object({
@@ -49,7 +49,7 @@ function trendFor(
 }
 
 /** `NutritionExpenditure.countedDays`: the days `DayIntake` counts, with what the incomplete-day screen compares. */
-function countedDaysFrom(days: ReturnType<typeof logDays>): CountedDay[] {
+function countedDaysFrom(days: ReturnType<typeof wholeLog>): CountedDay[] {
   return days.flatMap((day) =>
     day.countedKcal === null
       ? []
@@ -73,7 +73,7 @@ function stepsOf(db: Db) {
 
 export type ExpenditurePreload = {
   bodyWeights?: RowOf<"body_weights">[];
-  logSummaries?: ReturnType<typeof logDays>;
+  logSummaries?: ReturnType<typeof wholeLog>;
   plans?: RowOf<"nutrition_plans">[];
   settingsRow?: RowOf<"settings">;
 };
@@ -86,7 +86,7 @@ export function expenditureFor(
 ) {
   const { today, points, trend } = trendFor(db, timeZone, now, preloaded?.bodyWeights);
   const plans = preloaded?.plans ?? db.all("nutrition_plans");
-  const summaries = preloaded?.logSummaries ?? logDays(db, {}, { plans });
+  const summaries = preloaded?.logSummaries ?? wholeLog(db, plans);
   const { counted: intake } = screenIntake(
     countedDaysFrom(summaries).filter((day) => day.day <= today),
   );
@@ -110,7 +110,7 @@ export function expenditureFor(
 export function maintenanceFor(db: Db, timeZone: string, now: string) {
   const { today, points, trend } = trendFor(db, timeZone, now);
   const weightKg = trend.at(-1)?.trendKg;
-  const summaries = logDays(db, {});
+  const summaries = wholeLog(db);
   const unresolved = summaries.flatMap((day) => day.unresolved);
   if (weightKg === undefined) return { today, unresolved, result: null };
   const { settings, profile } = nutritionInputs(db);

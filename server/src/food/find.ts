@@ -5,7 +5,8 @@ import plainFoods from "../../../shared/food/plain-foods.json";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
-import { EATS, foodReader, type FoodReader } from "./reader";
+import type { FoodNames } from "./lookup";
+import { foodReader, versionsOf, type FoodReader } from "./reader";
 import { freeSlug, stems, words } from "./words";
 
 type Food = RowOf<"foods">;
@@ -180,40 +181,41 @@ export const nameKey = (name: string, brand: string | null | undefined) => `${st
  * The food a request to make one means, by name and brand. A dish is only ever another of its own place, a recipe only
  * a recipe, and a plain food or a product either of the two. One merged away comes last, and means what it became.
  */
-export function sameName(foods: Food[], asked: Pick<Food, "kind" | "name"> & Partial<Pick<Food, "brand" | "placeId">>) {
+export function sameName(foods: FoodNames[], asked: Pick<Food, "kind" | "name"> & Partial<Pick<Food, "brand" | "placeId">>) {
   const group = (kind: Food["kind"]) => (kind === "plain" ? "product" : kind);
   return foods
     .filter(
       (food) =>
         group(food.kind) === group(asked.kind) &&
-        food.placeId === (asked.placeId ?? null) &&
+        (food.placeId ?? null) === (asked.placeId ?? null) &&
         nameKey(food.name, food.brand) === nameKey(asked.name, asked.brand),
     )
-    .toSorted((a, b) => Number(Boolean(a.mergedInto)) - Number(Boolean(b.mergedInto)) || Number(a.archived) - Number(b.archived))[0];
+    .toSorted((a, b) => Number(Boolean(a.mergedInto)) - Number(Boolean(b.mergedInto)) || Number(Boolean(a.archived)) - Number(Boolean(b.archived)))[0];
 }
 
-// SQLite takes `portion` from the row that has the MAX. `at` sorts by the day, then the minute, then when it was logged.
-const timesOf = (where: string) =>
-  `SELECT json_extract(portion, '$.version') AS version, COUNT(*) AS n, MAX(day || substr('000' || minute, -4) || created_at) AS at, portion FROM food_entries${where} GROUP BY json_extract(portion, '$.version')`;
-export const TIMES_EATEN = { all: timesOf(""), some: timesOf(` WHERE ${EATS}`) };
-/** How often each version was eaten, and what was eaten of it last. */
-export function timesEaten(db: Db, versionIds?: string[]) {
-  const rows = versionIds ? db.select(TIMES_EATEN.some, [JSON.stringify(versionIds)]) : db.select(TIMES_EATEN.all);
-  return new Map(
-    rows.flatMap((row) =>
-      row.version === null
-        ? []
-        : [[String(row.version), { times: Number(row.n), last: { at: String(row.at), portion: JSON.parse(String(row.portion)) as Portion } }]],
-    ),
-  );
+const OF_IT = "FROM food_entries WHERE json_extract(portion, '$.version') = value";
+/** Per version. `scripts/db-check.ts` checks them. `last` sorts by the day, then the minute, then when it was logged. */
+export const EATEN = {
+  times: `SELECT value AS version, (SELECT COUNT(*) ${OF_IT}) AS times FROM json_each(?)`,
+  last: `SELECT value AS version, (SELECT day || substr('000' || minute, -4) || created_at || ' ' || id ${OF_IT} ORDER BY day DESC, minute DESC, created_at DESC LIMIT 1) AS last FROM json_each(?)`,
+};
+/** How often each version was eaten, which reads every entry of them. */
+export const timesEaten = (db: Db, versionIds: string[]) =>
+  new Map(db.exec(EATEN.times, [JSON.stringify(versionIds)]).map((row) => [String(row.version), Number(row.times)]));
+
+export type LastEaten = Map<string, { at: string; day: string; entryId: string }>;
+/** What was eaten last of each food, and of each version of it, by id. */
+export function lastEaten(db: Db, foodIds: Iterable<string>): LastEaten {
+  const foodOf = new Map(versionsOf(db, foodIds).map((row) => [row.id, row.foodId]));
+  const last: LastEaten = new Map();
+  for (const row of db.exec(EATEN.last, [JSON.stringify([...foodOf.keys()])])) {
+    if (row.last === null) continue;
+    const [version, at] = [String(row.version), String(row.last)];
+    const one = { at, day: at.slice(0, 10), entryId: at.slice(at.indexOf(" ") + 1) };
+    for (const id of [version, foodOf.get(version)!]) if (!last.has(id) || last.get(id)!.at < at) last.set(id, one);
+  }
+  return last;
 }
-type Eaten = { times: number; last?: { at: string; portion: Portion } };
-/** The same of several versions together. */
-export const summed = (all: (Eaten | undefined)[]): Eaten =>
-  all.reduce<Eaten>(
-    (sum, one) => (one ? { times: sum.times + one.times, last: !sum.last || one.last!.at > sum.last.at ? one.last : sum.last } : sum),
-    { times: 0 },
-  );
 
 /**
  * What was eaten of a food, as a new log of it now would ask for it, or null when its current version can't be eaten

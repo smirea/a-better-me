@@ -1,7 +1,8 @@
 import type { Row, ServerWriter, SpaceHooks, SqlDriver, Values, Write } from "sync-engine/core";
 import { carry } from "../../../shared/food/carry";
 import { columnNames, decode, encode, openTables, type RowOf } from "../agent/db";
-import { kitchen } from "./reader";
+import { followRows, forgetDays, keptDays } from "./lookup";
+import { entriesEating, holding, kitchen, madeWith, versionsOf } from "./reader";
 import { ownSizes } from "./sizes";
 
 /**
@@ -34,6 +35,8 @@ export const FIRST = 'SELECT before, after FROM _food_changes WHERE change = ? A
 /** `last`, the row at one end of the change or null for none, with the columns only the other write touched. */
 const joined = (last: string | null, other: string | null) =>
   last && JSON.stringify({ ...(other && JSON.parse(other)), ...JSON.parse(last) });
+
+const differs = ({ before, after }: Touched, ...names: string[]) => names.some((name) => (before?.[name] ?? null) !== (after?.[name] ?? null));
 
 /** `driver` is asked for on first use, since a Durable Object has none until its space is made. */
 export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => new Date()) {
@@ -86,7 +89,13 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
 
     const tables = openTables(driver());
     moveStragglers();
-    if (movedFoods().size) carryVersions();
+    followRows(tables, rows.values());
+    const moved = movedFoods();
+    if (moved.foods.size) {
+      carryVersions(madeWith(tables, moved.foods, moved.packages));
+      followRows(tables, rows.values());
+    }
+    if (keptDays(tables)) forgetDays(tables, daysTouched());
     writeDown();
 
     function moveStragglers() {
@@ -110,23 +119,40 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
 
     /** The foods that are at another version now, or may be measured otherwise. A log, a name, or a quick add moves none. */
     function movedFoods() {
-      const moved = new Set<string>();
-      for (const { table, id, before, after } of rows.values()) {
-        const differs = (...names: string[]) => names.some((name) => (before?.[name] ?? null) !== (after?.[name] ?? null));
+      const [foods, packages] = [new Set<string>(), new Set<string>()];
+      for (const row of rows.values()) {
+        const { table, id, after } = row;
         if (!after) continue;
-        if (table === "foods" && after.kind !== "quick_add" && differs("version_id", "merged_into", "archived", "sizes")) {
-          moved.add(id);
-          if (after.merged_into) moved.add(String(after.merged_into));
-        }
         const of = String(after.food_id);
-        if (table === "food_products" && differs("grams", "milliliters")) moved.add(of);
-        if (table === "food_versions" && differs("food_id", "contents") && tables.get("foods", of)?.kind !== "quick_add") moved.add(of);
+        if (table === "foods" && after.kind !== "quick_add" && differs(row, "version_id", "merged_into", "archived", "sizes")) {
+          foods.add(id);
+          if (after.merged_into) foods.add(String(after.merged_into));
+        }
+        if (table === "food_versions" && differs(row, "food_id", "contents") && tables.get("foods", of)?.kind !== "quick_add") foods.add(of);
+        if (table === "food_products" && differs(row, "grams", "milliliters")) {
+          foods.add(of);
+          packages.add(id);
+        }
       }
-      return moved;
+      return { foods, packages };
     }
 
-    function carryVersions() {
-      const { foods, source } = kitchen(tables);
+    /** The days whose entries were changed, or may hold something else now. */
+    function daysTouched(): string[] {
+      const [days, versions, packages, resized]: string[][] = [[], [], [], []];
+      for (const row of rows.values()) {
+        const { table, id, before, after } = row;
+        if (table === "food_entries" && differs(row, "day", "portion")) days!.push(...[before, after].flatMap((one) => (one ? String(one.day) : [])));
+        if (table === "food_versions" && differs(row, "food_id", "contents")) versions!.push(id);
+        if (table === "food_products" && (!before || differs(row, "grams", "milliliters"))) packages!.push(id);
+        if (table === "foods" && (!before || differs(row, "sizes"))) resized!.push(id);
+      }
+      if (resized!.length) versions!.push(...versionsOf(tables, resized!).map((row) => row.id));
+      return [...days!, ...entriesEating(tables, holding(tables, versions!, packages!), packages!).map((row) => row.day)];
+    }
+
+    function carryVersions(foodIds: Set<string>) {
+      const { foods, source } = kitchen(tables, foodIds);
       for (const { version, replaces } of carry(foods.values(), source).carried) {
         // A phone wrote a pointer to another food's version. That food isn't the one to move.
         if (foods.get(version.foodId)?.versionId !== replaces) continue;

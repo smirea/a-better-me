@@ -1,6 +1,7 @@
 import { foodMath, FoodError, MEASURES, volume, type Portion, type Resolved, type VersionRow } from "../../../shared/food/food";
 import { scaled, type Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf, Tables } from "../agent/db";
+import { lookup } from "./lookup";
 
 /** What a portion holds, or why it can't be said. */
 export type Read = (Resolved & { error?: undefined }) | { error: string };
@@ -157,56 +158,77 @@ export function foodReader(tables: Tables) {
     }
   }
 
-  return { math, source, versions, foods, products, load, loadPortions, foodOf, units, shown, read, current, problem, numbers };
+  return { math, source, versions, foods, products, load, loadFoods, loadPortions, foodOf, units, shown, read, current, problem, numbers };
 }
 export type FoodReader = ReturnType<typeof foodReader>;
 
-/** The versions that are made of others. The words of this and the next query are what their indexes match. */
-export const MADE = "json_extract(contents, '$.components') IS NOT NULL";
+/** The words of these are what their indexes match. */
 export const EATS = "json_extract(portion, '$.version') IN (SELECT value FROM json_each(?))";
-export const CHANGED = "json_extract(portion, '$.changes') IS NOT NULL";
 export const SCANNED = "json_extract(portion, '$.product') IN (SELECT value FROM json_each(?))";
+export const VERSIONS_OF = "food_id IN (SELECT value FROM json_each(?))";
+export const versionsOf = (tables: Tables, foodIds: Iterable<string>) =>
+  tables.exec(`SELECT id, food_id AS foodId FROM food_versions WHERE ${VERSIONS_OF}`, [JSON.stringify([...foodIds])]) as { id: string; foodId: string }[];
 
-/** Every food made of others with everything `carry` needs to bring it up to date. */
-export function kitchen(tables: Tables) {
-  const reader = foodReader(tables);
-  const loadFoods = (ids: string[]) => {
-    for (const row of tables.byIds("foods", ids)) reader.foods.set(row.id, row);
-  };
-  reader.load(tables.all("food_versions", MADE).map((row) => row.id));
-  // What a food is at now, or turned out to be, may be a row nothing is made of yet.
-  for (let known = -1; known !== reader.foods.size + reader.versions.size; ) {
-    known = reader.foods.size + reader.versions.size;
-    reader.load([...reader.foods.values()].flatMap((food) => food.versionId ?? []));
-    loadFoods([...reader.foods.values()].flatMap((food) => (food.mergedInto && !reader.foods.has(food.mergedInto) ? food.mergedInto : [])));
+/** These foods with everything `carry` needs to bring them up to date. Without any, every food made of others. */
+export function kitchen(tables: Tables, foodIds?: Iterable<string>, reader = foodReader(tables)) {
+  const foods = new Map<string, RowOf<"foods">>();
+  let next = [...(foodIds ?? Object.values(lookup(tables, "made")).map((row) => row.foodId))];
+  // What a food is made of, what that is at now, and what it turned out to be, until nothing is new.
+  while (next.length) {
+    reader.loadFoods(next);
+    const found = next.flatMap((id) => reader.foods.get(id) ?? []);
+    for (const food of found) foods.set(food.id, food);
+    reader.load(found.flatMap((food) => food.versionId ?? []));
+    const inside = found.flatMap((food) => reader.versions.get(food.versionId ?? "")?.components ?? []);
+    next = [...new Set([...found.map((food) => food.mergedInto), ...inside.map((line) => reader.versions.get(line.version)?.foodId)])].filter(
+      (id): id is string => Boolean(id) && !foods.has(id!),
+    );
   }
-  return reader;
+  // `carry` asks whether an id it makes is taken.
+  const version = (id: string) => (reader.load([id]), reader.versions.get(id));
+  return { foods, source: { ...reader.source, version } };
+}
+
+/** The foods whose current version holds one of these versions or packages itself. */
+export function recipesWith(tables: Tables, holds: Iterable<string>): { foodId: string; versionId: string }[] {
+  const [foods, any] = [lookup(tables, "foods"), new Set(holds)];
+  return Object.entries(lookup(tables, "made")).flatMap(([versionId, made]) => {
+    const food = foods[made.foodId];
+    return food?.versionId === versionId && !food.mergedInto && made.holds.some((id) => any.has(id)) ? [{ foodId: made.foodId, versionId }] : [];
+  });
+}
+
+/** These foods and every one whose current version is made with any version of them or one of these packages, however deep. */
+export function madeWith(tables: Tables, foodIds: Iterable<string>, packages: Iterable<string> = []): Set<string> {
+  const all = new Set(foodIds);
+  for (let next = [...all], holds = [...packages]; next.length || holds.length; holds = []) {
+    const recipes = recipesWith(tables, [...holds, ...versionsOf(tables, next).map((row) => row.id)]);
+    next = recipes.flatMap(({ foodId }) => (all.has(foodId) ? [] : [foodId]));
+    for (const id of next) all.add(id);
+  }
+  return all;
 }
 
 /** These versions and every version made with one of them or one of these packages, however deep. */
-export function holding(tables: Tables, versionIds: Iterable<string>, products: string[] = []): Set<string> {
+export function holding(tables: Tables, versionIds: Iterable<string>, packages: string[] = []): Set<string> {
   const all = new Set(versionIds);
-  const made = tables.all("food_versions", MADE);
+  if (!all.size && !packages.length) return all;
+  const made = Object.entries(lookup(tables, "made"));
   for (let size = -1; size !== all.size; ) {
     size = all.size;
-    for (const { id, contents } of made)
-      if (contents.components?.some((line) => all.has(line.version) || (line.product && products.includes(line.product)))) all.add(id);
+    for (const [id, { holds }] of made) if (holds.some((one) => all.has(one) || packages.includes(one))) all.add(id);
   }
   return all;
 }
 
 /** Every entry that eats one of these versions or from one of these packages, itself or as a change to it. */
-export function entriesEating(tables: Tables, versionIds: ReadonlySet<string>, products: string[] = []): RowOf<"food_entries">[] {
+export function entriesEating(tables: Tables, versionIds: ReadonlySet<string>, packages: string[] = []): RowOf<"food_entries">[] {
+  if (!versionIds.size && !packages.length) return [];
   const direct = tables.all("food_entries", EATS, [JSON.stringify([...versionIds])]);
-  const scanned = products.length ? tables.all("food_entries", SCANNED, [JSON.stringify(products)]) : [];
-  const changed = tables
-    .all("food_entries", CHANGED)
-    .filter(({ portion }) =>
-      portion?.changes?.some(
-        (change) =>
-          "amount" in change &&
-          ((change.version && versionIds.has(change.version)) || (change.product && products.includes(change.product))),
-      ),
-    );
-  return [...new Map([...direct, ...scanned, ...changed].map((row) => [row.id, row])).values()];
+  const scanned = packages.length ? tables.all("food_entries", SCANNED, [JSON.stringify(packages)]) : [];
+  const known = new Map([...direct, ...scanned].map((row) => [row.id, row]));
+  const added = Object.entries(lookup(tables, "added")).flatMap(([id, names]) =>
+    !known.has(id) && names.some((one) => versionIds.has(one) || packages.includes(one)) ? [id] : [],
+  );
+  return [...known.values(), ...tables.byIds("food_entries", added)];
 }

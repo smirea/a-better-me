@@ -844,10 +844,8 @@ const numbers = {
   nutrients: NutrientAmounts.nullable(),
   error: z.string().optional().meta({ description: "Why its numbers can't be added up." }),
 };
-const eaten = {
-  timesEaten: z.int().meta({ description: "Logged entries of it, not counting foods made with it." }),
-  lastEaten: day.nullable(),
-};
+const lastEaten = day.nullable();
+const timesEaten = z.int().meta({ description: "Logged entries of it, not counting foods made with it." });
 const lastPortion = FoodPortionInput.nullable().meta({
   description:
     "What was eaten of it last, changes and added foods included, ready to be an item of `POST /food-entries` as it is: it logs the food's current version. Null when never eaten, or when it can't be eaten like that any more.",
@@ -869,7 +867,7 @@ export const FoodSummary = z
     versionId: z.string().nullable(),
     ...numbers,
     sizes: z.array(FoodSize).meta({ description: "What it is usually eaten in, the first offered first. Weights and volumes come on top." }),
-    ...eaten,
+    lastEaten,
     lastPortion,
   })
   .meta({ id: "FoodSummary", description: "A food as lists show it, with kcal, protein, fat, and carbs only." });
@@ -905,7 +903,8 @@ export const FoodVersion = z
     source: z.enum(FOOD_VERSION_SOURCES),
     sourceUrl: z.string().nullable(),
     sourceNote: z.string().nullable(),
-    ...eaten,
+    timesEaten,
+    lastEaten,
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -935,6 +934,7 @@ export const Food = FoodSummary.extend({
   units: units.meta({
     description: "Every unit an amount of the current version can be in. `container` may need a package's `barcode` in place of `foodId`, since packages differ.",
   }),
+  timesEaten,
   notes: z.string(),
   image: z.string().nullable().meta({ description: "The id of the package photo. Bot tokens cannot read pictures." }),
   steps: z.array(z.string()).nullable(),
