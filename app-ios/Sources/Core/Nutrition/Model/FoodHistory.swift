@@ -15,10 +15,15 @@ struct FoodDifference: Hashable, Sendable {
 
     init() {}
 
-    init(from old: FoodVersion, in before: FoodBook, to new: FoodVersion, in after: FoodBook) {
+    /// `package` is the one whose container was corrected with it.
+    init(from old: FoodVersion, in before: FoodBook, to new: FoodVersion, in after: FoodBook, package: String? = nil) {
+        func sizes(of food: String, in book: FoodBook) -> [FoodSize] {
+            let sizes = book.foods[food]?.sizes ?? []
+            return package.flatMap { book.products[$0]?.container }.map(sizes.with(container:)) ?? sizes
+        }
         made = Self.made(from: old, in: before, to: new, in: after)
-        let resized = Dictionary((after.foods[new.foodID]?.sizes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        sizes = (before.foods[old.foodID]?.sizes ?? []).compactMap { size in resized[size.id].flatMap { Self.size(size.name, size.per, $0.per) } }
+        let resized = Dictionary(sizes(of: new.foodID, in: after).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.sizes = sizes(of: old.foodID, in: before).compactMap { size in resized[size.id].flatMap { Self.size(size.name, size.per, $0.per) } }
         guard old.contents.nutrients != nil || new.contents.nutrients != nil else { return }
         // Each label at its own serving, when that has the same name on both.
         let (then, now) = (before.labelled(old), after.labelled(new))
@@ -46,7 +51,7 @@ struct FoodDifference: Hashable, Sendable {
             let unit = NutrientRegistry.nutrient(id)?.unit ?? .g
             return "\(id.title) \(Self.arrow(a.counted(id), b.counted(id), whole: unit == .kcal)) \(unit.label)"
         }
-        if then.unit == now.unit, let size = Self.size(now.unit, then.weight, now.weight), !sizes.contains(size) { sizes.insert(size, at: 0) }
+        if then.unit == now.unit, let size = Self.size(now.unit, then.weight, now.weight), !self.sizes.contains(size) { self.sizes.insert(size, at: 0) }
     }
 
     /// "1 scoop 31 → 33 g", nil when it weighs the same.

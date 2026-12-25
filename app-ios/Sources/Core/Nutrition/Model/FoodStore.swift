@@ -44,12 +44,13 @@ extension LocalStore {
     }
 
     /// Stores a food that a label agrees with, and gives the one that is here the ingredients, parts, and sizes it lacks. It
-    /// keeps what it has, its numbers too, so no logged day moves.
+    /// keeps what it has, its numbers too. Nobody is asked, so where a logged day would move it has them from now on, or
+    /// not at all. Resolves to the food as stored.
     @discardableResult
-    func join(_ known: FoundFood) -> Task<Void, any Error> {
+    func join(_ known: FoundFood) -> Task<FoundFood, any Error> {
         write { db in
             try Self.keep(known, in: db)
-            try Self.save(FoodEdit(known.food.id, parts: known.parts) { food, version in
+            let edit = FoodEdit(known.food.id, parts: known.parts) { food, version in
                 guard version.id == known.version.id else { return }
                 let there = Set(food.sizes.map(\.id))
                 food.sizes += known.food.sizes.filter { !there.contains($0.id) }
@@ -58,7 +59,10 @@ extension LocalStore {
                 guard version.contents.nutrients != nil else { return }
                 let parts = Set(version.contents.components.map(\.id))
                 version.contents.components += known.version.contents.components.filter { !parts.contains($0.id) }
-            }, .fix, in: db)
+            }
+            let impact = try Self.impact(of: edit, in: db)
+            guard let scope = impact.unasked ?? impact.scopes.first(where: { $0 == .fromNowOn }), let saved = try Self.save(edit, scope, in: db) else { return known }
+            return FoundFood(saved.food, saved.version, product: known.product)
         }
     }
 
@@ -73,18 +77,24 @@ extension LocalStore {
         return try FoodEntry.readable(db).contains { book.moves($0.portion, in: after) != false } ? package : weighed
     }
 
-    /// The foods parts are, which a food made with them names. One that was deleted stays deleted.
+    /// The foods parts are, which a food made with them names. One that was deleted stays deleted. One with other numbers
+    /// than it had is at those from now on, or what names them would be brought back to the old ones (`carry`).
     private nonisolated static func keep(_ parts: [FoundPart], in db: Database, at date: Date) throws {
         for part in parts {
-            if try !Food.exists(db, key: part.food.id) {
+            let there = try Food.fetchOne(db, key: part.food.id)
+            if there == nil {
                 var food = part.food
                 (food.createdAt, food.updatedAt) = (date, date)
                 try food.insert(db)
             }
-            if try !FoodVersion.exists(db, key: part.version.id) {
-                var version = part.version
-                (version.createdAt, version.updatedAt) = (date, date)
-                try version.insert(db)
+            guard try !FoodVersion.exists(db, key: part.version.id) else { continue }
+            var version = part.version
+            (version.createdAt, version.updatedAt) = (date, date)
+            try version.insert(db)
+            if let there, there.mergedInto == nil {
+                var food = there
+                food.versionID = version.id
+                try food.update(db, from: there)
             }
         }
     }
@@ -165,11 +175,13 @@ extension LocalStore {
 
     /// What saving the edit would do to the days already logged, by itself and inside other foods.
     func impact(of edit: FoodEdit, keeping found: [FoundFood] = []) async throws -> FoodImpact {
-        try await read { db in
-            try found.reduce(FoodBook.all(db)) { $0.keeping($1) }.impact(
-                of: edit, on: FoodEntry.readable(db), again: FoodFavorite.readable(db).map(\.portion)
-            )
-        }
+        try await read { try Self.impact(of: edit, keeping: found, in: $0) }
+    }
+
+    private nonisolated static func impact(of edit: FoodEdit, keeping found: [FoundFood] = [], in db: Database) throws -> FoodImpact {
+        try found.reduce(FoodBook.all(db)) { $0.keeping($1) }.impact(
+            of: edit, on: FoodEntry.readable(db), again: FoodFavorite.readable(db).map(\.portion)
+        )
     }
 
     /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. `found` is what a
@@ -185,14 +197,16 @@ extension LocalStore {
 
     @discardableResult
     nonisolated static func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, in db: Database, at date: Date = .now) throws -> FoundFood? {
-        try keep(edit.parts, in: db, at: date)
         var book = try FoodBook.all(db)
         if let own = book.ownFood(of: edit, at: date) {
             try keep(own, in: db, at: date)
             if let product = own.product { try put(product, in: db) }
             return own
         }
+        try keep(edit.parts, in: db, at: date)
+        book.add(try FoodBook.of(edit.parts.map { FoodPortion(version: $0.version.id, amount: $0.version.contents.per) }, in: db))
         guard let before = book.foods[edit.food], var (food, version) = book.applying(edit, scope, at: date) else { return nil }
+        if let package = book.packed(by: edit) { try put(package, in: db) }
         let old = book.versions[version.id]
         if let old {
             if version != old { try version.update(db, from: old) }

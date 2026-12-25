@@ -110,27 +110,33 @@ extension FoodBook {
     func again(_ portion: FoodPortion, in package: String? = nil) -> (portion: FoodPortion, isMeasured: Bool)? {
         guard let food = food(ofVersion: portion.version), let version = version(of: food) else { return nil }
         let components = Dictionary(version.contents.components.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func product(_ id: String?, of food: Food?) -> String? {
+            id.flatMap { products[$0] }.flatMap { current($0.foodID)?.id == food?.id ? $0.id : nil }
+        }
+        /// What can't be measured any more, its package gone, goes alone and not with the rest. What is of a food without a
+        /// version now is what was eaten.
+        func now(_ was: FoodPortion) -> FoodPortion? {
+            guard let (eaten, isMeasured) = again(was) else { return (try? held(was)).map { _ in was } }
+            return isMeasured ? eaten : nil
+        }
         var next = portion
         next.version = version.id
-        next.product = (package ?? portion.product).flatMap { products[$0] }.flatMap { current($0.foodID)?.id == food.id ? $0.id : nil }
+        next.product = product(package ?? portion.product, of: food)
         next.changes = portion.changes.compactMap { change in
-            guard case let .amount(id, amount, other, product) = change else {
+            guard case let .amount(id, amount, other, package) = change else {
                 return change.part == components[change.id]?.usual ? nil : components[change.id].map { _ in change }
             }
-            // One that can't be measured any more, its package gone, goes alone and not with the rest. One whose food has
-            // no version now is what was eaten.
             if let other {
-                let was = FoodPortion(version: other, product: product, amount: amount)
-                guard let (eaten, isMeasured) = again(was) else { return (try? held(was)).map { _ in change } }
-                return isMeasured ? .amount(id: id, eaten.amount, version: eaten.version, product: eaten.product) : nil
+                return now(FoodPortion(version: other, product: package, amount: amount)).map { .amount(id: id, $0.amount, version: $0.version, product: $0.product) }
             }
             guard var line = components[id]?.portion else { return nil }
-            let own = line.product
-            (line.product, line.amount) = (product ?? own, amount)
-            let eaten = again(line)?.portion ?? line
-            let package = product.flatMap { _ in eaten.product }
-            (line.product, line.amount) = (package ?? own, eaten.amount)
-            return (try? held(line)).map { _ in .amount(id: id, eaten.amount, product: package) }
+            // What it is made with was measured as its line was then, and not as it is now.
+            var was = versions[portion.version]?.contents.components.first { $0.id == id }?.portion ?? line
+            (was.product, was.amount) = (package ?? was.product, amount)
+            guard let eaten = now(was) else { return nil }
+            let own = package.flatMap { _ in product(eaten.product, of: self.food(ofVersion: line.version)) }
+            (line.product, line.amount) = (own ?? line.product, eaten.amount)
+            return (weighsTheSame(eaten, line, within: 1e-6) ? eaten.amount : weight(of: eaten, as: line)).map { .amount(id: id, $0, product: own) }
         }
         let amount = amount(of: portion, as: next, food)
         next.amount = amount ?? portion.amount

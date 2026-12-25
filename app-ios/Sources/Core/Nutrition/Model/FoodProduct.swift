@@ -28,6 +28,7 @@ struct FoodProduct: Stamped {
 
     /// Whether it is a `container` to measure in.
     var isWeighed: Bool { (grams ?? 0) > 0 || (milliliters ?? 0) > 0 }
+    var container: FoodSize? { isWeighed ? FoodSize(FoodAmount.containerUnit, grams: grams, milliliters: milliliters) : nil }
 
     init(id: String, of foodID: String, name: String, at date: Date = .now) {
         self.id = id

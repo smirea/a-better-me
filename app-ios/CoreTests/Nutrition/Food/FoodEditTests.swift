@@ -367,6 +367,105 @@ struct FoodEditTests {
         #expect(try await store.logged(on: yesterday).totals[.energy] == 300)
     }
 
+    /// An entry can have its own dressing beside the one a photo then finds in the food, under the same word.
+    @Test func aPartALabelAddsIsThereFromNowOnWhereALoggedDayWouldMove() async throws {
+        let dressing = food("Dressing", [.energy: 450])
+        let kit = food("Kit", kind: .product, [.energy: 180], source: .label)
+        var eaten = FoodPortion(version: kit.version.id, amount: FoodAmount(100, .g))
+        eaten.changes = [.amount(id: "dressing", FoodAmount(20, .g), version: dressing.version.id)]
+        store.keep([dressing])
+        store.log(kit, eaten, on: yesterday, minute: 480)
+        // 20 of the 100 g are its own.
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 144 + 90)
+        var label = kit
+        label.version.contents.components = [FoodComponent(id: "dressing", dressing.portion(20, "g"), optional: .included)]
+        label.parts = [FoundPart(id: "dressing", food: dressing.food, version: dressing.version)]
+        let stored = try await store.join(label).value
+        #expect(stored.version.contents.components.map(\.id) == ["dressing"])
+        #expect(try store.readBlocking(Food.one(kit.food.id).fetch)?.version.id == stored.version.id)
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 144 + 90)
+    }
+
+    /// A kit in two packages, whose packet a new label of one gives other numbers.
+    @Test func aPacketWithOtherNumbersIsAtThemWithTheFoodThatNamesThem() async throws {
+        let dressing = food("Dressing", kind: .product, [.energy: 450])
+        var kit = food("Kit", kind: .product, [.energy: 180], source: .label)
+        kit.version.contents.components = [FoodComponent(id: "dressing", dressing.portion(20, "g"), optional: .included)]
+        kit.parts = [FoundPart(id: "dressing", food: dressing.food, version: dressing.version)]
+        kit.product = FoodProduct(id: "00017077001328", of: kit.food.id, name: "Kit")
+        store.keep([kit])
+        try await store.settled()
+        func relabeled(_ energy: Double, package: String? = nil) -> FoodEdit {
+            let packet = FoodVersion(of: dressing.food.id, FoodContents(per: FoodAmount(100, .g), nutrients: [.energy: energy]))
+            let line = FoodComponent(id: "dressing", FoodPortion(version: packet.id, amount: FoodAmount(20, .g)), optional: .included)
+            return FoodEdit(kit.food.id, package: package, parts: [FoundPart(id: "dressing", food: dressing.food, version: packet)]) { _, version in
+                version.contents.nutrients = [.energy: energy / 2]
+                version.contents.components = [line]
+            }
+        }
+        /// What 80 g of the kit without its dressing hold, which is 100 g of it with.
+        func plain(_ food: String) throws -> Double? {
+            try store.readBlocking(Food.one(food).fetch)?.at(FoodAmount(80, .g))?.with(0, of: "dressing")?.amounts[.energy]
+        }
+        _ = try await store.save(relabeled(300), .fromNowOn).value
+        #expect(try plain(kit.food.id) == 150 - 60)
+
+        var other = kit
+        other.product = FoodProduct(id: "00017077001335", of: kit.food.id, name: "Kit, family size")
+        store.keep([other])
+        let own = try #require(try await store.save(relabeled(600, package: "00017077001335"), .fix).value)
+        #expect(own.food.id != kit.food.id)
+        #expect(try plain(own.food.id) == 300 - 120)
+        #expect(try plain(kit.food.id) == 150 - 60)
+    }
+
+    /// The yogurt's own container is 170 g, and the package scanned says 340 g.
+    @Test func correctingWhatAScannedPackageHoldsCorrectsThePackage() async throws {
+        let yogurt = food("Skyr", kind: .product, [.energy: 100], sizes: [FoodSize("container", grams: 170)])
+        func tub(_ id: String, _ grams: Double) -> FoundFood {
+            var tub = yogurt
+            tub.product = FoodProduct(id: id, of: yogurt.food.id, name: "Skyr")
+            tub.product?.grams = grams
+            return tub
+        }
+        let scanned = "00017077001328"
+        func container(_ product: String?) throws -> Double? {
+            try store.readBlocking { try FoodBook.all($0).helping(of: yogurt.food.id, FoodAmount(1, "container"), product: product).grams }
+        }
+        func edit(_ package: String? = "00017077001328", _ change: (inout FoodDraft) -> Void) throws -> FoodEdit {
+            var draft = try FoodDraft(store.readBlocking { try FoodBook.all($0).helping(of: yogurt.food.id, product: package) }, package: package)
+            change(&draft)
+            return try #require(draft.valid).edit(of: yogurt.food.id, package: package)
+        }
+        store.keep([tub(scanned, 340)])
+        store.log(yogurt, FoodPortion(version: yogurt.version.id, product: scanned, amount: FoodAmount(1, "container")), on: yesterday, minute: 480)
+        try await store.settled()
+
+        _ = try await store.save(try edit { $0.name = "Plain Skyr" }, .fix).value
+        #expect(try [container(scanned), container(nil)] == [340, 170])
+
+        let smaller = try edit { $0.sizes[0].weight = "300" }
+        let impact = try await store.impact(of: smaller)
+        #expect(impact.changes.sentence == "1 container 340 → 300 g")
+        #expect(impact.days == 1)
+        // A package has one weight, so past days can't keep the other.
+        #expect(impact.scopes == [.fix])
+        _ = try await store.save(smaller, .fix).value
+        #expect(try [container(scanned), container(nil)] == [300, 300])
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 300)
+
+        // From the library it is the same package, while the food has no other.
+        _ = try await store.save(try edit(nil) { $0.sizes[0].weight = "290" }, .fix).value
+        #expect(try [container(scanned), container(nil)] == [290, 290])
+
+        // With another package of it, that is no news of the food.
+        let other = "00017077001335"
+        store.keep([tub(other, 907)])
+        try await store.settled()
+        _ = try await store.save(try edit { $0.sizes[0].weight = "310" }, .fix).value
+        #expect(try [container(scanned), container(other), container(nil)] == [310, 907, 290])
+    }
+
     /// Recipes and logs name the plain food without any package.
     @Test func theOnlyPackageOfAPlainFoodIsAFoodOfItsOwnOnceItsNumbersAreOthers() async throws {
         let plain = food("Greek yogurt", [.energy: 60, .protein: 10])

@@ -18,14 +18,17 @@ struct FoodEdit: Sendable {
     let version: String?
     /// The package the food was scanned as (`FoodBook.ownFood(of:)`).
     let package: String?
+    /// What a container holds, when the edit changes that (`FoodBook.packed(by:)`).
+    let holds: FoodSize?
     /// The foods of its parts, which may not be stored yet.
     let parts: [FoundPart]
     let change: @Sendable (inout Food, inout FoodVersion) -> Void
 
-    init(_ food: String, version: String? = nil, package: String? = nil, parts: [FoundPart] = [], _ change: @escaping @Sendable (inout Food, inout FoodVersion) -> Void) {
+    init(_ food: String, version: String? = nil, package: String? = nil, holds: FoodSize? = nil, parts: [FoundPart] = [], _ change: @escaping @Sendable (inout Food, inout FoodVersion) -> Void) {
         self.food = food
         self.version = version
         self.package = package
+        self.holds = holds
         self.parts = parts
         self.change = change
     }
@@ -60,7 +63,17 @@ extension FoodBook {
         let fixing = scope == .fix || current.id != old.versionID
         var (food, version) = (old, current)
         edit.change(&food, &version)
-        food.sizes = FoodSize.settled(food.sizes, from: old.sizes, fixing: fixing)
+        var was = old.sizes
+        if let package = packed(by: edit) {
+            // What one of several packages holds is no news of the others. What the only one holds is only ever corrected, as a
+            // spoon is.
+            if isShared(old, package) {
+                food.sizes = food.sizes.with(container: old.sizes.container)
+            } else if let container = food.sizes.container {
+                was = was.with(container: container)
+            }
+        }
+        food.sizes = FoodSize.settled(food.sizes, from: was, fixing: fixing)
         if !fixing, version.contents != current.contents {
             version.id = UUID().uuidString.lowercased()
             version.createdAt = date
@@ -70,6 +83,17 @@ extension FoodBook {
         return (food, version)
     }
 
+    /// The package that holds something else after the edit: the one it is about, else the only one of a brand's food. Nil
+    /// where the food's own container says it.
+    func packed(by edit: FoodEdit) -> FoodProduct? {
+        guard let holds = edit.holds, let food = foods[edit.food] else { return nil }
+        let all = products.values.filter { $0.foodID == food.id }
+        guard var package = edit.package.flatMap({ products[$0] }) ?? (food.kind != .plain && all.count == 1 ? all[0] : nil),
+              package.isWeighed || isShared(food, package) else { return nil }
+        (package.grams, package.milliliters) = (holds.grams, holds.milliliters)
+        return package
+    }
+
     /// The days a fix would move, adding up the entries that eat this version, alone or in another food, before and after.
     /// `again` are the favorites, which a fix may not leave without a unit either.
     func impact(of edit: FoodEdit, on entries: [FoodEntry], again: [FoodPortion] = []) -> FoodImpact {
@@ -77,7 +101,10 @@ extension FoodBook {
         func saved(_ scope: FoodEdit.Scope) -> FoodBook? {
             guard let (food, version) = applying(edit, scope) else { return nil }
             var after = self
-            after.add(foods: edit.parts.map(\.food).filter { foods[$0.id] == nil } + [food], versions: edit.parts.map(\.version).filter { versions[$0.id] == nil } + [version])
+            after.add(
+                foods: edit.parts.map(\.food).filter { foods[$0.id] == nil } + [food], versions: edit.parts.map(\.version).filter { versions[$0.id] == nil } + [version],
+                products: [packed(by: edit)].compactMap(\.self)
+            )
             return after
         }
         guard ownFood(of: edit) == nil, let id = edit.version ?? foods[edit.food]?.versionID, let old = versions[id],
@@ -98,7 +125,7 @@ extension FoodBook {
         // An extra is in no total until it is switched on.
         let extras = eating.compactMap { versions[$0] }.flatMap(\.contents.components).filter { $0.optional == .extra }.map(\.portion)
         if extras.contains(where: { (try? held($0)) != nil && (try? after.held($0)) == nil }) { canFix = false }
-        impact.changes = FoodDifference(from: old, in: self, to: version, in: after)
+        impact.changes = FoodDifference(from: old, in: self, to: version, in: after, package: packed(by: edit)?.id)
         // A menu's numbers were most likely misread, and a package's or a recipe's most likely changed.
         let scopes: [FoodEdit.Scope] = food.kind == .dish || food.placeID != nil ? [.fix, .fromNowOn] : [.fromNowOn, .fix]
         impact.scopes = (version.id == food.versionID ? scopes : [.fix]).filter { canFix || $0 != .fix }
@@ -123,12 +150,16 @@ extension FoodBook {
 
     /// The package's own food, when it was edited as this package, the food isn't its alone (`isShared`), and the new
     /// numbers are none that rounding turns the food's into (`agrees`). What was logged keeps the numbers it had, and the
-    /// other packages stay.
+    /// other packages stay. So do their parts: one with other numbers now is a food of its own too.
     func ownFood(of edit: FoodEdit, at date: Date = .now) -> FoundFood? {
-        guard let package = edit.package.flatMap({ products[$0] }), let old = foods[edit.food], isShared(old, package),
+        guard let package = packed(by: edit) ?? edit.package.flatMap({ products[$0] }), let old = foods[edit.food], isShared(old, package),
               let (edited, version) = applying(edit, .fix), !agrees(version.id, with: version.contents)
         else { return nil }
-        var food = Food(.product, name: edited.name == old.name ? package.name : edited.name, brand: old.kind == .plain || edited.brand == old.brand ? package.brand ?? old.brand : edited.brand, sizes: edited.sizes.filter { !$0.isHidden }, at: date)
+        let sizes = edited.sizes.filter { !$0.isHidden }
+        var food = Food(
+            .product, name: edited.name == old.name ? package.name : edited.name, brand: old.kind == .plain || edited.brand == old.brand ? package.brand ?? old.brand : edited.brand,
+            sizes: package.container.map(sizes.with(container:)) ?? sizes, at: date
+        )
         (food.icon, food.image) = (edited.icon, edited.image)
         var own = FoodVersion(id: "\(food.id)-v1", of: food.id, version.contents, source: version.source, at: date)
         own.ingredients = version.ingredients
@@ -136,7 +167,13 @@ extension FoodBook {
         product.foodID = food.id
         // It said how the other food's numbers weren't this package's.
         product.label = nil
-        return FoundFood(food, own, product: product)
+        return FoundFood(food, own, product: product, parts: edit.parts.map { part in
+            guard foods[part.food.id] != nil, versions[part.version.id] == nil else { return part }
+            var (food, version) = (part.food, part.version)
+            food.id = UUID().uuidString.lowercased()
+            version.foodID = food.id
+            return FoundPart(id: part.id, food: food, version: version)
+        })
     }
 
     /// Whether the food is more than this package of it: other packages are it too, or it is a plain one, which recipes

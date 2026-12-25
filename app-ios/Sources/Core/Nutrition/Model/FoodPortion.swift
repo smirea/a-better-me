@@ -206,6 +206,21 @@ struct FoodSize: Hashable, Identifiable, Sendable {
     }
 }
 
+extension [FoodSize] {
+    /// The one that is offered.
+    var container: FoodSize? { first { $0.id == FoodAmount.containerUnit && !$0.isHidden } }
+
+    /// With a container that holds what this one does: the one there is, by its name and in its place, else last. None for nil.
+    func with(container: FoodSize?) -> [FoodSize] {
+        guard let container else { return filter { $0.id != FoodAmount.containerUnit } }
+        guard let index = firstIndex(where: { $0.id == FoodAmount.containerUnit }) else { return self + [container] }
+        var sizes = self
+        sizes[index] = container
+        sizes[index].name = self[index].name
+        return sizes
+    }
+}
+
 extension FoodSize: Codable {
     private enum Key: String, CodingKey { case id, name, grams, milliliters, estimated, hidden }
 

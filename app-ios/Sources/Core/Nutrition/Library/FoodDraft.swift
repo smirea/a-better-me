@@ -79,6 +79,8 @@ struct FoodDraft: Codable, Equatable, Sendable {
         var placeID: UUID?
         var parts: [RecipeDraft.Ingredient] = []
         var isPast: Bool
+        /// What a container holds, once that was changed.
+        var holds: FoodSize?
     }
 
     var icon: String?
@@ -106,12 +108,14 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var isPast = false
     /// Nil for a food whose numbers are all typed.
     private var kept: Kept?
+    /// What a container held as the editor opened on a food: what the package it is about does, else the food's own.
+    private var container: FoodSize?
 
     init() {}
 
     /// Reads a saved food back into its fields. The numbers stay for the amount they were given for. A dish's blank
-    /// nutrients are the sum of its parts.
-    init(_ helping: Helping) {
+    /// nutrients are the sum of its parts. Edited as a `package`, its container is what that holds.
+    init(_ helping: Helping, package: String? = nil) {
         let (food, version) = (helping.food, helping.version)
         placeID = food.placeID
         icon = food.icon
@@ -122,7 +126,10 @@ struct FoodDraft: Codable, Equatable, Sendable {
         source = version.source
         isPast = helping.isPast
         parts = helping.parts
-        read(per: version.contents.per, nutrients: version.contents.nutrients ?? [:], sizes: version.contents.sizes + food.sizes, grams: version.contents.grams)
+        var sizes = food.sizes
+        if let container = package.flatMap({ helping.book.products[$0]?.container }) { sizes = sizes.with(container: container) }
+        container = sizes.container
+        read(per: version.contents.per, nutrients: version.contents.nutrients ?? [:], sizes: version.contents.sizes + sizes, grams: version.contents.grams)
         // What nothing is known of can be for any amount.
         if helping.amounts.isEmpty, version.contents.components.isEmpty { kept = nil }
     }
@@ -213,6 +220,9 @@ struct FoodDraft: Codable, Equatable, Sendable {
         let old = sizes[0]
         sizes[0] = SizeDraft(id: id, weight: old.weight, unit: old.unit, isOnlyAWeight: !old.weight.isEmpty)
     }
+
+    /// The sizes a label gives with the container its package is, or else the one this opened with.
+    func packed(_ sizes: [FoodSize], in package: FoodProduct?) -> [FoodSize] { (package?.container ?? container).map(sizes.with(container:)) ?? sizes }
 
     /// A new label says nothing about the food's other sizes, so they stay.
     mutating func keepSizes(of opened: FoodDraft) {
@@ -321,9 +331,12 @@ struct FoodDraft: Codable, Equatable, Sendable {
         if let code = Self.optional(barcode), ScannedBarcode(code) == nil { issues[.barcode] = "Not a barcode" }
 
         guard issues.isEmpty else { return (nil, issues) }
+        // A past version's sizes are not the food's.
+        let holds = isPast ? container : made.container.map { container?.corrected($0) ?? $0 }
         let valid = Valid(
             name: name, brand: Self.optional(brand), barcode: Self.optional(barcode), store: Self.optional(store), icon: icon, image: image,
-            ingredients: Self.optional(ingredients), per: per, isForServing: own == .serving, nutrients: amounts, sizes: made, source: source, placeID: placeID, parts: parts, isPast: isPast
+            ingredients: Self.optional(ingredients), per: per, isForServing: own == .serving, nutrients: amounts, sizes: made, source: source, placeID: placeID, parts: parts, isPast: isPast,
+            holds: holds?.grams == container?.grams && holds?.milliliters == container?.milliliters ? nil : holds
         )
         return (valid, [:])
     }
@@ -331,6 +344,23 @@ struct FoodDraft: Codable, Equatable, Sendable {
     private static func optional(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+extension FoodSize {
+    /// What a size says besides its weight stays, unless the weight was corrected: a guess is one no longer.
+    fileprivate func corrected(_ size: FoodSize) -> FoodSize {
+        var next = self
+        next.name = size.name
+        next.isHidden = false
+        if size.grams.map({ $0 != grams }) ?? false || size.milliliters.map({ $0 != milliliters }) ?? false {
+            next.isEstimated = false
+            // One that says both keeps the other, which is how the food's volume is known.
+            let both = grams != nil && milliliters != nil
+            next.grams = size.grams ?? (both ? grams : nil)
+            next.milliliters = size.milliliters ?? (both ? milliliters : nil)
+        }
+        return next
     }
 }
 
@@ -362,27 +392,13 @@ extension FoodDraft.Valid {
         version.contents.per = per
         version.contents.grams = serving
 
-        // What a size says besides its weight stays, unless the weight was corrected: a guess is one no longer.
-        func corrected(_ was: FoodSize, _ size: FoodSize) -> FoodSize {
-            var next = was
-            next.name = size.name
-            next.isHidden = false
-            if size.grams.map({ $0 != was.grams }) ?? false || size.milliliters.map({ $0 != was.milliliters }) ?? false {
-                next.isEstimated = false
-                // One that says both keeps the other, which is how the food's volume is known.
-                let both = was.grams != nil && was.milliliters != nil
-                next.grams = size.grams ?? (both ? was.grams : nil)
-                next.milliliters = size.milliliters ?? (both ? was.milliliters : nil)
-            }
-            return next
-        }
         let old = Dictionary(food.sizes.enumerated().map { ($1.id, (index: $0, size: $1)) }, uniquingKeysWith: { first, _ in first })
         // Everything eaten since is counted in the food's sizes too, so an older version leaves them alone.
         if !isPast {
             /// The serving leads the form, and what is offered first stays as it was. One that comes back is last, but a spoon
             /// or cup, since the first of those counts.
             func place(_ id: String) -> Int { old[id].flatMap { $0.size.isHidden && FoodVolume(id) == nil ? nil : $0.index } ?? .max }
-            food.sizes = sizes.map { size in old[size.id].map { corrected($0.size, size) } ?? size }.enumerated()
+            food.sizes = sizes.map { size in old[size.id].map { $0.size.corrected(size) } ?? size }.enumerated()
                 .sorted { (place($0.element.id), $0.offset) < (place($1.element.id), $1.offset) }
                 .map(\.element)
         }
@@ -416,7 +432,12 @@ extension FoodDraft.Valid {
     }
 
     func edit(of food: String, version: String? = nil, package: String? = nil) -> FoodEdit {
-        FoodEdit(food, version: version, package: package, parts: parts.map(\.found)) { write(into: &$0, &$1) }
+        FoodEdit(food, version: version, package: package, holds: holds, parts: parts.map(\.found)) { food, version in
+            let container = food.sizes.container
+            write(into: &food, &version)
+            // What the package holds is no news of the food's own container while nobody changed it.
+            if holds == nil, food.sizes.container != nil { food.sizes = food.sizes.with(container: container) }
+        }
     }
 
     /// The package scanned, as a package of the food.

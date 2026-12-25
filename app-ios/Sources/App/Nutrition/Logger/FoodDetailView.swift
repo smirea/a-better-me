@@ -93,7 +93,7 @@ struct FoodDetailView: View {
         .sheet(isPresented: $choosingIcon) {
             FoodIconPicker(selection: Binding { amount.base.food.icon } set: { icon in
                 amount.base = amount.base.with(icon: icon)
-                Task { await session.setIcon(icon, of: pick.helping.food.id, found: pick.found) }
+                Task { await session.setIcon(icon, of: amount.base.food.id, found: pick.found) }
             })
         }
         .feedback(self)

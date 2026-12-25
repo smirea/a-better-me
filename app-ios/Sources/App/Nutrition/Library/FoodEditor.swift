@@ -42,7 +42,7 @@ struct FoodEditor: View {
         self.package = package
         self.onSave = onSave
         self.onCreateAndAdd = onCreateAndAdd
-        let initial = draft ?? food.map(FoodDraft.init) ?? FoodDraft()
+        let initial = draft ?? food.map { FoodDraft($0, package: package) } ?? FoodDraft()
         _draft = State(initialValue: initial)
         _baseline = State(initialValue: initial)
         opened = initial
@@ -104,10 +104,12 @@ struct FoodEditor: View {
             }
             .onChange(of: photos.state, initial: true) {
                 guard case var .read(label) = photos.state else { return }
-                if editing == nil, draft == baseline, let known = label.known { return join(known) }
+                // Only a scan is after the food itself. Elsewhere it is one to create, at a place or to add.
+                if editing == nil, !opened.barcode.isEmpty, draft == baseline, let known = label.known { return join(known) }
                 agreeing = label.known.flatMap { $0.food.id == editing?.food.id ? $0 : nil }
                 // The food keeps its own name and numbers then, and saving gives the package its label.
                 if agreeing != nil { label.product = nil }
+                if package != nil || agreeing != nil { label.food.sizes = opened.packed(label.food.sizes, in: label.product) }
                 var read = baseline.reading(label)
                 read.keepSizes(of: opened)
                 // A label corrects what a food holds, not what the owner knows it by; its icon follows the name.
@@ -294,8 +296,7 @@ struct FoodEditor: View {
     private func join(_ known: FoundFood) {
         Task {
             do {
-                try await store.join(known).value
-                finish(known)
+                finish(try await store.join(known).value)
             } catch {
                 LocalStore.log.error("Keeping a package failed: \(String(describing: error))")
                 toasts.show("Couldn't save it")
