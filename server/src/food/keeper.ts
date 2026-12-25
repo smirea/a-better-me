@@ -57,6 +57,13 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
         const { merged_into, archived, version_id, sizes } = before;
         return { ...admitted, op: write.op, values: { ...write.values, merged_into, archived, version_id, sizes } as Values };
       }
+      // Only a merge or a split gives a version sizes of its own, so what a phone sends for one there already is what it
+      // had before that reached it.
+      if (write.table === "food_versions" && write.op !== "delete" && before && write.values.contents && !author) {
+        const { sizes } = JSON.parse(String(before.contents));
+        const contents = JSON.stringify({ ...JSON.parse(String(write.values.contents)), sizes });
+        return { ...admitted, op: write.op, values: { ...write.values, contents } as Values };
+      }
       return admitted;
     },
     landed(writes, _context, server) {

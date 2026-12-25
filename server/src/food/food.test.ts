@@ -142,6 +142,21 @@ describe("a phone's changes", () => {
     expect(await kcal(server, "2026-12-02")).toBeCloseTo(90, 9);
   });
 
+  test("a fix made before a merge arrived corrects the numbers and leaves an old scoop its weight", async () => {
+    const server = testServer();
+    const scoop = (weight: number) => ({ sizes: [{ id: "scoop", name: "scoop", grams: weight }] });
+    await push(
+      server,
+      food("whey", "whey-v1", scoop(40)), version("whey-v1", "whey", 400),
+      food("protein", "protein-v1", scoop(30)), version("protein-v1", "protein", 400),
+      entry("one", "2026-12-01", { version: "protein-v1", amount: { quantity: 1, unit: "scoop" } }),
+    );
+    await server.ok("POST", "/foods/whey/merge", { from: ["protein"] });
+    expect(await kcal(server, "2026-12-01")).toBeCloseTo(120, 9);
+    await push(server, patch("food_versions", "protein-v1", { contents: { per: grams(100), nutrients: { k: 410 } } }));
+    expect(await kcal(server, "2026-12-01")).toBeCloseTo(123, 9);
+  });
+
   test("foods, versions, and packages are never deleted", async () => {
     const server = testServer();
     await push(server, food("flour", "flour-v1"), version("flour-v1", "flour", 100));
