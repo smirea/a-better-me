@@ -2,15 +2,13 @@ import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR } from "../../server/src/data-file";
 import { itemCode, packageId } from "../../server/src/food/find";
+import type { Label } from "../../server/src/food/label";
 
 export const SOURCES_DIR = join(FOOD_DIR, "sources");
 export const STAGE_DIR = join(FOOD_DIR, "stage");
 export const OUT_DIR = join(FOOD_DIR, "out");
-export const READING_DONE_DIR = join(FOOD_DIR, "reading", "done");
-export const READING_ROUND2_DIR = join(FOOD_DIR, "reading", "round2");
-export const READING_TODO_DIR = join(FOOD_DIR, "reading", "todo");
-export const SALT_TWINS_FILE = join(FOOD_DIR, "reading", "salt-twins.tsv");
-export const NEW_NAMES_FILE = join(FOOD_DIR, "reading", "new-names.tsv");
+export const CURATION_FILE = join(FOOD_DIR, "curation.tsv");
+export const curationKey = (release: string) => `food/${release}/curation.tsv.gz`;
 export const USER_AGENT = "food-db-build/1.0";
 export const OFF_URL = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz";
 export const OFF_FILE = join(SOURCES_DIR, "en.openfoodfacts.org.products.csv.gz");
@@ -22,6 +20,12 @@ export const DROPPED_NOT_US_GZ = join(STAGE_DIR, "dropped-not-us.ndjson.gz");
 
 export const tidy = (v: number) => Number(v.toPrecision(6));
 export const parsePos = (raw: string | undefined) => { const n = raw ? Number(raw) : NaN; return Number.isFinite(n) && n >= 0 ? n : undefined; };
+
+/** Converts a `mL` label to `g` for cross-unit comparison (oils ≈ 0.92 g/mL, other liquids ≈ 1 g/mL). */
+export const labelInGrams = (label: Label, names: string): Label =>
+  label.per.unit === "g"
+    ? label
+    : { per: { quantity: label.per.quantity * (/\boil\b/i.test(names) ? 0.92 : 1), unit: "g" }, nutrients: label.nutrients };
 
 export type ParsedBarcode =
   | { kind: "gtin"; id: string }
@@ -89,6 +93,23 @@ export function openGzipWriter(path: string) {
       renameSync(tmp, path);
     },
   };
+}
+
+/** Runs `cmd`, streaming its stdout through `parse`, and throws if the process exits non-zero. */
+export async function* streamCmd(
+  cmd: string[],
+  parse: (stream: ReadableStream<Uint8Array>) => AsyncGenerator<string[]>,
+): AsyncGenerator<string[]> {
+  const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "inherit" });
+  let finished = false;
+  try {
+    yield* parse(proc.stdout);
+    finished = true;
+  } finally {
+    if (!finished) proc.kill();
+  }
+  const code = await proc.exited;
+  if (code !== 0) throw new Error(`\`${cmd.join(" ")}\` failed with exit code ${code}`);
 }
 
 export async function* streamCsvRows(stream: ReadableStream<Uint8Array>): AsyncGenerator<string[]> {

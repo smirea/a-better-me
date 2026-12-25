@@ -1,15 +1,15 @@
 # Our own food database
 
-Builds `out/products.ndjson` (matching `.data/food-db/contract.md` and `Product` in [database.ts](../../server/src/food/database.ts)) from the Open Food Facts CSV export and USDA FoodData Central Branded Foods CSV zip, then packs and uploads immutable releases that the server reads for scans and branded searches ([why](../../docs/decisions/food-data.md#our-own-food-database)). Everything lives under the main checkout's `.data/food-db/` (`FOOD_DIR` in [data-file.ts](../../server/src/data-file.ts)), shared across worktrees.
+Builds `out/products.ndjson` (matching `Product` in [database.ts](../../server/src/food/database.ts)) from the Open Food Facts CSV export, USDA FoodData Central Branded Foods CSV zip, and `.data/food-db/curation.tsv`, then packs and uploads immutable releases that the server reads for scans and branded searches ([why](../../docs/decisions/food-data.md#our-own-food-database)). Everything lives under the main checkout's `.data/food-db/` (`FOOD_DIR` in [data-file.ts](../../server/src/data-file.ts)), shared across worktrees.
 
 ## Pipeline (in order)
 
-1. **`download.ts`** — downloads both source archives once into `.data/food-db/sources/` (no per-product fetches or paid APIs).
-2. **`ingest.ts`** — streams both archives into `.data/food-db/stage/work.sqlite` and `.data/food-db/stage/dropped-not-us.ndjson.gz`.
-3. **`clean.ts`** — nutrition repairs (`label.ts` `contradiction` at both 100 and serving, macros-per-serving and full-serving rescaling, kJ-as-kcal, cup-as-100, Na/K 1000x, duplicate minerals, net carbs, missing fat, sat-fat > total-fat cleanup, calorie-app `255`/`209` guess stripping, unit-mixup vitamin/mineral caps, source-less alcohol/polyol/caffeine stripping, liquid `g`→`mL` and solid `mL`→`g` normalization, USDA-first merge when macros agree or OFF is bot-touched/repaired/guessed), drop filters (foreign/non-US GS1, non-food, non-food supplements — keeping real foods, drinks, protein, collagen, and creatine while dropping vitamins, minerals, fish oil, and pills — stale, discontinued, unusable names), US store codes (`trader-joes-<digits>`, `h-e-b-<digits>`, `whole-foods-market-<digits>`, etc.), brand/name/serving-text cleaning (including recovering full product titles placed in OFF's brand field), and OCR-free ingredients (preferring USDA).
-4. **`build.ts`** — merges OFF + USDA (sorting USDA revisions by newest date, `rev_rank`, and `fdc_id`), applies reader overrides from `reading/done/*.tsv` layered with `reading/round2/*.tsv` (plus `reading/new-names.tsv`, read-but-silent `"none"` from finished `reading/todo/`, and `reading/salt-twins.tsv`), collapses branded duplicates across brand spellings/harmless word differences/package sizes (guarding form/variant conflicts and unit reconciliation), matches plain foods with salt-twin selection and ingredient guards, checks every emitted product against `Product` and `release.ts`'s `problem`, and atomically writes `out/products.ndjson`, `out/decisions.tsv`, and `out/dropped.ndjson.gz`.
-5. **`release.ts`** — validates `out/products.ndjson` against `Product`, collapses remaining same-brand reformulation duplicates in the search index while preserving every barcode lookup, and packs `barcodes/<0000..9999>.ndjson.gz` + `names.tsv.gz` into `.data/food-db/release` (local servers read from there) or uploads to R2.
-6. **`lib.ts`** — shared paths, barcode/package-size parsers, streaming CSV/TSV readers, and atomic NDJSON/gzip writers.
+1. **`download.ts`** — downloads both source archives once into `.data/food-db/sources/` and restores `.data/food-db/curation.tsv` from `food/<RELEASE>/curation.tsv.gz` in R2 when missing locally (no per-product fetches or paid APIs).
+2. **`ingest.ts`** — streams both archives into `.data/food-db/stage/work.sqlite` and `.data/food-db/stage/dropped-not-us.ndjson.gz`, stopping on any non-zero archive extraction exit code.
+3. **`clean.ts`** — solid/liquid unit inference and normalization, nutrition repairs (`label.ts` `contradiction` at both 100 and serving, macros-per-serving and full-serving rescaling, kJ-as-kcal, cup-as-100, Na/K 1000x, duplicate minerals, net carbs, missing fat, sat-fat > total-fat cleanup, calorie-app `255`/`209` guess stripping, unit-mixup vitamin/mineral caps, source-less alcohol/polyol/caffeine stripping, USDA-first merge when macros agree or OFF is bot-touched/repaired/guessed), drop filters (foreign/non-US GS1, non-food, non-food supplements — keeping real foods, drinks, protein, collagen, and creatine while dropping vitamins, minerals, fish oil, and pills — stale, discontinued, unusable names), US store codes (`trader-joes-<digits>`, `h-e-b-<digits>`, `whole-foods-market-<digits>`, etc.), brand/name/serving-text cleaning (including recovering full product titles placed in OFF's brand field), and OCR-free ingredients (preferring USDA).
+4. **`build.ts`** — merges OFF + USDA (sorting USDA revisions by newest date, `rev_rank`, and `fdc_id`), applies settled per-package decisions from `.data/food-db/curation.tsv` (failing early if missing or malformed), collapses branded duplicates across brand spellings/harmless word differences/package sizes, matches plain foods with salt-twin selection derived from `shared/food/plain-foods.json`, validates every record via `release.ts`'s `checkRecord`, and atomically writes `out/products.ndjson` and `out/dropped.ndjson.gz`.
+5. **`release.ts`** — validates `out/products.ndjson` against `Product`, collapses remaining same-brand reformulation duplicates in the search index while preserving every barcode lookup, packs `barcodes/<0000..9999>.ndjson.gz`, `names.tsv.gz`, and `names-unscanned.tsv.gz` into `.data/food-db/release`, and uploads barcodes, `curation.tsv.gz`, and `names.tsv.gz` (last) to R2.
+6. **`lib.ts`** — shared paths, `curationKey`, barcode/package-size parsers, `labelInGrams` oil density conversion, checked `streamCmd` + streaming CSV/TSV readers, and atomic NDJSON/gzip writers.
 
 ## Commands
 
@@ -18,25 +18,30 @@ nice -n 10 bun scripts/food-db/download.ts
 nice -n 10 bun scripts/food-db/ingest.ts
 nice -n 10 bun scripts/food-db/build.ts           # writes .data/food-db/out/products.ndjson
 bun scripts/food-db/release.ts                    # checks every record and writes .data/food-db/release
-bun scripts/food-db/release.ts upload             # uploads missing files, keeps last three whole releases
+bun scripts/food-db/release.ts upload             # uploads barcodes, curation.tsv.gz, names.tsv.gz; keeps last three releases
 ```
 
-## Reader Overrides (`reading/done/*.tsv` & `reading/round2/*.tsv`)
+## Output & Matching Rules
 
-Tab-separated `<barcode>\t<field>\t<value>` applied in sorted filename order after rule-based cleaning (`reading/round2/*.tsv` layers on top of `reading/done/*.tsv`):
+- **`out/products.ndjson`**: one JSON object per line matching `Product` in [database.ts](../../server/src/food/database.ts), UTF-8, `\n` only, sorted by scans descending then has-nutrients then first barcode, deterministic for the same input. A record with `plain` keeps its own nutrients, ingredients, and serving.
+- **A serving counts the same** (`countsTheSame` in [label.ts](../../server/src/food/label.ts), which the server uses too) when, for one serving, each present nutrient is within: calories 15 kcal or 10%; protein and fat 2.5 g or 10%; carbs 3 g or 10%; sugar 5 g or 25%; fiber 4 g or 25%; saturated fat 2 g or 25%; sodium 150 mg or 30%. Missing nutrients on either side say nothing.
+- **Comparing against a plain food**: uses the label's serving, or the plain food's first size when the label lacks one or is under 15 g/mL and less than half of that first size (when no serving is given and the first size is under 15 g, uses the largest size ≤ 100 g). When a salted/unsalted twin exists in `plain-foods.json` and fits closer on sodium (without assigning an unsalted plain food when ingredients list salt), the twin is chosen.
+- **Release layout (`food/<release>/`)**: `barcodes/<last four digits>.ndjson.gz` (10,000 files; multi-barcode records appear in each ending; short store codes zero-padded), `names-unscanned.tsv.gz`, `curation.tsv.gz`, and `names.tsv.gz` (written last as the completeness marker).
 
-- `plain <usda-id|none>` — name decision; the serving rule (`countsTheSame`) decides `plain` vs `like` (preferring the closer-sodium salt twin in `reading/salt-twins.tsv` and preventing unsalted/no-salt-added tags when ingredients list salt). Barcodes in finished `reading/todo/<reader>/<packet>.tsv` without a `plain` line become decided `"none"`.
-- `new <generic name>` — mapped via `reading/new-names.tsv` to a `plain-foods.json` id or `none` (unmapped names are printed).
-- `name`, `short`, `brand` — text overrides (`none` clears `short`/`brand`; flavor-adding names apply only to their target barcode so they cannot smear onto unread generic siblings).
-- `same <barcode>` — merges both records unless their numbers contradict under the serving rule or a `not_same` override suppresses the pair.
-- `same_force <barcode>` — merges both records regardless of macro disagreement, preferring `<barcode>` as the canonical label (applied before round-1 `same`, resolving old-vs-new reformulations and broken-label duplicates).
-- `not_same <barcode>` — suppresses a round-1 `same` link between the two barcodes.
-- `drop foreign|notfood` — moves the record to `out/dropped.ndjson.gz`.
-- `numbers serving|wrong|keep` — `serving` rescales macros (or all nutrients when whole-serving values were stored as per-100, including ≥120 mL drinks) by `100/serving`; `wrong` recovers whole-serving-stored-as-100 rows or falls back to the alternate source before stripping numbers; `keep` (round 2) overrides a stale round-1 `numbers` flag.
-- `parts <json>` — sets `Product["parts"]` for kits and yogurts with toppings.
+## Curation File (`.data/food-db/curation.tsv`)
+
+One settled row per curated package (sorted by unique `barcode`, order-independent, no rounds or auxiliary lookup files). `build.ts` stops with an error if the file is missing or any line is malformed; decisions for packages no longer in the downloads are counted (`missingFromSource`) rather than failing.
+
+Columns (`\t`-separated, header required):
+`barcode	drop	numbers	same	name	short	brand	plain	parts	seen_name	seen_macros`
+
+- **`drop`**: `foreign` or `notfood` — drops the package to `out/dropped.ndjson.gz`.
+- **`numbers`**: `serving` (whole serving typed as per 100 — rescale all nutrients by `100/serving`), `macros` (calories per 100, macros per serving — rescale non-calorie nutrients), or `wrong` (fall back to alternate source, else clear). Skipped as stale when current clean source numbers no longer match `seen_macros` (`k/p/f/c/sug/na`).
+- **`same`**: `<target-barcode>` (merge if numbers agree), `!<target-barcode>` (force-merge regardless of macro disagreement, preferring target), or `^<target-barcode>` (merge if numbers agree, preferring target). Applied before group metadata; dropped stale/empty packages with a live target are adopted as aliases.
+- **`name`**, **`short`**, **`brand`**, **`plain`**, **`parts`**: settled product metadata (`none` clears `short`/`brand` or blocks auto-plain matching). A generic `name` override is skipped as stale if the source later gains strictly more specific words beyond `seen_name`.
 
 ## Publishing a Release
 
 1. Run `bun scripts/food-db/release.ts` and check the printed release name (`<date>-<hash>`).
-2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; keeps the last three whole releases, including `RELEASE`).
+2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; uploads barcodes, `curation.tsv.gz`, then `names.tsv.gz`, and keeps the last three whole releases including `RELEASE`).
 3. Update `RELEASE` in [database.ts](../../server/src/food/database.ts), test scans and searches locally, then merge and deploy. Changes to [words.ts](../../server/src/food/words.ts) also require a new release.

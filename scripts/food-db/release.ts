@@ -8,7 +8,7 @@
  * that isn't in the plain list, stops it before anything is written.
  */
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE, unscannedKey } from "../../server/src/food/database";
@@ -17,6 +17,7 @@ import { comparedAt, contradiction, countsTheSame, type Label } from "../../serv
 import { stems, words } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
+import { CURATION_FILE, curationKey, labelInGrams } from "./lib";
 
 /** The amount two products are compared at. */
 const amountOf = ({ per, serving }: Product) => comparedAt(serving?.unit === per.unit ? serving.quantity : 100);
@@ -39,9 +40,9 @@ const subBrandKeys = (name: string) =>
 /** Same-brand reformulation envelope: collapses old vs current label of the exact same branded product in search (scanning each barcode still uses its own label). */
 function sameBrandedProduct(a: Product, b: Product): boolean {
   const amt = Math.min(amountOf(a), amountOf(b));
-  const oil = /\boil\b/i.test(`${a.name} ${b.name}`);
-  const norm = (p: Product): Label => p.per.unit === "g" ? { per: p.per, nutrients: p.nutrients! } : { per: { quantity: p.per.quantity * (oil ? 0.92 : 1), unit: "g" }, nutrients: p.nutrients! };
-  const [la, lb] = [norm(a), norm(b)];
+  const names = `${a.name} ${b.name}`;
+  const la = labelInGrams({ per: a.per, nutrients: a.nutrients! }, names);
+  const lb = labelInGrams({ per: b.per, nutrients: b.nutrients! }, names);
   if (countsTheSame(la, lb, amt)) return true;
   const at = (l: Label, id: string) => (l.nutrients[id] === undefined ? undefined : (l.nutrients[id]! * amt) / l.per.quantity);
   const near = (id: string, least: number, share: number) => {
@@ -71,6 +72,14 @@ export function problem({ barcodes, per, nutrients, packages = {}, plain, like, 
   return nutrients && contradiction({ per, nutrients });
 }
 
+/** Validates a record against `Product` and `problem`, returning the parsed record or a human-readable error. */
+export function checkRecord(raw: unknown): { product?: Product; error?: string } {
+  const parsed = Product.safeParse(raw);
+  if (!parsed.success) return { error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(", ") };
+  const why = problem(parsed.data);
+  return why ? { error: why } : { product: parsed.data };
+}
+
 /** The files of a release: the names, those of what nobody scanned, and the products by the last four digits of their barcodes. */
 export function pack(lines: Iterable<string>): { names: string; unscanned: string; barcodes: Map<string, string[]> } {
   const names: string[] = [];
@@ -86,14 +95,9 @@ export function pack(lines: Iterable<string>): { names: string; unscanned: strin
   const keptSubBrand = new Map<string, Product[]>();
   let last = Infinity;
   for (const line of lines) {
-    const parsed = Product.safeParse(JSON.parse(line));
-    const product = parsed.data;
+    const { product, error } = checkRecord(JSON.parse(line));
     const { scans = 0 } = product ?? {};
-    const why = !product
-      ? parsed.error!.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(", ")
-      : scans > last
-        ? "it was scanned more than the one before it"
-        : (problem(product) ?? (product.barcodes.some((id) => seen.has(id)) ? "another record has its barcode" : undefined));
+    const why = error ?? (scans > last ? "it was scanned more than the one before it" : product!.barcodes.some((id) => seen.has(id)) ? "another record has its barcode" : undefined);
     if (why || !product) {
       wrong.push(`${line.slice(0, 120)}: ${why}`);
       continue;
@@ -160,14 +164,17 @@ export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
 }
 
 async function upload() {
+  if (!existsSync(CURATION_FILE)) throw new Error(`Missing ${CURATION_FILE}; cannot upload release without its curation`);
   const { release, local, keys } = await write();
   const client = await bucket();
   const there = await existing(client, "food/");
   const send = async (key: string) => client.write(key, await new Response((await local.get(key))!.body as unknown as BodyInit).bytes(), { type: "application/gzip" });
   if (!there.has(namesKey(release))) {
     const missing = keys.filter((key) => !there.has(key));
-    console.log(`${missing.length} of ${keys.length} files to upload, and the names`);
+    console.log(`${missing.length} of ${keys.length} files to upload, curation, and the names`);
     await inParallel(missing, send, 64);
+    const curKey = curationKey(release);
+    if (!there.has(curKey)) await client.write(curKey, Bun.gzipSync(await Bun.file(CURATION_FILE).bytes()), { type: "application/gzip" });
     await send(namesKey(release));
   }
   // The server reads one of the older ones until the deploy that names the new one: `RELEASE`, or in a checkout that is
