@@ -13,85 +13,113 @@ Proposal from 2026-12-24 by claude-code/claude-opus-5-6 (high), argued through w
 
 | Table | One row is | Holds |
 |---|---|---|
-| `foods` | something the owner logs: a plain food, a branded one, their own, or a recipe | name, brand, icon, photo, place, current version, steps and notes for a recipe |
-| `food_versions` (new) | what is known about a food at one time, never edited or deleted | any of: measured numbers, components, and the ingredients statement, each with its source; the version it replaced, or the one that corrects it |
+| `foods` | something that can be eaten: a plain food, a branded one, the owner's own, a recipe, or a quick add | name, optional short name, brand, icon, photo, place, current version, steps and notes for a recipe |
+| `food_versions` (new) | what is known about a food for a stretch of time | any of: measured numbers, components, the ingredients statement; and one source |
 | `food_products` (new) | one package, keyed by its barcode | the food it is, brand, package name, photo, its own serving sizes |
-| `food_entries` | one time something was eaten | version, package if scanned, amount, changes to the recipe, follow flag |
+| `food_entries` | one time something was eaten | version, package if scanned, amount, changes to the recipe |
 
-Favorites and recipe ingredients point at a food the same way an entry does: version, package, amount, changes. Recipes move into `foods` under their existing ids. Quick adds keep their few numbers on the entry.
+Favorites and recipe components point at a food the same way an entry does: version, package, amount, changes. Recipes move into `foods` under their existing ids. A quick add is a food that search and the library skip, so every entry has a version and nothing needs a second path.
 
-An entry does not store the food's id. Its version knows its food, so merging two foods later moves their versions and no entry.
+An entry does not store the food's id. Its version knows its food, so merging two foods moves their versions and packages and touches no entry. The package on an entry is the only record of what was actually scanned, and what lets a wrong merge be split again.
 
 ## Nutrition is stored once, where it was measured
 
-Settled with the owner on 2026-12-24: "always use the highest quality level of information that we have". A version keeps every kind of information there is, and the best one supplies the numbers.
+Settled with the owner on 2026-12-24: "always use the highest quality level of information that we have".
 
 - **Measured numbers:** a label, a restaurant's or store's published nutrition, USDA, or values the owner typed.
-- **Components:** foods with amounts, each pointing at an exact version. Marked known (the owner's recipe) or estimated (a restaurant dish worked out from its menu and photo). Nutrition from components is calculated, never stored.
-- **Ingredients statement:** the text printed on the package. It has no amounts, so it is shown and searched but never counted. It is a different field from components.
-- **Source:** where each came from, with its link and date. Today 472 of the 480 prepared meals keep the source in `foods.ingredients`, and only 5 have a real statement there.
+- **Components:** foods with amounts, each pointing at an exact version. Nutrition from components is calculated, never stored.
+- **Ingredients statement:** the text printed on the package. It has no amounts, so it is shown and searched but never counted. Today 472 of the 480 prepared meals keep their source in that field, and only 5 have a real statement there.
 
-The best source of each nutrient wins, in this order:
-
-1. The owner's correction.
-2. Numbers for this exact item: its label or published nutrition. For the owner's own recipe, its known components.
-3. Estimated components.
-4. The matching plain food, only for a plain food's missing nutrients.
-
-A nutrient taken from 3 or 4 is marked as an estimate. A total some component lacks a nutrient for reads "at least": of 20 recipes with real ingredient lists, none has magnesium for every ingredient.
+One rule reads all of it: **a version's own number for a nutrient if it has one, otherwise the sum of its components.** The owner's correction is an own number, a recipe has only components, and a restaurant dish can have both.
 
 **A restaurant or prepared dish never merges with a plain food.** A restaurant's steak carries butter the supermarket's does not, so without published numbers it is an estimate from components, butter included.
 
-Calculating is cheap: totalling all logged days on a Mac took 5.3 ms with recipes calculated, 4.9 ms from stored numbers. A saved total is allowed only as a cache that can be thrown away. Apple Health's change check must cover versions and corrections, since a day can change without its entries changing.
+Calculating is cheap: totalling all logged days on a Mac took 5.3 ms with recipes calculated, 4.9 ms from stored numbers.
 
 ## Rules
 
 1. **A food is one set of numbers at a time.** Raw and cooked, or 93% and 96% lean, are different foods.
-2. **A package joins the plain food when its label agrees.** One that disagrees (a fattier smoked salmon) is its own food with a clean name and its brand. Pinning odd versions to packages was tried and dropped: tapping "Smoked salmon" in history could not know which numbers to log.
+2. **A package joins the plain food when its label agrees.** One that disagrees (a fattier smoked salmon) is its own food with a clean name and its brand.
 3. **A renamed food, a new icon, or new steps make no version.** Changed numbers or ingredients do.
-4. **Saving a change asks once,** when the old version was logged: "New version from now on" (default) or "Fix past entries". A fix marks the old version as corrected by the new one, so every day and recipe using it follows from one write; the question says how many days move and by how much, and Undo removes the mark. Entries that follow their food, as menu items do today, move without asking. The per-entry choice stays: 33 entries follow and 5 of menu items do not.
-5. **An ingredient that is different from now on gives each current recipe using it a new version,** in the app and the agent API alike. Today at most three recipes share one.
-6. **Reading an entry through another version keeps the grams or mL eaten,** not the serving count. 586 entries have a base weight of 1 g, and 73 foods changed theirs, so a bare pointer move would change amounts.
+4. **Saving changed numbers asks once,** when the current version was logged: "New version from now on" or "Fix past entries".
+   - A fix edits the version itself. Every day, favorite, and recipe using it follows from that one write, and Undo restores the row.
+   - A change adds a version and moves the food's current version to it. Older versions are never touched.
+   - A menu item starts on "Fix past entries", anything else on "New version".
+5. **A new version of an ingredient gives each current recipe using it a new version,** in the app and the agent API alike. Today at most three recipes share one.
+6. **A fix keeps the version's base weight.** Numbers typed for a different weight are converted before saving, so no logged amount changes meaning. 73 foods changed theirs, and 586 entries have a base of 1 g.
 7. **Deleting hides.** A logged food's versions stay.
-8. **Everything enters through one find-or-create step:** scan, label photo, search, Ramble, import, agent API. Barcodes are padded to one length first (129 stored ones have 12 digits, 83 have 13) and are the package's id, so two devices make one row. Catalog foods have fixed ids. A merged food leaves a redirect.
+8. **Everything enters through one find-or-create step:** scan, label photo, search, Ramble, import, agent API. Barcodes are padded to one length first (129 stored ones have 12 digits, 83 have 13) and are the package's id, so two devices make one row. Catalog foods have fixed ids.
 
 ## Matching
 
 - **The model picks the food from a fixed list; numbers only confirm or reject.** Picking by numbers alone matched smoked salmon to ham.
 - **Compare every nutrient both sides report,** not only the four macros, allowing for label rounding, and never grams with mL. A macros-only check put a 3,000 mg sodium sauce on a 225 mg one.
-- **Fill in only what is missing,** from the plain food, marked as an estimate. A recorded zero stays, and sodium, added sugar, and fortified vitamins are never filled. Only plain foods are filled, by looking the nutrient up rather than copying it in.
-
-Replaying the log, all 412 days, with other nutrients held to 10%:
-
-| Calories and macros may differ by | Versions (894 now) | Day's calories, 1 in 10 above | Worst day | Worst day, sodium |
-|---|---|---|---|---|
-| label rounding only | 690 | 2 | 11 | 6 mg |
-| 5% | 635 | 5 | 32 | 17 mg |
-| 20% | 627 | 7 | 38 | 48 mg |
-
-They cover about 494 foods. Rounding only is the choice for history: looser settings merge little more. Plain foods go from 24 to 28 known nutrients an entry. The food grouping came from `gemini-3.8-flash` and was read through, not checked item by item; it still kept a few pairs apart ("Kefir, lowfat" and "Kefir, low fat, plain").
+- **Fill in only what is missing, once, when foods merge.** The filled nutrients are listed on the version as estimates. A recorded zero stays, and sodium, added sugar, and fortified vitamins are never filled. In the replay plain foods went from 24 to 28 known nutrients an entry.
 
 ## Cleanup
 
-1. Collect every food from the log, foods, recipes, favorites, and altered entries. The replay covers the log only; 520 stored foods, most of them the 495 menu items, were never logged under their id.
-2. Rebuild old recipe versions. Backups and altered entries give full ingredients for 71 of 721 recipe entries, and MacroFactor's partial lists for about 240 more. The rest keep their numbers with no ingredient list.
-3. Move the sources out of the ingredients field. A plain request for one of the 198 linked Whole Foods pages returned its full ingredients statement, so those can be filled in; most H-E-B rows cite third-party sites, which are untested.
-4. Match, merge, and fill as above. Uncertain matches, vague names ("Random Crap"), and broken rows go to a review list.
-5. Replay all 412 days, and write only when every day is within the limits above.
+Old entries join the same food but keep their exact numbers: 894 distinct versions under about 494 foods. Every total of all 412 logged days must come out the same as before, except the filled-in nutrients, or nothing is written.
 
-Identical entries are not duplicates: 12 pairs with the same food, amount, and minute add up to 2,117 kcal that may well have been eaten.
+1. Collect every food from the log, foods, recipes, favorites, and altered entries. 520 stored foods, most of them the 495 menu items, were never logged under their id.
+2. Rebuild old recipe versions. Backups and altered entries give full ingredients for 71 of 721 recipe entries, and MacroFactor's partial lists for about 240 more. The rest keep their numbers with no ingredient list.
+3. Move the sources out of the ingredients field.
+4. Match, merge, and fill as above. Uncertain matches, vague names ("Random Crap"), and broken rows go to a review list.
+
+Identical entries are not duplicates: 12 pairs with the same food, amount, and minute add up to 2,117 kcal that may well have been eaten. The food grouping behind the 494 came from `gemini-3.8-flash` and was read through, not checked item by item.
+
+## What the simplification pass cut from this plan
+
+| Cut | Why it is not needed |
+|---|---|
+| "Corrected by" links between versions, and the pointer to the version replaced | A fix edits the version. Order comes from the dates. |
+| The follow flag and the Linked switch on an entry | A fix already moves every entry. Of 38 menu item entries 5 do not follow, and all 5 hold the item's exact numbers. This reverses part of the owner's 2026-12-10 decision, so it needs a yes. |
+| Four levels of sources looked up for each nutrient | One rule with two steps. |
+| A source, link, and date for each kind of information | One source on the version. |
+| "At least" on totals | None of 20 real recipes has magnesium for every ingredient, so it would show nearly everywhere. |
+| Merging old numbers that differ only by rounding (894 to 690) | It saves 204 small rows and costs a tolerance, a drift limit, and an approval. Keeping them makes the check "nothing changed". |
+| Redirects for merged foods | Merging moves the versions and packages. |
+| Special numbers on the entry for quick adds | A quick add is a food like any other. |
+| Hiding search results with no scan and no photo | Showing each food once already removes the repeats. |
+| Fetching ingredients statements from store websites | A separate job on data, with no code in the app. The field is ready for it. |
+
+Two suggestions were turned down. Storing a recipe's total next to its components would bring back a second copy that a fix has to chase. Dropping the package from an entry would lose what was scanned for good.
+
+## What the app can drop
+
+**Goes with this work:**
+
+- **The copies and everything that maintains them:** `FoodSnapshot` in stored rows; `setSnapshots`, `setSnapshotIcons`, `setSnapshotPictures`, `withFoodIcon`, and the favorite and recipe rewriting in `correctFood` (`NutritionStore.swift`); `relink`, `linkable`, and `LinkableItem` (`PlaceStore.swift`); `relinked` (`server/src/agent/nutrition.ts`); the search through every copy for photos (`SNAPSHOT_COLUMNS`, `server/src/images.ts`).
+- **Matching foods by name and brand** (`FoodSearchResult.keySQL` and `key`, 28 uses).
+- **Replacement foods:** `CurrentFoods.swift` (74 lines), `Food.replaces` (3 rows), `FoodUpdate`, and the editor's separate Update mode.
+- **`GenericSpices.swift`** (115 lines). Its owner-approved spice list becomes rows of the plain food catalog.
+- **The short name table** and its hashed keys, replaced by one field on the food. Plain foods already have short names; the model names only long branded ones.
+- **The `recipes` table** and the paired food-or-recipe branches in search, places, library, and the agent API. The recipe editor and Prepare stay.
+- **Two barcode lookups,** one of them a text scan for store codes, become one lookup in `food_products`.
+- **The MacroFactor food importer,** its check, and its tests (about 1,400 lines). It last created entries on 2026-10-27, would write the old copies, and is the source of the "Other ingredients (MacroFactor totals)" line in 32 places. The workout importer takes five small helpers from it, which move.
+
+**Refactored:**
+
+- One portion shape (version, package, amount, changes) for entries, favorites, components, the logger, and Ramble.
+- One calculation for nutrition, tested with the same cases in Swift and TypeScript.
+- Apple Health's change check compares what it would write instead of listing which edits count.
+- The shopping list adds up by food instead of by short name.
+
+**Could go today, whatever happens to this plan:** `LegacyImport` (44 lines, 154 of tests), which moved the phone off the storage used before 2026-11. Its old tables and backup file on the phone go only after the owner confirms the server holds everything (`sync.md`).
+
+**Stays:** meal names, keyed by food; recipe and supplement changes. Supplements look like foods but deliberately count toward no nutrition totals, so merging them would add a rule, not remove one.
 
 ## Order
 
-1. **Tables and the find-or-create step.** Move the app and agent API to read versions, with the copies still there as a fallback.
+1. **Tables, the one calculation, and the find-or-create step.** The app and agent API read versions, with the copies still there as a fallback.
 2. **Clean up history,** from a dry run and the review list.
-3. **Scan and search.** Resolve a barcode on first scan and remember it on the server; show each food once; drop search rows with no scan and no photo.
-4. **Remove what this replaces:** the copies, `linked_id`'s rewriting, `Food.replaces`, `GenericSpices`, and the code that repaints icons and photos on every copy.
+3. **Scan and search.** Resolve a barcode on first scan and remember it on the server; show each food once.
+4. **Delete** everything listed above, copies last.
 
 Classifying every scanned US product up front is left out. Both reviewers argued to wait and see what first scans miss.
 
 ## Risks
 
-- A wrong merge changes what search and history offer. Merges are redirects, so they can be split again, and past numbers barely move.
+- A wrong merge changes what search and history offer. Past numbers do not move, and the package on each scanned entry lets it be split.
+- A fix overwrites the numbers it corrects. After Undo is gone, only the daily backup has them.
 - 39 Swift files read log entries, and about 46 lines of SQL name the table.
 - The sync engine accepts or rejects each row alone, so an entry could arrive without its version. Versions sync first, and the old copy stays until every reference resolves.
