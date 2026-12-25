@@ -29,4 +29,10 @@ struct ShoppingLinesTests {
         let long = ShoppingLines.lines([ingredient("Cocoa", 1, String(repeating: "x", count: 60)), ingredient("Cocoa", 120, "g")], shortNames: [:])
         #expect(long.map(\.quantity) == ["1 " + String(repeating: "x", count: 34) + " + …"])
     }
+
+    @Test("Packages of different sizes are not added up as one package")
+    func packageSizes() {
+        let lines = ShoppingLines.lines([ingredient("Squash", 0.5, "package (12 oz)"), ingredient("Squash", 0.5, "package (4 lb)")], shortNames: [:])
+        #expect(lines.map(\.quantity) == ["0.5 package + 0.5 package"])
+    }
 }

@@ -15,8 +15,8 @@ enum ShoppingLines {
     static let maxQuantity = 40
 
     /// The recipe's ingredients as shopping lines, one per name since ShopALotl itself merges names that share a key.
-    /// Ingredients that shorten to the same name add up where their amounts read in the same measure, and other
-    /// measures are listed side by side: "17 g + 1 tbsp".
+    /// Ingredients that shorten to the same name add up where their measures have the same full name, so a 12 oz and a
+    /// 4 lb package stay apart, and other measures are listed side by side: "17 g + 1 tbsp".
     static func lines(_ ingredients: [RecipeIngredient], shortNames: [String: String]) -> [ShoppingLine] {
         var order: [String] = []
         var amounts: [String: (name: String, servings: [Serving])] = [:]
@@ -25,8 +25,7 @@ enum ShoppingLines {
             let key = name.lowercased()
             if amounts[key] == nil { order.append(key) }
             var line = amounts[key] ?? (name, [])
-            let measure = NutritionFormat.shortMeasure(ingredient.serving.measure)
-            if let same = line.servings.firstIndex(where: { NutritionFormat.shortMeasure($0.measure) == measure }) {
+            if let same = line.servings.firstIndex(where: { $0.measure.name == ingredient.serving.measure.name }) {
                 line.servings[same].quantity += ingredient.serving.quantity
             } else {
                 line.servings.append(ingredient.serving)
