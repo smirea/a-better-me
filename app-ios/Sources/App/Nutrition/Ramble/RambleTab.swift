@@ -551,6 +551,8 @@ private struct RambleLine: View {
     private struct Face: Equatable {
         var title: String
         var amount: String
+        /// "no dressing", on a line of its own: the amount's menu leaves the name too little room to share it.
+        var differences: String?
         var placement: String
         var resolved: Bool
     }
@@ -558,7 +560,8 @@ private struct RambleLine: View {
     private var face: Face {
         let placement = "\(row.day) \(row.minute ?? -1)"
         return switch row.content {
-        case let .food(food): Face(title: food.pick.helping.name, amount: food.pick.helping.amountText, placement: placement, resolved: true)
+        case let .food(food):
+            Face(title: food.pick.helping.name, amount: food.pick.helping.amountText, differences: food.pick.helping.differences, placement: placement, resolved: true)
         case let .copy(copy): Face(title: Self.title(copy), amount: "", placement: placement, resolved: true)
         case .searching: Face(title: row.item.name, amount: Self.spoken(row.item) ?? "", placement: placement, resolved: false)
         case .unmatched: Face(title: row.item.name, amount: "", placement: placement, resolved: true)
@@ -723,6 +726,7 @@ private struct RambleLine: View {
                 switch row.content {
                 case let .food(food):
                     RambleMacros(amounts: food.pick.helping.amounts)
+                    if let differences = face.differences { Text(differences).foregroundStyle(Theme.textPrimary) }
                     if !food.missing.isEmpty {
                         Text("Couldn't find \(food.missing.formatted(.list(type: .or))) in it").foregroundStyle(Theme.coral)
                     }

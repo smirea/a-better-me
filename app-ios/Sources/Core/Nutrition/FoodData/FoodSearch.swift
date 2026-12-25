@@ -78,7 +78,7 @@ struct FoodLibrary: Sendable {
         var order: [(food: Food, written: Date?)] = []
         for row in latest {
             guard let version: String = row["version"], let food = offered(version), library.latest[food.id] == nil,
-                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion, measured: false) else { continue }
+                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion) else { continue }
             library.latest[food.id] = helping
             // `latest` leads with the entry's updated_at, a fixed-width instant.
             order.append((food, Instant.parse(String((row["latest"] as String).prefix(24)))))
@@ -94,7 +94,7 @@ struct FoodLibrary: Sendable {
         let sections = settings.mealSections
         func section(_ entry: HourPicks.Entry) -> String { sections.section(of: entry.section, minute: entry.minute).id }
         func results(_ picks: [FoodPortion]) -> [FoodSearchResult] {
-            picks.compactMap { book.now($0, measured: false).map { FoodSearchResult(group: .picks, helping: $0) } }
+            picks.compactMap { book.now($0).map { FoodSearchResult(group: .picks, helping: $0) } }
         }
         library.picks = HourPicks.picks(recent, today: today, by: { $0.minute / 60 }, hidden: settings.hiddenPicks).mapValues(results)
         library.sectionPicks = HourPicks.picks(recent, today: today, by: section, hidden: settings.hiddenSectionPicks).mapValues(results)
@@ -268,7 +268,7 @@ private struct StoredFood {
             ORDER BY \(Self.written) DESC LIMIT 1
             """, arguments: [food.id]).flatMap { row -> FoodPortion? in try? row.json("portion") }
         book = try FoodBook.of([FoodPortion(version: version, amount: FoodAmount(servings: 1))] + [eaten].compactMap(\.self), in: db)
-        last = eaten.flatMap { [book] in book.now($0, measured: false) }
+        last = eaten.flatMap { [book] in book.now($0) }
         self.food = food
     }
 
@@ -323,7 +323,15 @@ struct FoodIndex: Sendable {
         let terms = FoodText.terms(name)
         let own = (library.items[.history] ?? []).filter { holds($0, terms) }.map(\.result)
         let keys = Set(own.map(\.key))
-        return own + (try local(name)).filter { !keys.contains($0.key) }
+        let found = own + (try local(name)).filter { !keys.contains($0.key) }
+        // "Milk" is the milk before the cold brew with oat milk.
+        let only = found.filter { result in
+            let name = result.helping.food.name
+            guard let with = name.range(of: " with", options: .caseInsensitive) else { return false }
+            return holds(result, terms) && !FoodText(String(name[..<with.lowerBound]), brand: result.helping.food.brand).holds(terms)
+        }
+        let last = Set(only.map(\.key))
+        return found.filter { !last.contains($0.key) } + only
     }
 
     /// The best local food for a name the photo model gave, or nil. The model is asked for SR Legacy's own description

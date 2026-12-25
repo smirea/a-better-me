@@ -138,6 +138,45 @@ struct AlterTests {
         #expect(altered.spoken == "Altered ingredients: changed Cumin, Beef, Beans, Tomato, Onion, 2 more")
     }
 
+    /// The picker's foods come from the search, whose book the entry's knows nothing of.
+    @Test func aFoodAddedFromTheSearchCountsAtOnceAndOneEatenWithChangesComesAsItsFoods() throws {
+        var draft = AlterDraft(helping())
+        var list = draft.ingredientList
+        list.add(LoggerPick(try book([basil]).helping(basil.portion(20, "g"))))
+        draft.setIngredients(list)
+        #expect(draft.isValid)
+        #expect(draft.altered.amounts[.energy] == 425.0)
+
+        let salad = recipe("Salad", [tomato.portion(100, "g"), beef.portion(50, "g")])
+        var usual = salad.portion()
+        usual.changes = [.part(id: "line-1", 0), .amount(id: "more", FoodAmount(40, .g), version: basil.version.id)]
+        list = draft.ingredientList
+        list.add(LoggerPick(try book([tomato, beef, basil, salad]).helping(usual)))
+        draft.setIngredients(list)
+        #expect(draft.rows.suffix(2).map(\.ingredient.helping.food.name) == ["Tomato", "Basil"])
+        #expect(draft.altered.amounts[.energy] == 455.0)
+    }
+
+    /// Its own ingredients held none of the plate: the server refuses an entry of 0 g.
+    @Test func aPlateThatWasAllWhatWasAddedExplodesIntoThatAlone() async throws {
+        var portion = sauce.portion(100, "g")
+        portion.changes = [.amount(id: "more", FoodAmount(100, .g), version: basil.version.id)]
+        store.log(sauce, portion, on: monday, minute: 600)
+        let entry = try #require(try await store.logged(on: monday).first)
+        #expect(entry.helping.lines.map(\.change) == [.removed, .removed, .added])
+        #expect(try await store.explode(entry.id).value)
+        #expect(try await store.logged(on: monday).map(\.food.name) == ["Basil"])
+    }
+
+    @Test func aDaySaysHowManyOfItsFoodsCannotBeRead() async throws {
+        _ = try await log()
+        store.log([FoodEntry(FoodPortion(version: "not-here-yet", amount: FoodAmount(servings: 1)), day: monday, minute: 700)])
+        try await store.settled()
+        let day = try store.readBlocking(LoggedDay.on(monday).fetch)
+        #expect(day.entries.count == 1)
+        #expect(day.unread == 1)
+    }
+
     /// An edited day's calories win over what is logged, so Alter's plate there is part of them, not on top of them.
     @Test func aPlateOnAnEditedDayIsPartOfItsEditedTotals() {
         var day = NutritionDay(id: monday)

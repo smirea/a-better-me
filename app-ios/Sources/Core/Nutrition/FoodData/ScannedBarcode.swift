@@ -163,25 +163,17 @@ enum BarcodeOutcome: Hashable, Sendable {
 }
 
 extension FoodBook {
-    /// A food from this package, as `last` eaten, else one of its first size. A container is the same again only when it
-    /// weighs the same, and it is where a first scan starts when the label's serving is all of it: a cup, never a tub.
+    /// A food from this package, as `last` eaten, else one of its first size. A whole container is where a first scan starts
+    /// only when the label's serving is all of it: a cup, never a tub.
     func scanned(_ food: Food, package: String?, last: Helping? = nil) -> Helping? {
-        let again = last.flatMap { last -> Helping? in
-            var portion = last.portion
-            portion.product = package
-            return try? helping(portion)
-        }
-        func isSame(_ a: Helping, _ b: Helping) -> Bool {
-            guard let one = a.grams ?? a.milliliters, let other = a.grams == nil ? b.milliliters : b.grams else { return false }
-            return abs(one - other) <= 0.02 * max(one, other)
-        }
-        if let again, let last, again.amount.unit != FoodAmount.containerUnit || isSame(again, last) { return again }
+        let again = last.flatMap { now($0.portion, in: package) }
+        // The first size `now` falls back to can be a container too, and then of another weight.
+        if let again, let last, again.amount == last.amount, again.amount.unit != FoodAmount.containerUnit || again.share(of: last) == 1 { return again }
         guard var start = try? helping(of: food.id, product: package) else { return nil }
         let per = package.flatMap { products[$0]?.label?.per } ?? version(of: food)?.contents.per
         if let label = per.flatMap({ try? helping(of: food.id, $0, product: package) }) {
-            let container = try? helping(of: food.id, FoodAmount(1, FoodAmount.containerUnit), product: package)
-            if let container, isSame(container, label) {
-                if !isSame(start, container) { start = container }
+            if let container = try? helping(of: food.id, FoodAmount(1, FoodAmount.containerUnit), product: package), container.share(of: label) == 1 {
+                if start.share(of: container) != 1 { start = container }
             } else if start.amount.unit == FoodAmount.containerUnit {
                 start = label
             }

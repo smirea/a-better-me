@@ -204,8 +204,8 @@ struct ImpactGauges: View {
     }
 
     var body: some View {
-        let rest = row.totals(entries.filter { $0.id != excluding }) + adding
-        let lines = targets.on(day).summary(rest, plate: amounts, settings: targets.settings)
+        let counted = NutritionDay.counted(row, entries.filter { $0.id != excluding }, adding: adding, plate: amounts)
+        let lines = targets.on(day).summary(counted.logged, plate: counted.plate, settings: targets.settings)
         let targeted = lines.contains { $0.target != nil }
         ThemedSection(
             targeted ? "Impact on Targets" : "Share of the Day",

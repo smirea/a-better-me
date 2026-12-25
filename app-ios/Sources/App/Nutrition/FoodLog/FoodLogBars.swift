@@ -122,16 +122,15 @@ struct DayMenu: View {
     @Environment(FoodLogState.self) private var state
     @Environment(LocalStore.self) private var store
     @Observe(AppSettings.current) private var settings
-    @Observe private var entries: [LoggedFood]
     @Observe private var row: NutritionDay
 
     init(day: CalendarDay) {
         self.day = day
-        _entries = Observe(LoggedFood.on(day))
         _row = Observe(NutritionDay.one(day))
     }
 
     var body: some View {
+        let entries = state.dayEntries
         Menu {
             Button("Nutrition Overview", systemImage: "list.bullet.rectangle") { state.path.append(FoodLogRoute.overview) }
             Button("Strategy", systemImage: "chart.line.uptrend.xyaxis") { state.path.append(FoodLogRoute.strategy) }

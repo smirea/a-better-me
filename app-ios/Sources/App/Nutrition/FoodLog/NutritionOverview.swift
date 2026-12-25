@@ -89,8 +89,9 @@ private struct OverviewList: View {
         self.period = period
         self.contributors = contributors
         let start = day.adding(days: 1 - period.rawValue)
-        _entries = Observe(LoggedFood.between(start, day))
-        _rows = Observe(NutritionDay.between(start, day))
+        // A day is read before the first frame; a year of them would hold it up.
+        _entries = Observe(LoggedFood.between(start, day), async: period != .today)
+        _rows = Observe(NutritionDay.between(start, day), async: period != .today)
     }
 
     var body: some View {

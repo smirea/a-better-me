@@ -124,8 +124,7 @@ struct FavoriteFood: Hashable, Identifiable, Sendable {
 }
 
 extension Sequence<LoggedFood> {
-    /// The entries' sum, with net carbs as `NutrientAmounts +` carries them.
-    var totals: NutrientAmounts { reduce(into: NutrientAmounts()) { $0 = $0 + $1.amounts } }
+    var totals: NutrientAmounts { map(\.amounts).total }
 }
 
 extension FoodBook {

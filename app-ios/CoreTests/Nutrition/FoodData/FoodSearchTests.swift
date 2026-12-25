@@ -101,7 +101,7 @@ struct FoodSearchTests {
         #expect(names(try search.local("scallion")) == ["history Green onion", "custom Scallion pancake"])
     }
 
-    @Test func aFoodWithAPartLeftOffStaysThatWayInLatestAndWhatWasMeasuredOnceDoesNotComeBack() async throws {
+    @Test func aFoodIsOfferedAgainExactlyAsLastEatenWithEverythingThatWasDifferent() async throws {
         let leaves = food("Leaves", [.energy: 20]), dressing = food("Dressing", [.energy: 400]), chicken = food("Chicken", [.energy: 165])
         let salad = recipe("Salad", [leaves.portion(100, "g"), dressing.portion(30, "g"), chicken.portion(100, "g")])
         store.keep([leaves, dressing, chicken])
@@ -111,8 +111,8 @@ struct FoodSearchTests {
         let search = try await search()
         for result in [try search.local("").first, try search.local("salad").first, search.picks(.hour(12)).first] {
             let helping = try #require(result?.helping)
-            #expect(helping.portion.changes == [.part(id: "line-1", 0)])
-            #expect(abs((helping.amounts[.energy] ?? 0) - (20 + 165)) < 1e-9)
+            #expect(helping.portion.changes == eaten.changes)
+            #expect(abs((helping.amounts[.energy] ?? 0) - (20 + 1.8 * 165)) < 1e-9)
         }
     }
 

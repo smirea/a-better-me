@@ -56,7 +56,7 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 
 ## Parts that can be left out
 
-A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts as the food was last eaten: with the same shares, and no measured change carried over. The agent API's `lastPortion` repeats it whole, since whoever asks for "the usual" means the milk in it too.
+A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts exactly as the food was last eaten, changes and all, since whoever wants "the usual" means the milk in it too; the agent API's `lastPortion` does the same. Only "1 container" is checked first: it carries over to a package that weighs the same, and otherwise the food starts on its first size.
 
 ## Correcting and changing
 

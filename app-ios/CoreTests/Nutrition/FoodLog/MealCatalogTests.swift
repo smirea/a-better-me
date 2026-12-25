@@ -118,7 +118,7 @@ struct MealCatalogTests {
         #expect(replaced[0].helping.amount == FoodAmount(servings: 1))
         let recipe = replaced[0]
         #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Yogurt Granola Bowl"), count: 1))
-        let lines = try #require(try store.readBlocking(LoggedFood.tiles(on: monday).fetch)[replaced[0].id]).lines
+        let lines = try #require(FoodLog.tileIngredients(replaced[0].helping)).lines
         #expect(lines.first?.name == "Yogurt")
         #expect(Set(lines.dropFirst().map(\.name)) == ["Granola", "Oat milk"])
 

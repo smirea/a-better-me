@@ -9,14 +9,14 @@ struct DayPage: View {
     @Environment(FoodLogState.self) private var state
     @Environment(MealCatalog.self) private var meals
     @Observe(AppSettings.current) private var settings
-    @Observe private var entries: [LoggedFood]
-    @Observe private var tiles: [UUID: TileIngredients]
+    @Observe private var logged: LoggedDay
     @Observe(Place.byID) private var places
     /// One width for every hour pill, so "8 AM" and "12 PM" line up; it scales with the text.
     @ScaledMetric private var hourPillWidth: CGFloat = 60
     /// Section pills share one width, which fits "Breakfast" with little padding.
     @ScaledMetric private var sectionPillWidth: CGFloat = 72
     @State private var groups = ViewMemo<GroupsKey, [TimelineGroup]>()
+    @State private var tiles = ViewMemo<[LoggedFood], [UUID: TileIngredients]>()
     /// Updated by `CurrentSlotWatch` only when `day`'s current slot changes (an hour or section boundary, or
     /// midnight), so `DayPage` stays fresh without re-rendering every minute or on past/future pages.
     @State private var clock = Date.now
@@ -26,9 +26,10 @@ struct DayPage: View {
 
     init(day: CalendarDay) {
         self.day = day
-        _entries = Observe(LoggedFood.on(day))
-        _tiles = Observe(LoggedFood.tiles(on: day))
+        _logged = Observe(LoggedDay.on(day))
     }
+
+    private var entries: [LoggedFood] { logged.entries }
 
     private var timeline: NutritionSettings.Timeline { settings.nutrition.timeline }
     private var isSections: Bool { timeline.display == .sections }
@@ -81,6 +82,13 @@ struct DayPage: View {
                             }
                         }
                         DaySupplementsRow(day: day)
+                        if logged.unread > 0 {
+                            Text("\(logged.unread == 1 ? "1 food" : "\(logged.unread) foods") can't be read yet")
+                                .font(AppFont.rowDetail)
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.leading, column.tileInset)
+                                .padding(.top, 12)
+                        }
                     }
                 }
                 .background(alignment: .leading) {
@@ -115,9 +123,15 @@ struct DayPage: View {
         .feedback(self)
     }
 
+    private func ingredients(_ id: UUID) -> TileIngredients? {
+        tiles(entries) {
+            Dictionary(uniqueKeysWithValues: entries.compactMap { food in FoodLog.tileIngredients(food.helping).map { (food.id, $0) } })
+        }[id]
+    }
+
     private func entryRow(_ row: TimelineRow, column: TimelineColumn, indent: CGFloat = 0) -> some View {
         EntryRow(
-            row: row, ingredients: tiles[row.id], column: column, indent: indent,
+            row: row, ingredients: ingredients(row.id), column: column, indent: indent,
             showsTime: timeline.foodTimestamps && !isSections, hidesDetails: timeline.hideFoodDetails
         )
         .id(row.id)
@@ -267,24 +281,6 @@ private struct HeaderSnap: ScrollTargetBehavior {
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         let maxOffset = context.contentSize.height - context.containerSize.height
         target.rect.origin.y = FoodLog.headerSnap(target: target.rect.origin.y, row: row, maxOffset: maxOffset)
-    }
-}
-
-/// Observes the shown day's entries for the selection (`FoodLogState.shown`). It sits outside the pager so a page never
-/// reads `state.day`, which would re-render every loaded page on each swipe.
-struct ShownDayEntries: View {
-    let day: CalendarDay
-
-    @Environment(FoodLogState.self) private var state
-    @Observe private var entries: [LoggedFood]
-
-    init(day: CalendarDay) {
-        self.day = day
-        _entries = Observe(LoggedFood.on(day))
-    }
-
-    var body: some View {
-        Color.clear.onChange(of: entries, initial: true) { state.shown(entries, on: day) }
     }
 }
 
