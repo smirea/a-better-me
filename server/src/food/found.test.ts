@@ -181,6 +181,17 @@ describe("a part that comes apart", () => {
     const { nutrients, per } = part.version.contents;
     expect((nutrients.f * line.amount.quantity) / per.quantity).toBeLessThan(11);
   });
+
+  test("two guessed parts together hold no more than the whole", async () => {
+    const kit = { ...salad, nutrients: { calories_kcal: 200, protein_g: 12, total_fat_g: 10, total_carbohydrate_g: 15 } };
+    const parts = [{ ...dressing, number: 0, grams: 20 }, { number: 0, name: "croutons", plain: "Croutons", grams: 20 }];
+    const { body } = await serverIn({ photo: kit, is: { Salad: { parts } } }).read();
+    expect(body.version.contents.components).toHaveLength(2);
+    for (const id of ["k", "f", "c"]) {
+      const held = body.parts.map((part: any, at: number) => (part.version.contents.nutrients[id] * body.version.contents.components[at].amount.quantity) / part.version.contents.per.quantity);
+      expect(held[0] + held[1]).toBeLessThan(body.version.contents.nutrients[id] * 1.1);
+    }
+  });
 });
 
 test("two labels agree when both could be printed of the same food, at whatever serving each is", () => {

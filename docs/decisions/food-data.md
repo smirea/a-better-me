@@ -105,7 +105,7 @@ One shape, `FoundFood` (`server/src/food/found.ts`), and nothing is saved until 
 - **Sizes come from the panel:** its serving ("1 bar", "2 Tbsp" as `serving` and one `tbsp`), one piece, and the `container`. In a four-pack whose serving is one container, `container` is one of the four and the whole is `package`, since "1 container" must never log all four.
 - **A part is one component with `optional`, and `parts` holds the food it is,** by the component's `id`. Only what lies in a packet or cup of its own is one: a kit's dressing, cheese, and croutons, a yogurt's topping. Never a sandwich's mayonnaise.
   - Printed by itself, or in a column with and one without, it is a food of the brand's with those numbers. What the label leaves out of it is filled in from the closest plain food and listed in `contents.estimated`.
-  - Otherwise it is the closest plain food at an amount the model guesses, capped at what the whole food's numbers have room for.
+  - Otherwise it is the closest plain food at an amount the model guesses, capped at what the whole food's numbers have room for, all such parts together.
   - `estimated` is true when its amount or its calories, protein, fat, or carbs are a guess, so the screen can say so. The food's own total never is: with the part in, it is what the label prints.
   - `optional` is `extra` when the panel says it leaves the part out, or its total has next to no room for it. Else `included`.
   - A part no plain food is like, such as a ramen's seasoning, isn't listed.
