@@ -76,6 +76,20 @@ struct FoodEditTests {
         #expect(try store.readBlocking(Food.one(smoothie.food.id).fetch)?.amounts[.energy] == 300)
     }
 
+    /// Net carbs a food doesn't say follow from its carbs, so saying they are 0 moves every day that ate it, and so does a
+    /// part that brings fiber.
+    @Test func aFixThatOnlyMovesNetCarbsMovesTheDay() async throws {
+        let bar = food("Bar", kind: .dish, per: FoodAmount(servings: 1), [.energy: 200, .carbs: 20])
+        store.log(bar, on: yesterday, minute: 480)
+        store.keep([yogurt])
+        try await store.settled()
+        let zero = try await store.impact(of: FoodEdit(bar.food.id) { $1.contents.nutrients?[.netCarbs] = 0 })
+        #expect(zero.days == 1)
+        #expect(zero.changes.sentence == "Net Carbs 20 → 0 g per serving")
+        let fiber = FoodEdit(bar.food.id) { $1.contents.components = [FoodComponent(id: "yogurt", yogurt.portion(), optional: .included)] }
+        #expect(try await store.impact(of: fiber).days == 1)
+    }
+
     @Test func aSizeThatWeighsSomethingElseFromNowOnLeavesPastAmountsAsTheyWere() async throws {
         let whey = food("Whey", kind: .product, [.energy: 400], sizes: [FoodSize("scoop", grams: 30)])
         store.log(whey, whey.portion(2), on: yesterday, minute: 480)
@@ -122,11 +136,17 @@ struct FoodEditTests {
     }
 
     @Test func aFoodCreatedTwiceIsOneFoodWithTheNewNumbersFromNowOn() async throws {
-        let bar = food("Protein bar", kind: .product, brand: "Barebells", per: FoodAmount(servings: 1), [.energy: 200])
+        var bar = food("Protein bar", kind: .product, brand: "Barebells", per: FoodAmount(servings: 1), [.energy: 200])
+        bar.product = FoodProduct(id: "00850000000014", of: bar.food.id, name: "Bar")
         store.log(bar, on: yesterday, minute: 600)
-        let again = food("protein bar", kind: .product, brand: "barebells", per: FoodAmount(servings: 1), [.energy: 210])
+        try await store.settled()
+        let package = try #require(try store.readBlocking { try FoodProduct.fetchOne($0, key: "00850000000014") })
+        var again = food("protein bar", kind: .product, brand: "barebells", per: FoodAmount(servings: 1), [.energy: 210])
+        again.product = FoodProduct(id: package.id, of: again.food.id, name: "Bar", at: .now.addingTimeInterval(60))
         let saved = try await store.create(again).value
         #expect(saved.food.id == bar.food.id)
+        // The server takes a row made again later for a copy of its own, and keeps its own.
+        #expect(try store.readBlocking { try FoodProduct.fetchOne($0, key: package.id) }?.createdAt == package.createdAt)
         #expect(try store.readBlocking(Food.library.fetch).map { $0.amounts[.energy] } == [210])
         #expect(try await store.logged(on: yesterday).totals[.energy] == 200)
     }

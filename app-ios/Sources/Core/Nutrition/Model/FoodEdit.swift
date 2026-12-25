@@ -87,9 +87,9 @@ extension FoodBook {
                 canFix = false
                 return true
             }
-            let ids = keepsNumbers ? Set(was.keys) : Set(was.keys).union(now.keys)
+            let ids = keepsNumbers ? was.known : was.known.union(now.known)
             return ids.contains { id in
-                let (a, b) = (was[id] ?? 0, now[id] ?? 0)
+                let (a, b) = (was.counted(id), now.counted(id))
                 return abs(a - b) > 1e-6 * max(1, abs(a))
             }
         }

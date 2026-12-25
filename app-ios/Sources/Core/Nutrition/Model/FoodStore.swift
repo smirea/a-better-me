@@ -60,7 +60,7 @@ extension LocalStore {
     }
 
     nonisolated static func create(_ made: FoundFood, in db: Database) throws -> FoundFood {
-        guard let known = try known(made.food, in: db), let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }) else {
+        guard let known = try known(made.food, in: db), let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
             try keep(made, in: db)
             return made
         }
@@ -77,6 +77,7 @@ extension LocalStore {
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
         guard var product = made.product else { return saved }
         product.foodID = known.id
+        product.createdAt = try FoodProduct.fetchOne(db, key: product.id)?.createdAt ?? product.createdAt
         try put(product, in: db)
         return FoundFood(saved.food, saved.version, product: product)
     }

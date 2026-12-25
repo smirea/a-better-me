@@ -316,13 +316,10 @@ extension NutrientAmounts {
 
     /// A version's own numbers cover all of it, so what changed moves them by the difference, never below zero.
     fileprivate func shifted(holding holds: NutrientAmounts, from was: NutrientAmounts, to now: NutrientAmounts, parts: NutrientAmounts) -> NutrientAmounts {
-        func read(_ amounts: NutrientAmounts, _ id: NutrientID) -> Double {
-            (id == .sugarAlcohols ? amounts.sugarAlcoholTotal : amounts.amount(of: id)) ?? 0
-        }
         var moved = self
         // As in `+`: once a changed part reports one of these, the food's own is written out too.
-        for id in [NutrientID.netCarbs, .sugarAlcohols] where moved[id] == nil && (was[id] ?? now[id]) != nil { moved[id] = read(holds, id) }
-        for (id, value) in moved { moved[id] = Swift.max(0, value + read(now, id) - read(was, id)) }
+        for id in [NutrientID.netCarbs, .sugarAlcohols] where moved[id] == nil && (was[id] ?? now[id]) != nil { moved[id] = holds.counted(id) }
+        for (id, value) in moved { moved[id] = Swift.max(0, value + now.counted(id) - was.counted(id)) }
         return moved.filled(from: parts)
     }
 }

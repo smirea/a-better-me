@@ -98,6 +98,14 @@ extension Dictionary where Key == NutrientID, Value == Double {
         }
         return self[id]
     }
+
+    /// What a total counts of `id`: what is reported, else what follows from the rest, else none.
+    func counted(_ id: NutrientID) -> Double { (id == .sugarAlcohols ? sugarAlcoholTotal : amount(of: id)) ?? 0 }
+
+    /// The nutrients reported, and the ones that follow from them.
+    var known: Set<NutrientID> {
+        Set(keys).union(amount(of: .netCarbs) == nil ? [] : [.netCarbs]).union(sugarAlcoholTotal == nil ? [] : [.sugarAlcohols])
+    }
 }
 
 enum NutrientUnit: String, Decodable, Sendable {
