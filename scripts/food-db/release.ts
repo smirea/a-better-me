@@ -14,6 +14,7 @@ import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE } from "../../server/src/food/database";
 import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
 import { contradiction, type Label } from "../../server/src/food/label";
+import { stems, words } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
 
@@ -39,6 +40,36 @@ export function countsTheSame(one: Label, other: Label, amount: number): boolean
 /** The amount two products are compared at: the serving, or 100 where that is a spoonful, which tells too little. */
 const amountOf = ({ per, serving }: Product) => (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100);
 
+/** Filler/format words ignored when deduplicating two records of the SAME brand in search (e.g. "Peanut Butter Chip Bar" vs "Peanut Butter Chip"). */
+const SEARCH_FILLER = new Set("a an the and of in with for to by on bar shake drink beverage flavor flavored style original classic natural pure organic real 100 high pack pouch bottle can cup box bag jar tub carton container".split(" "));
+function brandSearchKey(brand: string, name: string): string {
+  const b = words(brand).join("");
+  const bStems = new Set(stems(brand));
+  const raw = [...new Set(stems(name).filter((w) => !bStems.has(w)))];
+  const kept = raw.filter((w) => !SEARCH_FILLER.has(w));
+  return `${b}|${(kept.length ? kept : raw).sort().join(" ")}`;
+}
+/** Same-brand reformulation envelope: collapses old vs current label of the exact same branded product in search (scanning each barcode still uses its own label). */
+function sameBrandedProduct(a: Product, b: Product): boolean {
+  const amt = Math.min(amountOf(a), amountOf(b));
+  const oil = /\boil\b/i.test(`${a.name} ${b.name}`);
+  const norm = (p: Product): Label => p.per.unit === "g" ? { per: p.per, nutrients: p.nutrients! } : { per: { quantity: p.per.quantity * (oil ? 0.92 : 1), unit: "g" }, nutrients: p.nutrients! };
+  const [la, lb] = [norm(a), norm(b)];
+  if (countsTheSame(la, lb, amt)) return true;
+  const at = (l: Label, id: string) => (l.nutrients[id] === undefined ? undefined : (l.nutrients[id]! * amt) / l.per.quantity);
+  const near = (id: string, least: number, share: number) => {
+    const va = at(la, id), vb = at(lb, id);
+    return va === undefined || vb === undefined || Math.abs(va - vb) <= Math.max(least, share * Math.max(va, vb)) + 1e-6;
+  };
+  const netC = (l: Label) => {
+    const c = at(l, "c");
+    return c === undefined ? undefined : Math.max(0, c - (at(l, "291") ?? 0) - (at(l, "sa") ?? 0) - (at(l, "au") ?? 0));
+  };
+  const nca = netC(la), ncb = netC(lb);
+  const nearNetC = nca !== undefined && ncb !== undefined && Math.abs(nca - ncb) <= Math.max(5, 0.35 * Math.max(nca, ncb)) + 1e-6;
+  return near("k", 25, 0.2) && near("p", 3, 0.25) && near("f", 3, 0.25) && (near("c", 6, 0.3) || nearNetC);
+}
+
 /** What is wrong with a record that its shape doesn't say. */
 export function problem({ barcodes, per, nutrients, packages = {}, plain, like, parts = [] }: Product): string | undefined {
   const foreign = [plain, like, ...parts.map((part) => part.closest)].find((id) => id && !PLAIN.has(id));
@@ -61,6 +92,8 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
   const wrong: string[] = [];
   /** The most scanned products of each name, or of each plain food they are called, no two of which count the same. */
   const kept = new Map<string, Product[]>();
+  /** The most scanned products of each brand+canonical name, so old vs current labels don't clutter search. */
+  const keptBrand = new Map<string, Product[]>();
   let last = Infinity;
   for (const line of lines) {
     const parsed = Product.safeParse(JSON.parse(line));
@@ -83,10 +116,19 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
     }
     const { name, brand, plain, like, per, nutrients } = product;
     if (!scans || (!plain && nutrients?.k === undefined)) continue;
-    const key = like ?? nameKey(name, null);
-    const alike = kept.get(key) ?? [];
-    const same = plain ? undefined : alike.find((one) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(product)));
-    if (!plain && !same) kept.set(key, [...alike, product]);
+    let same: Product | undefined;
+    if (!plain) {
+      const key = like ?? nameKey(name, null);
+      const alike = kept.get(key) ?? [];
+      same = alike.find((one) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(product)));
+      if (!same && brand) {
+        const bk = brandSearchKey(brand, name);
+        const bAlike = keptBrand.get(bk) ?? [];
+        same = bAlike.find((one) => sameBrandedProduct(product, one));
+        if (!same) keptBrand.set(bk, [...bAlike, product]);
+      }
+      if (!same) kept.set(key, [...alike, product]);
+    }
     names.push(namesLine(product.barcodes[0]!, plain ?? same?.barcodes[0] ?? "", name, brand));
   }
   if (wrong.length) throw new Error(`${wrong.length} records break the contract, such as:\n${wrong.slice(0, 20).join("\n")}`);
