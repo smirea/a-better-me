@@ -321,10 +321,7 @@ def prop_rope_end():
 def prop_medicine_ball():
     m = Machine("prop-medicine-ball", "Medicine Ball", kind="prop", facing="Centered at the origin.", notes="0.14 m radius (about 6 kg).")
     r = 0.14
-    prof = [(r * math.cos(-math.pi / 2 + math.pi * k / 20), r * math.sin(-math.pi / 2 + math.pi * k / 20)) for k in range(21)]
-    prof[0] = (0.0, -r)
-    prof[-1] = (0.0, r)
-    m.revolve((0, 0, 0), (0, 1, 0), prof, "mat_rubber", None, 40, cap_start=False, cap_end=False)
+    m.revolve((0, 0, 0), (0, 1, 0), _sphere_profile(r, 20), "mat_rubber", None, 40, cap_start=False, cap_end=False)
     m.torus((0, 0, 0), (0, 1, 0), r, 0.004, "mat_accent", None, 48, 8)
     m.torus((0, 0, 0), (1, 0, 0), r, 0.004, "mat_accent", None, 48, 8)
     m.collider("ball", "sphere", (r, 0, 0), (0, 0, 0), mat="mat_rubber")

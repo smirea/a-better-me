@@ -27,10 +27,6 @@ def _grip(m, n, a, b, r=0.016, cap=True):
         m.disc(b + d * 0.006, d, r + 0.006, 0.012, "mat_rubber", n, 18)
 
 
-def _cable(m, pts):
-    m.sweep(pts, 0.004, "mat_cable", None, 8)
-
-
 # ---------------------------------------------------------------------------
 # Lying (supine) chest press, flat and decline
 # ---------------------------------------------------------------------------
@@ -135,7 +131,7 @@ def _lying_press(mid, name, plate, grip, decline=False):
         tz = rear - 0.20
         travel, _ = A.stack_tower(m, 0, tz, 1, "stack", height=1.50, plates=14, part="stack_tower")
         for sx in (1, -1):
-            _cable(m, [(sx * px, axle.y + 0.12, axle.z - 0.10), (sx * 0.10, 1.40, tz + 0.10), (0, 1.48, tz)])
+            A.cable(m, [(sx * px, axle.y + 0.12, axle.z - 0.10), (sx * 0.10, 1.40, tz + 0.10), (0, 1.48, tz)])
         m.params["stackTravel"] = travel
     m.params.update({"padTopY": sacrum.y, "handleY": handle.y, "armRadius": (handle - axle).length, "declineDeg": math.degrees(tilt)})
     return m
@@ -349,7 +345,7 @@ def _seated_decline_press(mid, name, plate):
         tz = -0.80
         for sx, tag in SIDES:
             travel, _ = _stack_column(m, sx * 0.27, tz, f"stack_{tag}")
-            _cable(m, [(sx * px, py + 0.13, pz - 0.10), (sx * 0.36, py + 0.20, back_z), (sx * 0.27, 1.90, tz)])
+            A.cable(m, [(sx * px, py + 0.13, pz - 0.10), (sx * 0.36, py + 0.20, back_z), (sx * 0.27, 1.90, tz)])
         m.beam((-ux, py + 0.12, back_z), (ux, py + 0.12, back_z), 0.07, 0.07)
         m.params["stackTravel"] = travel
     m.params.update({"seatTopY": seat_top, "handleY": hy, "armRadius": (Vector((px, hy, hz)) - Vector((px, py, pz))).length})
@@ -580,7 +576,7 @@ def standing_pec_fly():
         _grip(m, n, g0, g1)
         m.handle(f"handle_{tag}", (g0 + g1) / 2, (0, 0, -1), (0, -1, 0), 0.016, (g0 - g1).length, "press", node=n)
         m.pivot(n, hub, (0, 0, 1), *((-115, 30) if sx > 0 else (-30, 115)), node=n)
-        _cable(m, [(hub.x, hub.y + 0.06, col_z + 0.04), (sx * 0.06, 1.95, tower_z - 0.30), (0, 1.95, tower_z)])
+        A.cable(m, [(hub.x, hub.y + 0.06, col_z + 0.04), (sx * 0.06, 1.95, tower_z - 0.30), (0, 1.95, tower_z)])
     m.params.update({"footplateY": PLATE_TOP, "armRadius": radius, "stackTravel": travel, "shoulder": [round(v, 4) for v in FLY_SHOULDER]})
     return m
 
@@ -657,7 +653,7 @@ def _incline_bench_press(mid, name, plate, grip):
         tz = rear - 0.18
         travel, _ = A.stack_tower(m, 0, tz, 1, "stack", height=1.50, plates=14, part="stack_tower")
         for sx in (1, -1):
-            _cable(m, [(sx * px, py + 0.12, pz - 0.10), (sx * 0.10, 1.40, tz + 0.10), (0, 1.48, tz)])
+            A.cable(m, [(sx * px, py + 0.12, pz - 0.10), (sx * 0.10, 1.40, tz + 0.10), (0, 1.48, tz)])
         m.params["stackTravel"] = travel
     m.params.update({"seatTopY": seat_top, "inclineDeg": INCLINE_DEG, "handleY": hy, "armRadius": (Vector((px, hy, hz)) - Vector((px, py, pz))).length})
     return m

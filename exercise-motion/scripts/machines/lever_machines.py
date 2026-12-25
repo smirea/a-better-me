@@ -54,13 +54,14 @@ def _hub(m, node, center, axis, r=0.06):
     m.tube(c - a * 0.045, c + a * 0.045, 0.018, "mat_chrome", None, 14)
 
 
-def _horn(m, node, base, out, tag, length=0.21):
-    """Plate horn sticking out along `out` from an arm: a collar to stop the plates, then a 50 mm sleeve."""
+def _horn(m, node, base, out, tag, length=0.21, collar=0.0):
+    """Plate horn sticking out along `out` from an arm: a collar `collar` out along the sleeve to stop the plates, then a
+    50 mm sleeve; `horn_<tag>`/`hornTip_<tag>` points."""
     d = Vector(out).normalized()
     b = Vector(base)
-    m.disc(b + d * 0.006, d, 0.05, 0.012, "mat_chrome", node, 24, chamfer=0.002)
+    m.disc(b + d * (collar + 0.006), d, 0.05, 0.012, "mat_chrome", node, 24, chamfer=0.002)
     m.tube(b + d * 0.012, b + d * length, 0.0245, "mat_chrome", node, 20, chamfer=0.003)
-    m.point(f"horn_{tag}", b + d * 0.014, node=node)
+    m.point(f"horn_{tag}", b + d * (collar + 0.014), node=node)
     m.point(f"hornTip_{tag}", b + d * length, node=node)
 
 

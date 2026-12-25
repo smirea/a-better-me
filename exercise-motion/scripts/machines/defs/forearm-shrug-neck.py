@@ -11,9 +11,8 @@ from mathutils import Vector
 
 import assemblies as A
 from lib import Machine, frame_quat
-from lever_machines import _back_pad, _horn, _hub, _seat
+from lever_machines import SIDES, _back_pad, _horn, _hub, _seat
 
-SIDES = ((1, "L"), (-1, "R"))
 
 
 def _grip(m, name, a, b, palm, radius, grip, node=None, mat="mat_grip"):
@@ -477,8 +476,7 @@ def _seated_shrug(mid, name, plate):
         n = nodes[sx]
         pv = Vector((sx * arm_x, py, pz))
         _hub(m, n, pv, (1, 0, 0), r=0.05)
-        reach = 0.20 if plate else 0.0
-        end = Vector((sx * arm_x, arm_at(front.z + reach), front.z + reach)) if plate else Vector((sx * arm_x, arm_at(0.10), 0.10))
+        end = Vector((sx * arm_x, arm_at(front.z + 0.20), front.z + 0.20)) if plate else Vector((sx * arm_x, arm_at(0.10), 0.10))
         m.beam(pv, end, 0.05, 0.07, node=n, up=(1, 0, 0), part=f"arm_{tag}")
         hx = sx * SEATED_SHRUG_X
         g0 = Vector((hx, SEATED_SHRUG_HANDLE_Y, handle_z - 0.07))

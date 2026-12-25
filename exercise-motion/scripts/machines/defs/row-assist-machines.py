@@ -10,7 +10,7 @@ import math
 from mathutils import Quaternion, Vector
 
 import assemblies as A
-from lever_machines import _horn, _hub, _seat
+from lever_machines import _floor_frame, _horn, _hub, _seat
 from lib import Machine, frame_quat
 
 SIDES = ((1, "L"), (-1, "R"))
@@ -42,13 +42,6 @@ def _rubber_stop(m, at, axis=(0, 1, 0), r=0.035):
     m.disc(at, axis, r, 0.024, "mat_rubber", None, 20)
 
 
-def _floor_rails(m, x, z0, z1, cross):
-    for sx in (1, -1):
-        A.floor_beam_z(m, sx * x, z0, z1, w=0.075)
-    for z in cross:
-        m.beam((-x, 0.042, z), (x, 0.042, z), 0.07, 0.06)
-
-
 def _chest_pad(m, low, tilt_deg, length, width, node=None, name="chest", part="chest_pad"):
     """Upright chest pad whose face starts at `low` and leans `tilt_deg` toward the lifter at the top."""
     ca = math.radians(tilt_deg)
@@ -70,10 +63,6 @@ def _centre_handle(m, y, z, half=0.10, post_from=None):
         m.handle(f"centre_{tag}", (sx * half * 0.55, y, z), (1, 0, 0), (0, -1, 0), GRIP_R, half * 0.9, "bar")
     if post_from is not None:
         m.beam(post_from, (0, y - 0.03, z), 0.04, 0.04, up=(0, 0, 1))
-
-
-def _cable(m, points):
-    m.sweep(points, 0.004, "mat_cable", None, 8)
 
 
 # ---------------------------------------------------------------------------
@@ -105,7 +94,7 @@ def _assisted_dip_chin(mid, name, loading):
         ),
     )
     # Base: side rails under the uprights and the tower, cross members front, middle and back.
-    _floor_rails(m, 0.55, -0.45, 1.12, cross=(-0.45, 0.32, 1.12))
+    _floor_frame(m, 0.55, -0.45, 1.12, cross=(-0.45, 0.32, 1.12))
     # Front frame: two uprights in front of the lifter carrying the dip handles and the top frame with the pull-up
     # handles, which cantilever back over the lifter.
     up_z = 0.32
@@ -210,7 +199,7 @@ def _assisted_dip_chin(mid, name, loading):
     # Load: a stack cabled to a cam behind the axle, or one plate horn on a forward arm of the lever.
     if loading == "stack":
         m.beam(ADC_PIVOT, ADC_PIVOT + V(0, 0.0, 0.16), 0.05, 0.04, node="knee_lever")
-        _cable(m, [V(0, ADC_PIVOT.y + 0.03, ADC_PIVOT.z + 0.16), V(0, 1.95, tower_z - 0.02), V(0, 1.96, tower_z)])
+        A.cable(m, [V(0, ADC_PIVOT.y + 0.03, ADC_PIVOT.z + 0.16), V(0, 1.95, tower_z - 0.02), V(0, 1.96, tower_z)])
     else:
         fwd = ADC_PIVOT + V(0, 0, ADC_ARM * 0.62)
         m.beam(ADC_PIVOT, fwd, 0.06, 0.06, node="knee_lever")
@@ -260,7 +249,7 @@ def lever_row_low():
     )
     _row_seat(m)
     _chest_pad(m, (0, 0.80, -0.10), 8, 0.34, 0.24)
-    _floor_rails(m, 0.48, -0.55, 0.72, cross=(-0.55, 0.72))
+    _floor_frame(m, 0.48, -0.55, 0.72, cross=(-0.55, 0.72))
     m.beam((0, 0.042, -0.55), (0, 0.042, 0.72), 0.07, 0.06)
     m.beam((0, 0.07, 0.10), (0, 0.86, 0.10), 0.07, 0.07, up=(0, 0, 1), part="pad_post")
     m.beam((0, 0.86, 0.10), (0, 0.92, -0.06), 0.06, 0.06, up=(1, 0, 0))
@@ -319,7 +308,7 @@ def lever_row_dy():
     )
     _row_seat(m)
     _chest_pad(m, (0, 0.73, -0.10), 8, 0.30, 0.24)
-    _floor_rails(m, 0.50, -0.95, 0.62, cross=(-0.95, 0.62))
+    _floor_frame(m, 0.50, -0.95, 0.62, cross=(-0.95, 0.62))
     m.beam((0, 0.042, -0.55), (0, 0.042, 0.62), 0.07, 0.06)
     m.beam((0, 0.07, 0.10), (0, 0.80, 0.10), 0.07, 0.07, up=(0, 0, 1), part="pad_post")
     m.beam((0, 0.80, 0.10), (0, 0.86, -0.06), 0.06, 0.06, up=(1, 0, 0))
@@ -367,7 +356,7 @@ def _high_row(mid, name, loading):
     )
     _row_seat(m)
     _chest_pad(m, (0, 0.80, -0.10), 8, 0.34, 0.26)
-    _floor_rails(m, 0.52, -0.55, 1.15 if loading == "horn" else 1.45, cross=(-0.55, 0.40, 1.15 if loading == "horn" else 1.45))
+    _floor_frame(m, 0.52, -0.55, 1.15 if loading == "horn" else 1.45, cross=(-0.55, 0.40, 1.15 if loading == "horn" else 1.45))
     m.beam((0, 0.042, -0.55), (0, 0.042, 0.40), 0.07, 0.06)
     # One post in front carries the chest pad and, below it, the thigh pad on its own sleeve.
     m.beam((0, 0.07, 0.30), (0, 0.98, 0.30), 0.07, 0.07, up=(0, 0, 1), part="pad_post")
@@ -377,13 +366,7 @@ def _high_row(mid, name, loading):
     m.beam((0, roll_y, 0.27), (0, roll_y, roll_z), 0.05, 0.05, node="thigh_pad")
     m.box((0, roll_y, 0.30), (0.09, 0.12, 0.09), "mat_frame", node="thigh_pad", bevel=0.006)
     A.pop_pin(m, (0, roll_y, 0.345), (0, 0, 1), node="thigh_pad")
-    for s in (1, -1):
-        m.revolve((s * 0.035, roll_y, roll_z), (s, 0, 0), [(0, 0), (0.052, 0.0), (0.058, 0.01), (0.058, 0.17), (0.05, 0.19), (0, 0.19)], "mat_pad", "thigh_pad", 28)
-    m.tube((-0.04, roll_y, roll_z), (0.04, roll_y, roll_z), 0.02, "mat_chrome", "thigh_pad", 14)
-    m.collider("thigh_pad", "capsule", (0.058, 0.32, 0), (0, roll_y, roll_z), node="thigh_pad")
-    for s, tag in SIDES:
-        m.surface(f"thigh_pad_{tag}", (s * 0.12, roll_y - 0.058, roll_z), (0, -1, 0), (0, 0, 1), node="thigh_pad")
-    m.rail("thigh_pad", (0, roll_y, roll_z), (0, 1, 0), -0.06, 0.08, node="thigh_pad")
+    A.thigh_rollers(m, roll_y, roll_z, -0.06, 0.08)
     _centre_handle(m, 1.16, 0.12, post_from=(0, 0.98, 0.20))
     px, py, pz = HIGH_PIVOT
     # The handles start overhead at arms 35° forward of plumb and end at shoulder height in front of the chest.
@@ -424,7 +407,7 @@ def _high_row(mid, name, loading):
                 A.post(m, sx * 0.30 + sx * 0.13, 1.30 + dz, 0.07, 1.62, w=0.05, d=0.05)
             m.box(V(sx * 0.30, 1.65, 1.30), (0.30, 0.04, 0.22), "mat_frame", bevel=0.005)
             m.box(V(sx * 0.30, 0.04, 1.30), (0.30, 0.06, 0.22), "mat_frame", bevel=0.005)
-            _cable(m, [V(sx * px, py - 0.05, pz + 0.42), V(sx * 0.30, 1.40, 1.05), V(sx * 0.30, 1.66, 1.30)])
+            A.cable(m, [V(sx * px, py - 0.05, pz + 0.42), V(sx * 0.30, 1.40, 1.05), V(sx * 0.30, 1.66, 1.30)])
             m.params["stackTravel"] = travel
     m.params.update({"leverPivot": [px, py, pz]})
     return m
@@ -549,7 +532,7 @@ def lever_row_bent_over():
         for z in (-0.28, 0.18):
             m.beam(V(sx * 0.18, 0.07, z), V(sx * 0.18, deck_y - 0.025, z), 0.04, 0.04, up=(0, 0, 1))
     px = 0.38
-    _floor_rails(m, px + 0.12, -1.43, 0.62, cross=(-1.43, 0.58, -0.05))
+    _floor_frame(m, px + 0.12, -1.43, 0.62, cross=(-1.43, 0.58, -0.05))
     for sx, tag in SIDES:
         pivot = V(sx * px, TBAR_PIVOT.y + 0.04, TBAR_PIVOT.z)
         for dx in (-0.05, 0.05):
@@ -614,7 +597,7 @@ def pin_row_machine():
     m.beam((0, 0.07, 0.10), (0, 0.80, 0.10), 0.07, 0.07, up=(0, 0, 1), part="pad_post")
     m.box((0, 0.86, 0.12), (0.08, 0.08, 0.20), "mat_frame", bevel=0.006)
     A.pop_pin(m, (0.04, 0.86, 0.16), (1, 0, 0))
-    _floor_rails(m, 0.46, -0.62, 1.10, cross=(-0.62, 0.62, 1.10))
+    _floor_frame(m, 0.46, -0.62, 1.10, cross=(-0.62, 0.62, 1.10))
     m.beam((0, 0.042, -0.62), (0, 0.042, 1.10), 0.07, 0.06)
     # Footplate angled on the base ahead of the levers' pivots.
     fa = math.radians(25)
@@ -651,7 +634,7 @@ def pin_row_machine():
         cam = pivot + V(0, -0.05, 0.12)
         m.beam(pivot, cam, 0.04, 0.04, node=n, up=(1, 0, 0))
         m.point(f"cam_{tag}", cam, node=n)
-        _cable(m, [V(sx * px, py - 0.05, pz + 0.14), V(sx * 0.12, 0.30, 0.70), V(0, 0.14, 0.92)])
+        A.cable(m, [V(sx * px, py - 0.05, pz + 0.14), V(sx * 0.12, 0.30, 0.70), V(0, 0.14, 0.92)])
         m.pivot(n, pivot, (1, 0, 0), -50, 10, node=n)
     travel, _ = A.stack_tower(m, 0, 0.95, -1, "stack", height=1.55, plates=14, part="tower")
     m.params.update({"leverPivot": [px, py, pz], "stackTravel": travel})
@@ -686,7 +669,7 @@ def pin_row_incline():
     m.footplate("feet", f0, f_n, f_up, 0.46, 0.0, 0.32)
     m.beam((0, 0.07, -0.78), f_c - f_n * 0.04 - f_up * 0.08, 0.06, 0.06, up=(1, 0, 0))
     A.floor_beam_z(m, 0, -0.98, 1.62, w=0.09)
-    _floor_rails(m, 0.40, 0.70, 1.62, cross=(0.70,))
+    _floor_frame(m, 0.40, 0.70, 1.62, cross=(0.70,))
     m.beam((-0.30, 0.042, -0.98), (0.30, 0.042, -0.98), 0.07, 0.06)
     for x in (0.30, -0.30):
         A.floor_foot(m, x, -0.98, 0.07, 0.08)
@@ -719,7 +702,7 @@ def pin_row_incline():
         _rubber_stop(m, V(sx * px, stop_y, stop_z), r=0.025)
         cam = pivot + V(0, 0.12, 0.05)
         m.beam(pivot, cam, 0.04, 0.04, node=n, up=(1, 0, 0))
-        _cable(m, [V(sx * px, py + 0.12, pz + 0.06), V(sx * 0.10, 1.10, 1.38), V(0, 1.30, 1.45)])
+        A.cable(m, [V(sx * px, py + 0.12, pz + 0.06), V(sx * 0.10, 1.10, 1.38), V(0, 1.30, 1.45)])
         m.pivot(n, pivot, (1, 0, 0), 0, 35, node=n)
     travel, _ = A.stack_tower(m, 0, 1.47, -1, "stack", height=1.40, plates=14, part="tower")
     m.params.update({"leverPivot": [px, py, pz], "stackTravel": travel})
@@ -747,17 +730,7 @@ def pin_row_diverging():
         m.beam((-0.40, 0.042, z), (0.40, 0.042, z), 0.07, 0.06)
         for x in (0.40, -0.40):
             A.floor_foot(m, x, z, 0.07, 0.08)
-    tilt = math.radians(20)
-    fn = V(0, math.sin(tilt), -math.cos(tilt))
-    fu = V(0, math.cos(tilt), math.sin(tilt))
-    m.beam((0, 0.07, 0.40), (0, 0.24, 0.40), 0.06, 0.06, up=(0, 0, 1))
-    m.beam((-0.26, 0.24, 0.42), (0.26, 0.24, 0.42), 0.05, 0.05)
-    for sx, tag in SIDES:
-        c = V(sx * 0.15, 0.30, 0.40)
-        m.box(c, (0.17, 0.30, 0.02), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.005, part=f"footplate_{tag}")
-        m.box(c + fn * 0.012, (0.15, 0.28, 0.004), "mat_tread", rot=frame_quat(-fn, fu), bevel=0.001)
-        m.box(c - fu * 0.15 + fn * 0.03, (0.17, 0.02, 0.06), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.004)
-        m.footplate(f"foot_{tag}", c - fu * 0.15 + fn * 0.012, fn, fu, 0.15, 0.0, 0.30)
+    A.angled_footplates(m, 0.40)
     # Overhead: a boom from the stack tower back over the lifter's knees carrying both axles.
     py, pz = 1.75, 0.04
     m.beam((0, 1.86, 0.95), (0, 1.86, pz - 0.06), 0.09, 0.09, part="boom")
@@ -785,7 +758,7 @@ def pin_row_diverging():
         m.handle(f"handle_{tag}", g, tuple(gaxis), tuple(palm), GRIP_R, 0.12, "bar", node=n)
         cam = pivot + V(0, 0.09, 0.04)
         m.beam(pivot, cam, 0.03, 0.03, node=n, up=(1, 0, 0))
-        _cable(m, [cam + V(0, 0.01, 0), V(sx * 0.05, 1.90, 0.50), V(0, 1.55, 0.92)])
+        A.cable(m, [cam + V(0, 0.01, 0), V(sx * 0.05, 1.90, 0.50), V(0, 1.55, 0.92)])
         m.pivot(n, pivot, tuple(axis), -5, 32, node=n)
     travel, _ = A.stack_tower(m, 0, 0.95, -1, "stack", height=1.80, plates=14, part="tower")
     m.params.update({"divergeDeg": DIV_TILT, "stackTravel": travel})
