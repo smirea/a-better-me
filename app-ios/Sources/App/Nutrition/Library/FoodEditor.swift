@@ -354,6 +354,7 @@ private struct SizeRow: View {
             }
             FieldIssue(issues[.sizeQuantity(size.id)] ?? issues[.sizeName(size.id)] ?? issues[.sizeWeight(size.id)])
         }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
     /// Filled as an ingredient's quantity is, so what can be typed reads as a field.
