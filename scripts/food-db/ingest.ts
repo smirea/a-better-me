@@ -36,18 +36,21 @@ function isUsOff(countriesTags: string): boolean {
 
 const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar)\b/i;
 
-function inferOffUnit(servingSize: string, quantity: string, categories: string): "g" | "mL" {
+const ML_UNIT_RE = /(?:^|[\d\s(/])(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i;
+const G_UNIT_RE = /(?:^|[\d\s(/])(g|gm|grm|kg|oz|onz|lb|lbs)\b/i;
+
+export function inferOffUnit(servingSize: string, quantity: string, categories: string): "g" | "mL" {
   // Check parenthesized metric unit in serving_size first: "8 fl oz (240 ml)" vs "1 cup (240 g)"
   const paren = /\(([^)]+)\)/.exec(servingSize)?.[1] ?? "";
   if (paren) {
-    if (/\b(ml|mlt|cl|dl|l)\b/i.test(paren)) return "mL";
-    if (/\b(g|gm|grm|kg)\b/i.test(paren)) return "g";
+    if (ML_UNIT_RE.test(paren)) return "mL";
+    if (G_UNIT_RE.test(paren)) return "g";
   }
-  if (/\b(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i.test(servingSize)) return "mL";
-  if (/\b(g|gm|grm|kg|oz|onz|lb)\b/i.test(servingSize)) return "g";
-  if (/\b(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i.test(quantity)) return "mL";
-  if (/\b(g|gm|grm|kg|lb)\b/i.test(quantity)) return "g";
-  if (/\boz\b/i.test(quantity) && LIQUID_CAT_RE.test(categories)) return "mL";
+  if (ML_UNIT_RE.test(servingSize)) return "mL";
+  if (G_UNIT_RE.test(servingSize)) return "g";
+  if (ML_UNIT_RE.test(quantity)) return "mL";
+  if (/(?:^|[\d\s(/])(g|gm|grm|kg|lb|lbs)\b/i.test(quantity)) return "g";
+  if (/(?:^|[\d\s(/])oz\b/i.test(quantity) && LIQUID_CAT_RE.test(categories)) return "mL";
   return "g";
 }
 
@@ -99,6 +102,7 @@ function createSchema(db: Database) {
       ingredients TEXT NOT NULL,
       categories TEXT NOT NULL,
       main_category TEXT NOT NULL,
+      countries_tags TEXT NOT NULL,
       scans INTEGER NOT NULL,
       has_image INTEGER NOT NULL,
       created_at TEXT NOT NULL,
@@ -188,10 +192,10 @@ async function ingestOff(db: Database, notUsWriter: ReturnType<typeof openGzipWr
       rowid_src, code, barcode_id, barcode_kind, item_code,
       name, generic_name, brand, brand_owner,
       quantity, product_quantity, serving_size, serving_quantity, per_unit,
-      ingredients, categories, main_category,
+      ingredients, categories, main_category, countries_tags,
       scans, has_image, created_at, modified_at, modified_by, creator, dq_errors,
       salt_sodium_mg, nutrients_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   let batch: unknown[][] = [];
@@ -261,6 +265,7 @@ async function ingestOff(db: Database, notUsWriter: ReturnType<typeof openGzipWr
       get(row, "ingredients_text").trim(),
       categories,
       get(row, "main_category_en").trim(),
+      countries.trim(),
       scans,
       hasImage,
       get(row, "created_datetime").trim(),
