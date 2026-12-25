@@ -29,11 +29,6 @@ struct LoggedDay: Equatable, Sendable {
     }
 }
 
-extension FoodEntry {
-    /// Orders entries by when they were last written, so a copy onto a future day ranks by when it was copied.
-    static let written = "updated_at || day || printf('%04d', minute) || created_at || id"
-}
-
 extension Sequence<LoggedFood> {
     var inOrder: [LoggedFood] { sorted { ($0.day, $0.minute, $0.createdAt) < ($1.day, $1.minute, $1.createdAt) } }
 }
