@@ -148,7 +148,7 @@ export function undo(db: Db, change: number, now: string): Impact {
     db,
     { versions: [...of("food_versions"), ...versionsOf(db, of("foods")).map((row) => row.id)], products: of("food_products"), entries: of("food_entries") },
     () => {
-      db.commit(...writes);
+      db.restore(...writes);
       const returned = rows.flatMap((row) => (row.table === "food_products" && row.before?.food_id && row.after ? row.id : []));
       if (returned.length) followPackages(db, returned, change, now);
     },

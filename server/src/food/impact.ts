@@ -34,6 +34,8 @@ type Touched = {
   products?: string[];
   /** Entries the change makes, moves, or removes itself. */
   entries?: string[];
+  /** It makes a new version and leaves the old ones as they are, so no logged entry can move and none is added up. */
+  forward?: boolean;
 };
 
 /**
@@ -61,7 +63,7 @@ export function attempt(db: Db, touched: Touched, change: () => void): { impact:
       usable: loggable(db, reader, foodIds, favorites),
     };
   };
-  const was = look([...entriesEating(db, versions, touched.products), ...db.byIds("food_entries", touched.entries ?? [])]);
+  const was = look(touched.forward ? [] : [...entriesEating(db, versions, touched.products), ...db.byIds("food_entries", touched.entries ?? [])]);
 
   change();
   const ids = new Set([...was.eaten.keys(), ...(touched.entries ?? [])]);

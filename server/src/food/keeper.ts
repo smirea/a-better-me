@@ -1,3 +1,4 @@
+import type { SyncedTable } from "../../../shared/db/schema";
 import type { Row, ServerWriter, SpaceHooks, SqlDriver, Values, Write } from "sync-engine/core";
 import { carry } from "../../../shared/food/carry";
 import { brokenRule, columnNames, decode, encode, openTables, type RowOf } from "../agent/db";
@@ -10,6 +11,9 @@ import { ownSizes } from "./sizes";
  * Keeps the food data whole, inside the transaction of every write that touches it, a phone's or an agent's: new
  * versions reach the recipes made with the old ones, what arrives for a merged food goes to the food it became, and
  * every change is written down with the rows before and after. `docs/decisions/food-data.md` has the rules.
+ *
+ * It also checks what is written to any table: an agent's row that breaks a rule is refused, unless an undo puts it back,
+ * and a phone's is kept and reported (`docs/decisions/sync.md`).
  */
 
 const FOOD_TABLES = ["foods", "food_versions", "food_products", "food_entries", "food_favorites"] as const;
@@ -28,7 +32,9 @@ export type Author = { by: string; reason?: string; change?: number };
 type Touched = { table: FoodTable; id: string; before: Row | null; after: Row | null };
 /** The row as it was, on the write itself: the engine copies a write with all it carries from `admit` to `landed`. */
 const BEFORE = Symbol("before");
-type Admitted = Write & { [BEFORE]?: Row | null };
+/** Which rule the write breaks. */
+const BROKEN = Symbol("broken");
+type Admitted = Write & { [BEFORE]?: Row | null; [BROKEN]?: string };
 export type Keeper = ReturnType<typeof foodKeeper>;
 
 /** What this change wrote down about a row already. `scripts/db-check.ts` checks it. */
@@ -42,24 +48,21 @@ const differs = ({ before, after }: Touched, ...names: string[]) => names.some((
 /** `driver` is asked for on first use, since a Durable Object has none until its space is made. */
 export function foodKeeper(driver: () => SqlDriver, report: Report, clock: () => Date = () => new Date()) {
   let author: Author | undefined;
+  let restoring = false;
 
   const rowOf = (table: FoodTable, id: string): Row | null =>
     driver().exec(`SELECT ${columnNames(table).join(", ")} FROM ${table} WHERE id = ?`, [id])[0] ?? null;
 
   const hooks: SpaceHooks<void> = {
     admit(write) {
-      if (!isFood(write.table)) return write;
       if (write.op === "delete" && KEPT[write.table]) return KEPT[write.table]!;
-      const broken = write.op === "delete" ? undefined : brokenRule(write.table, write.id, write.values);
-      if (broken && author) return broken;
-      if (broken)
-        report.captureMessage(`A phone wrote a row of ${write.table} that breaks a rule`, {
-          level: "warning",
-          extra: { id: write.id, broken },
-          fingerprint: ["food-rule", write.table],
-        });
+      const table = write.table as SyncedTable;
+      const broken = write.op === "delete" ? undefined : brokenRule(table, { ...decode(table, write.values), id: write.id });
+      if (broken && author && !restoring) return broken;
+      const checked: Admitted = broken && !author ? { ...write, [BROKEN]: broken } : write;
+      if (!isFood(write.table)) return checked;
       const before = rowOf(write.table, write.id);
-      const admitted: Admitted = { ...write, [BEFORE]: before };
+      const admitted: Admitted = { ...checked, [BEFORE]: before };
       // A phone that never saw the merge edits the food, or makes it again under its fixed id. It stays merged, and its
       // sizes are what the versions that still arrive for it were made with. Only an agent's undo brings it back.
       if (write.table === "foods" && write.op !== "delete" && before?.merged_into && !author) {
@@ -75,7 +78,14 @@ export function foodKeeper(driver: () => SqlDriver, report: Report, clock: () =>
       }
       return admitted;
     },
-    landed(writes, _context, server) {
+    landed(writes: Admitted[], _context, server) {
+      // One message a table, since a phone's first sync can bring thousands of rows from Apple Health.
+      for (const [table, broken] of Map.groupBy(writes.filter((write) => write[BROKEN]), (write) => write.table))
+        report.captureMessage(`Kept rows of ${table} that break a rule`, {
+          level: "warning",
+          extra: { count: broken.length, rows: broken.slice(0, 20).map((write) => ({ id: write.id, broken: write[BROKEN] })) },
+          fingerprint: ["broken-rule", table],
+        });
       const landed = writes.filter((write) => isFood(write.table));
       if (landed.length) settle(landed, server);
     },
@@ -222,13 +232,13 @@ export function foodKeeper(driver: () => SqlDriver, report: Report, clock: () =>
 
   return {
     hooks,
-    /** Runs `fn`, whose writes are written down as this author's. */
-    as<T>(who: Author, fn: () => T): T {
-      author = who;
+    /** Runs `fn`, whose writes are written down as this author's. `restores` when they put back what was there. */
+    as<T>(who: Author, fn: () => T, restores = false): T {
+      [author, restoring] = [who, restores];
       try {
         return fn();
       } finally {
-        author = undefined;
+        [author, restoring] = [undefined, false];
       }
     },
   };

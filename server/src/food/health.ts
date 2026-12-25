@@ -1,12 +1,12 @@
 import type { z } from "zod";
 import { FoodError, foodMath, MEASURES, volume, type FoodSize, type Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
-import { foodRules } from "../../../shared/db/schema";
 import { brokenRule, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { nameKey } from "./find";
 import { differences, listed } from "./label";
 import { stuckFoods } from "./impact";
+import type { FoodTable } from "./keeper";
 import { foodReader, type FoodReader } from "./reader";
 import { sizesIn } from "./sizes";
 import { stems } from "./words";
@@ -19,43 +19,44 @@ const plural = (count: number, one: string, more: string) => `${count} ${count =
 
 /** What an agent should look at in the food data, each with the foods and entries it is about. */
 export function foodHealth(db: Db): Issue[] {
-  const foods = db.all("foods", "kind != 'quick_add' AND merged_into IS NULL AND archived = 0 ORDER BY name, id");
-  const entries = db.all("food_entries", "1 ORDER BY day DESC, minute DESC");
   const reader = foodReader(db);
-  reader.loadPortions(entries.map((row) => row.portion));
-  reader.load(foods.flatMap((food) => food.versionId ?? []));
+  // Sorted here, since the space pays twice for each row it reads through an index.
+  const rows = { ...reader.loadAll(), food_entries: db.all("food_entries"), food_favorites: db.all("food_favorites") };
+  const entries = rows.food_entries.toSorted((a, b) => b.day.localeCompare(a.day) || b.minute - a.minute);
+  const foods = rows.foods
+    .filter((food) => food.kind !== "quick_add" && !food.mergedInto && !food.archived)
+    .toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return [
     ...unresolved(entries, reader),
     ...foods.flatMap((food): Issue[] =>
-      food.versionId && reader.versions.has(food.versionId)
+      food.versionId && reader.versions.get(food.versionId)?.foodId === food.id
         ? []
         : [{ kind: "no_current_version", message: `${food.name} has no numbers to log. PATCH it with a \`version\``, foods: [named(food)] }],
     ),
-    ...stuckFoods(db).map((food): Issue => ({
+    ...stuckFoods(db, undefined, reader).map((food): Issue => ({
       kind: "stale_components",
       message: `${food.name} keeps an old version of something it is made of: it contains itself, or an amount in it is in a unit the new version lacks. PATCH its \`components\``,
       foods: [food],
     })),
     ...guessedSizes(entries, reader),
     ...duplicates(foods, reader),
-    ...labels(db, reader),
-    ...brokenRows(db),
+    ...labels(rows.food_products, reader),
+    ...brokenRows(rows, reader),
   ];
 }
 
-/** What a phone wrote that `foodRules` refuses an agent. It is kept, since refusing it would delete it from the phone. */
-function brokenRows(db: Db): Issue[] {
-  return (Object.keys(foodRules) as (keyof typeof foodRules)[]).flatMap((table) =>
-    db.exec(`SELECT * FROM ${table}`).flatMap((row): Issue[] => {
-      const id = String(row.id);
-      const broken = brokenRule(table, id, row);
+/** What a phone wrote that an agent would be refused. It is kept, since refusing it would delete it from the phone. */
+function brokenRows(rows: { [T in FoodTable]: RowOf<T>[] }, reader: FoodReader): Issue[] {
+  return (Object.keys(rows) as FoodTable[]).flatMap((table) =>
+    rows[table].flatMap((row): Issue[] => {
+      const broken = brokenRule(table, row);
       if (!broken) return [];
-      const food = table === "foods" ? id : (row.food_id as string | undefined);
+      const food = reader.foods.get(table === "foods" ? row.id : "foodId" in row ? row.foodId : "");
       return [{
         kind: "broken_rule",
-        message: `${table} ${id}: ${broken}`,
-        foods: food ? db.byIds("foods", [food]).map(named) : [],
-        ...(table === "food_entries" && { entryIds: [id] }),
+        message: `${table} ${row.id}: ${broken}`,
+        foods: food ? [named(food)] : [],
+        ...(table === "food_entries" && { entryIds: [row.id] }),
       }];
     }),
   );
@@ -185,8 +186,8 @@ const alike = (a: Nutrients, b: Nutrients) =>
     return Math.abs(x - y) <= Math.max(id === "k" ? 5 : 0.5, 0.05 * Math.max(x, y));
   });
 
-function labels(db: Db, reader: FoodReader): Issue[] {
-  return db.all("food_products", "label IS NOT NULL").flatMap((row): Issue[] => {
+function labels(packages: RowOf<"food_products">[], reader: FoodReader): Issue[] {
+  return packages.flatMap((row): Issue[] => {
     const food = reader.foods.get(row.foodId);
     if (!food?.versionId || food.archived || !row.label) return [];
     const found = differences(reader, food.versionId, row.label);
