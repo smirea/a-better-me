@@ -172,6 +172,25 @@ describe("a phone's changes", () => {
     expect(await kcal(server, "2026-12-01")).toBeCloseTo(123, 9);
   });
 
+  test("a food a phone makes again, not having it yet, stays as it was changed since and goes back to that phone", async () => {
+    const server = testServer();
+    const yogurt = (at: string) =>
+      [food("usda-1", "usda-1-v1"), version("usda-1-v1", "usda-1", 97), put("food_products", "00000000000017", { food_id: "usda-1", name: "Cup", grams: 150 })].map(
+        (row) => ({ ...row, values: { ...row.values, created_at: at, updated_at: at } }),
+      );
+    await push(server, ...yogurt(AT), entry("first", "2026-12-01", { version: "usda-1-v1", amount: grams(100) }));
+    await server.ok("PATCH", "/foods/usda-1", { version: { nutrients: { k: 222 } }, apply: "fix" });
+    await server.ok("PATCH", "/foods/usda-1", { version: { nutrients: { k: 333 } }, apply: "from_now_on" });
+    await server.ok("PUT", "/food-packages/00000000000017", { grams: 170 });
+    const { version_id } = await rowOf(server, "foods", "usda-1");
+
+    const { rows, rejected } = await server.phoneWrites(yogurt("2026-12-21T12:00:00.000Z"));
+    expect(rejected).toEqual([]);
+    expect(rows.find((row) => row.table === "foods")).toMatchObject({ values: { version_id } });
+    expect(await kcal(server, "2026-12-01")).toBe(222);
+    expect(await server.ok("GET", "/foods/usda-1")).toMatchObject({ nutrients: { k: 333 }, packages: [{ grams: 170 }] });
+  });
+
   test("a row that breaks a rule is kept, counted, and named, and refused only from an agent", async () => {
     const reported: string[] = [];
     const server = testServer({ report: { captureMessage: (message) => reported.push(message), captureException: () => undefined } });
