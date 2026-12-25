@@ -46,11 +46,13 @@ struct FoodBook: Sendable {
     }
 
     /// The food a version is of, or the one it turned out to be.
-    func food(ofVersion id: String) -> Food? {
-        guard var food = versions[id].flatMap({ foods[$0.foodID] }) else { return nil }
-        var seen: Set = [food.id]
-        while let into = food.mergedInto, let next = foods[into], seen.insert(into).inserted { food = next }
-        return food
+    func food(ofVersion id: String) -> Food? { versions[id].flatMap { becoming($0.foodID).last } }
+
+    /// The food, and each one it turned out to be since.
+    private func becoming(_ id: String) -> [Food] {
+        var all = [foods[id]].compactMap(\.self)
+        while let into = all.last?.mergedInto, let next = foods[into], !all.contains(where: { $0.id == into }) { all.append(next) }
+        return all
     }
 
     /// The version a food is at now.
@@ -58,7 +60,7 @@ struct FoodBook: Sendable {
 
     /// The food a barcode or a store's item code is.
     func food(ofProduct id: String) -> (food: Food, product: FoodProduct)? {
-        guard let product = products[id], let food = foods[product.foodID] else { return nil }
+        guard let product = products[id], let food = becoming(product.foodID).last else { return nil }
         return (food, product)
     }
 }
@@ -101,6 +103,10 @@ extension FoodBook {
 
     /// Those the portions name, and everything they are made of.
     static func of(_ portions: some Sequence<FoodPortion>, in db: Database) throws -> FoodBook {
+        // A page watches what its first read touched, and one opened empty has touched none of these.
+        try db.registerAccess(to: Food.all())
+        try db.registerAccess(to: FoodVersion.all())
+        try db.registerAccess(to: FoodProduct.all())
         var versions: [String: FoodVersion] = [:]
         var products = Set<String>()
         var wanted = Set<String>()
@@ -144,8 +150,7 @@ extension FoodBook {
         portions.forEach(take)
         var foods: [String: Food] = [:]
         for version in versions.values {
-            foods[version.foodID] = self.foods[version.foodID]
-            if let food = food(ofVersion: version.id) { foods[food.id] = food }
+            for food in becoming(version.foodID) { foods[food.id] = food }
         }
         return FoodBook(foods: foods.values, versions: versions.values, products: products.compactMap { self.products[$0] })
     }

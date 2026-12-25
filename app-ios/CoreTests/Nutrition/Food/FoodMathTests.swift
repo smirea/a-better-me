@@ -147,4 +147,15 @@ struct FoodMathTests {
             #expect(next.amount == one.portion.amount && same(next.changes, one.changes), "\(one.name)")
         }
     }
+
+    @Test func aFoodMergedTwiceIsWhatItBecameInWhatIsKeptOfItAndByItsBarcode() {
+        var (a, b) = (food("A", id: "a", [.energy: 100]), food("B", id: "b", [.energy: 100]))
+        let c = food("C", id: "c", [.energy: 100])
+        a.food.mergedInto = "b"
+        b.food.mergedInto = "c"
+        a.product = FoodProduct(id: "00000000000017", of: "a", name: "Pack")
+        let all = Core.FoodBook(foods: [a.food, b.food, c.food], versions: [a.version, b.version, c.version], products: [a.product!])
+        #expect(all.only([a.portion(1, "g")]).food(ofVersion: a.version.id)?.id == "c")
+        #expect(all.food(ofProduct: "00000000000017")?.food.id == "c")
+    }
 }

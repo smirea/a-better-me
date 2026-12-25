@@ -77,17 +77,7 @@ final class NutritionHealth {
     /// override, and a corrected food, which moves the days that ate it without touching their entries. Only the days
     /// whose number changed are written again.
     static let dayDigests: @Sendable (Database) throws -> [CalendarDay: Int] = { db in
-        var hashers: [CalendarDay: Hasher] = [:]
-        for logged in try FoodBook.all(db).logged(FoodEntry.readable(db, FoodEntry.order(Column("day"), Column("id")))) {
-            hashers[logged.day, default: Hasher()].combine(logged.id)
-            hashers[logged.day]!.combine(logged.minute)
-            hashers[logged.day]!.combine(logged.food.name)
-            hashers[logged.day]!.combine(logged.amounts)
-        }
-        for day in try NutritionDay.filter(Column("override") != nil).fetchAll(db) {
-            hashers[day.id, default: Hasher()].combine(day.override)
-        }
-        return hashers.mapValues { $0.finalize() }
+        try FoodLogDays.read(db).filter(\.value.log.isLogged).mapValues(\.digest)
     }
 
     private func receive(_ next: [CalendarDay: Int]) {
@@ -115,9 +105,12 @@ final class NutritionHealth {
     private func write(_ day: CalendarDay) async {
         guard isEnabled, let store else { return }
         do {
-            let (entries, override) = try await store.read { db in
-                (try LoggedFood.on(day).fetch(db), try NutritionDay.fetchOne(db, key: NutritionDay.key(day))?.override)
+            let (entries, override, logged) = try await store.read { db in
+                (try LoggedFood.on(day).fetch(db), try NutritionDay.fetchOne(db, key: NutritionDay.key(day))?.override,
+                 try FoodEntry.filter(Column("day") == day.description).fetchCount(db))
             }
+            // What can't be read was still eaten. Its samples stay until the rows it needs are here, which moves the digest.
+            guard entries.count == logged else { return Self.log.error("\(logged - entries.count) entries of \(day) can't be read, so Health keeps what it has") }
             try await DietaryHealth.sync(day, entries: entries, override: override, today: CalendarDay(.now, in: calendar), calendar: calendar, in: target)
             let samples = try await target.samples(on: day).count
             if samples > 0 || lastWrite?.day == day { lastWrite = (day, samples) }
