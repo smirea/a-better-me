@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { foodAmount, foodChange, foodComponent, foodPart, foodPer, foodPortion, foodSize } from "../db/schema";
+import type { foodAmount, foodChange, foodComponent, foodContents, foodPart, foodPortion, foodSize } from "../db/schema";
 import { add, filled, netCarbs, scaled, sugarAlcohols, total, type Nutrients } from "./nutrients";
 
 /**
@@ -13,14 +13,7 @@ export type FoodChange = z.output<typeof foodChange>;
 export type FoodComponent = z.output<typeof foodComponent>;
 
 export type FoodRow = { id: string; sizes: FoodSize[] };
-export type VersionRow = {
-  id: string;
-  foodId: string;
-  per: z.output<typeof foodPer>;
-  nutrients?: Nutrients | null;
-  components?: FoodComponent[] | null;
-  grams?: number | null;
-};
+export type VersionRow = { id: string; foodId: string } & z.output<typeof foodContents>;
 export type ProductRow = { id: string; grams?: number | null; milliliters?: number | null };
 
 /** What an entry, a favorite, and a component each say. */
@@ -54,9 +47,9 @@ function volume(unit: string) {
 /** A weight or a volume, which says what was on the plate. Any other unit is a count of the food as it is made. */
 const isWeighed = (unit: string) => Boolean(WEIGHTS[unit] || volume(unit));
 
-/** Grams in one milliliter in this state, from any spoon or cup the food's sizes weigh. */
-function density(food: FoodRow, state: string) {
-  for (const size of food.sizes) {
+/** Grams in one milliliter in this state, from any spoon or cup the sizes weigh. */
+function density(sizes: FoodSize[], state: string) {
+  for (const size of sizes) {
     const spoon = volume(size.id);
     if (spoon && spoon.state === state && size.grams) return size.grams / spoon.milliliters;
   }
@@ -95,7 +88,8 @@ export function foodMath(source: FoodSource) {
 
   /** What an amount weighs and what space it takes, as far as it is known, or undefined when the food has no such unit. */
   function measure({ quantity, unit }: Amount, { version, food, product }: Rows): Size | undefined {
-    const plain = density(food, "");
+    const sizes = [...(version.sizes ?? []), ...food.sizes];
+    const plain = density(sizes, "");
     const both = ({ grams, milliliters }: { grams?: number | null; milliliters?: number | null }): Size =>
       times(
         {
@@ -108,12 +102,12 @@ export function foodMath(source: FoodSource) {
     const spoon = volume(unit);
     if (spoon) {
       if (!spoon.state) return both({ milliliters: spoon.milliliters });
-      const packed = density(food, spoon.state);
+      const packed = density(sizes, spoon.state);
       return packed ? times({ grams: spoon.milliliters * packed, milliliters: spoon.milliliters }, quantity) : undefined;
     }
     if (unit === "container" && (product?.grams || product?.milliliters)) return both(product);
     if (unit === version.per.unit && version.grams) return both({ grams: version.grams / version.per.quantity });
-    const size = food.sizes.find((one) => one.id === unit);
+    const size = sizes.find((one) => one.id === unit);
     if (size) return both(size);
     return unit === version.per.unit ? {} : undefined;
   }
@@ -134,11 +128,13 @@ export function foodMath(source: FoodSource) {
 
   /**
    * How much a gram of component weighs once it is in the food: a stew loses water, so 1,000 g of raw chicken is less
-   * than that on the plate. Known only for a food whose components are all there is to it.
+   * than that on the plate. When the food's energy comes from its components they are all there is to it, and shrink or
+   * swell to its weight. Otherwise some may be missing, and only what would outweigh the food is known to have shrunk.
    */
   function shrinkage({ version }: Rows, full: Size, path: string[]): number | undefined {
-    if (version.nutrients || !full.grams) return 1;
+    if (!full.grams) return 1;
     const raw = sum(included(version).map((line) => lineOf(line, version, path)), "grams");
+    if (version.nutrients?.k !== undefined) return raw && raw > full.grams ? full.grams / raw : 1;
     return raw ? full.grams / raw : undefined;
   }
 
@@ -159,7 +155,8 @@ export function foodMath(source: FoodSource) {
       if ("part" in change) {
         return [{ was, share: some(was ?? cooked(lineOf(line, version, path)), change.part) }];
       }
-      return [{ was, eaten: change.amount.quantity ? cooked(lineOf({ ...line, amount: change.amount }, version, path)) : NOTHING }];
+      const eaten = { ...line, amount: change.amount, product: change.product ?? line.product };
+      return [{ was, eaten: change.amount.quantity ? cooked(lineOf(eaten, version, path)) : NOTHING }];
     });
   }
 

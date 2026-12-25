@@ -1,0 +1,68 @@
+{
+  "note": "Which foods get a new version when what they are made of has one. Run by shared/food/carry.test.ts and CoreTests/Nutrition/FoodCarryTests.swift. Each version is per 1 serving; `made` is its components, line id to version, one serving each. A version without `made` has 100 kcal. `carried` lists, in any order, each food that gets a new version and what is in it: `=<food>` is the new version of that food in this case. `ids` are the exact ids of some.",
+  "cases": [
+    {
+      "name": "nothing changed",
+      "foods": { "egg": "egg-1", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "pancake-1": { "made": { "a": "egg-1" } } },
+      "carried": {}
+    },
+    {
+      "name": "one ingredient",
+      "foods": { "egg": "egg-2", "milk": "milk-1", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "milk-1": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
+      "carried": { "pancake": { "a": "egg-2", "b": "milk-1" } },
+      "ids": { "pancake": "5f377b62-f4b1-20af-37fc-55fda98e8d5c" }
+    },
+    {
+      "name": "two at once make one version",
+      "foods": { "egg": "egg-2", "milk": "milk-2", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "milk-1": {}, "milk-2": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
+      "carried": { "pancake": { "a": "egg-2", "b": "milk-2" } }
+    },
+    {
+      "name": "through a recipe in two others, once each",
+      "foods": { "egg": "egg-2", "mayo": "mayo-1", "salad": "salad-1", "sauce": "sauce-1", "plate": "plate-1" },
+      "versions": {
+        "egg-1": {}, "egg-2": {},
+        "mayo-1": { "made": { "a": "egg-1" } },
+        "salad-1": { "made": { "a": "mayo-1", "b": "egg-1" } },
+        "sauce-1": { "made": { "a": "mayo-1" } },
+        "plate-1": { "made": { "a": "salad-1", "b": "sauce-1" } }
+      },
+      "carried": { "mayo": { "a": "egg-2" }, "salad": { "a": "=mayo", "b": "egg-2" }, "sauce": { "a": "=mayo" }, "plate": { "a": "=salad", "b": "=sauce" } }
+    },
+    {
+      "name": "back to the version before",
+      "foods": { "egg": "egg-1", "pancake": "pancake-2" },
+      "versions": { "egg-1": {}, "egg-2": {}, "pancake-1": { "made": { "a": "egg-1" } }, "pancake-2": { "made": { "a": "egg-2" } } },
+      "carried": { "pancake": { "a": "egg-1" } }
+    },
+    {
+      "name": "an ingredient that turned out to be another food",
+      "foods": { "egg": "egg-3", "eggs": { "version": "eggs-1", "mergedInto": "egg" }, "pancake": "pancake-1" },
+      "versions": { "egg-3": {}, "eggs-1": {}, "pancake-1": { "made": { "a": "eggs-1" } } },
+      "carried": { "pancake": { "a": "egg-3" } }
+    },
+    {
+      "name": "an archived recipe stays, unless a current one is made of it",
+      "foods": { "egg": "egg-2", "old": { "version": "old-1", "archived": true }, "mayo": { "version": "mayo-1", "archived": true }, "salad": "salad-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "old-1": { "made": { "a": "egg-1" } }, "mayo-1": { "made": { "a": "egg-1" } }, "salad-1": { "made": { "a": "mayo-1" } } },
+      "carried": { "mayo": { "a": "egg-2" }, "salad": { "a": "=mayo" } }
+    },
+    {
+      "name": "foods made of each other stay as they are",
+      "foods": { "egg": "egg-2", "a": "a-1", "b": "b-1", "cake": "cake-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "a-0": {"food": "a"}, "a-1": { "made": { "a": "b-1" } }, "b-1": { "made": { "a": "a-0", "b": "egg-1" } }, "cake-1": { "made": { "a": "egg-1" } } },
+      "carried": { "cake": { "a": "egg-2" } },
+      "stuck": ["a", "b"]
+    },
+    {
+      "name": "a new version its recipe can't measure",
+      "foods": { "egg": "egg-2", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "egg-2": { "unit": "g" }, "pancake-1": { "made": { "a": "egg-1" } } },
+      "carried": {},
+      "stuck": ["pancake"]
+    }
+  ]
+}

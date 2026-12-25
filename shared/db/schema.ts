@@ -256,16 +256,11 @@ export const foods = sqliteTable("foods", {
 export const foodVersions = sqliteTable("food_versions", {
   id: text("id").primaryKey(),
   foodId: text("food_id").notNull(),
-  /** What the numbers and components are for: grams or mL whenever they are known, else servings (a recipe's 4). */
-  per: json("per").notNull().default({ quantity: 1, unit: "serving" }),
-  /** Measured or published amounts, sparse. A nutrient missing here is the sum of `components`. */
-  nutrients: json("nutrients"),
-  /** Nutrient ids in `nutrients` that are estimates. */
-  estimated: json("estimated"),
-  /** `[FoodComponent]`: what it is made of, in order. */
-  components: json("components"),
-  /** What `per` weighs when it is in servings: a recipe's cooked weight. */
-  grams: real("grams"),
+  /**
+   * `{ per, nutrients?, estimated?, components?, grams?, sizes? }` (`foodContents`). One column, because the later of two
+   * edits must win whole: numbers for 170 g mean nothing beside a `per` of 100 g.
+   */
+  contents: json("contents").notNull().default({}),
   /** The ingredients statement as the package prints it. Shown and searched, never counted. */
   ingredients: text("ingredients"),
   source: text("source", { enum: FOOD_VERSION_SOURCES }).notNull().default("owner"),
@@ -875,6 +870,24 @@ export const foodComponent = foodPortion.extend({
   section: z.guid().optional(),
   group: z.guid().optional(),
 });
+const sizes = z.array(foodSize).refine(once, "A size id is used once");
+/** What is in a version of a food. */
+export const foodContents = z
+  .object({
+    /** What the numbers and components are for: grams or mL whenever they are known, else servings (a recipe's 4). */
+    per: foodPer,
+    /** Measured or published amounts, sparse. A nutrient missing here is the sum of `components`. */
+    nutrients: nutrientAmounts.optional(),
+    /** Nutrient ids in `nutrients` that are estimates. */
+    estimated: z.array(nutrientID).min(1).optional(),
+    /** What it is made of, in order. */
+    components: z.array(foodComponent).min(1).refine(once, "A component id is used once").optional(),
+    /** What `per` weighs when it is in servings: a recipe's cooked weight. */
+    grams: positive.optional(),
+    /** Sizes that weigh something else in this version than in the food, from before two foods were merged. */
+    sizes: sizes.optional(),
+  })
+  .refine((contents) => contents.nutrients || contents.components, "A version has nutrients, components, or both");
 const minute = z.int().min(0).max(1439);
 /* Retired shapes, for the code still being moved to food versions. */
 /** Where a food snapshot came from. Only the first three are rows of `foods`; recipes and quick adds are snapshots. */
@@ -1026,7 +1039,7 @@ export const schema = defineSchema({
       placeId: z.string().min(1),
       versionId: z.string().min(1),
       mergedInto: z.string().min(1),
-      sizes: z.array(foodSize).refine(once, "A size id is used once"),
+      sizes,
       ingredientSections,
       steps: z.array(z.string()),
       prepMinutes: count,
@@ -1034,11 +1047,7 @@ export const schema = defineSchema({
     },
     food_versions: {
       foodId: z.string().min(1),
-      per: foodPer,
-      nutrients: nutrientAmounts,
-      estimated: z.array(nutrientID).min(1),
-      components: z.array(foodComponent).min(1).refine(once, "A component id is used once"),
-      grams: positive,
+      contents: foodContents,
       source: z.enum(FOOD_VERSION_SOURCES),
       sourceUrl: z.url(),
     },
