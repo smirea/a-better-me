@@ -1,4 +1,7 @@
-/** Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. */
+/**
+ * Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. A release of
+ * the food database holds them as they come out here (`namesLine` in `database.ts`), so a change needs a new one.
+ */
 export const words = (text: string): string[] =>
   text
     .normalize("NFKD")

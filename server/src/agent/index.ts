@@ -2,8 +2,8 @@ import { bearerToken, type Space, type SqlDriver } from "sync-engine/core";
 import { z } from "zod";
 import { isOwner, sha256Hex } from "../auth";
 import { ApiError, drain, errorResponse as error } from "../http";
-import type { GeminiHost } from "../food/gemini";
 import type { Author, Keeper } from "../food/keeper";
+import type { FoodHost } from "../food/routes";
 import { AGENT_TOKEN_PREFIX, agentPath, agentUnauthorized, unauthenticatedAgentRoot } from "./auth";
 import { openDb, openTables, type Tables } from "./db";
 import * as M from "./models";
@@ -16,7 +16,7 @@ import { agentRoutes, snapshot } from "./routes";
  * What runs the agent API: the space's own host, since bot tokens and every row live in it. `publish` tells every
  * device to pull after a request that advanced the space's head.
  */
-type AgentHost = GeminiHost & {
+type AgentHost = FoodHost & {
   space: Space;
   driver: SqlDriver;
   keeper: Keeper;

@@ -65,15 +65,25 @@ export async function bucket(): Promise<Bun.S3Client> {
   });
 }
 
-async function existingBlobs(client: Bun.S3Client): Promise<Set<string>> {
+export async function existing(client: Bun.S3Client, prefix: string): Promise<Set<string>> {
   const keys = new Set<string>();
   let continuationToken: string | undefined;
   do {
-    const page = await client.list({ prefix: "blobs/", continuationToken });
+    const page = await client.list({ prefix, continuationToken });
     for (const object of page.contents ?? []) keys.add(object.key);
     continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
   } while (continuationToken);
   return keys;
+}
+
+/** Runs `work` on every item, `workers` at a time. */
+export async function inParallel<T>(items: Iterable<T>, work: (item: T) => Promise<unknown>, workers = UPLOAD_CONCURRENCY) {
+  const rest = Iterator.from(items);
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      for (let next = rest.next(); !next.done; next = rest.next()) await work(next.value);
+    }),
+  );
 }
 
 /** Idempotent. The manifest goes last, so a manifest in the bucket never names a missing pack, and its presence means
@@ -90,22 +100,15 @@ export async function upload() {
     console.log(`Asset version ${manifest.version} is already uploaded`);
     return;
   }
-  const existing = await existingBlobs(client);
-  const missing = manifest.packs.filter((pack) => !existing.has(`blobs/${pack.sha256}`));
+  const there = await existing(client, "blobs/");
+  const missing = manifest.packs.filter((pack) => !there.has(`blobs/${pack.sha256}`));
   const bytes = missing.reduce((sum, pack) => sum + pack.size, 0);
   console.log(
     `${missing.length} of ${manifest.packs.length} packs to upload (${megabytes(bytes)})`,
   );
-  let next = 0;
-  const worker = async () => {
-    while (next < missing.length) {
-      const pack = missing[next++]!;
-      await client.write(`blobs/${pack.sha256}`, blobs.get(pack.sha256)!, {
-        type: "application/octet-stream",
-      });
-    }
-  };
-  await Promise.all(Array.from({ length: UPLOAD_CONCURRENCY }, worker));
+  await inParallel(missing, (pack) =>
+    client.write(`blobs/${pack.sha256}`, blobs.get(pack.sha256)!, { type: "application/octet-stream" }),
+  );
   await client.write(`manifests/${manifest.version}.json`, JSON.stringify(manifest), {
     type: "application/json",
   });

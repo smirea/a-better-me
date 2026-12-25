@@ -3,13 +3,13 @@ import { FOOD_KINDS } from "../../../shared/db/schema";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
 import { askedAgain, comesBack, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, type PlainFood } from "../food/find";
 import { saveFound, scan } from "../food/found";
-import type { GeminiHost } from "../food/gemini";
 import { foodHealth } from "../food/health";
 import { history, undo } from "../food/history";
 import { differences, printsSame } from "../food/label";
 import type { Impact } from "../food/impact";
 import { foodNames, homeOf, lookup, type FoodNames } from "../food/lookup";
 import { foodReader, recipesWith, type FoodReader } from "../food/reader";
+import type { FoodHost } from "../food/routes";
 import { editedSizes } from "../food/sizes";
 import { stems } from "../food/words";
 import { allShown, shown } from "../../../shared/food/nutrients";
@@ -162,10 +162,10 @@ function compare(db: Db, food: Food, label: RowOf<"food_products">["label"] | un
 }
 
 /** `POST /foods` with only a barcode: the food it is, saved as a scan would save it. */
-async function createScanned(db: Db, barcode: string, dryRun: boolean, host: GeminiHost, now: string): Promise<z.output<typeof M.FoodFound>> {
-  const found = await scan(db, barcode, host, now);
+async function createScanned(db: Db, barcode: string, dryRun: boolean, { foodDatabase }: FoodHost, now: string): Promise<z.output<typeof M.FoodFound>> {
+  const found = await scan(db, barcode, foodDatabase, now);
   if (!found.version)
-    throw new ApiError(422, `Open Food Facts has ${found.food.name}, but not what is in it. ${found.problem}. Send \`kind\`, \`name\`, and \`version\` with the numbers its label prints`);
+    throw new ApiError(422, `The food database has ${found.food.name}, but not what is in it. ${found.problem}. Send \`kind\`, \`name\`, and \`version\` with the numbers its label prints`);
   return db.transaction(() => {
     saveFound(db, found);
     comesBack(db, found.food, now);
@@ -250,7 +250,7 @@ const outcome = "`dryRun` answers the same without keeping anything. `change` is
 
 const answered = (db: Db, { dryRun }: { dryRun: boolean }, impact: Impact) => ({ dryRun, impact, change: dryRun ? null : db.change() });
 
-export const foodsRoutes = (host: GeminiHost): Route[] => [
+export const foodsRoutes = (host: FoodHost): Route[] => [
   route({
     method: "GET",
     path: "/foods",
@@ -319,7 +319,7 @@ export const foodsRoutes = (host: GeminiHost): Route[] => [
     path: "/foods",
     tag: "Foods",
     summary: "Find a food or make it, with its numbers, sizes, and package",
-    description: `With only \`package: { "barcode" }\`, looks the package up and saves what it is: a package of the plain food its label agrees with, or a product of its own. Otherwise finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise, but for an archived one coming back: PATCH it. The \`id\` of a plain food alone saves it, though logging it does that too. ${outcome}`,
+    description: `With only \`package: { "barcode" }\`, looks the package up and saves what it is: a package of a plain food or of a saved product, or a product of its own. Otherwise finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise, but for an archived one coming back: PATCH it. The \`id\` of a plain food alone saves it, though logging it does that too. ${outcome}`,
     body: M.FoodCreate,
     response: M.FoodFound,
     run({ db, body, now }) {

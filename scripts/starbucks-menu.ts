@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Regenerates the Starbucks US menu the food database searches, `server/src/food/starbucks-menu.json`:
- * `scripts/starbucks-menu.ts`. Each item and size becomes one dish (`starbucks.ts` serves them beside Open Food Facts). It reads the menu and each item's nutrition from starbucks.com's ordering API, one item every ten seconds
+ * `scripts/starbucks-menu.ts`. Each item and size becomes one dish (`starbucks.ts` serves them beside our own food database). It reads the menu and each item's nutrition from starbucks.com's ordering API, one item every ten seconds
  * because the site blocks an address that asks faster, caching each under `.cache/starbucks/` so a rerun reads only
  * new items; delete the folder to read them all again. A full first read takes about 45 minutes.
  */

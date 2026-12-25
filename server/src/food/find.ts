@@ -34,14 +34,19 @@ export function packageId(text: string): string {
 export const inStore = (id: string) => !/^\d+$/.test(id) || /^(02|002|0{6,}2|0{8})/.test(id);
 
 /**
- * The package a label names, whose barcode may be a store's own: that holds the item's code and this package's price or
- * weight (`2 IIIII PPPPP C`), as `ScannedBarcode` reads it, and says nothing without the store.
+ * What a barcode that is a store's own ends with, as `<store>-<item code>`, or undefined for any other. It holds the item's
+ * code, and may hold this package's price or weight too (`2 IIIII PPPPP C`), as `ScannedBarcode` reads it.
  */
+export function itemCode(id: string): string | undefined {
+  if (!inStore(id) || !/^\d+$/.test(id)) return undefined;
+  return id.startsWith("002") ? id.slice(2, 8) : id.startsWith("02") ? id.slice(1, 8) : id.replace(/^0+/, "");
+}
+
+/** The package a label names, whose barcode may be a store's own, which says nothing without the store. */
 export function printedPackage(text: string, store: string | undefined): string | undefined {
   const id = packageId(text);
-  if (!inStore(id) || !/^\d+$/.test(id)) return id;
-  const item = id.startsWith("002") ? id.slice(2, 8) : id.startsWith("02") ? id.slice(1, 8) : id.replace(/^0+/, "");
-  return store && `${slug(store)}-${item}`;
+  const item = itemCode(id);
+  return item === undefined ? id : store && `${slug(store)}-${item}`;
 }
 
 export type PlainFood = { id: string; name: string; shortName?: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
