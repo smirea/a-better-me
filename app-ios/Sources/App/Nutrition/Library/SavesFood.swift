@@ -25,6 +25,8 @@ private struct FoodSaving: ViewModifier {
     private struct Question {
         let save: FoodSave
         let impact: FoodImpact
+
+        var title: String { impact.changes.sentence.isEmpty ? "Its numbers change" : impact.changes.sentence }
     }
 
     func body(content: Content) -> some View {
@@ -46,7 +48,7 @@ private struct FoodSaving: ViewModifier {
                     }
                 }
             }
-            .alert(question?.impact.changes.sentence ?? "", isPresented: .isPresent($question), presenting: question) { question in
+            .alert(question?.title ?? "", isPresented: .isPresent($question), presenting: question) { question in
                 ForEach(question.impact.scopes, id: \.self) { scope in
                     Button(scope.title) { Task { await write(question.save, scope) } }
                 }

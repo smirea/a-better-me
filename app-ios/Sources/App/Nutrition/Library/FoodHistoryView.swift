@@ -30,7 +30,7 @@ struct FoodHistoryRow: View {
 struct FoodHistoryView: View {
     @Observe private var revisions: [FoodRevision]
 
-    init(food: String) { _revisions = Observe(Food.history(of: food)) }
+    init(food: String) { _revisions = Observe(Food.history(of: food), async: true) }
 
     var body: some View {
         List {
@@ -66,7 +66,7 @@ struct PastVersionSection: View {
 
     init(_ helping: Helping) {
         version = helping.version.id
-        _revisions = Observe(Food.history(of: helping.version.foodID))
+        _revisions = Observe(Food.history(of: helping.version.foodID), async: true)
     }
 
     var body: some View {
