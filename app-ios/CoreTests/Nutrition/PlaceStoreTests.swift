@@ -24,7 +24,7 @@ struct PlaceStoreTests {
             version.contents.nutrients = [.energy: 250]
         }
         try await store.settled()
-        #expect(try await store.impact(of: edit) == FoodImpact(days: 1))
+        #expect(try await store.impact(of: edit).days == 1)
         try await store.save(edit, .fix).value
 
         let page = try #require(try store.readBlocking(Place.page(place.id).fetch))

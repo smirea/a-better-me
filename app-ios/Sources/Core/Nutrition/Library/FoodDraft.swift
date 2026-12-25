@@ -1,28 +1,50 @@
 import Foundation
 
-/// What the food's nutrition is entered for, MacroFactor's Serving | 100 g | 100 ml.
+/// What the food's nutrition is entered for: its label's serving, which is the first size, or a round amount.
 enum NutritionBasis: String, CaseIterable, Codable, Identifiable, Sendable {
-    case serving = "Serving", hundredGrams = "100 g", hundredMilliliters = "100 ml"
+    case serving, hundredGrams = "100 g", hundredMilliliters = "100 mL"
 
     var id: Self { self }
 }
 
 /// The food editor's fields as typed, so the form binds text and validation and conversion stay testable.
 struct FoodDraft: Codable, Equatable, Sendable {
-    /// One more way the food comes: a scoop, a container.
+    /// One way the food comes and what it weighs, as labels say it: "1 scoop = 31 g", "2 cookies = 30 g".
     struct SizeDraft: Codable, Equatable, Identifiable, Sendable {
         var id = UUID()
         /// The `FoodSize` it was read from.
         var size: String?
+        var quantity = "1"
         var name = ""
-        /// What one of it weighs or holds, in grams, or in mL for a food measured by volume.
         var weight = ""
+        var unit = SizeUnit.g
+        /// Numbers for a weight no size of the food explains, which saving makes no size of.
+        var isOnlyAWeight = false
+        /// What one weighed as it was read, and the fields that said so, which show three decimals: a row nobody typed in
+        /// weighs exactly that.
+        fileprivate var read: FoodSize?
+        fileprivate var readAs: [String] = []
+        fileprivate var typed: [String] { [quantity, weight, unit.rawValue] }
+
+        fileprivate mutating func reads(_ size: FoodSize) {
+            (self.size, name, read, readAs) = (size.id, size.name, size, typed)
+        }
+
+        fileprivate var isBlank: Bool { (name + weight).allSatisfy(\.isWhitespace) }
+
+        /// "2 cookies", or the weight when it has no name.
+        var title: String {
+            let name = name.trimmingCharacters(in: .whitespaces)
+            if name.isEmpty, isOnlyAWeight { return "\(weight) \(unit.rawValue)" }
+            return AmountText.text(NumberText.parse(quantity) ?? 1, name.isEmpty ? FoodAmount.servingUnit : name)
+        }
     }
 
     enum Field: Hashable, Sendable {
-        case name, brand, store, barcode, servingWeight, servingQuantity, servingName, ingredients
-        case sizeName(UUID), sizeWeight(UUID)
+        case name, brand, store, barcode, ingredients
+        case sizeQuantity(UUID), sizeName(UUID), sizeWeight(UUID)
         case nutrient(NutrientID)
+        case part(String)
     }
 
     /// A draft that passed validation, in the model's terms.
@@ -35,12 +57,14 @@ struct FoodDraft: Codable, Equatable, Sendable {
         var icon: String?
         var image: String?
         var ingredients: String?
+        /// In grams or mL whenever the serving's weight is typed.
         var per: FoodAmount
         var nutrients: NutrientAmounts
         var sizes: [FoodSize]
         var source: FoodVersion.Source
         var placeID: UUID?
         var parts: [RecipeDraft.Ingredient] = []
+        var isPast: Bool
     }
 
     var icon: String?
@@ -48,19 +72,12 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var image: String?
     var name = ""
     var brand = ""
-    /// A package to add. The ones the food already has are its `FoodProduct`s.
+    /// The package a scan is making the food from.
     var barcode = ""
     var store = ""
     var basis = NutritionBasis.serving
-    /// What the serving weighs. Without it the food is only ever counted in servings.
-    var servingWeight = ""
-    var servingWeightUnit = SizeUnit.g
-    /// How many of `servingName` the serving is, "2" "cookie".
-    var servingQuantity = "1"
-    var servingName = FoodAmount.servingUnit
-    /// The `FoodSize` the serving is counted in.
-    var servingSize: String?
-    var sizes: [SizeDraft] = []
+    /// The first is the label's serving while the numbers are for it. Without a weight the food is only counted in servings.
+    var sizes = [SizeDraft(id: UUID(draftRow: 0))]
     /// Energy is typed in this unit and stored in kcal.
     var energyUnit = NutritionSettings.EnergyUnit.kcal
     var nutrients: [NutrientID: String] = [:]
@@ -71,11 +88,12 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var placeID: UUID?
     /// Where the numbers are from: typed, unless a label was read.
     var source = FoodVersion.Source.owner
+    /// The numbers of an older version, whose only size is its serving's. The food's other sizes are not its own.
+    var isPast = false
 
     init() {}
 
-    /// Reads a saved food back into its fields. The numbers stay for the amount they were given for; the serving is
-    /// counted in the size that goes into it a round number of times, or has no name when none does. A dish's blank
+    /// Reads a saved food back into its fields. The numbers stay for the amount they were given for. A dish's blank
     /// nutrients are the sum of its parts.
     init(_ helping: Helping) {
         let (food, version) = (helping.food, helping.version)
@@ -86,76 +104,61 @@ struct FoodDraft: Codable, Equatable, Sendable {
         name = food.name
         brand = food.brand ?? ""
         source = version.source
+        isPast = helping.isPast
         parts = helping.parts
-        read(per: version.contents.per, nutrients: version.contents.nutrients ?? [:], sizes: food.sizes)
+        read(per: version.contents.per, nutrients: version.contents.nutrients ?? [:], sizes: version.contents.sizes + food.sizes, grams: version.contents.grams)
     }
 
-    mutating func read(per: FoodAmount, nutrients: NutrientAmounts, sizes: [FoodSize]) {
-        var sizes = sizes.filter { !$0.isHidden }
+    mutating func read(per: FoodAmount, nutrients: NutrientAmounts, sizes: [FoodSize], grams: Double? = nil) {
         self.nutrients = nutrients.mapValues { NumberText.text($0) }
-        (basis, servingWeight, servingWeightUnit, servingQuantity, servingName, servingSize) = (.serving, "", .g, "1", FoodAmount.servingUnit, nil)
+        basis = .serving
+        var others = isPast ? sizes : sizes.filter { !$0.isHidden }
+        var serving: SizeDraft?
         if let unit = SizeUnit(rawValue: per.unit) {
-            servingWeightUnit = unit
-            servingWeight = NumberText.text(per.quantity)
-            let base = per.quantity * unit.size
-            let counted = sizes.indices.lazy.compactMap { index -> (Int, Double)? in
-                guard let one = unit.isVolume ? sizes[index].milliliters : sizes[index].grams, one > 0 else { return nil }
-                let count = base / one
-                // Halves and thirds are how labels count: "2 cookies", "1/2 cup".
-                return abs((count * 12).rounded() - count * 12) < 0.02 && count <= 24 ? (index, count) : nil
-            }.first
-            if per == FoodAmount(100, .g) {
-                basis = .hundredGrams
-            } else if per == FoodAmount(100, .mL) {
-                basis = .hundredMilliliters
-            } else if let (index, count) = counted {
-                let size = sizes.remove(at: index)
-                (servingName, servingSize, servingQuantity) = (size.name, size.id, NumberText.text(count))
+            if per.quantity * unit.size == 100 {
+                basis = unit.isVolume ? .hundredMilliliters : .hundredGrams
             } else {
-                servingName = ""
+                var row = SizeDraft(weight: NumberText.text(per.quantity * unit.size), unit: unit.isVolume ? .mL : .g, isOnlyAWeight: true)
+                if let (size, count) = FoodSize.counting(per, in: others) {
+                    others.removeAll { $0.id == size.id }
+                    (row.quantity, row.isOnlyAWeight) = (NumberText.text(count), false)
+                    row.reads(size)
+                }
+                serving = row
             }
+        } else {
+            serving = SizeDraft(quantity: NumberText.text(per.quantity), weight: grams.map { NumberText.text($0) } ?? "")
         }
-        let isVolume = weighsVolume
-        self.sizes = sizes.enumerated().map { index, size in
-            SizeDraft(id: UUID(draftRow: index), size: size.id, name: size.name, weight: (isVolume ? size.milliliters : size.grams).map { NumberText.text($0) } ?? "")
+        if isPast { others = [] }
+        self.sizes = [serving].compactMap(\.self) + others.map { size in
+            let isVolume = size.grams == nil
+            var row = SizeDraft(weight: NumberText.text(size.grams ?? size.milliliters), unit: isVolume ? .mL : .g)
+            row.reads(size)
+            return row
         }
+        for index in self.sizes.indices { self.sizes[index].id = UUID(draftRow: index) }
     }
 
-    /// A copy for Duplicate: the same fields under a new name, without the barcode, which has to find one food.
-    func duplicate() -> FoodDraft {
-        var copy = self
-        copy.name = "\(name) (Copy)"
-        copy.barcode = ""
-        copy.servingSize = nil
-        copy.sizes = sizes.map { SizeDraft(name: $0.name, weight: $0.weight) }
-        return copy
+    /// Whether the numbers are for this row, which then can't go: the weight they are for stays.
+    func isServing(_ id: UUID) -> Bool { basis == .serving && sizes.first?.id == id }
+
+    mutating func removeSize(_ id: UUID) {
+        guard isServing(id) else { return sizes.removeAll { $0.id == id } }
+        let old = sizes[0]
+        sizes[0] = SizeDraft(id: id, weight: old.weight, unit: old.unit, isOnlyAWeight: !old.weight.isEmpty)
     }
 
-    /// Whether the food's sizes are typed in mL.
-    private var weighsVolume: Bool { basis == .hundredMilliliters || basis == .serving && servingWeightUnit.isVolume }
-    var sizeUnit: SizeUnit { weighsVolume ? .mL : .g }
-
-    /// The amount the nutrients are for, in grams or mL whenever its weight is typed.
-    private var per: FoodAmount {
-        switch basis {
-        case .hundredGrams: FoodAmount(100, .g)
-        case .hundredMilliliters: FoodAmount(100, .mL)
-        case .serving:
-            if let weight = NumberText.parse(servingWeight), weight > 0 { FoodAmount(weight, servingWeightUnit) } else { FoodAmount(servings: 1) }
-        }
+    /// A new label says nothing about the food's other sizes, so they stay.
+    mutating func keepSizes(of opened: FoodDraft) {
+        guard !isPast else { return }
+        let read = Set(sizes.compactMap(\.size))
+        sizes += opened.sizes.filter { size in size.size.map { !read.contains($0) } ?? false }
+        for index in sizes.indices { sizes[index].id = UUID(draftRow: index) }
     }
 
-    /// The serving the nutrients describe, as the editor's header shows it: "1 scoop (50 g)", "100 g".
-    var basisLabel: String {
-        switch basis {
-        case .hundredGrams: return "100 g"
-        case .hundredMilliliters: return "100 ml"
-        case .serving:
-            guard let weight = NumberText.parse(servingWeight), weight > 0 else { return "1 serving" }
-            let size = "\(NumberText.text(weight)) \(servingWeightUnit.rawValue)"
-            let name = servingName.trimmingCharacters(in: .whitespaces)
-            return name.isEmpty ? size : "\(servingQuantity.trimmingCharacters(in: .whitespaces)) \(name) (\(size))"
-        }
+    /// The logger's list applied back. What is added comes with the food, and can be left out.
+    mutating func setParts(_ list: IngredientList) {
+        parts = list.applied(to: parts) { part, old in part.optional = old?.optional ?? .included }
     }
 
     var issues: [Field: String] { validate().issues }
@@ -166,34 +169,34 @@ struct FoodDraft: Codable, Equatable, Sendable {
         let name = self.name.trimmingCharacters(in: .whitespaces)
         if name.isEmpty { issues[.name] = "Food name is required" }
 
-        let per = per
         var made: [FoodSize] = []
-        /// Ids are words, so a second size of a name takes a number.
-        func add(_ id: String?, _ name: String, _ weight: Double) {
-            let base = id ?? FoodSize.id(name)
-            let free = ([base] + (2...20).map { "\(base)-\($0)" }).first { id in !made.contains { $0.id == id } } ?? base
-            made.append(FoodSize(id: free, name, grams: weighsVolume ? nil : weight, milliliters: weighsVolume ? weight : nil))
-        }
-        if basis == .serving {
-            let typed = !servingWeight.trimmingCharacters(in: .whitespaces).isEmpty
-            if typed, (NumberText.parse(servingWeight) ?? 0) <= 0 { issues[.servingWeight] = "Must be greater than 0" }
-            if !typed, !sizes.isEmpty { issues[.servingWeight] = "Needed for the other sizes" }
-            let servingName = self.servingName.trimmingCharacters(in: .whitespaces)
-            let quantity = NumberText.parse(servingQuantity) ?? 0
-            if typed, !servingName.isEmpty {
-                if quantity > 0 {
-                    add(servingSize, servingName, per.quantity * servingWeightUnit.size / quantity)
-                } else {
-                    issues[.servingQuantity] = "Serving quantity cannot be zero"
-                }
+        var per = basis == .hundredGrams ? FoodAmount(100, .g) : basis == .hundredMilliliters ? FoodAmount(100, .mL) : FoodAmount(servings: 1)
+        for (index, row) in sizes.enumerated() where !row.isBlank {
+            let isServing = basis == .serving && index == 0
+            let quantity = NumberText.parse(row.quantity) ?? 0
+            let weight = (NumberText.parse(row.weight) ?? 0) * row.unit.size
+            var name = row.name.trimmingCharacters(in: .whitespaces)
+            if quantity <= 0 { issues[.sizeQuantity(row.id)] = "Must be greater than 0" }
+            if weight <= 0 { issues[.sizeWeight(row.id)] = "Needs a weight or volume" }
+            if isServing { per = FoodAmount(weight, row.unit.isVolume ? .mL : .g) }
+            if name.isEmpty {
+                if row.isOnlyAWeight { continue }
+                guard isServing else { issues[.sizeName(row.id)] = "Needs a name"; continue }
+                name = FoodAmount.servingUnit
+            }
+            guard quantity > 0, weight > 0 else { continue }
+            // Ids are words, so a second size of a name takes a number.
+            let base = row.size ?? FoodSize.id(name)
+            let id = ([base] + (2...20).map { "\(base)-\($0)" }).first { id in !made.contains { $0.id == id } } ?? base
+            if let read = row.read, row.typed == row.readAs {
+                made.append(FoodSize(id: id, name, grams: read.grams, milliliters: read.milliliters))
+            } else {
+                made.append(FoodSize(id: id, name, grams: row.unit.isVolume ? nil : weight / quantity, milliliters: row.unit.isVolume ? weight / quantity : nil))
             }
         }
-        for size in sizes {
-            let weight = NumberText.parse(size.weight) ?? 0
-            let name = size.name.trimmingCharacters(in: .whitespaces)
-            if name.isEmpty { issues[.sizeName(size.id)] = "Name is required" }
-            if weight <= 0 { issues[.sizeWeight(size.id)] = "Must be greater than 0" }
-            add(size.size, name, weight)
+        if basis == .serving, let first = sizes.first {
+            if first.isBlank || per.unit == FoodAmount.servingUnit { per = FoodAmount(servings: NumberText.parse(first.quantity).flatMap { $0 > 0 ? $0 : nil } ?? 1) }
+            if per.unit == FoodAmount.servingUnit, !made.isEmpty { issues[.sizeWeight(first.id)] = "Needed for the other sizes" }
         }
 
         var amounts = NutrientAmounts()
@@ -205,10 +208,14 @@ struct FoodDraft: Codable, Equatable, Sendable {
             amounts[id] = id == .energy ? energyUnit.toKcal(value) : value
         }
 
+        for part in parts where !part.isValid { issues[.part(part.id)] = "Must be greater than 0" }
+
+        if let code = Self.optional(barcode), ScannedBarcode(code) == nil { issues[.barcode] = "Not a barcode" }
+
         guard issues.isEmpty else { return (nil, issues) }
         let valid = Valid(
             name: name, brand: Self.optional(brand), barcode: Self.optional(barcode), store: Self.optional(store), icon: icon, image: image,
-            ingredients: Self.optional(ingredients), per: per, nutrients: amounts, sizes: made, source: source, placeID: placeID, parts: parts
+            ingredients: Self.optional(ingredients), per: per, nutrients: amounts, sizes: made, source: source, placeID: placeID, parts: parts, isPast: isPast
         )
         return (valid, [:])
     }
@@ -226,27 +233,64 @@ extension FoodDraft.Valid {
         food.icon = icon
         food.image = image
         food.placeID = placeID
+        let before = version.contents
+        var (per, sizes, serving) = (per, sizes, Double?.none)
+        if before.per.unit == FoodAmount.servingUnit, per.unit != before.per.unit {
+            let known = food.sizes.contains { $0.id == FoodAmount.servingUnit }
+            if let grams = before.grams, per.unit == SizeUnit.g.rawValue, NumberText.text(grams) == NumberText.text(per.quantity) {
+                // A dish that is counted in servings says what one weighs, which is no size of its own.
+                (per, serving) = (before.per, grams)
+                if !known { sizes.removeAll { $0.id == FoodAmount.servingUnit } }
+            } else if !known, !sizes.contains(where: { $0.id == FoodAmount.servingUnit }) {
+                // What was logged in servings goes on meaning one.
+                let one = per.quantity / before.per.quantity
+                sizes.append(FoodSize(FoodAmount.servingUnit, grams: per.unit == "g" ? one : nil, milliliters: per.unit == "g" ? nil : one, isHidden: true))
+            }
+        }
+        if let old = SizeUnit(rawValue: before.per.unit), per.unit == (old.isVolume ? "mL" : "g"), NumberText.text(per.quantity) == NumberText.text(before.per.quantity * old.size) {
+            per = before.per
+        }
+        version.contents.per = per
+        version.contents.grams = serving
+
         // What a size says besides its weight stays, unless the weight was corrected: a guess is one no longer.
-        let old = Dictionary(food.sizes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        food.sizes = sizes.map { size in
-            guard let was = old[size.id] else { return size }
+        func corrected(_ was: FoodSize, _ size: FoodSize) -> FoodSize {
             var next = was
             next.name = size.name
-            next.isHidden = false
-            func moved(_ a: Double?, _ b: Double?) -> Bool { b.map { b in abs((a ?? 0) - b) > 0.005 * b } ?? false }
-            if moved(was.grams, size.grams) || moved(was.milliliters, size.milliliters) {
-                (next.grams, next.milliliters, next.isEstimated) = (size.grams, size.milliliters, false)
+            next.isHidden = isPast && was.isHidden
+            if size.grams.map({ $0 != was.grams }) ?? false || size.milliliters.map({ $0 != was.milliliters }) ?? false {
+                next.isEstimated = false
+                // One that says both keeps the other, which is how the food's volume is known.
+                let both = was.grams != nil && was.milliliters != nil
+                next.grams = size.grams ?? (both ? was.grams : nil)
+                next.milliliters = size.milliliters ?? (both ? was.milliliters : nil)
             }
             return next
         }
-        let before = version.contents
-        version.contents.per = FoodAmount(per.quantity.unless(typedAs: per.unit == before.per.unit ? before.per.quantity : nil), per.unit)
-        version.contents.nutrients = nutrients.isEmpty && !before.components.isEmpty ? nil
-            : Dictionary(uniqueKeysWithValues: nutrients.map { ($0.key, $0.value.unless(typedAs: before.nutrients?[$0.key])) })
+        let old = Dictionary(food.sizes.enumerated().map { ($1.id, (index: $0, size: $1)) }, uniquingKeysWith: { first, _ in first })
+        if isPast {
+            // Only the size its numbers are for is shown, so nothing else about the food's sizes was said.
+            for size in sizes {
+                if let index = version.contents.sizes.firstIndex(where: { $0.id == size.id }) {
+                    version.contents.sizes[index] = corrected(version.contents.sizes[index], size)
+                } else if let was = old[size.id] {
+                    food.sizes[was.index] = corrected(was.size, size)
+                } else {
+                    food.sizes.append(FoodSize(id: size.id, size.name, grams: size.grams, milliliters: size.milliliters, isHidden: true))
+                }
+            }
+        } else {
+            food.sizes = sizes.map { size in old[size.id].map { corrected($0.size, size) } ?? size }.enumerated()
+                // The serving leads the form, and what is offered first stays as it was.
+                .sorted { (old[$0.element.id]?.index ?? .max, $0.offset) < (old[$1.element.id]?.index ?? .max, $1.offset) }
+                .map(\.element)
+        }
         // The rest of what a dish is made of stays around its parts.
         let kept = Dictionary(parts.map { ($0.id, $0.component) }, uniquingKeysWith: { first, _ in first })
         let was = Set(before.components.map(\.id))
         version.contents.components = before.components.compactMap { $0.optional == nil ? $0 : kept[$0.id] } + parts.map(\.component).filter { !was.contains($0.id) }
+        version.contents.nutrients = nutrients.isEmpty && !version.contents.components.isEmpty ? nil
+            : Dictionary(uniqueKeysWithValues: nutrients.map { ($0.key, $0.value.unless(typedAs: before.nutrients?[$0.key])) })
         version.contents.estimated = before.estimated.filter { version.contents.nutrients?[$0] == before.nutrients?[$0] }
         version.ingredients = ingredients
         version.source = source
@@ -269,12 +313,12 @@ extension FoodDraft.Valid {
         return FoundFood(food, version, product: product(of: food.id), parts: parts.map(\.found))
     }
 
-    func edit(of food: String) -> FoodEdit {
-        FoodEdit(food) { write(into: &$0, &$1) }
+    func edit(of food: String, version: String? = nil, package: String? = nil) -> FoodEdit {
+        FoodEdit(food, version: version, package: package, parts: parts.map(\.found)) { write(into: &$0, &$1) }
     }
 
-    /// The package typed or scanned, as a package of the food.
-    func product(of food: String) -> FoodProduct? {
+    /// The package scanned, as a package of the food.
+    private func product(of food: String) -> FoodProduct? {
         guard let code else { return nil }
         var product = FoodProduct(id: code.package, of: food, name: name)
         product.brand = brand

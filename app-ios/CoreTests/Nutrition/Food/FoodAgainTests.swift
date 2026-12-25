@@ -42,6 +42,14 @@ struct FoodAgainTests {
         #expect(try foods.now(eaten(FoodAmount(200, .g)), in: tub.id)?.amount == FoodAmount(200, .g))
     }
 
+    @Test func aDeletedSizeIsNotOfferedAgain() throws {
+        var (foods, food) = (try foods, yogurt.food)
+        food.sizes = [FoodSize("cup", grams: 170), FoodSize("bowl", grams: 300, isHidden: true)]
+        foods.add(foods: [food], versions: [])
+        #expect(try foods.helping(eaten(FoodAmount(1, "bowl"))).grams == 300)
+        #expect(foods.now(eaten(FoodAmount(1, "bowl")))?.amount == FoodAmount(1, "cup"))
+    }
+
     @Test func oneChangeWhosePackageIsGoneTakesNothingElseWithIt() throws {
         let kept = FoodChange.amount(id: "honey", FoodAmount(10, .g), version: honey.version.id)
         let gone = FoodChange.amount(id: "more", FoodAmount(1, FoodAmount.containerUnit), version: yogurt.version.id, product: "00000000000009")

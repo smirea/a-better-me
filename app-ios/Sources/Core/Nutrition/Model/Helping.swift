@@ -48,6 +48,8 @@ struct Helping: Sendable {
     func edited(_ now: Helping) -> Helping {
         var book = book
         book.add(now.book)
+        // A package edited into a food of its own.
+        if now.food.id != food.id { return (try? book.helping(FoodPortion(version: now.version.id, product: portion.product, amount: amount))) ?? now }
         return (now.version.id == version.id ? try? book.helping(portion) : book.now(portion)) ?? now
     }
 
@@ -112,9 +114,11 @@ extension FoodBook {
                 return .amount(id: id, amount, version: of == nil ? nil : eaten, product: product)
             }
         }
-        next.amount.unit = visibleUnit(portion.amount.unit, of: version, food)
-        let isContainer = unitName(portion.amount.unit, of: portion.version) == FoodAmount.containerUnit
-        if !isContainer || weighsTheSame(portion, next), let helping = try? helping(next) { return helping }
+        if let unit = visibleUnit(portion.amount.unit, of: version, food) {
+            next.amount.unit = unit
+            let isContainer = unitName(portion.amount.unit, of: portion.version) == FoodAmount.containerUnit
+            if !isContainer || weighsTheSame(portion, next), let helping = try? helping(next) { return helping }
+        }
         next.amount = firstAmount(of: version.id, product: next.product)
         if let helping = try? helping(next) { return helping }
         // What was measured can outweigh the new amount.
@@ -134,11 +138,12 @@ extension FoodBook {
         }
     }
 
-    /// A size that was replaced by another of its name reads as that one: a new scoop is logged from now on.
-    private func visibleUnit(_ unit: String, of version: FoodVersion, _ food: Food) -> String {
+    /// A size that was replaced by another of its name reads as that one: a new scoop is logged from now on. Nil for one
+    /// that was deleted.
+    private func visibleUnit(_ unit: String, of version: FoodVersion, _ food: Food) -> String? {
         let sizes = version.contents.sizes + food.sizes
         guard let size = sizes.first(where: { $0.id == unit }), size.isHidden else { return unit }
-        return sizes.first { !$0.isHidden && $0.name == size.name }?.id ?? unit
+        return sizes.first { !$0.isHidden && $0.name == size.name }?.id
     }
 }
 
