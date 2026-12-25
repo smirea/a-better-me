@@ -17,9 +17,12 @@ import { contradiction, type Label } from "../../server/src/food/label";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
 
-/** How far apart two amounts that count the same can be: by this much, or by a share of the larger. What a label rounds is less. */
+/**
+ * How far apart two amounts that count the same can be: by this much, or by a share of the larger. Labels round to a gram, get
+ * carbs by subtracting the rest, and one strawberry is sweeter than another, so what matters less may differ by more.
+ */
 const SAME: Record<string, [amount: number, share: number]> = {
-  k: [15, 0.1], p: [2, 0.1], f: [2, 0.1], c: [2, 0.1], "269": [3, 0.15], "291": [3, 0.15], "606": [1.5, 0.2], "307": [100, 0.25],
+  k: [15, 0.1], p: [2.5, 0.1], f: [2.5, 0.1], c: [3, 0.1], "269": [5, 0.25], "291": [4, 0.25], "606": [2, 0.25], "307": [150, 0.3],
 };
 
 /** Whether so much of two foods, in g or mL, counts the same. What either has no number for says nothing. */
@@ -56,7 +59,7 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
   const barcodes = new Map<string, string[]>();
   const seen = new Set<string>();
   const wrong: string[] = [];
-  /** The most scanned products of each name, no two of which count the same. */
+  /** The most scanned products of each name, or of each plain food they are called, no two of which count the same. */
   const kept = new Map<string, Product[]>();
   let last = Infinity;
   for (const line of lines) {
@@ -78,9 +81,9 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
       if (!barcodes.has(ending)) barcodes.set(ending, []);
       barcodes.get(ending)!.push(line);
     }
-    const { name, brand, plain, per, nutrients } = product;
+    const { name, brand, plain, like, per, nutrients } = product;
     if (!scans || (!plain && nutrients?.k === undefined)) continue;
-    const key = nameKey(name, null);
+    const key = like ?? nameKey(name, null);
     const alike = kept.get(key) ?? [];
     const same = plain ? undefined : alike.find((one) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(product)));
     if (!plain && !same) kept.set(key, [...alike, product]);

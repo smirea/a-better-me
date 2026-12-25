@@ -257,12 +257,17 @@ test("a branded search lists each food once: packages of one plain food, and pro
   const [bar, copy, light] = [["00722252100900", "Clif", BAR], ["00722252100917", "Kind", { ...BAR, k: 255 }], ["00722252100924", "Lara", { ...BAR, k: 150, c: 20 }]].map(
     ([code, brand, nutrients]) => made(code as string, brand === "Kind" ? "Peanut OATS bars" : "Peanut Oats Bar", brand as string, 68, nutrients as Nutrients),
   ) as [Product, Product, Product];
-  const server = serverIn({ products: [{ ...QUAKER, name: "Oats", scans: 9 }, { ...bar, scans: 8 }, { ...copy, scans: 7 }, { ...oats, scans: 6 }, light] });
+  // Neither is USDA's coconut water by its numbers, but both are called that.
+  const [pure, organic] = ["Pure Coconut Water", "Organic Coconut Water"].map((name, at) =>
+    made(`0072225210093${at}`, name, "Clif", 240, { k: 45, p: 0, f: 0, c: 11 }, { like: plain("Coconut water"), scans: 5 - at }),
+  ) as [Product, Product];
+  const server = serverIn({ products: [{ ...QUAKER, name: "Oats", scans: 9 }, { ...bar, scans: 8 }, { ...copy, scans: 7 }, { ...oats, scans: 6 }, pure, organic, light] });
   await server.add(bar.barcodes[0]!);
   const found = async (query: string) => (await server.search(query)).filter((one) => one.food.kind !== "dish").map((one) => one.food.brand ?? one.food.name);
   expect(await found("oats")).toEqual(["Rolled oats, dry", "Clif", "Lara"]);
   // One that names a brand is about that brand's own.
   expect(await found("kind oats")).toEqual(["Kind"]);
+  expect((await server.search("coconut water")).map((one) => one.food.name)).toEqual(["Pure Coconut Water"]);
 });
 
 test("a search lists the food asked for before what only holds it or starts like it, and then what is scanned most", async () => {
