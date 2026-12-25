@@ -490,7 +490,6 @@ export const compileParts = (parts: Part[], state?: PropState): Shape[] =>
 
 const p = new Vector3();
 
-/** Signed distance from a world point to a part's surface, negative inside. */
 /** Points spread over a shape's surface in world space, for testing it against another shape. */
 export function surfaceSamples(shape: Shape): Vector3[] {
   const [a, b, c] = shape.part.size;
@@ -519,6 +518,7 @@ export function surfaceSamples(shape: Shape): Vector3[] {
   return local.map((v) => v.applyQuaternion(turn).add(shape.pos));
 }
 
+/** Signed distance from a world point to a part's surface, negative inside. */
 export function signedDistance(shape: Shape, point: Vector3) {
   p.copy(point).sub(shape.pos).applyQuaternion(shape.inverse);
   const size = shape.part.size;

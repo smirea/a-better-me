@@ -22,7 +22,6 @@ interface ArmsState {
 }
 type Pulldown = (options: Partial<ArmsState> & { drive?: (frame: Frame) => Partial<ArmsState> }) => MachineInstance<ArmsState>;
 
-/** How far an elbow finishes below its shoulder, in metres. */
 /** The front pulldown's chest pad, from its face to its middle and from the midline to its side face. */
 const PAD_HALF_DEPTH = 0.035;
 const PAD_HALF_WIDTH = 0.14;

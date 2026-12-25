@@ -63,7 +63,6 @@ export function toesDown(body: Body, side: Side, x = sideSign(side) * FOOT_X, we
   };
 }
 
-/** A point in the pelvis's frame, from the pelvis joint. */
 /** The palm's anchors all lie down its middle, so it could roll onto an edge with them on the floor: face it down. */
 const palmDown = (body: Body, side: Side) =>
   holdWithin((frame) => new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y, -1, -0.985, 200);

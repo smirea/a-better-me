@@ -28,6 +28,7 @@ export function pelvisTilt(body: Body, frame: Frame) {
   return deg(Math.atan2(-up.z, up.y));
 }
 
+/** How far an elbow finishes below its shoulder, in metres. */
 export const elbowBelow = (body: Body, frame: Frame, side: Side) =>
   frame.pos[body.index[`shoulder_${side}`]].y - frame.pos[body.index[`elbow_${side}`]].y;
 /** How far an elbow sits out from its shoulder, seen from above, in metres. */

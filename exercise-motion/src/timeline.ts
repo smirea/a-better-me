@@ -8,7 +8,6 @@ import { lerp, minJerk, ranges } from "./math";
 import { contactsDown, limbOf, loadScales } from "./schedule";
 import { solve, solvePath, type Goal, type Obstacle, type PathOptions, type SolveOptions } from "./solver";
 
-/** Gravity, in m/s², for the fall of a flight. */
 /** A part of the rep is posed at one knot for about every this many seconds of it. */
 const KNOT_SPACING = 0.15;
 /** The fewest knots between two keys, and the most. */
@@ -46,9 +45,9 @@ const FALL = 400;
  */
 const BETWEEN = 100;
 const BETWEEN_MARGIN = 0.035;
-/** More angles than a body has, so a bound's residual count never changes. */
 /** How far past both its keys the pelvis may move across the floor in a part, in metres. */
 const ROOT_MARGIN = 0.01;
+/** More angles than a body has, so a bound's residual count never changes. */
 const MAX_BOUNDED = 256;
 /** Below this elevation, in radians, a shoulder's plane says little and is not bounded. */
 const PLANE_DEFINED = 0.6;

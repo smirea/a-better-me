@@ -536,7 +536,6 @@ function computeSceneBounds(doc: Document): {
   return { min, max };
 }
 
-/** Pick an appropriate triangle budget based on physical volume/category so all 283 run at 60 FPS. */
 /** Drop vertices no longer referenced after simplification so compressed GLBs stay tiny. */
 function compactPrimitive(doc: Document, prim: Primitive, newIndices: Uint32Array): void {
   const pos = prim.getAttribute("POSITION");
@@ -619,6 +618,7 @@ function recomputeVertexNormals(doc: Document, prim: Primitive): void {
   prim.setAttribute("NORMAL", doc.createAccessor().setType("VEC3").setArray(nArr));
 }
 
+/** Pick an appropriate triangle budget based on physical volume/category so all 283 run at 60 FPS. */
 function targetTrianglesFor(size: [number, number, number], zone: string): number {
   const footprint = size[0] * size[2];
   if (zone === "functional" && footprint > 15) return 18_000;
