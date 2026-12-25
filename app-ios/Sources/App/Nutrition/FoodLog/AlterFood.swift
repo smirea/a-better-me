@@ -51,7 +51,7 @@ struct AlterFood: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) {
-                        if let altered = draft.altered { save(altered) }
+                        save(draft.altered)
                         dismiss()
                     }
                     .disabled(!draft.isValid)
@@ -73,7 +73,7 @@ struct AlterFood: View {
     }
 
     private var summary: some View {
-        let altered = draft.altered ?? helping
+        let altered = draft.altered
         return ThemedSection {
             HStack(spacing: 12) {
                 FoodIcon(food: altered.food, size: 36)
@@ -81,7 +81,7 @@ struct AlterFood: View {
                 Spacer(minLength: 8)
                 MealRatingBadge(title: altered.name, amounts: altered.amounts)
             }
-            MacroSummary(amounts: altered.amounts, caption: draft.altered == nil ? "These amounts weigh more than \(helping.tightAmountText)" : altered.amountText)
+            MacroSummary(amounts: altered.amounts, caption: draft.problem ?? altered.amountText)
             PlateDayTotals(day: day ?? .today, plate: altered.amounts, replacing: entry, plateOnly: day == nil)
                 .padding(.vertical, 4)
         }

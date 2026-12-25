@@ -30,9 +30,13 @@ struct Helping: Sendable {
         try? book.helping(book.portion(portion, with: part, of: component))
     }
 
-    /// The same with these changes instead of its own (`AlterDraft`).
-    func with(_ changes: [FoodChange]) -> Helping? {
-        var next = portion
+    /// The same with these changes instead of its own.
+    func with(_ changes: [FoodChange]) -> Helping? { with(changes, eating: []) }
+
+    /// The same, when what they add or swap in can be of another book, such as a search's (`AlterDraft`).
+    func with(_ changes: [FoodChange], eating others: [Helping]) -> Helping? {
+        var (book, next) = (book, portion)
+        for other in others where book.versions[other.version.id] == nil || other.product.map({ book.products[$0.id] == nil }) == true { book.add(other.book) }
         next.changes = changes
         return try? book.helping(next)
     }
@@ -100,8 +104,12 @@ extension FoodBook {
             case let .part(id, part):
                 return components[id].flatMap { $0.usual == part ? nil : change }
             case let .amount(id, amount, of, product):
-                guard let of else { return components[id] == nil ? nil : change }
-                return self.food(ofVersion: of)?.versionID.map { .amount(id: id, amount, version: $0, product: product) }
+                // One that can't be measured any more, its package gone, goes alone and not with the rest.
+                let product = product.flatMap { products[$0] }?.id
+                let line = of == nil ? components[id]?.portion : nil
+                guard let eaten = of.flatMap({ self.food(ofVersion: $0)?.versionID }) ?? line?.version,
+                      measures(amount.unit, of: eaten, product: product ?? line?.product) else { return nil }
+                return .amount(id: id, amount, version: of == nil ? nil : eaten, product: product)
             }
         }
         next.amount.unit = visibleUnit(portion.amount.unit, of: version, food)
@@ -253,14 +261,17 @@ extension Helping {
     /// What it is made of in the food's order, then what was added to it. Empty for a food made of nothing.
     var lines: [HelpingLine] {
         let components = version.contents.components
-        guard !components.isEmpty || !portion.changes.isEmpty, let made = try? book.made(portion) else { return [] }
+        guard !components.isEmpty || !portion.changes.isEmpty, var made = try? book.made(portion) else { return [] }
+        // What was added can be all a weighed plate held. The food's own was left out then, at what the plate would hold.
+        let isNone = made < 1e-9
+        if isNone, let plain = try? book.made(FoodPortion(version: portion.version, product: portion.product, amount: amount)) { made = plain }
         let changes = Dictionary(portion.changes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let own = components.compactMap { component -> HelpingLine? in
             let usual = try? book.helping(component.portion.scaled(by: made))
             let eaten: Helping?
             switch changes[component.id] {
-            case nil: eaten = component.optional == .extra ? nil : usual
-            case let .part(_, part)?: eaten = part == 0 ? nil : try? book.helping(component.portion.scaled(by: made * part))
+            case nil: eaten = isNone || component.optional == .extra ? nil : usual
+            case let .part(_, part)?: eaten = isNone || part == 0 ? nil : try? book.helping(component.portion.scaled(by: made * part))
             case let .amount(_, amount, version, product)?: eaten = measured(amount, version, product, in: component)
             }
             return HelpingLine(id: component.id, component: component, usual: usual, eaten: eaten)
@@ -279,6 +290,16 @@ extension Helping {
         portion.amount = amount
         portion.product = product ?? portion.product
         return try? book.helping(portion)
+    }
+
+    /// As it is made, without what was different about it.
+    var unchanged: Helping { portion.changes.isEmpty ? self : with([]) ?? self }
+
+    /// What it is as foods without changes: itself, or what was eaten of each thing it is made of. A dish with numbers of
+    /// its own has no such foods, so it is taken as it is made.
+    var plainLines: [Helping] {
+        if portion.changes.isEmpty { return [self] }
+        return canExplode ? lines.compactMap(\.eaten).flatMap(\.plainLines) : [unchanged]
     }
 
     /// `asLines`, worked out.

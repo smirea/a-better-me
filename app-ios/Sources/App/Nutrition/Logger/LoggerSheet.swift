@@ -227,7 +227,7 @@ private struct MealButton: View {
     }
 
     var body: some View {
-        let count = session.addsIngredients ? session.ingredients.items.count : entries.filter { $0.section == session.section.id }.count
+        let count = session.addsIngredients ? session.ingredients.items.count : session.meal(of: entries).count
         Button(action: open) {
             HStack(spacing: 6) {
                 Image(systemName: "fork.knife")
@@ -251,8 +251,7 @@ extension LoggerSession {
     /// What the banner counts on top of the day: the food detail's amount or the Quick Add being typed, and in a recipe
     /// its ingredients.
     var adding: NutrientAmounts {
-        let base = addsIngredients ? ingredients.totals : NutrientAmounts()
-        return pending.map { base + $0.amounts } ?? base
+        ((addsIngredients ? ingredients.items.map(\.pick.helping.amounts) : []) + [pending?.amounts].compactMap(\.self)).total
     }
 }
 

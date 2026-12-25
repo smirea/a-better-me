@@ -29,8 +29,7 @@ struct MealView: View {
     /// The meal's foods: the section's entries in the order they were eaten, or the ingredients.
     private var items: [IngredientList.Item] {
         if session.addsIngredients { return session.ingredients.items }
-        let section = session.section.id
-        return entries.filter { $0.section == section }.sorted { $0.minute < $1.minute }.map { entry in
+        return session.meal(of: entries).map { entry in
             IngredientList.Item(id: entry.entry.key, pick: LoggerPick(entry.helping))
         }
     }
@@ -39,9 +38,9 @@ struct MealView: View {
         let items = self.items
         let meal = items.map(\.pick.helping.amounts).total
         let ids = Set(items.map(\.id))
-        let rest = dayRow.totals(entries.filter { !ids.contains($0.entry.key) })
+        let counted = showsDay ? NutritionDay.counted(dayRow, entries.filter { !ids.contains($0.entry.key) }, plate: meal) : (logged: [:], plate: meal)
         let lines = targets.on(session.time.day).summary(
-            showsDay ? rest : [:], plate: meal, columns: columns, showOverages: settings.nutrition.showOverages
+            counted.logged, plate: counted.plate, columns: columns, showOverages: settings.nutrition.showOverages
         )
         List {
             Section {
@@ -93,7 +92,7 @@ struct MealView: View {
             ThemedSection {
                 Toggle("All Nutrients", isOn: $allNutrients).tint(Theme.accent)
                 if allNutrients {
-                    let total = showsDay ? rest + meal : meal
+                    let total = showsDay ? dayRow.totals(entries) : meal
                     ForEach(NutrientSection.allCases.flatMap(\.nutrients).filter { !columns.contains($0.id) && total.amount(of: $0.id) != nil }) { nutrient in
                         LabeledContent(nutrient.name, value: NutritionFormat.amount(total.amount(of: nutrient.id) ?? 0, nutrient.unit))
                     }
@@ -207,5 +206,12 @@ private struct MealAmountEditor: View {
             done()
         }
         .feedback(self)
+    }
+}
+
+extension LoggerSession {
+    /// The day's entries in the meal an add lands in, as the Food Log's sections gather and order them.
+    func meal(of entries: [LoggedFood]) -> [LoggedFood] {
+        entries.filter { sections.section(of: $0.entry).id == section.id }
     }
 }

@@ -125,7 +125,7 @@ final class RambleCapture {
         var rest = rows.filter { $0.day == row.day }.flatMap(\.planned).map(\.pick.helping.amounts)
         let own = row.planned.map(\.pick.helping.amounts)
         for amounts in own { if let index = rest.firstIndex(of: amounts) { rest.remove(at: index) } }
-        return rest.reduce(into: NutrientAmounts()) { $0 = $0 + $1 }
+        return rest.total
     }
     /// What the summary counts: the rows whose match shows.
     var shownPlanned: [RamblePlanned] { rows.filter { !uncounted.contains($0.key) }.flatMap(\.planned) }

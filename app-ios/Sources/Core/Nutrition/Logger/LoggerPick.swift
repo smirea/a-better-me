@@ -41,9 +41,12 @@ struct IngredientList: Hashable, Sendable {
     }
 
     private(set) var items: [Item]
+    /// Whether one can be eaten with a part of it left out. A recipe's can; a food Alter adds is a food and an amount.
+    private let holdsShares: Bool
 
-    init(_ items: [Item] = []) {
+    init(_ items: [Item] = [], holdsShares: Bool = true) {
         self.items = items
+        self.holdsShares = holdsShares
     }
 
     var isEmpty: Bool { items.isEmpty }
@@ -52,15 +55,19 @@ struct IngredientList: Hashable, Sendable {
     @discardableResult
     mutating func add(_ pick: LoggerPick) -> String {
         let id = UUID().uuidString.lowercased()
-        items.append(Item(id: id, pick: pick))
+        items.append(Item(id: id, pick: LoggerPick(pick.helping.unchanged, found: pick.found)))
         set(pick.helping, of: id)
         return id
     }
 
-    /// An ingredient holds only shares of what it is made of, so whatever was measured into it becomes lines after it.
+    /// What was different about it and can't be said of an ingredient becomes ingredients of its own, after it.
     mutating func set(_ helping: Helping, of id: String) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        let lines = (try? helping.recipeLines()) ?? []
+        let lines = if holdsShares {
+            (try? helping.recipeLines()) ?? [helping]
+        } else {
+            helping.portion.changes == items[index].pick.helping.portion.changes ? [helping] : helping.plainLines
+        }
         items[index].pick.helping = lines.first ?? helping
         items.insert(contentsOf: lines.dropFirst().map { Item(id: UUID().uuidString.lowercased(), pick: LoggerPick($0)) }, at: index + 1)
     }

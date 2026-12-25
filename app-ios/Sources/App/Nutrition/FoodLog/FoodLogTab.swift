@@ -12,7 +12,6 @@ struct FoodLogTab: View {
             DayPager(day: $state.day) { DayPage(day: $0) }
                 .overlay(alignment: .top) { FoodLogHeader() }
                 .background(Theme.background)
-                .background { ShownDayEntries(day: state.day).id(state.day) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { FoodLogBottomBar() }
                 // The header row replaces the bar; the title still names the day for VoiceOver and pushed screens' back button.
                 .navigationTitle(NutritionFormat.dayTitle(state.day, today: today))
@@ -121,6 +120,8 @@ private struct CaloriePill: View {
 /// The day's four summary columns show eaten and remaining together, or on separate pages in a narrow window.
 /// A day no plan covers has nothing to fill a bar against, so it shows what was eaten and a link to set targets.
 /// Tapping the lines opens the Nutrition Overview. The day's status and edited totals sit beside the page dots.
+/// It also hands the shown day's entries to the menu and the selection (`FoodLogState.shown`), since it sits outside the
+/// pager: a page reading `state.day` would re-render every loaded page on each swipe.
 private struct DaySummary: View {
     let day: CalendarDay
     let showsBoth: Bool
@@ -209,6 +210,7 @@ private struct DaySummary: View {
             }
         }
         .padding(.horizontal, Theme.margin)
+        .onChange(of: entries, initial: true) { state.shown(entries, on: day) }
         .feedback(self)
     }
 }

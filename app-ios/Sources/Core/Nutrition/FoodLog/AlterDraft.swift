@@ -53,19 +53,24 @@ struct AlterDraft: Equatable {
     }
 
     private let opened: Helping
-    /// The portion as the rows say; nil when what was measured is more than all of it weighs.
-    private(set) var altered: Helping?
+    /// The portion as the rows say, or as they last said while they don't add up to a plate that was weighed.
+    private(set) var altered: Helping
+    private var addsUp = true
     var rows: [Row] {
         didSet {
-            altered = opened.with(changes)
+            let next = opened.with(changes, eating: rows.map(\.ingredient.helping))
+            addsUp = next != nil
+            guard let next else { return }
+            altered = next
             // The rest of a weighed plate makes up for what changed, so the rows nobody measured move with it.
-            guard opened.amount.isWeighed, let altered else { return }
+            guard opened.amount.isWeighed else { return }
             let lines = Dictionary(altered.lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for index in rows.indices {
                 guard let line = lines[rows[index].id] else { continue }
                 let change = rows[index].change
                 rows[index].usual = line.usual
-                guard change?.isPart != false, rows[index].ingredient.helping.portion != line.helping.portion else { continue }
+                let isAsSaid = rows[index].ingredient.helping.portion == line.helping.portion && rows[index].isRemoved == (line.eaten == nil)
+                guard change?.isPart != false, !isAsSaid else { continue }
                 rows[index] = Row(line, change: change)
             }
         }
@@ -79,7 +84,13 @@ struct AlterDraft: Equatable {
     }
 
     var changes: [FoodChange] { rows.compactMap(\.change) }
-    var isValid: Bool { altered != nil && rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
+    var isValid: Bool { addsUp && rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
+    /// Why there is no answer: nothing is left to grow or shrink to what the plate weighed, or it is outweighed already.
+    var problem: String? {
+        if addsUp { return nil }
+        let canMakeUp = rows.contains { $0.usual != nil && !$0.isRemoved && $0.change?.isPart != false }
+        return canMakeUp ? "These amounts weigh more than \(opened.tightAmountText)" : "These amounts don't add up to \(opened.tightAmountText)"
+    }
 
     /// An added food goes; one of the food's own stays, struck through, so Restore can bring it back.
     mutating func remove(_ id: String) {
@@ -87,7 +98,7 @@ struct AlterDraft: Equatable {
         if rows[index].usual == nil { rows.remove(at: index) } else { rows[index].isRemoved = true }
     }
 
-    /// Another food in its place at the same amount.
+    /// Another food in its place at the same amount, as it is made: a change names only a food and an amount.
     mutating func swap(_ id: String, for picked: Helping) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
         rows[index].ingredient.replace(with: picked.unchanged)
@@ -104,7 +115,7 @@ struct AlterDraft: Equatable {
 extension AlterDraft {
     /// What the logger lists: every ingredient not left out.
     var ingredientList: IngredientList {
-        IngredientList(rows.filter { !$0.isRemoved }.map(\.ingredient.listItem))
+        IngredientList(rows.filter { !$0.isRemoved }.map(\.ingredient.listItem), holdsShares: false)
     }
 
     /// The logger's list applied back. A row it dropped is removed as Remove does, so one of the food's own stays struck
@@ -116,13 +127,8 @@ extension AlterDraft {
             if let index = rows.firstIndex(where: { $0.id == item.id }) {
                 if rows[index].ingredient.listItem != item { rows[index].ingredient = RecipeDraft.Ingredient(item) }
             } else {
-                rows.append(Row(added: RecipeDraft.Ingredient(item.pick.helping.unchanged, id: item.id)))
+                rows.append(Row(added: RecipeDraft.Ingredient(item)))
             }
         }
     }
-}
-
-extension Helping {
-    /// As it is made: a change names only a food and an amount, so what was different about that food can't go along.
-    fileprivate var unchanged: Helping { portion.changes.isEmpty ? self : with([]) ?? self }
 }
