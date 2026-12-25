@@ -41,10 +41,11 @@ export type SizeInput = Omit<FoodSize, "id" | "hidden"> & { id?: string };
 
 /**
  * The food's sizes once `asked` is its visible list. One left out is hidden, not removed, since past amounts name it.
- * From now on, a changed weight is a size of its own beside the old one.
+ * From now on, a changed weight is a size of its own beside the old one, and `renamed` says which.
  */
-export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: boolean): FoodSize[] {
+export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: boolean): { sizes: FoodSize[]; renamed: Map<string, string> } {
   const next: FoodSize[] = [];
+  const renamed = new Map<string, string>();
   for (const { id: given, ...input } of asked) {
     let id = given ?? slug(input.name);
     const old = now.find((size) => size.id === id);
@@ -54,13 +55,14 @@ export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: bool
       const taken = new Set([...now, ...next].map((size) => size.id));
       let number = 2;
       while (taken.has(`${id}-${number}`)) number += 1;
+      renamed.set(id, `${id}-${number}`);
       id = `${id}-${number}`;
     }
     if (next.some((size) => size.id === id)) throw new ApiError(422, `Two sizes would have the id "${id}"`);
     next.push({ id, ...input });
   }
   const hidden = now.filter((size) => !next.some((one) => one.id === size.id));
-  return [...next, ...hidden.map((size) => ({ ...size, hidden: true as const }))];
+  return { sizes: [...next, ...hidden.map((size) => ({ ...size, hidden: true as const }))], renamed };
 }
 
 /** What a label's serving is counted in: "2 Tbsp (32 g)" is 2 `tbsp`. */

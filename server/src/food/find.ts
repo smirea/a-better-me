@@ -39,7 +39,7 @@ export function printedPackage(text: string, store: string | undefined): string 
   return store && `${slug(store)}-${item}`;
 }
 
-type PlainFood = { id: string; name: string; shortName?: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
+export type PlainFood = { id: string; name: string; shortName?: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
 /** The generic foods the app knows before anyone has eaten one, by `usda-<fdcId>`. */
 export const PLAIN = new Map((plainFoods as unknown as PlainFood[]).map((food) => [food.id, food]));
 
@@ -66,6 +66,13 @@ export function plainRows(id: string, now: string): { food: Food; version: RowOf
   };
 }
 
+/** The food with this id. A plain food nothing used yet is saved by naming it. */
+export function foodRow(db: Db, id: string, now: string): Food {
+  const rows = db.get("foods", id) ? undefined : plainRows(id, now);
+  if (rows) db.commit(db.put("foods", rows.food), db.put("food_versions", rows.version));
+  return db.find("foods", id, "food");
+}
+
 /** The food with this id, or the one it was merged into. */
 export function live(db: Db, id: string, seen: string[] = []): Food {
   const food = db.find("foods", id, "food");
@@ -73,8 +80,8 @@ export function live(db: Db, id: string, seen: string[] = []): Food {
 }
 
 /** A food to change, which a merged one no longer is. */
-export function editable(db: Db, id: string): Food {
-  const food = db.find("foods", id, "food");
+export function editable(db: Db, id: string, now: string): Food {
+  const food = foodRow(db, id, now);
   if (food.mergedInto)
     throw new ApiError(409, `${food.name} was merged into ${live(db, id).name}. Use ${food.mergedInto}`, { mergedInto: food.mergedInto });
   if (food.kind === "quick_add")
@@ -83,7 +90,7 @@ export function editable(db: Db, id: string): Food {
 }
 
 /** The food a request names, with the version and package a portion of it holds. */
-export function named(db: Db, { foodId, version, barcode }: Named): { food: Food; version: string; product?: string } {
+export function named(db: Db, { foodId, version, barcode }: Named, now: string): { food: Food; version: string; product?: string } {
   if (version) {
     const row = db.find("food_versions", version, "food version");
     return { food: live(db, row.foodId), version };
@@ -92,54 +99,79 @@ export function named(db: Db, { foodId, version, barcode }: Named): { food: Food
   const known = product && db.get("food_products", product);
   if (product && !known)
     throw new ApiError(404, `No package ${product} yet. POST /foods with only \`package: { "barcode": "${barcode}" }\` looks it up and saves the food it is`);
-  const food = live(db, known ? known.foodId : foodId!);
+  const food = live(db, known ? known.foodId : foodRow(db, foodId!, now).id);
   if (!food.versionId)
     throw new ApiError(422, `${food.name} has no current version. Give it one with PATCH /foods/${food.id} and \`version\``);
   return { food, version: food.versionId, ...(product && { product }) };
 }
 
-/** Changes as a portion holds them, each of a component the version has or of a food that is added. */
-function changesOf(db: Db, reader: FoodReader, version: string, inputs: ChangeInput[]): FoodChange[] {
+const lacks = (name: string, id: string, known: string[]) =>
+  `${name} has no component "${id}". ${known.length ? `It has ${known.join(", ")}` : "It is made of nothing listed"}. To add a food, name it without an \`id\``;
+
+/** Refuses a share of a component this version doesn't have, which would change nothing. */
+export function checkParts(reader: FoodReader, version: string, ids: string[]) {
   reader.load([version]);
   const parts = reader.versions.get(version)?.components ?? [];
-  const taken = new Set(parts.map((part) => part.id));
+  const unknown = ids.find((id) => !parts.some((part) => part.id === id));
+  if (unknown === undefined) return;
+  const known = parts.map((line) => `${line.id} (${reader.foodOf(line.version)?.name ?? "unknown"}${line.optional ? `, ${line.optional}` : ""})`);
+  throw new ApiError(422, lacks(reader.foodOf(version)?.name ?? version, unknown, known));
+}
+
+/**
+ * Changes as a portion holds them, each of a component the version has or of a food that is added. `held` are the ones
+ * an entry has, whose added foods can be named by the id they got.
+ */
+function changesOf(db: Db, reader: FoodReader, version: string, inputs: ChangeInput[], now: string, held: FoodChange[] = []): FoodChange[] {
+  reader.load([version]);
+  const parts = reader.versions.get(version)?.components ?? [];
+  const added = held.flatMap((change) => ("amount" in change && change.version && !parts.some((part) => part.id === change.id) ? [change] : []));
+  const taken = new Set([...parts.map((part) => part.id), ...inputs.flatMap((input) => input.id ?? [])]);
   return inputs.flatMap((input): FoodChange[] => {
     const { id } = input;
     const names: Named = "part" in input ? {} : input;
-    const one = names.foodId || names.version || names.barcode ? named(db, names) : undefined;
+    const before = "amount" in input ? added.find((change) => change.id === id) : undefined;
+    if (id && !before) checkParts(reader, version, [id]);
     const part = parts.find((line) => line.id === id);
-    if (id && !part && !one) {
-      const known = parts.map((line) => `${line.id} (${reader.foodOf(line.version)?.name ?? "unknown"}${line.optional ? `, ${line.optional}` : ""})`);
-      const name = reader.foodOf(version)?.name;
-      throw new ApiError(422, known.length ? `${name} has no component "${id}". It has ${known.join(", ")}` : `${name} has no components to change`);
-    }
+    const one = names.foodId || names.version || names.barcode ? named(db, names, now) : before && { food: undefined, version: before.version!, product: before.product };
     // As made is no change.
     if ("part" in input) return input.part === (part!.optional === "extra" ? 0 : 1) ? [] : [input];
-    const key = id ?? freeSlug(one!.food.name, taken);
+    const key = id ?? freeSlug(one!.food!.name, taken);
     taken.add(key);
     return [{ id: key, amount: input.amount, ...(one && { version: one.version, ...(one.product && { product: one.product }) }) }];
   });
 }
 
+/** Whether a package is a `container` to measure in. */
+export const weighs = (row: Pick<RowOf<"food_products">, "grams" | "milliliters">) => Boolean(row.grams || row.milliliters);
+
 type PortionInput = Named & { amount?: Portion["amount"]; changes?: ChangeInput[] };
 
 /** A request's food, amount, and changes as a portion that can be added up, or the error that says what would be right. */
-export function portionOf(db: Db, input: PortionInput): Portion {
+export function portionOf(db: Db, input: PortionInput, now: string): Portion {
   const reader = foodReader(db);
-  const { food, version, product } = named(db, input);
+  const { food, version, product } = named(db, input, now);
   if (!input.amount) {
     reader.load([version], product ? [product] : []);
     throw new ApiError(422, `Say how much ${food.name}: \`amount\` with a quantity and one of ${reader.shown(version, product)}`);
   }
-  const changes = changesOf(db, reader, version, input.changes ?? []);
+  const changes = changesOf(db, reader, version, input.changes ?? [], now);
   const portion: Portion = { version, ...(product && { product }), amount: input.amount, ...(changes.length && { changes }) };
+  if (portion.amount.unit === "container" && !product && reader.read({ version, amount: portion.amount }).error !== undefined) {
+    const packages = db.all("food_products", "food_id = ? ORDER BY id", [food.id]).filter(weighs);
+    if (packages.length)
+      throw new ApiError(
+        422,
+        `Say which container of ${food.name} by its \`barcode\` instead of \`foodId\`: ${packages.map((row) => `${row.id} (${row.name}, ${row.grams ? `${row.grams} g` : `${row.milliliters} mL`})`).join(", ")}`,
+      );
+  }
   return checked(reader, portion);
 }
 
 /** The portion with other changes. */
-export function withChanges(db: Db, portion: Portion, inputs: ChangeInput[]): Portion {
+export function withChanges(db: Db, portion: Portion, inputs: ChangeInput[], now: string): Portion {
   const reader = foodReader(db);
-  const changes = changesOf(db, reader, portion.version, inputs);
+  const changes = changesOf(db, reader, portion.version, inputs, now, portion.changes);
   return checked(reader, { ...portion, changes: changes.length ? changes : undefined });
 }
 
@@ -155,52 +187,81 @@ export const nameKey = (name: string, brand: string | null | undefined) => `${st
 
 /**
  * The food a request to make one means, by name and brand. A dish is only ever another of its own place, a recipe only
- * a recipe, and a plain food or a product either of the two.
+ * a recipe, and a plain food or a product either of the two. One merged away comes last, and means what it became.
  */
 export function sameName(foods: Food[], asked: Pick<Food, "kind" | "name"> & Partial<Pick<Food, "brand" | "placeId">>) {
   const group = (kind: Food["kind"]) => (kind === "plain" ? "product" : kind);
   return foods
     .filter(
       (food) =>
-        !food.mergedInto &&
         group(food.kind) === group(asked.kind) &&
         food.placeId === (asked.placeId ?? null) &&
         nameKey(food.name, food.brand) === nameKey(asked.name, asked.brand),
     )
-    .toSorted((a, b) => Number(a.archived) - Number(b.archived))[0];
+    .toSorted((a, b) => Number(Boolean(a.mergedInto)) - Number(Boolean(b.mergedInto)) || Number(a.archived) - Number(b.archived))[0];
 }
 
+// SQLite takes `portion` from the row that has the MAX. `at` sorts by the day, then the minute, then when it was logged.
 const timesOf = (where: string) =>
-  `SELECT json_extract(portion, '$.version') AS version, COUNT(*) AS n, MAX(day) AS last FROM food_entries${where} GROUP BY json_extract(portion, '$.version')`;
+  `SELECT json_extract(portion, '$.version') AS version, COUNT(*) AS n, MAX(day || substr('000' || minute, -4) || created_at) AS at, portion FROM food_entries${where} GROUP BY json_extract(portion, '$.version')`;
 export const TIMES_EATEN = { all: timesOf(""), some: timesOf(` WHERE ${EATS}`) };
-/** How often each version was eaten, and when last. */
+/** How often each version was eaten, and what was eaten of it last. */
 export function timesEaten(db: Db, versionIds?: string[]) {
   const rows = versionIds ? db.select(TIMES_EATEN.some, [JSON.stringify(versionIds)]) : db.select(TIMES_EATEN.all);
-  return new Map(rows.map((row) => [String(row.version), { timesEaten: Number(row.n), lastEaten: String(row.last) }]));
+  return new Map(
+    rows.flatMap((row) =>
+      row.version === null
+        ? []
+        : [[String(row.version), { times: Number(row.n), last: { at: String(row.at), portion: JSON.parse(String(row.portion)) as Portion } }]],
+    ),
+  );
 }
-
-type Eaten = { timesEaten: number; lastEaten: string | null };
+type Eaten = { times: number; last?: { at: string; portion: Portion } };
+/** The same of several versions together. */
 export const summed = (all: (Eaten | undefined)[]): Eaten =>
   all.reduce<Eaten>(
-    (sum, one) =>
-      one
-        ? {
-            timesEaten: sum.timesEaten + one.timesEaten,
-            lastEaten: [sum.lastEaten ?? "", one.lastEaten ?? ""].toSorted()[1] || null,
-          }
-        : sum,
-    { timesEaten: 0, lastEaten: null },
+    (sum, one) => (one ? { times: sum.times + one.times, last: !sum.last || one.last!.at > sum.last.at ? one.last : sum.last } : sum),
+    { times: 0 },
   );
 
 /**
- * How well the words asked for match a food, or null when one matches nothing. Each has to start a word of its name,
- * brand, or packages, or of a food merged into it, whose names people still use.
+ * What was eaten of a food, as a new log of it now would ask for it, or null when its current version can't be eaten
+ * like that. `reader` has loaded the portion, the food's current version, and those of what was added.
  */
-export function matches(asked: string[], food: Food, others: string): number | null {
+export function askedAgain(reader: FoodReader, food: Food, last: Portion): z.output<typeof M.FoodPortionInput> | null {
+  if (!food.versionId) return null;
+  const parts = new Set(reader.versions.get(food.versionId)?.components?.map((line) => line.id));
+  const mine = (product: string | undefined, of: Food) => (product && reader.products.get(product)?.foodId === of.id ? product : undefined);
+  const product = mine(last.product, food);
+  type Asked = NonNullable<z.output<typeof M.FoodPortionInput>["changes"]>[number];
+  const changes = (last.changes ?? []).flatMap((change): { now: NonNullable<Portion["changes"]>[number]; input: Asked }[] => {
+    const id = parts.has(change.id) ? { id: change.id } : undefined;
+    if ("part" in change) return id ? [{ now: change, input: change }] : [];
+    const of = change.version ? reader.foodOf(change.version) : undefined;
+    if (!of?.versionId) return id && !change.version ? [{ now: change, input: { ...id, amount: change.amount } }] : [];
+    const scanned = mine(change.product, of);
+    return [
+      {
+        now: { id: change.id, amount: change.amount, version: of.versionId, ...(scanned && { product: scanned }) },
+        input: { ...id, amount: change.amount, ...(scanned ? { barcode: scanned } : { foodId: of.id }) },
+      },
+    ];
+  });
+  const { amount } = last;
+  const now: Portion = { version: food.versionId, product, amount, ...(changes.length && { changes: changes.map((one) => one.now) }) };
+  if (reader.read(now).error !== undefined) return null;
+  return { ...(product ? { barcode: product } : { foodId: food.id }), amount, ...(changes.length && { changes: changes.map((one) => one.input) }) };
+}
+
+/**
+ * How well the words asked for match a food, or null when one matches nothing. Each has to start a word of its name,
+ * brand, or of what else it is called: its aliases, its packages, and the foods merged into it.
+ */
+export function matches(asked: string[], food: { name: string; shortName?: string | null; brand?: string | null }, others: string[]): number | null {
   const name = stems(`${food.name} ${food.shortName ?? ""}`);
-  const all = [...name, ...stems(food.brand), ...stems(others)];
+  const all = [...name, ...stems(food.brand), ...others.flatMap(stems)];
   if (!asked.every((word) => all.some((one) => one.startsWith(word)))) return null;
   const own = stems(food.name).join(" ");
   const query = asked.join(" ");
-  return own === query ? 3 : own.startsWith(query) ? 2 : asked.every((word) => name.some((one) => one.startsWith(word))) ? 1 : 0;
+  return [own, ...others.map((other) => stems(other).join(" "))].includes(query) ? 3 : own.startsWith(query) ? 2 : asked.every((word) => name.some((one) => one.startsWith(word))) ? 1 : 0;
 }

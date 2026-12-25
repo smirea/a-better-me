@@ -48,7 +48,7 @@ export function mcpApi(routes: Route[], report: Report) {
           {
             capabilities: { tools: {} },
             instructions:
-              "Start with getOverview using the owner's IANA time zone (tz). Weights are in kg. Writes sync to the phone. PATCH replaces any supplied arrays in full. Find a food with getFoods or postFoods before logging it with postFoodEntries. A food change that would move logged days answers 409 with what moves; dryRun previews one and postFoodChangesByIdUndo takes one back.",
+              "Start with getOverview using the owner's IANA time zone (tz). Weights are in kg. Writes sync to the phone. PATCH replaces any supplied arrays in full. Find a food with getFoods or postFoods before logging it with postFoodEntries; its lastPortion logs it as it was last eaten. A food change that would move logged days answers 409 with what moves; dryRun previews one, and postFoodChangesByIdUndo takes back the change id a write answered with.",
           },
         );
         server.setRequestHandler("tools/list", () => ({ tools: (tools ??= routes.map(tool)) }));

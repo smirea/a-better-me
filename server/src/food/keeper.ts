@@ -20,16 +20,21 @@ const KEPT: Record<string, string> = {
   food_products: "Packages are never deleted: past entries name them. Point it at another food instead",
 };
 
-/** Who changed the data, and why when they said so. */
-export type Author = { by: string; reason?: string };
-const APP: Author = { by: "app" };
+/** Who changes the data, and why when they said so. `change` is what their writes are kept as, once there are any. */
+export type Author = { by: string; reason?: string; change?: number };
 
 type Touched = { table: FoodTable; id: string; before: Row | null; after: Row | null };
 export type Keeper = ReturnType<typeof foodKeeper>;
 
+/** What this change wrote down about a row already. `scripts/db-check.ts` checks it. */
+export const FIRST = 'SELECT before, after FROM _food_changes WHERE change = ? AND "table" = ? AND id = ?';
+/** `last`, the row at one end of the change or null for none, with the columns only the other write touched. */
+const joined = (last: string | null, other: string | null) =>
+  last && JSON.stringify({ ...(other && JSON.parse(other)), ...JSON.parse(last) });
+
 /** `driver` is asked for on first use, since a Durable Object has none until its space is made. */
 export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => new Date()) {
-  let author = APP;
+  let author: Author | undefined;
   /** Each food write's row as it was, in the order they were admitted. */
   let admitted: Touched[] = [];
 
@@ -144,12 +149,21 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
         return [{ ...row, before: some(row.before, !row.after), after: some(row.after, !row.before) }];
       });
       if (!changed.length) return;
-      const last = driver().exec("SELECT max(change) AS change FROM _food_changes")[0]?.change;
-      for (const { table, id, before, after } of changed)
+      const who = author ?? { by: "app" };
+      // A request that writes twice is still one change, so its second write adds to what the first one wrote down.
+      const again = who.change !== undefined;
+      who.change ??= Number(driver().exec("SELECT max(change) AS change FROM _food_changes")[0]?.change ?? 0) + 1;
+      for (const { table, id, before, after } of changed) {
+        const first = again ? driver().exec(FIRST, [who.change, table, id])[0] : undefined;
         driver().exec(
-          'INSERT INTO _food_changes (change, "table", id, food_id, at, author, reason, before, after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [Number(last ?? 0) + 1, table, id, foodIdOf(table, id), now, author.by, author.reason ?? null, before, after],
+          'INSERT OR REPLACE INTO _food_changes (change, "table", id, food_id, at, author, reason, before, after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            who.change, table, id, foodIdOf(table, id), now, who.by, who.reason ?? null,
+            first ? joined(first.before as string | null, before) : before,
+            first ? joined(after, first.after as string | null) : after,
+          ],
         );
+      }
     }
 
     /** The food whose history this row belongs to. An entry's or a favorite's is its own. */
@@ -168,7 +182,7 @@ export function foodKeeper(driver: () => SqlDriver, clock: () => Date = () => ne
       try {
         return fn();
       } finally {
-        author = APP;
+        author = undefined;
       }
     },
   };

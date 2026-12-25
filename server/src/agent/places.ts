@@ -134,7 +134,7 @@ export const placeRoutes: Route[] = [
     summary: "Delete a place",
     description:
       "Its menu items move to the library, and its entries keep their food but no longer name a place. Prefer archiving.",
-    response: M.Deleted,
+    response: M.FoodDeleted,
     run({ db, params }) {
       const id = db.find("places", params.id!, "place").id;
       db.commit(
@@ -142,7 +142,7 @@ export const placeRoutes: Route[] = [
         ...db.all("food_entries", "place_id = ?", [id]).map((row) => db.patch("food_entries", row.id, { placeId: null })),
         db.delete("places", id),
       );
-      return { deleted: id };
+      return { deleted: id, change: db.change() };
     },
   }),
 ];

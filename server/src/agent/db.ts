@@ -116,12 +116,18 @@ class Preview extends Error {
 /**
  * Reads go straight to the space's tables. Writes go through `space.write`, so they take the same validators,
  * change stamps, and tombstones as a phone's, and every device pulls them on its next sync. `as` runs each write as
- * whoever sent the request (`Keeper.as`), for the history of the food tables.
+ * whoever sent the request (`Keeper.as`), for the history of the food tables, and `change` is its id there.
  */
-export function openDb(space: Space, driver: SqlDriver, as: <T>(write: () => T) => T = (write) => write()) {
+export function openDb(
+  space: Space,
+  driver: SqlDriver,
+  { as, change }: { as: <T>(write: () => T) => T; change: () => number | null } = { as: (write) => write(), change: () => null },
+) {
   const tables = openTables(driver);
   return {
     ...tables,
+    /** What this request's food writes are kept as in the history, or null when it made none. */
+    change,
     count: (table: SyncedTable, where?: string, params: SqlValue[] = []) =>
       Number(
         driver.exec(

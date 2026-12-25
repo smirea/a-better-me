@@ -2,8 +2,9 @@ import { z } from "zod";
 import { nutrientID, SETTINGS_ID } from "../../../shared/db/schema";
 import { FoodError, type Portion } from "../../../shared/food/food";
 import { total, type Nutrients } from "../../../shared/food/nutrients";
-import { checked, live, portionOf, withChanges } from "../food/find";
+import { checked, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
 import { entriesEating, foodReader, type FoodReader } from "../food/reader";
+import { newVersion, repointed } from "../food/rows";
 import { ApiError } from "../http";
 import { stableJson, type Change, type Db, type RowOf } from "./db";
 import { countedKcal, planOn } from "./engine";
@@ -103,34 +104,47 @@ function quickAdd(db: Db, { name, nutrients }: QuickAdd, now: string): { portion
   return {
     portion: { version: versionId, amount: { quantity: 1, unit: "serving" } },
     changes: [
-      db.put("foods", {
-        id, kind: "quick_add", name, versionId, sizes: [], notes: "", archived: false,
-        shortName: null, brand: null, icon: null, image: null, placeId: null, mergedInto: null,
-        ingredientSections: null, steps: null, prepMinutes: null, cookMinutes: null, link: null,
-        createdAt: now, updatedAt: now,
-      }),
-      db.put("food_versions", {
-        id: versionId, foodId: id, contents: { per: { quantity: 1, unit: "serving" }, nutrients },
-        ingredients: null, source: "owner", sourceUrl: null, sourceNote: null, createdAt: now, updatedAt: now,
-      }),
+      db.put("foods", newFood({ id, kind: "quick_add", name, versionId }, now)),
+      db.put("food_versions", newVersion({ id: versionId, foodId: id, contents: { per: { quantity: 1, unit: "serving" }, nutrients } }, now)),
     ],
   };
 }
 
 type Item = z.output<typeof M.FoodLogCreate>["items"][number];
 
-/** Whether an entry already is what an item asks for, so that sending a log twice makes it once. */
-function isLogged(db: Db, row: Entry, day: string, minute: number, item: Item, portion: Portion | undefined) {
-  if (row.day !== day || row.minute !== minute || !row.portion) return false;
-  const version = db.get("food_versions", row.portion.version);
-  if (item.quickAdd)
-    return stableJson(version?.contents.nutrients) === stableJson(item.quickAdd.nutrients) && db.get("foods", version!.foodId)?.name === item.quickAdd.name;
-  // The food may have a newer version by now. It is still the same food at the same amount.
-  const home = (id: string | undefined) => (id ? live(db, id).id : undefined);
-  return (
-    home(version?.foodId) === home(db.get("food_versions", portion!.version)?.foodId) &&
-    stableJson({ ...row.portion, version: "" }) === stableJson({ ...portion, version: "" })
-  );
+/**
+ * How an entry differs from what an item with its id asks for: nothing when it is the same request again. The food may
+ * have a newer version by now, and is the same food, unless the request names a version itself.
+ */
+function differing(db: Db, old: Entry, asked: Omit<Entry, "portion">, item: Item, portion: Portion | undefined): string[] {
+  const says = (key: string, was: unknown, now: unknown) => (stableJson(was) === stableJson(now) ? [] : [`\`${key}\` is ${stableJson(was)}, not ${stableJson(now)}`]);
+  const found = (["day", "minute", "section", "placeId"] as const).flatMap((key) => says(key, old[key], asked[key]));
+  const exact = new Set([item, ...(item.changes ?? [])].flatMap((ref) => ("version" in ref && ref.version ? [ref.version] : [])));
+  const plainly = (all: Portion | null | undefined) =>
+    all &&
+    repointed(all, ({ version }) => {
+      const row = version && !exact.has(version) ? db.get("food_versions", version) : undefined;
+      return row && { version: live(db, row.foodId).id };
+    });
+  const [was, now] = [plainly(old.portion), plainly(portion)];
+  if (!item.quickAdd)
+    return [
+      ...found,
+      ...(was?.version === now!.version ? [] : ["it is another food or version"]),
+      ...says("barcode", was?.product ?? null, now!.product ?? null),
+      ...says("amount", was?.amount, now!.amount),
+      ...(stableJson(was?.changes ?? []) === stableJson(now!.changes ?? []) ? [] : ["its `changes` are others"]),
+    ];
+  const version = old.portion ? db.get("food_versions", old.portion.version) : undefined;
+  const food = version && db.get("foods", version.foodId);
+  if (food?.kind !== "quick_add") return [...found, "it is a food, not a quick add"];
+  return [
+    ...found,
+    ...says("quickAdd.name", food.name, item.quickAdd.name),
+    ...says("quickAdd.nutrients", version!.contents.nutrients, item.quickAdd.nutrients),
+    ...says("amount", old.portion!.amount, { quantity: 1, unit: "serving" }),
+    ...(old.portion!.changes ? ["it has `changes`"] : []),
+  ];
 }
 
 /** `POST /food-entries`: every item as an entry of one meal, all or none. */
@@ -140,22 +154,25 @@ function log(db: Db, body: z.output<typeof M.FoodLogCreate>, now: string): Entry
   const section = entrySection(db, minute, body.section);
   const changes: Change[] = [];
   const rows = items.map((item): Entry => {
-    const portion = item.quickAdd ? undefined : portionOf(db, item);
-    const old = item.id ? db.get("food_entries", item.id) : undefined;
-    if (old && isLogged(db, old, day, minute, item, portion)) return old;
-    if (old) throw new ApiError(409, `food_entries ${old.id} already exists with something else in it. PATCH it instead.`);
-    const quick = item.quickAdd && quickAdd(db, item.quickAdd, now);
+    const portion = item.quickAdd ? undefined : portionOf(db, item, now);
     const version = portion && db.get("food_versions", portion.version);
-    const row: Entry = {
+    const asked = {
       id: item.id ?? M.newId(),
       day,
       minute,
       section,
-      portion: portion ?? quick!.portion,
       placeId: body.placeId === undefined ? ((version && live(db, version.foodId).placeId) ?? null) : body.placeId,
       createdAt: now,
       updatedAt: now,
     };
+    const old = item.id ? db.get("food_entries", item.id) : undefined;
+    if (old) {
+      const differs = differing(db, old, asked, item, portion);
+      if (!differs.length) return old;
+      throw new ApiError(409, `Entry ${old.id} is already logged and isn't this one: ${differs.join("; ")}. PATCH it, or log this one under another \`id\``, { differs });
+    }
+    const quick = item.quickAdd && quickAdd(db, item.quickAdd, now);
+    const row: Entry = { ...asked, portion: portion ?? quick!.portion };
     changes.push(...(quick?.changes ?? []), db.put("food_entries", row));
     return row;
   });
@@ -185,7 +202,6 @@ function editedPortion(
 ): { portion?: Portion; changes: Change[] } {
   const row = current.portion && db.get("food_versions", current.portion.version);
   if (quick) {
-    if (amount || changes) throw new ApiError(400, "A quick add is its `nutrients`: send no `amount` or `changes`");
     const food = row && db.get("foods", row.foodId);
     // Edited in place, unless a copied entry shares it.
     if (food?.kind !== "quick_add" || entriesEating(db, new Set([row!.id])).length > 1) return quickAdd(db, quick, now);
@@ -197,11 +213,11 @@ function editedPortion(
       portion: { version: row!.id, amount: { quantity: 1, unit: "serving" } },
     };
   }
-  if (foodId || version || barcode) return { portion: portionOf(db, { foodId, version, barcode, amount, changes }), changes: [] };
+  if (foodId || version || barcode) return { portion: portionOf(db, { foodId, version, barcode, amount, changes }, now), changes: [] };
   if (!amount && !changes) return { changes: [] };
   if (!current.portion) throw new ApiError(422, "This entry has no portion. Say which food it is, too");
   if (!changes) return { portion: rescaled(foodReader(db), current.portion, amount!), changes: [] };
-  return { portion: withChanges(db, { ...current.portion, ...(amount && { amount }) }, changes), changes: [] };
+  return { portion: withChanges(db, { ...current.portion, ...(amount && { amount }) }, changes, now), changes: [] };
 }
 
 type Plans = RowOf<"nutrition_plans">[];
@@ -311,7 +327,9 @@ export const nutritionRoutes: Route[] = [
       const conditions = dayRange("day", query);
       if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
       if (query.foodId) {
-        const versions = db.all("food_versions", "food_id = ?", [live(db, query.foodId).id]).map((row) => row.id);
+        // A plain food nobody used has no row, and no entry either.
+        const id = PLAIN.has(query.foodId) && !db.get("foods", query.foodId) ? query.foodId : live(db, query.foodId).id;
+        const versions = db.all("food_versions", "food_id = ?", [id]).map((row) => row.id);
         const ids = entriesEating(db, new Set(versions)).map((row) => row.id);
         conditions.push(["id IN (SELECT value FROM json_each(?))", JSON.stringify(ids)]);
       }
@@ -334,10 +352,14 @@ export const nutritionRoutes: Route[] = [
     tag: "Food log",
     summary: "Log what was eaten: one or more foods at one time",
     description:
-      "Name each food by `foodId`, `version`, or `barcode` with an `amount` in any unit it takes, or type its numbers as a `quickAdd`. `changes` says what was different: `{ \"id\": \"dressing\", \"part\": 0 }` left it out. All items are logged or none.",
+      "Name each food by `foodId`, `version`, or `barcode` with an `amount` in any unit it takes, or type its numbers as a `quickAdd`. `changes` says what was different: `{ \"id\": \"dressing\", \"part\": 0 }` left it out, and `{ \"foodId\", \"amount\" }` added a food. `lastPortion` of a food is an item that logs it as it was last eaten. All items are logged or none.",
     body: M.FoodLogCreate,
-    response: z.array(M.FoodEntry),
-    run: ({ db, body, now }) => entryViews(db, log(db, body, now)),
+    response: M.FoodLogged,
+    atomic: true,
+    run({ db, body, now }) {
+      const entries = entryViews(db, log(db, body, now));
+      return { change: db.change(), entries };
+    },
   }),
   route({
     method: "PATCH",
@@ -345,7 +367,8 @@ export const nutritionRoutes: Route[] = [
     tag: "Food log",
     summary: "Move a logged food, or change its amount, what was different, or which food it was",
     body: M.FoodEntryPatch,
-    response: M.FoodEntry,
+    response: M.FoodEntryEdited,
+    atomic: true,
     run({ db, params, body, now }) {
       const current = db.find("food_entries", params.id!, "food entry");
       const { day, minute, section, placeId } = body;
@@ -363,7 +386,7 @@ export const nutritionRoutes: Route[] = [
           updatedAt: now,
         }),
       );
-      return entryViews(db, [db.find("food_entries", current.id, "food entry")])[0];
+      return { change: db.change(), entry: entryViews(db, [db.find("food_entries", current.id, "food entry")])[0] };
     },
   }),
   route({
@@ -372,11 +395,11 @@ export const nutritionRoutes: Route[] = [
     tag: "Food log",
     summary: "Delete a logged food",
     description: "`POST /food-changes/{id}/undo` brings it back.",
-    response: M.Deleted,
+    response: M.FoodDeleted,
     run({ db, params }) {
       const id = db.find("food_entries", params.id!, "food entry").id;
       db.commit(db.delete("food_entries", id));
-      return { deleted: id };
+      return { deleted: id, change: db.change() };
     },
   }),
 
@@ -432,10 +455,11 @@ export const nutritionRoutes: Route[] = [
     summary: "Save a food at an amount as a favorite",
     description: `The same food at the same amount answers the favorite there is. At ${FAVORITES} favorites, saving another deletes the oldest, as the app does.`,
     body: M.FoodFavoriteCreate,
-    response: M.FoodFavorite,
+    response: M.FoodFavoriteSaved,
+    atomic: true,
     run({ db, body, now }) {
       const { id, reason: _, quickAdd: __, ...input } = body;
-      const portion = portionOf(db, input);
+      const portion = portionOf(db, input, now);
       const existing = db.all("food_favorites", "1 ORDER BY created_at, id");
       const views = favoriteViews(db, existing);
       const food = foodReader(db);
@@ -445,12 +469,12 @@ export const nutritionRoutes: Route[] = [
           one.food?.id === food.foodOf(portion.version)?.id &&
           stableJson({ ...one.portion, version: "" }) === stableJson({ ...portion, version: "" }),
       );
-      if (same) return same;
+      if (same) return { change: db.change(), favorite: same };
       if (id && existing.some((row) => row.id === id)) throw new ApiError(409, `food_favorites ${id} already exists with something else in it`);
       const row = { id: id ?? M.newId(), portion, createdAt: now };
       const evicted = existing.slice(0, Math.max(0, existing.length - FAVORITES + 1));
       db.commit(...evicted.map((old) => db.delete("food_favorites", old.id)), db.put("food_favorites", row));
-      return favoriteViews(db, [row])[0];
+      return { change: db.change(), favorite: favoriteViews(db, [row])[0] };
     },
   }),
   route({
@@ -458,11 +482,11 @@ export const nutritionRoutes: Route[] = [
     path: "/food-favorites/{id}",
     tag: "Foods",
     summary: "Delete a favorite",
-    response: M.Deleted,
+    response: M.FoodDeleted,
     run({ db, params }) {
       const id = db.find("food_favorites", params.id!, "favorite").id;
       db.commit(db.delete("food_favorites", id));
-      return { deleted: id };
+      return { deleted: id, change: db.change() };
     },
   }),
 
