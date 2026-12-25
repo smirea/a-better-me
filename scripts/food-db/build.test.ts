@@ -168,10 +168,37 @@ test("nothing but zeros is a label where such names count nothing, and an empty 
   const zeros = { k: 0, p: 0, f: 0, c: 0 };
   const known = [["Lime Seltzer", 0], ["Diet Cola", 0], ["Red Wine Vinegar", 2], ["Sea Salt", 0], ["Olive Oil", 884], ["Potato Chips", 540], ["Walnut Pieces", 650], ["Red Wine", 85]] as const;
   const others = known.flatMap(([name, k], kind) => Array.from({ length: 30 }, (_, at) => pkg(`0002${kind}${String(at).padStart(9, "0")}`, { name, brand: `Maker ${at}`, nutrients100: { ...zeros, k } })));
-  const isEmpty = emptyForms(others);
-  const says = (name: string, quantity: number) => !isEmpty(pkg("00011110000070", { name, nutrients100: zeros, serving: { quantity, unit: "g" } }));
+  // As in a build, where each is one of those it is judged by.
+  const says = (name: string, quantity: number) => {
+    const one = pkg("00011110000070", { name, nutrients100: zeros, serving: { quantity, unit: "g" } });
+    return !emptyForms([...others, one])(one);
+  };
   expect(["Cherry Seltzer", "White Wine Vinegar", "Kosher Salt"].map((name) => says(name, 15))).toEqual([true, true, true]);
   expect([says("Virgin Olive Oil", 14), says("Salt and Vinegar Potato Chips", 28), says("Walnut Halves", 100)]).toEqual([false, false, false]);
+});
+
+test("what one source leaves empty is taken from the other, each by its own serving", () => {
+  const zeros = { k: 0, p: 0, f: 0, c: 0 };
+  const many = (name: string, k: number, quantity: number) =>
+    Array.from({ length: 30 }, (_, at) => pkg(`0003${quantity === 14 ? 1 : 2}${String(at).padStart(9, "0")}`, { name, brand: `Maker ${at}`, nutrients100: { ...zeros, k, f: k / 9 }, serving: { quantity, unit: "g" } }));
+  const both = (barcode: string, k: number, first: number, other: number) =>
+    pkg(barcode, { name: "Olive Oil", nutrients100: { ...zeros, k, f: k / 9 }, serving: { quantity: first, unit: "g" }, other: { nutrients: zeros, perUnit: "g", servingQty: other, source: "open_food_facts" } });
+  const build = (one: InternalProduct, numbers = "") =>
+    buildProducts([...many("Olive Oil", 884, 14), ...many("Olive Oil Spray", 0, 0.25), one], curate([one.barcodes[0]!, { numbers, seenMacros: "884/0/98/0/?/?" }])).finalRecords.find((r) => r.barcodes.includes(one.barcodes[0]!));
+  expect(build(both("00011110000090", 884, 14, 0.25), "wrong")).toMatchObject({ serving: { quantity: 0.25 }, nutrients: { k: 0 } });
+  expect(build(both("00011110000091", 884, 0.25, 14), "wrong")?.nutrients).toBeUndefined();
+  const empty = { ...both("00011110000092", 0, 14, 14), other: { nutrients: { ...zeros, k: 884, f: 98 }, perUnit: "g" as const, servingQty: 14, source: "usda" as const } };
+  expect(build(empty)).toMatchObject({ nutrients: { k: 124 } });
+});
+
+test("a package without numbers joins no two that differ, and one of them only when it is nearly all that's seen", () => {
+  const yogurt = (barcode: string, k: number | undefined, scans: number) =>
+    pkg(barcode, { name: "Greek Yogurt", scans, nutrients100: k ? { k, p: 10, f: (k - 56) / 9, c: 4 } : {}, serving: { quantity: 170, unit: "g" } });
+  const [light, whole, unknown] = [yogurt("00011110000100", 60, 1), yogurt("00011110000101", 120, 1), yogurt("00011110000102", undefined, 50)];
+  const groups = (...some: InternalProduct[]) => buildProducts(some.map((one) => ({ ...one })), curate()).finalRecords.map((r) => r.barcodes).toSorted();
+  expect(groups(light, whole, unknown)).toEqual([light, whole, unknown].map((one) => one.barcodes));
+  expect(groups(light, unknown)).toEqual([[...light.barcodes, ...unknown.barcodes]]);
+  expect(groups(light, { ...whole, scans: 30 }, unknown)).toEqual([light.barcodes, [...whole.barcodes, ...unknown.barcodes]]);
 });
 
 test("a barcode that is another product now isn't what it was, also when nothing but its name is known", () => {

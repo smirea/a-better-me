@@ -209,10 +209,11 @@ export function emptyForms(all: InternalProduct[]): (p: InternalProduct) => bool
   /** For each amount, how many have nothing in it, and how many something. */
   type Counts = [nothing: number, something: number][];
   const none = (): Counts => AMOUNTS.map(() => [0, 0]);
-  const total = none(), counts = new Map<string, Counts>();
+  const total = none(), counts = new Map<string, Counts>(), zeros = new Set<InternalProduct>();
   for (const p of all) {
     const { k } = p.nutrients100;
     if (k === undefined || (!k && !p.serving)) continue;
+    if (!k) zeros.add(p);
     const own = amountClass(p), prints = (k * (p.serving?.quantity ?? 100)) / 100;
     const says = AMOUNTS.map((most, at) => (prints >= 5 ? Number(k * most >= 500) : at <= own ? 0 : undefined) as 0 | 1 | undefined);
     for (const to of [total, ...[...words(p)].map((word) => counts.get(word) ?? counts.set(word, none()).get(word)!)])
@@ -222,12 +223,13 @@ export function emptyForms(all: InternalProduct[]): (p: InternalProduct) => bool
     const { k, ...rest } = p.nutrients100;
     if (k || Object.values(rest).some((amount) => amount > 0)) return false;
     if (k === undefined) return !p.serving;
-    const at = amountClass(p);
-    const [nothing, something] = total[at]!, usual = (nothing + 1) / (nothing + something + 2), before = Math.log(usual / (1 - usual));
+    // It has no say in what it is itself.
+    const at = amountClass(p), itself = Number(zeros.has(p));
+    const [nothing, something] = total[at]!, usual = (nothing - itself + 1) / (nothing - itself + something + 2), before = Math.log(usual / (1 - usual));
     // A word nobody else uses says what is usual, so nothing.
     const odds = [...words(p)].reduce((sum, word) => {
-      const [zeros, others] = counts.get(word)?.[at] ?? [0, 0];
-      return sum + Math.log((zeros + usual) / (others + 1 - usual)) - before;
+      const [alike, others] = counts.get(word)?.[at] ?? [itself, 0];
+      return sum + Math.log((alike - itself + usual) / (others + 1 - usual)) - before;
     }, before);
     return odds < -Math.log(10);
   };
@@ -477,6 +479,16 @@ function isStrictlyMoreSpecific(current: string, proposed: string, seenName: str
   return novel.length >= 1;
 }
 
+/** What the source that wasn't taken says of a package, or that nothing is known when there is none. */
+function fromOther({ other, serving }: InternalProduct): Pick<InternalProduct, "nutrients100" | "other"> & Partial<InternalProduct> {
+  if (!other) return { nutrients100: {}, other };
+  const { nutrients, perUnit, source, servingQty, servingText } = other;
+  return {
+    nutrients100: nutrients, perUnit, source, other: undefined,
+    serving: servingQty ? { quantity: tidy(servingQty), unit: perUnit, ...(servingText && { text: servingText }) } : serving,
+  };
+}
+
 const ADOPT_DROPS = new Set(["stale"]);
 
 /**
@@ -531,14 +543,8 @@ export function applyCuration(
         const scaled = rescaleAllByServing(rec.nutrients100, serv);
         if (!checkLabelContradiction(scaled, rec.perUnit, serv, rec.name)) { rec.nutrients100 = scaled; rec.macrosRescaled = true; inc("numbers:serving"); continue; }
       }
-      if (rec.other) {
-        rec.nutrients100 = rec.other.nutrients; rec.perUnit = rec.other.perUnit; rec.source = rec.other.source;
-        if (rec.other.servingQty) rec.serving = { quantity: tidy(rec.other.servingQty), unit: rec.other.perUnit, ...(rec.other.servingText && { text: rec.other.servingText }) };
-        inc("numbers:other_source");
-      } else {
-        rec.nutrients100 = {};
-        inc("numbers:removed");
-      }
+      inc(rec.other ? "numbers:other_source" : "numbers:removed");
+      Object.assign(rec, fromOther(rec));
     }
   }
 
@@ -617,8 +623,8 @@ export function buildProducts(
 ) {
   const isEmpty = emptyForms(singleProducts);
   for (const p of singleProducts) {
-    if (p.other && isEmpty({ ...p, perUnit: p.other.perUnit, nutrients100: p.other.nutrients })) delete p.other;
-    if (isEmpty(p)) p.nutrients100 = {};
+    if (p.other && isEmpty({ ...p, ...fromOther(p) })) delete p.other;
+    if (isEmpty(p)) Object.assign(p, fromOther(p));
   }
   const { records: readProducts, nameDecisions, counts: curationCounts } = applyCuration(singleProducts, curation, droppedBarcodes, drop);
 
@@ -640,12 +646,17 @@ export function buildProducts(
       (byKey.get(k) ?? byKey.set(k, []).get(k)!).push({ item: p, forms: formWordsOf(p.name, canonicalBrand, p.brand) });
     }
     for (const group of byKey.values()) {
-      group.sort((a, b) => b.item.scans - a.item.scans || a.item.barcodes[0]!.localeCompare(b.item.barcodes[0]!));
-      const buckets: { items: InternalProduct[]; forms: Set<string> }[] = [];
+      const known = ({ item }: (typeof group)[number]) => Object.keys(item.nutrients100).length > 0;
+      group.sort((a, b) => Number(known(b)) - Number(known(a)) || b.item.scans - a.item.scans || a.item.barcodes[0]!.localeCompare(b.item.barcodes[0]!));
+      const buckets: { items: InternalProduct[]; forms: Set<string>; seen: number }[] = [];
       for (const entry of group) {
-        const hit = buckets.find((b) => !formsConflict(b.forms, entry.forms) && canCollapse(b.items[0]!, entry.item));
-        if (hit) { hit.items.push(entry.item); for (const w of entry.forms) hit.forms.add(w); collapsedByName++; }
-        else buckets.push({ items: [entry.item], forms: new Set(entry.forms) });
+        const fits = buckets.filter((b) => !formsConflict(b.forms, entry.forms) && canCollapse(b.items[0]!, entry.item));
+        const seen = known(entry) ? entry.item.scans + 1 : 0;
+        // Which of several a package without numbers is, only one that is nearly all of what's seen can say.
+        const usual = fits.reduce((sum, b) => sum + b.seen, 0) * 0.8;
+        const hit = seen ? fits[0] : fits.find((b) => b.seen >= usual);
+        if (hit) { hit.items.push(entry.item); for (const w of entry.forms) hit.forms.add(w); hit.seen += seen; collapsedByName++; }
+        else buckets.push({ items: [entry.item], forms: new Set(entry.forms), seen });
       }
       for (const b of buckets) collapsed.push(mergeGroup(b.items, canonicalBrand));
     }
