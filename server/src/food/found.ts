@@ -5,8 +5,8 @@ import type { Db, RowOf } from "../agent/db";
 import * as M from "../agent/models";
 import { ApiError } from "../http";
 import { inStore, live, nameKey, newFood, packageId, plainRows, sameName } from "./find";
-import { identify, type Identity, type Printed } from "./identify";
-import { contradiction, differences, printsSame, proves, share, type Label } from "./label";
+import { identify, plainFoods, type Identity, type Printed } from "./identify";
+import { contradiction, differences, isCalled, printsSame, proves, share, type Label } from "./label";
 import { foodNames } from "./lookup";
 import { lookupBarcode, searchProducts } from "./openFoodFacts";
 import { foodReader } from "./reader";
@@ -56,15 +56,13 @@ export function knownPackage(db: Db, id: string): FoundFood | undefined {
 
 /**
  * The one food a product is, by what is printed on it and what the model says it is: the food of its package, the plain
- * food or the saved product its label proves it is, or a product of its own. Two foods taken for one can't be told apart
- * again, and one food made twice is merged in a second, so a label that proves nothing makes a food of its own.
+ * food or the saved product its label proves it is, or a product of its own. Where the label can't tell, the name does: a
+ * jar of cinnamon whose serving rounds to nothing is cinnamon, and a packet of stevia isn't called sugar.
  */
 export function settle(db: Db, printed: Printed, identity: Identity, now: string): FoundFood {
   const { barcode } = printed;
   const agrees = ({ food, version }: FoundFood, label: Label | undefined) =>
     !label || Boolean(version && !differences(readerOf(db, { food, version }), version.id, label).length);
-  const isOf = ({ food, version }: FoundFood, label: Label | undefined) =>
-    Boolean(label && version && proves(readerOf(db, { food, version }), version.id, label));
   const row = barcode ? db.get("food_products", barcode) : undefined;
   const wrong = printed.label && contradiction(printed.label);
   const said = wrong ? undefined : evidence(printed.label);
@@ -98,6 +96,11 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
     return { food: is(food, false), version: is(versionOf(printed, its.id, versionId, label, now, components), false), product: packaged(food, null)!, parts };
   }
 
+  const { name, shortName, brand } = identity;
+  const isOf = (found: FoundFood, names: string[]) =>
+    agrees(found, said) &&
+    (Boolean(said && found.version && proves(readerOf(db, found), found.version.id, said)) ||
+      [name, printed.name].some((one) => isCalled(one, [brand, printed.brand ?? null], names)));
   const join = (found: FoundFood): FoundFood => {
     const same = said && found.version && printsSame(readerOf(db, found), found.version.id, said);
     const scanned = packaged(found.food, same || !said ? null : said);
@@ -107,15 +110,14 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
   const plain = wrong ? undefined : identity.plain;
   if (plain) {
     const found = plainFood(db, plain, now);
-    if (isOf(found, said)) return join(found);
+    const { name = "", aliases = [] } = [...plainFoods(db).values()].find(({ id }) => id === plain) ?? {};
+    if (isOf(found, [name, ...aliases])) return join(found);
   }
-  const { name, shortName, brand } = identity;
-  // The brand's food of this very name is it unless the label says otherwise. One the model takes it for has to be proven.
   const named = brand ? sameName(foodNames(db).filter((food) => food.kind === "product"), { kind: "product", name, brand })?.id : undefined;
-  for (const [id, fits] of [[named, agrees], [identity.known, isOf]] as const) {
+  for (const id of [named, identity.known]) {
     if (!id || its || wrong) continue;
     const saved = known(db, live(db, id));
-    if (fits(saved, said)) return join(saved);
+    if (isOf(saved, [db.get("foods", id)!.name])) return join(saved);
   }
 
   const id = barcode && /^\d+$/.test(barcode) && !db.get("foods", `gtin-${barcode}`) ? `gtin-${barcode}` : M.newId();

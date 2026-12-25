@@ -2,6 +2,7 @@ import type { Resolved } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf } from "../agent/db";
 import type { FoodReader } from "./reader";
+import { stems } from "./words";
 
 /** What a label prints for an amount, with or without what the row keeps beside it. */
 export type Label = Pick<NonNullable<RowOf<"food_products">["label"]>, "per" | "nutrients">;
@@ -91,6 +92,16 @@ export function proves(reader: FoodReader, version: string, label: Label): boole
   const has = (ids: string[]) => both.some(([id]) => ids.includes(id));
   const clear = both.some(([id, amount]) => ["k", "p", "f", "c", "307"].includes(id) && amount >= 4 * slack(id, amount));
   return has(["k"]) && has(["p", "f", "c"]) && (clear || (label.per.unit !== "serving" && label.per.quantity >= 10));
+}
+
+/** Words in a product's name that make it no other food. */
+const SAME = new Set(["organic", "pure", "large"]);
+/** Whether a product goes by one of these names, its brand aside: "Simply Organic Garlic Powder", but not "Sugar Substitute". */
+export function isCalled(product: string, brands: (string | null)[], names: string[]): boolean {
+  const own = brands.reduce<string>((text, brand) => (brand ? ` ${text} `.replace(` ${stems(brand).join(" ")} `, " ").trim() : text), stems(product).join(" "));
+  const plainly = (name: string) => stems(name).filter((word) => !SAME.has(word)).join(" ");
+  const said = [product, own].map(plainly);
+  return names.some((name) => said.includes(plainly(name)));
 }
 
 /** Whether a food prints these very numbers, so a package of it has no label of its own to keep. */

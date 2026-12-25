@@ -9,7 +9,6 @@ import { RAMBLE_MODEL } from "./ramble";
 import type { Serving, Weighed } from "./sizes";
 import { stem, stems, words } from "./words";
 
-
 /** What is printed about one product, on Open Food Facts' page or on the package in a photo. */
 export type Printed = {
   /** 14 digits, or `<store>-<item code>`. */
@@ -57,7 +56,7 @@ const LIKELY = 40;
 type Plain = { name: string; aliases: string[]; id: string };
 
 /** Every plain food there is: the database's own, and those of the list nobody has saved yet. */
-function plainFoods(db: Db): Map<string, Plain> {
+export function plainFoods(db: Db): Map<string, Plain> {
   const all = new Map<string, Plain>();
   const add = (id: string, name: string, aliases: string[]) => {
     const before = all.get(name);

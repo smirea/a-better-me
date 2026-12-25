@@ -95,12 +95,21 @@ describe("a barcode", () => {
     expect(body.food).toMatchObject({ id: `gtin-${sweet.code}`, kind: "product", brand: "Quaker" });
   });
 
-  test("a label that proves nothing is a food of its own: one that rounds to nothing, or has no calories or macros", async () => {
+  test("where a label can't tell, because it rounds to nothing or lacks calories or macros, a product is the plain food it is called", async () => {
     // Sugar's own label would say the same of 1 g as stevia's.
     const stevia = offProduct("00052100002095", "Sweetener", "Truvia", 1, { "energy-kcal": 0, fat: 0, carbohydrates: 1, proteins: 0 });
     const partial = offProduct("00052100002101", "Oil", "Bertolli", 15, { sodium: 0 });
-    const server = serverIn({ products: [stevia, partial], is: { Sweetener: { plain: "White sugar" }, Oil: { plain: "Olive oil" } } });
+    const jar = offProduct("00052100002125", "Organic Cinnamon", "McCormick", 0.6, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0 });
+    const empty = offProduct("00052100002132", "Simply Organic Garlic Powder", "Simply Organic", 1, {});
+    const is = { Sweetener: { plain: "White sugar" }, Oil: { plain: "Olive oil" }, Cinnamon: { plain: "Cinnamon" }, Garlic: { plain: "Garlic powder" } };
+    const server = serverIn({ products: [stevia, partial, jar, empty], is });
     for (const { code, brands } of [stevia, partial]) expect((await server.look(code)).body.food).toMatchObject({ kind: "product", brand: brands });
+    for (const [{ code }, name] of [[jar, "Cinnamon"], [empty, "Garlic powder"]] as const) {
+      const { food, version, problem } = (await server.look(code)).body;
+      expect(food).toMatchObject({ kind: "plain", name });
+      expect(version.contents.nutrients.k).toBeGreaterThan(0);
+      expect(problem).toBeUndefined();
+    }
     // Its sodium says what salt is, though nothing else does.
     const salt = offProduct("00052100002118", "Salt", "Morton", 1.5, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0, sodium: 0.59 });
     expect((await serverIn({ products: [salt], is: { Salt: { plain: "Salt" } } }).look(salt.code)).body.food).toMatchObject({ kind: "plain" });
