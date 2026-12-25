@@ -47,7 +47,12 @@ struct FoodBook: Sendable {
 
     /// The food a version is of, or the one it turned out to be.
     func food(ofVersion id: String) -> Food? {
-        guard var food = versions[id].flatMap({ foods[$0.foodID] }) else { return nil }
+        versions[id].flatMap { current($0.foodID) }
+    }
+
+    /// The food with this id, or the one it turned out to be.
+    func current(_ id: String) -> Food? {
+        guard var food = foods[id] else { return nil }
         var seen: Set = [food.id]
         while let into = food.mergedInto, let next = foods[into], seen.insert(into).inserted { food = next }
         return food
@@ -55,12 +60,6 @@ struct FoodBook: Sendable {
 
     /// The version a food is at now.
     func version(of food: Food) -> FoodVersion? { food.versionID.flatMap { versions[$0] } }
-
-    /// The food a barcode or a store's item code is.
-    func food(ofProduct id: String) -> (food: Food, product: FoodProduct)? {
-        guard let product = products[id], let food = foods[product.foodID] else { return nil }
-        return (food, product)
-    }
 }
 
 extension FoodBook: Hashable {

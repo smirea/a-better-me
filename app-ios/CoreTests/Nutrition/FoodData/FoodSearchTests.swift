@@ -265,6 +265,31 @@ struct FoodSearchTests {
         #expect(try await search.lookup("850000000045").pick?.helping.amount == FoodAmount(1, "container"))
     }
 
+    /// Two foods that turned out to be one, and turned out to be each other when both devices said so.
+    @Test func aPackageOfAMergedFoodScansAsTheFoodItIsAsLastEaten() async throws {
+        var old = food("Skyr", id: "old", [.energy: 60])
+        old.product = FoodProduct(id: "00850000000076", of: "old", name: "Skyr")
+        store.log(old, old.portion(200, "g"), on: monday, minute: 480)
+        let new = food("Skyr, plain", id: "new", [.energy: 63])
+        store.keep([new])
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'new' WHERE id = 'old'") }.value
+        let scanned = try #require(try await search().lookup("850000000076").pick)
+        #expect(scanned.helping.food.id == "new")
+        #expect(scanned.helping.amount == FoodAmount(200, .g))
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'old' WHERE id = 'new'") }.value
+        #expect(try await search().lookup("850000000076").pick != nil)
+    }
+
+    @Test func aDeliLabelIsKnownTheNextTimeAtAnotherPrice() async throws {
+        let label = try #require(ScannedBarcode("210843007991"))
+        var draft = FoodDraft()
+        draft.name = "Deli Turkey"
+        draft.barcode = label.code
+        draft.nutrients[.energy] = "100"
+        store.keep([try #require(draft.valid?.newFood())])
+        #expect(try await search().lookup("210843012346").pick?.helping.food.name == "Deli Turkey")
+    }
+
     /// The server answers a kit with the foods its parts are; logging it has to keep them all, or it can't be read back.
     /// A weight is what was on the plate, so 100 g without dressing is more of the rest.
     @Test func aScannedKitIsLoggedWithoutAPartNobodyHadSaved() async throws {

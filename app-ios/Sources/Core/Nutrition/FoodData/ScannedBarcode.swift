@@ -30,7 +30,13 @@ struct ScannedBarcode: Hashable, Sendable {
                 guard let parsed = Self.elementString(digits) else { return nil }
                 fields = parsed
             } else {
-                guard (8...14).contains(digits.count), digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+                guard digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+                // A store item's own code, as `code` keeps it and Create Food shows it.
+                if (6...7).contains(digits.count), digits.hasPrefix("2") {
+                    self.init(code: digits, isStoreItem: true, grams: nil)
+                    return
+                }
+                guard (8...14).contains(digits.count) else { return nil }
                 self.init(gtin: digits, grams: nil)
                 return
             }

@@ -254,7 +254,7 @@ extension FoodDraft.Valid {
 
     /// The scanned package, as itself and as the food first met by it.
     private var code: (package: String, food: String)? {
-        guard let barcode, let read = ScannedBarcode(barcode), let package = read.productID(store: store) else { return nil }
+        guard let barcode, let read = ScannedBarcode(barcode), let package = read.productID(store: store ?? brand ?? "store") else { return nil }
         return (package, read.isStoreItem ? UUID().uuidString.lowercased() : "gtin-\(package)")
     }
 

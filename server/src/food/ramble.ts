@@ -265,11 +265,13 @@ const nameWords = (name: string) =>
       .map(singular),
   );
 const WORDS: Record<string, string> = {
-  gram: "g", kilogram: "kg", kilo: "kg", ounce: "oz", pound: "lb", milliliter: "mL", ml: "mL", "fluid ounce": "fl oz", floz: "fl oz", teaspoon: "tsp", tablespoon: "tbsp",
+  gram: "g", gs: "g", gr: "g", kilogram: "kg", kilo: "kg", kgs: "kg", ounce: "oz", ozs: "oz", pound: "lb", lbs: "lb",
+  milliliter: "mL", millilitre: "mL", ml: "mL", mls: "mL", "fluid ounce": "fl oz", floz: "fl oz",
+  teaspoon: "tsp", tablespoon: "tbsp", tbs: "tbsp", tb: "tbsp", c: "cup",
 };
 /** An amount as the food tables have them: a measure spelled their way, or a word for a size. */
 export function spokenAmount(quantity: number, said: string): SpokenAmount | null {
-  const word = singular(said.trim().toLowerCase());
+  const word = singular(said.trim().toLowerCase().replaceAll(".", ""));
   if (word === "l" || word === "liter" || word === "litre") return { quantity: quantity * 1000, unit: "mL" };
   const unit = WORDS[word] ?? word;
   if (!quantity && !unit) return null;

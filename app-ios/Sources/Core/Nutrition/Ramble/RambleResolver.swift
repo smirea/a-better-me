@@ -470,7 +470,7 @@ enum RambleAmount {
         let unit = self.unit(item.unit)
         // "2 eggs" can come back with "eggs" as its unit, which is a count of the food, not a size.
         if unit.isEmpty || Set(FoodText.terms(item.name)).isSuperset(of: FoodText.terms(unit)) { return counted(item, in: current) }
-        if let measure = SizeUnit(rawValue: item.unit) {
+        if let measure = SizeUnit.allCases.first(where: { $0.rawValue.lowercased() == unit }) {
             if let measured = current.at(FoodAmount(item.amount, measure)) { return measured }
             // Dried oregano only knows its spoons as leaves or ground.
             if let own = current.units().all.first(where: { FoodVolume($0.id)?.unit == measure }), let spooned = current.at(FoodAmount(item.amount, own.id)) { return spooned }

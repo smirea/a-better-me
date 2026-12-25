@@ -155,6 +155,8 @@ struct RambleResolverTests {
     @Test func waterStandsInWhereAFoodIsOnlyWeighedOrOnlyPoured() {
         #expect(heard("chia", 2, "tbsp", []) == "30 g")
         #expect(heard("milk", 200, "g", [], per: FoodAmount(100, .mL)) == "200 mL")
+        // Counted, "ml" was 250 of the food's 100 mL.
+        #expect(heard("milk", 250, "ml", [], per: FoodAmount(100, .mL)) == "250 mL")
     }
 
     @Test func aCanOfABrandedFoodPrefersAProductThatKnowsItsCan() async throws {

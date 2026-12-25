@@ -307,7 +307,7 @@ private struct RambleSummary: View {
 
     var body: some View {
         // A row for another day ("yesterday I had…") logs there, so this day's totals leave it out.
-        let plate = planned.filter { plateOnly || $0.day == day }.reduce(into: NutrientAmounts()) { $0 = $0 + $1.pick.helping.amounts }
+        let plate = planned.filter { plateOnly || $0.day == day }.map(\.pick.helping.amounts).total
         let kcal = Int(planned.reduce(0) { $0 + ($1.pick.helping.amounts[.energy] ?? 0) }.rounded())
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
