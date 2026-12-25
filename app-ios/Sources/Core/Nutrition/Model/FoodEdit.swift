@@ -43,7 +43,7 @@ struct FoodImpact: Hashable, Sendable {
     /// What the edit changes, for the question.
     var changes = FoodDifference()
     /// The ways to save it, the likelier first. A fix that would leave something logged in a unit the food no longer has is
-    /// not one of them.
+    /// not one of them, and neither is From Now On when it would move a logged day.
     var scopes = [FoodEdit.Scope.fix]
 
     /// How to save without asking, nil when the owner has to say.
@@ -73,20 +73,23 @@ extension FoodBook {
     /// The days a fix would move, adding up the entries that eat this version, alone or in another food, before and after.
     /// `again` are the favorites, which a fix may not leave without a unit either.
     func impact(of edit: FoodEdit, on entries: [FoodEntry], again: [FoodPortion] = []) -> FoodImpact {
-        guard ownFood(of: edit) == nil, let (food, version) = applying(edit, .fix), let old = versions[version.id] else { return FoodImpact() }
-        var after = self
-        after.add(foods: edit.parts.map(\.food).filter { foods[$0.id] == nil } + [food], versions: edit.parts.map(\.version).filter { versions[$0.id] == nil } + [version])
+        /// Everything as the edit leaves it.
+        func saved(_ scope: FoodEdit.Scope) -> FoodBook? {
+            guard let (food, version) = applying(edit, scope) else { return nil }
+            var after = self
+            after.add(foods: edit.parts.map(\.food).filter { foods[$0.id] == nil } + [food], versions: edit.parts.map(\.version).filter { versions[$0.id] == nil } + [version])
+            return after
+        }
+        guard ownFood(of: edit) == nil, let id = edit.version ?? foods[edit.food]?.versionID, let old = versions[id],
+              let after = saved(.fix), let food = after.foods[edit.food], let version = after.versions[id] else { return FoodImpact() }
         var canFix = true
         let eating = holding(Set(versions.values.filter { $0.foodID == food.id }.map(\.id) + [version.id]))
         // A part brings the nutrients the food never said, and leaves every number it has as it was.
         let keepsNumbers = version.contents.nutrients != nil && version.contents.nutrients == old.contents.nutrients && version.contents.per == old.contents.per
-        /// Whether a fix moves it.
-        func moves(_ portion: FoodPortion) -> Bool {
+        /// Whether it holds something else in this book, nil when it can't be added up there.
+        func moves(_ portion: FoodPortion, in after: FoodBook) -> Bool? {
             guard portion.versions.contains(where: eating.contains), let was = try? held(portion).nutrients else { return false }
-            guard let now = try? after.held(portion).nutrients else {
-                canFix = false
-                return true
-            }
+            guard let now = try? after.held(portion).nutrients else { return nil }
             let ids = keepsNumbers ? was.known : was.known.union(now.known)
             return ids.contains { id in
                 let (a, b) = (was.counted(id), now.counted(id))
@@ -94,8 +97,9 @@ extension FoodBook {
             }
         }
         var impact = FoodImpact()
-        impact.days = Set(entries.filter { moves($0.portion) }.map(\.day)).count
-        for portion in again { _ = moves(portion) }
+        let moved = entries.map { (day: $0.day, moves: moves($0.portion, in: after)) }.filter { $0.moves != false }
+        impact.days = Set(moved.map(\.day)).count
+        if moved.contains(where: { $0.moves == nil }) || again.contains(where: { moves($0, in: after) == nil }) { canFix = false }
         // Nor may it break a food that is made with it.
         if eating.contains(where: { wholes[$0] != nil && after.wholes[$0] == nil }) { canFix = false }
         // An extra is in no total until it is switched on.
@@ -106,6 +110,10 @@ extension FoodBook {
         let scopes: [FoodEdit.Scope] = food.kind == .dish || food.placeID != nil ? [.fix, .fromNowOn] : [.fromNowOn, .fix]
         impact.scopes = (version.id == food.versionID ? scopes : [.fix]).filter { canFix || $0 != .fix }
         if impact.days == 0, canFix { impact.scopes = [.fix] }
+        // A spoon that weighs something else moves whatever was logged in milliliters.
+        if impact.scopes.contains(.fromNowOn), let later = saved(.fromNowOn), entries.contains(where: { moves($0.portion, in: later) != false }) {
+            impact.scopes.removeAll { $0 == .fromNowOn }
+        }
         return impact
     }
 
@@ -116,12 +124,14 @@ extension FoodBook {
         guard let package = edit.package.flatMap({ products[$0] }), package.foodID == edit.food, products.values.contains(where: { $0.foodID == edit.food && $0.id != package.id }),
               let old = foods[edit.food], let (edited, version) = applying(edit, .fix), let before = versions[version.id], !before.contents.agrees(with: version.contents)
         else { return nil }
-        var food = Food(.product, name: edited.name == old.name ? package.name : edited.name, brand: edited.brand == old.brand ? package.brand ?? old.brand : edited.brand, sizes: edited.sizes.filter { !$0.isHidden }, at: date)
+        var food = Food(.product, name: edited.name == old.name ? package.name : edited.name, brand: old.kind == .plain || edited.brand == old.brand ? package.brand ?? old.brand : edited.brand, sizes: edited.sizes.filter { !$0.isHidden }, at: date)
         (food.icon, food.image) = (edited.icon, edited.image)
         var own = FoodVersion(id: "\(food.id)-v1", of: food.id, version.contents, source: version.source, at: date)
         own.ingredients = version.ingredients
         var product = package
         product.foodID = food.id
+        // It said how the other food's numbers weren't this package's.
+        product.label = nil
         return FoundFood(food, own, product: product)
     }
 
@@ -153,29 +163,33 @@ extension FoodBook {
 
 extension FoodSize {
     /// The sizes to store for the ones an editor leaves. A size keeps meaning what it did in what was logged: one that is
-    /// gone is only hidden, and one that weighs something else from now on is a new size beside the hidden old one.
+    /// gone is only hidden, and one that weighs something else from now on is a new size beside the hidden old one. A spoon
+    /// or cup is a measure, so its weight is only ever corrected. A hidden one stays right after the one it came after,
+    /// since the first spoon or cup says what a milliliter weighs. `editedSizes` in `server/src/food/sizes.ts` does the same.
     static func settled(_ edited: [FoodSize], from old: [FoodSize], fixing: Bool) -> [FoodSize] {
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var taken = Set(edited.map(\.id)).union(before.keys)
-        var kept = Set<String>()
-        var retired: [FoodSize] = []
-        func hidden(_ size: FoodSize) -> FoodSize {
-            var size = size
-            size.isHidden = true
-            return size
-        }
-        let sizes = edited.map { size -> FoodSize in
-            let isTaken = !kept.insert(size.id).inserted
-            guard isTaken || before[size.id].map({ was in
-                (!fixing || was.isHidden && !size.isHidden) && (was.grams != size.grams || was.milliliters != size.milliliters)
-            }) ?? false else { return size }
-            var next = size
-            next.id = (2...).lazy.map { "\(size.id)-\($0)" }.first { !taken.contains($0) }!
+        var sizes = edited.map { size -> FoodSize in
+            guard FoodVolume(size.id) == nil, let was = before[size.id], !fixing || was.isHidden && !size.isHidden,
+                  was.grams != size.grams || was.milliliters != size.milliliters else { return size }
+            var (next, word) = (size, size.id)
+            // `scoop-2` that changes again is `scoop-3`.
+            if let number = word.range(of: "-[0-9]+$", options: .regularExpression), taken.contains(String(word[..<number.lowerBound])) { word.removeSubrange(number) }
+            next.id = (2...).lazy.map { "\(word)-\($0)" }.first { !taken.contains($0) }!
             taken.insert(next.id)
-            if !isTaken, let was = before[size.id] { retired.append(hidden(was)) }
             return next
         }
-        return sizes + retired + old.filter { !kept.contains($0.id) }.map(hidden)
+        var place = 0
+        for var size in old {
+            if let index = sizes.firstIndex(where: { $0.id == size.id }) {
+                place = index + 1
+            } else {
+                size.isHidden = true
+                sizes.insert(size, at: place)
+                place += 1
+            }
+        }
+        return sizes
     }
 }
 

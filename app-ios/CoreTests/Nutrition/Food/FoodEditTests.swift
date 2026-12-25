@@ -250,6 +250,9 @@ struct FoodEditTests {
         #expect(try await store.logged(on: yesterday).totals[.energy] == 100)
         #expect(try await store.logged(on: today).totals[.energy] == 120)
         #expect(try store.readBlocking(Food.library.fetch).map(\.version.id) == [now.version.id])
+        // Nor do its sizes, which today's is counted in too.
+        draft.sizes[0].weight = "300"
+        #expect(eaten.book.applying(draft.valid!.edit(of: kefir.food.id, version: eaten.version.id), .fix)?.food.sizes == kefir.food.sizes)
     }
 
     @Test func theHistorySaysWhenEachVersionCountedAndWhatChanged() async throws {
@@ -334,10 +337,59 @@ struct FoodEditTests {
         #expect(book([milk, latte]).impact(of: servings, on: []).scopes == [.fromNowOn])
     }
 
-    @Test func sizesNeverShareAnID() {
-        let old = [FoodSize("scoop", grams: 30)]
-        let edited = [FoodSize("scoop", grams: 35), FoodSize("scoop", grams: 40)]
-        #expect(Set(FoodSize.settled(edited, from: old, fixing: false).map(\.id)).count == 3)
-        #expect(Set(FoodSize.settled(edited, from: old, fixing: true).map(\.id)).count == 2)
+    /// The server's list for the same edit (`editedSizes`).
+    @Test func aSizeThatChangesAgainTakesTheNextNumberAndHiddenOnesKeepTheirPlaces() {
+        let once = FoodSize.settled([FoodSize("scoop", grams: 35), FoodSize("bag", grams: 900)], from: [FoodSize("scoop", grams: 30), FoodSize("bag", grams: 900)], fixing: false)
+        #expect(once.map(\.id) == ["scoop", "scoop-2", "bag"])
+        var edited = once.filter { !$0.isHidden }
+        edited[0].grams = 40
+        let twice = FoodSize.settled(edited, from: once, fixing: false)
+        #expect(twice.map(\.id) == ["scoop", "scoop-2", "scoop-3", "bag"])
+        #expect(twice.map(\.isHidden) == [true, true, false, false])
+    }
+
+    /// Whatever the food and the edit, it is only offered when every amount logged goes on holding what it did, and a save
+    /// that changes nothing writes nothing.
+    @Test func fromNowOnMovesNoLoggedDay() throws {
+        var state: UInt64 = 1
+        /// The same numbers every run.
+        func random(_ range: ClosedRange<Int>) -> Int {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return range.lowerBound + Int(state >> 33) % range.count
+        }
+        let units = ["tsp", "tbsp", "cup", "scoop", "bar"]
+        var offered = 0
+        for _ in 0..<300 {
+            let sizes = units.filter { _ in random(0...1) == 0 }.map { unit in
+                var size = FoodSize(unit, grams: Double(random(5...200)))
+                size.isHidden = random(0...1) == 0
+                return size
+            }
+            let per = [FoodAmount(100, .g), FoodAmount(Double(random(10...90)), .g), FoodAmount(servings: 1)][random(0...2)]
+            let some = food("Some", id: "some", per: per, [.energy: Double(random(50...500))], sizes: random(0...1) == 0 ? sizes : sizes.reversed())
+            let foods = book([some])
+            let opened = FoodDraft(try #require(some.helping()))
+            let same = try #require(foods.applying(opened.valid!.edit(of: "some"), .fromNowOn))
+            #expect(same == (some.food, some.version))
+
+            var draft = opened
+            for _ in 0..<random(1...3) {
+                switch (random(0...3), draft.sizes.indices.last.map { random(0...$0) }) {
+                case (0, let index?): draft.sizes[index].weight = "\(random(5...200))"
+                case (1, let index?): draft.removeSize(draft.sizes[index].id)
+                case (2, _): draft.sizes.append(FoodDraft.SizeDraft(name: units[random(0...4)], weight: "\(random(5...200))"))
+                default: draft.nutrients[.energy] = "\(random(50...500))"
+                }
+            }
+            guard let edit = draft.valid?.edit(of: "some") else { continue }
+            let eaten = (sizes.map(\.id) + ["g", "mL", FoodAmount.servingUnit]).map { some.portion(2, $0) }.filter { (try? foods.held($0)) != nil }
+            guard foods.impact(of: edit, on: eaten.map { FoodEntry($0, day: .today, minute: 480, section: nil) }).scopes.contains(.fromNowOn) else { continue }
+            offered += 1
+            var after = foods
+            let saved = try #require(foods.applying(edit, .fromNowOn))
+            after.add(foods: [saved.food], versions: [saved.version])
+            for portion in eaten { #expect(try after.held(portion).nutrients == foods.held(portion).nutrients) }
+        }
+        #expect(offered > 50)
     }
 }

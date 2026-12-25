@@ -66,7 +66,9 @@ extension LocalStore {
         }
         try keep(made.parts, in: db, at: .now)
         let edit = FoodEdit(known.id) { food, version in
-            food.sizes = made.food.sizes + food.sizes.filter { old in !made.food.sizes.contains { $0.id == old.id } }
+            // What a spoon or cup of it weighs also counts for the past, so it isn't corrected without asking.
+            let sizes = made.food.sizes.filter { size in FoodVolume(size.id) == nil || !food.sizes.contains { $0.id == size.id } }
+            food.sizes = sizes + food.sizes.filter { old in !sizes.contains { $0.id == old.id } }
             food.icon = made.food.icon ?? food.icon
             food.image = made.food.image ?? food.image
             food.isArchived = false
