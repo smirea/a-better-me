@@ -3,7 +3,7 @@ import SwiftUI
 /// The round + that adds a food without leaving the list, MacroFactor's Multi-Add: a 26 pt circle in a 44 pt target that
 /// turns into a check for a moment after each add.
 struct AddFoodButton: View {
-    let food: FoodSnapshot
+    let food: Food
     let add: () -> Void
     @State private var added = 0
     @State private var showsCheck = false

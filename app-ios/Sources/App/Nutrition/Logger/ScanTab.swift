@@ -73,8 +73,8 @@ struct ScanTab: View {
             Text(problem ?? "")
         }
         .alert("Which store is it from?", isPresented: .isPresent($choosing), presenting: choosing) { choice in
-            ForEach(choice.foods, id: \.id) { food in
-                Button("\(food.store ?? "No store") · \(food.name)") { show(LoggerPick(choice.barcode.portion(of: food))) }
+            ForEach(choice.foods, id: \.helping.portion.product) { pick in
+                Button("\(pick.helping.product?.store ?? "No store") · \(pick.helping.food.name)") { show(pick) }
             }
             Button("New Food") {
                 looking = true
@@ -88,7 +88,9 @@ struct ScanTab: View {
             Text("Stores number their own items, so this code names a food at each of these stores.")
         }
         .sheet(item: $creating) { new in
-            FoodEditor(draft: new.draft, photos: new.photos, onSave: { food in show(LoggerPick(new.barcode.portion(of: food))) })
+            FoodEditor(draft: new.draft, photos: new.photos, onSave: { food in
+                if let helping = food.helping() { show(LoggerPick(new.barcode.helping(helping))) }
+            })
         }
         .feedback(self)
     }
@@ -108,10 +110,10 @@ struct ScanTab: View {
         Task {
             let outcome = await session.lookup(barcode: text)
             switch outcome {
-            case let .found(portion):
+            case let .found(pick):
                 looking = false
                 typed = ""
-                show(LoggerPick(portion))
+                show(pick)
             case let .stores(foods, barcode):
                 looking = false
                 choosing = StoreChoice(foods: foods, barcode: barcode, photo: photo)
@@ -141,7 +143,7 @@ struct ScanTab: View {
 
 /// A store item code several stores' foods share, waiting for the owner to pick the store.
 private struct StoreChoice {
-    let foods: [Food]
+    let foods: [LoggerPick]
     let barcode: ScannedBarcode
     let photo: ScanPhoto?
 }

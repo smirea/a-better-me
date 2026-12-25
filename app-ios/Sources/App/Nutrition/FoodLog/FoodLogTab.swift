@@ -95,7 +95,7 @@ private struct CaloriePill: View {
     let isSelected: Bool
     let action: () -> Void
 
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @Observe private var row: NutritionDay
 
     init(day: CalendarDay, plans: [NutritionPlan], isSelected: Bool, action: @escaping () -> Void) {
@@ -103,7 +103,7 @@ private struct CaloriePill: View {
         self.plans = plans
         self.isSelected = isSelected
         self.action = action
-        _entries = Observe(FoodEntry.on(day), async: true)
+        _entries = Observe(LoggedFood.on(day), async: true)
         _row = Observe(NutritionDay.one(day), async: true)
     }
 
@@ -127,7 +127,7 @@ private struct DaySummary: View {
 
     @Environment(FoodLogState.self) private var state
     private var owner = OwnerTargets()
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @Observe private var row: NutritionDay
     /// Per-device view state, as the Workout tab's collapsed cards are, so the page survives a relaunch and a day change.
     @AppStorage("nutrition.foodLog.summaryPage") private var page = MacroLine.Page.eaten
@@ -135,7 +135,7 @@ private struct DaySummary: View {
     init(day: CalendarDay, showsBoth: Bool) {
         self.day = day
         self.showsBoth = showsBoth
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
         _row = Observe(NutritionDay.one(day))
     }
 

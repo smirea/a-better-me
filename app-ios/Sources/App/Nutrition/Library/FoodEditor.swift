@@ -1,21 +1,20 @@
 import Feedback
 import SwiftUI
 
-/// Create Food, Edit Food, and Update Food: MacroFactor's wizard (§6.1) folded into one Form. Nutrients use its Food
-/// Detail layout, every registry nutrient grouped as the app groups them. Update Food saves the owner's copy of a USDA
-/// or Open Food Facts food, which replaces it (`Food.replaces`). `onSave` hears about the saved food, and
-/// `onCreateAndAdd` adds the logger's "Create & Add".
+/// Create Food and Edit Food: MacroFactor's wizard (§6.1) folded into one Form. Nutrients use its Food Detail layout,
+/// every registry nutrient grouped as the app groups them. `onSave` hears about the food as stored, and `onCreateAndAdd`
+/// adds the logger's "Create & Add".
 struct FoodEditor: View {
-    /// The owner's food being edited in place.
     private let editing: Food?
-    /// The key of the database food a new food replaces.
-    private let replaces: String?
-    private let onSave: ((Food) -> Void)?
-    private let onCreateAndAdd: ((Food) -> Void)?
+    private let onSave: ((FoundFood) -> Void)?
+    private let onCreateAndAdd: ((FoundFood) -> Void)?
+    /// The packages that are the food being edited.
+    @Observe private var packages: [FoodProduct]
     @Environment(LocalStore.self) private var store
     @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @State private var draft: FoodDraft
+    @State private var saving: FoodSave?
     /// The draft as the editor opened or the last photo read left it, so a new read skips the fields changed since.
     @State private var baseline: FoodDraft
     private let opened: FoodDraft
@@ -29,30 +28,22 @@ struct FoodEditor: View {
     /// Edits `food`, or creates a food from `draft` (blank, a duplicate's copy, or a scanned barcode's). `photos` arrives
     /// already reading when a scan photographed the package.
     init(
-        food: Food? = nil, draft: FoodDraft? = nil, replacing: String? = nil, photos: FoodPhotoReader? = nil,
-        onSave: ((Food) -> Void)? = nil, onCreateAndAdd: ((Food) -> Void)? = nil
+        food: Helping? = nil, draft: FoodDraft? = nil, photos: FoodPhotoReader? = nil,
+        onSave: ((FoundFood) -> Void)? = nil, onCreateAndAdd: ((FoundFood) -> Void)? = nil
     ) {
-        editing = food
-        replaces = replacing
+        editing = food?.food
+        _packages = Observe(food.map { Food.products(of: $0.food.id) } ?? DatabaseQuery([]) { _ in [] })
         self.onSave = onSave
         self.onCreateAndAdd = onCreateAndAdd
         let initial = draft ?? food.map(FoodDraft.init) ?? FoodDraft()
         _draft = State(initialValue: initial)
         _baseline = State(initialValue: initial)
         opened = initial
-        draftKey = food.map { "food.\($0.id)" } ?? (initial == FoodDraft() && photos == nil ? "food.new" : nil)
+        draftKey = food.map { "food.\($0.food.id)" } ?? (initial == FoodDraft() && photos == nil ? "food.new" : nil)
         _photos = State(initialValue: photos ?? FoodPhotoReader())
         _expanded = State(initialValue: Set(NutrientSection.allCases.filter { section in
             section.nutrients.contains { !(initial.nutrients[$0.id] ?? "").isEmpty }
         }))
-    }
-
-    /// Update from a logged food: its own food in place, or a new copy that replaces a database food.
-    init(updating update: FoodUpdate, onSave: @escaping (Food) -> Void) {
-        switch update {
-        case let .edit(food): self.init(food: food, onSave: onSave)
-        case let .replace(copy): self.init(draft: FoodDraft(copy), replacing: copy.replaces, onSave: onSave)
-        }
     }
 
     var body: some View {
@@ -66,7 +57,8 @@ struct FoodEditor: View {
                 )
                 identity(issues)
                 serving(issues)
-                otherServings(issues)
+                sizes(issues)
+                if editing != nil { packageRows }
                 ThemedSection("Ingredients") {
                     TextField("As listed on the package", text: $draft.ingredients, axis: .vertical)
                         .lineLimit(2...)
@@ -83,8 +75,8 @@ struct FoodEditor: View {
             }
             .flatList()
             .scrollDismissesKeyboard(.interactively)
-            .focusToolbar(draft.focusOrder(expanded: expanded), focus: $focus)
-            .detailTitle(editing != nil ? "Edit Food" : replaces != nil ? "Update Food" : "Create Food")
+            .focusToolbar(draft.focusOrder(expanded: expanded, editing: editing != nil), focus: $focus)
+            .detailTitle(editing != nil ? "Edit Food" : "Create Food")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) {
@@ -122,6 +114,7 @@ struct FoodEditor: View {
         }
         // A read takes seconds and fills dozens of fields; a stray swipe should not throw that away. Close still does.
         .interactiveDismissDisabled(draft != opened || !photos.photos.isEmpty)
+        .savesFood($saving, saved: finish)
         .persistDraft($draft, key: draftKey, restored: expandFilledSections)
         .feedback(self)
     }
@@ -134,7 +127,7 @@ struct FoodEditor: View {
                         .accessibilityLabel("Picture")
                 } else {
                     // A picture this device has not loaded yet is the stored one; a restored draft's lost photo is none.
-                    FoodIcon(icon: draft.icon, name: draft.name, source: .custom, image: draft.image == opened.image ? draft.image : nil, size: 36)
+                    FoodIcon(icon: draft.icon, name: draft.name, kind: editing?.kind ?? .plain, image: draft.image == opened.image ? draft.image : nil, size: 36)
                         .editsIcon { choosingIcon = true }
                 }
                 TextField("Food Name", text: $draft.name)
@@ -145,14 +138,29 @@ struct FoodEditor: View {
             TextField("Brand Name", text: $draft.brand)
                 .focused($focus, equals: .brand)
                 .accessibilityLabel("Brand Name")
-            TextField("Store", text: $draft.store)
-                .focused($focus, equals: .store)
-                .accessibilityLabel("Store")
             PlacePicker(selection: $draft.placeID)
-            TextField("Barcode", text: $draft.barcode)
-                .keyboardType(.numberPad)
-                .focused($focus, equals: .barcode)
-                .accessibilityLabel("Barcode")
+            if editing == nil { package }
+        }
+    }
+
+    /// A package to add to the food, by its barcode.
+    @ViewBuilder private var package: some View {
+        TextField("Store", text: $draft.store)
+            .focused($focus, equals: .store)
+            .accessibilityLabel("Store")
+        TextField(editing == nil ? "Barcode" : "Add a barcode", text: $draft.barcode)
+            .keyboardType(.numberPad)
+            .focused($focus, equals: .barcode)
+            .accessibilityLabel("Barcode")
+    }
+
+    /// The packages that scan as this food, and one more.
+    private var packageRows: some View {
+        ThemedSection("Packages") {
+            ForEach(packages) { package in
+                LabeledContent(package.name, value: package.id)
+            }
+            package
         }
     }
 
@@ -182,7 +190,7 @@ struct FoodEditor: View {
                         .frame(width: 64)
                         .accessibilityLabel("Serving Quantity")
                     Divider()
-                    TextField("portion", text: $draft.servingName)
+                    TextField(FoodAmount.servingUnit, text: $draft.servingName)
                         .focused($focus, equals: .servingName)
                         .accessibilityLabel("Serving Name")
                 }
@@ -191,35 +199,30 @@ struct FoodEditor: View {
         }
     }
 
-    private func otherServings(_ issues: [FoodDraft.Field: String]) -> some View {
-        ThemedSection("Other Servings", info: "More servings to log this food in, such as 1 slice = 30 g.") {
-            ForEach(draft.measures) { measure in
-                let field = $draft.measures.element(measure)
+    private func sizes(_ issues: [FoodDraft.Field: String]) -> some View {
+        ThemedSection("Sizes", info: "More ways to log this food, such as a slice of 30 g.") {
+            ForEach(draft.sizes) { size in
+                let field = $draft.sizes.element(size)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        TextField("1", text: field.quantity)
-                            .keyboardType(.decimalPad)
-                            .focused($focus, equals: .measureQuantity(measure.id))
-                            .frame(width: 44)
-                            .accessibilityLabel("Quantity")
                         TextField("slice", text: field.name)
-                            .focused($focus, equals: .measureName(measure.id))
-                            .accessibilityLabel("Serving Name")
-                        TextField("0", text: field.size)
+                            .focused($focus, equals: .sizeName(size.id))
+                            .accessibilityLabel("Size Name")
+                        TextField("0", text: field.weight)
                             .keyboardType(.decimalPad)
-                            .focused($focus, equals: .measureSize(measure.id))
+                            .focused($focus, equals: .sizeWeight(size.id))
                             .multilineTextAlignment(.trailing)
                             .frame(width: 64)
-                            .accessibilityLabel("Size in \(draft.measureSizeUnit)")
-                        Text(draft.measureSizeUnit).foregroundStyle(Theme.textSecondary)
+                            .accessibilityLabel("Size in \(draft.sizeUnit.rawValue)")
+                        Text(draft.sizeUnit.rawValue).foregroundStyle(Theme.textSecondary)
                     }
-                    FieldIssue(issues[.measureQuantity(measure.id)] ?? issues[.measureName(measure.id)] ?? issues[.measureSize(measure.id)])
+                    FieldIssue(issues[.sizeName(size.id)] ?? issues[.sizeWeight(size.id)])
                 }
             }
-            .onDelete { draft.measures.remove(atOffsets: $0) }
+            .onDelete { draft.sizes.remove(atOffsets: $0) }
         } actions: {
-            Button("Add") { draft.measures.append(FoodDraft.MeasureDraft()) }
-                .accessibilityLabel("Add Serving")
+            Button("Add") { draft.sizes.append(FoodDraft.SizeDraft()) }
+                .accessibilityLabel("Add Size")
         }
     }
 
@@ -285,26 +288,32 @@ struct FoodEditor: View {
                 valid.image = opened.image
             }
         }
-        if var food = editing {
-            valid.write(into: &food)
-            store.correctFood(food)
-            if valid.icon != opened.icon { store.setIcon(valid.icon, of: food.snapshot) }
-            if valid.image != editing?.image { store.setSnapshotPictures(valid.image, of: food.snapshot) }
-            onSave?(food)
+        if let editing {
+            saving = FoodSave(edit: valid.edit(of: editing.id), package: valid.product(of: editing.id))
         } else {
-            var food = valid.newFood()
-            food.replaces = replaces
-            if replaces == nil { store.saveFood(food) } else { store.correctFood(food) }
-            onSave?(food)
-            if adding { onCreateAndAdd?(food) }
+            // The food as stored: one that is already here by its name keeps its id.
+            Task {
+                do {
+                    let food = try await store.create(valid.newFood()).value
+                    if adding { onCreateAndAdd?(food) }
+                    finish(food)
+                } catch {
+                    LocalStore.log.error("Creating a food failed: \(String(describing: error))")
+                    toasts.show("Couldn't save it")
+                }
+            }
         }
+    }
+
+    private func finish(_ food: FoundFood) {
+        onSave?(food)
         DraftStore.clear(draftKey)
         dismiss()
     }
 
-    /// No question asked: the toast on the screen underneath puts it back. Logged entries keep their copy either way.
+    /// No question asked: the toast on the screen underneath puts it back. Days it was logged on keep it either way.
     private func delete() {
-        if let editing { toasts.deleted(editing.name, store.deleteFood(editing.id), in: store) }
+        if let editing { toasts.deleted(editing.name, store.archive(editing.id), in: store) }
         DraftStore.clear(draftKey)
         dismiss()
     }
@@ -345,11 +354,12 @@ private struct NutrientInputRow: View {
 
 extension FoodDraft {
     /// Every field top to bottom; a collapsed breakdown's nutrients are skipped.
-    func focusOrder(expanded: Set<NutrientSection>) -> FocusOrder<Field> {
+    func focusOrder(expanded: Set<NutrientSection>, editing: Bool) -> FocusOrder<Field> {
         let serving: [Field] = basis == .serving ? [.servingWeight, .servingQuantity, .servingName] : []
-        let measures = measures.flatMap { [Field.measureQuantity($0.id), .measureName($0.id), .measureSize($0.id)] }
+        let sizes = sizes.flatMap { [Field.sizeName($0.id), .sizeWeight($0.id)] }
         let nutrients = NutrientSection.allCases.filter { !$0.collapses || expanded.contains($0) }.flatMap { $0.nutrients.map { Field.nutrient($0.id) } }
-        return FocusOrder([.name, .brand, .store, .barcode] + serving + measures + [.ingredients] + nutrients)
+        let package: [Field] = [.store, .barcode]
+        return FocusOrder([.name, .brand] + (editing ? [] : package) + serving + sizes + (editing ? package : []) + [.ingredients] + nutrients)
     }
 }
 

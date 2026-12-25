@@ -38,10 +38,10 @@ private struct FoodIconPick {
     var icon: String
 }
 
-/// Gives every food that would draw its source's symbol (no icon stored, none its name mentions) an icon the on-device
-/// model picks, stored on the food and its snapshots (`LocalStore.setInferredIcon`). It watches the foods table, so
-/// a food cached, created, or synced in from another device is covered the moment it lands, and the first launch
-/// backfills every older one. Without the model nothing happens and the source's symbol stays.
+/// Gives every food that would draw its kind's symbol (no icon stored, none its name mentions) an icon the on-device
+/// model picks, stored on the food (`LocalStore.setInferredIcon`). It watches the foods table, so
+/// a food logged, created, or synced in from another device is covered the moment it lands, and the first launch
+/// backfills every older one. Without the model nothing happens and the kind's symbol stays.
 @MainActor
 final class FoodIconInference {
     static let shared = FoodIconInference(model: OnDeviceFoodIconModel())
@@ -86,7 +86,7 @@ final class FoodIconInference {
     }
 
     nonisolated static let candidates: @Sendable (Database) throws -> [Candidate] = { db in
-        try Row.fetchAll(db, sql: "SELECT id, name, brand FROM foods WHERE icon IS NULL ORDER BY created_at DESC").compactMap { row in
+        try Row.fetchAll(db, sql: "SELECT id, name, brand FROM foods WHERE icon IS NULL AND kind <> 'quick_add' AND archived = 0 ORDER BY created_at DESC").compactMap { row in
             let name: String = row["name"]
             guard FoodIconChoice.mentioned(in: name) == nil else { return nil }
             let brand: String? = row["brand"]
@@ -115,7 +115,7 @@ final class FoodIconInference {
             guard FoodIconChoice.named(name) != nil else {
                 return Self.log.error("The model answered \(name, privacy: .public), which is no icon")
             }
-            store?.setInferredIcon(name, forFood: candidate.id)
+            store?.setInferredIcon(name, of: candidate.id)
         } catch {
             Self.log.error("Inferring an icon failed: \(String(describing: error))")
         }

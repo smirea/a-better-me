@@ -8,7 +8,7 @@ enum LoggerRoute: Hashable {
     case meal
     /// The row as it was when its detail opened, so an edit never lands on a food a later read put in its place.
     case rambleRow(RambleRow)
-    case prepare(Recipe)
+    case prepare(Helping)
     case place(UUID)
 }
 
@@ -110,7 +110,7 @@ private struct LoggerContent: View {
     }
 
     @ViewBuilder private func destination(_ route: LoggerRoute) -> some View {
-        let prepare: (Recipe) -> Void = { path.append(.prepare($0)) }
+        let prepare: (Helping) -> Void = { path.append(.prepare($0)) }
         switch route {
         case let .food(pick): FoodDetailView(session: session, editing: nil, pick: pick, prepare: prepare)
         case let .mealItem(item): FoodDetailView(session: session, editing: item.id, pick: item.pick, prepare: prepare)
@@ -118,7 +118,7 @@ private struct LoggerContent: View {
         case let .rambleRow(row):
             if case let .food(food) = row.content {
                 FoodDetailView(session: session, editing: nil, pick: food.pick, prepare: prepare, ramble: RambleEdit(
-                    update: { session.ramble.setServing($0, of: row) },
+                    update: { session.ramble.setAmount($0, of: row) },
                     day: row.day,
                     others: session.ramble.others(than: row)
                 ))
@@ -149,7 +149,7 @@ private struct LoggerContent: View {
         case .search: SearchTab(session: session, open: open).toolbar(.hidden, for: .navigationBar)
         case .quickAdd: QuickAddTab(session: session).toolbar(.hidden, for: .navigationBar)
         case .library:
-            FoodLibraryView(session: session, onOpen: { open($0.pick) }, onPrepare: { path.append(.prepare($0)) }, onOpenPlace: { path.append(.place($0)) })
+            FoodLibraryView(session: session, onOpen: open, onPrepare: { path.append(.prepare($0)) }, onOpenPlace: { path.append(.place($0)) })
         }
     }
 
@@ -218,12 +218,12 @@ private struct LoggerBanner: View {
 private struct MealButton: View {
     let session: LoggerSession
     let open: () -> Void
-    @Observe<[FoodEntry]> private var entries: [FoodEntry]
+    @Observe<[LoggedFood]> private var entries: [LoggedFood]
 
     init(session: LoggerSession, open: @escaping () -> Void) {
         self.session = session
         self.open = open
-        _entries = Observe(FoodEntry.on(session.time.day))
+        _entries = Observe(LoggedFood.on(session.time.day))
     }
 
     var body: some View {
@@ -253,17 +253,6 @@ extension LoggerSession {
     var adding: NutrientAmounts {
         let base = addsIngredients ? ingredients.totals : NutrientAmounts()
         return pending.map { base + $0.amounts } ?? base
-    }
-}
-
-extension FoodLibraryView.Item {
-    /// A food or recipe at its default serving, a favorite at its saved one, with the changes of an altered recipe.
-    var pick: LoggerPick {
-        switch self {
-        case let .food(food): LoggerPick(FoodPortion(food.snapshot))
-        case let .recipe(recipe): LoggerPick(FoodPortion(recipe.snapshot))
-        case let .favorite(favorite): LoggerPick(favorite.portion, alterations: favorite.alterations)
-        }
     }
 }
 

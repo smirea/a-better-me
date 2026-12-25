@@ -3,77 +3,56 @@ import SwiftUI
 
 /// The sheet over the timeline: the entry's icon, full name, and meal rating and its calories and macros flat on the
 /// sheet, then one card with its amount, day and time, its section in the Sections display, and Remove, Favorite,
-/// Duplicate, and Update for a food or Explode for a recipe, then the share of the day's targets it uses, a recipe's
-/// ingredients, and its nutrients. A quick add's name is a field and it has no amount, since its one "serving" is all
-/// it is. Under it, where it was eaten and, for an entry of a recipe or custom food, whether it follows that item. Done
-/// saves the amount, a quick add's name, the day, time, section, place, and link; Update saves the food at once.
+/// Duplicate, and Edit for a food or Explode for a recipe, then where it was eaten, the share of the day's targets it
+/// uses, what it is made of, and its nutrients. A quick add's name is a field and it has no amount, since its one
+/// "serving" is all it is. Done saves the amount, a quick add's name, the day, time, section, and place; Edit saves the
+/// food at once.
 struct EntryEditor: View {
-    let entry: FoodEntry
+    let entry: LoggedFood
 
     @Environment(LocalStore.self) private var store
     @Environment(FoodLogState.self) private var state
     @Environment(\.dismiss) private var dismiss
     private var owner = OwnerTargets()
-    /// A logged recipe's recipe as it is now, which lists the ingredients, as Explode reads them; nil once deleted.
-    @Observe private var recipe: Recipe?
-    /// A logged custom food as it is now; nil once deleted, when there is nothing left to follow.
-    @Observe private var customFood: Food?
-    @State private var serving: Serving
+    /// What was eaten, at the last amount that could be read.
+    @State private var helping: Helping
     @State private var quantity: String
     @State private var time: Date
     /// The section it is in; changing the time moves it to the section the new minute falls in.
     @State private var section: String?
     /// The favorite this sheet saved, which a second tap removes.
     @State private var favorite: UUID?
-    /// The entry's food, which Update corrects and a tap on its icon re-icons on the food and everything logged of it
-    /// at once (`LocalStore.setIcon`).
-    @State private var food: FoodSnapshot
     /// A quick add's name as typed, empty for the default so the field shows "Quick Add" as its prompt.
     @State private var title: String
     @FocusState private var naming: Bool
     @State private var choosingIcon = false
-    @State private var updating: FoodUpdate?
+    @State private var sheet: LibraryEditorSheet?
     @State private var placeID: UUID?
-    @State private var linked: Bool
 
-    init(entry: FoodEntry) {
+    init(entry: LoggedFood) {
         self.entry = entry
-        _serving = State(initialValue: entry.serving)
-        _quantity = State(initialValue: NumberText.plain(entry.serving.quantity))
+        _helping = State(initialValue: entry.helping)
+        _quantity = State(initialValue: NumberText.text(entry.helping.amount.quantity))
         _time = State(initialValue: entry.day.date(atMinute: entry.minute))
         _section = State(initialValue: entry.section)
-        _food = State(initialValue: entry.food)
         _placeID = State(initialValue: entry.placeID)
-        _linked = State(initialValue: entry.linkedID != nil)
-        _title = State(initialValue: entry.food.name == FoodSnapshot.quickAddName ? "" : entry.food.name)
-        // An altered recipe lists its own alterations (`FoodLog.ingredients`), under its recipe's sections.
-        let recipeID = entry.food.source == .recipe ? entry.food.foodID.flatMap(UUID.init(uuidString:)) : nil
-        _recipe = Observe(recipeID.map(Recipe.one) ?? DatabaseQuery(nil) { _ in nil })
-        let foodID = entry.food.source == .custom ? entry.food.foodID : nil
-        _customFood = Observe(foodID.map(Food.one) ?? DatabaseQuery(nil) { _ in nil })
+        _title = State(initialValue: entry.food.name == Food.quickAddName ? "" : entry.food.name)
     }
 
-    private var amounts: NutrientAmounts { food.amounts(serving) }
+    private var food: Food { helping.food }
+    private var isQuickAdd: Bool { food.kind == .quickAdd }
 
-    /// The food with a quick add's typed name, which Done, Favorite, and Duplicate keep.
-    private var named: FoodSnapshot {
-        guard food.source == .quickAdd else { return food }
-        var named = food
-        named.name = FoodSnapshot.quickAddName(title)
-        return named
-    }
-
-    /// The food's own measures, then the weights and volumes it allows, with the entry's measure kept when the
-    /// food no longer lists it.
-    private var measures: [Measure] {
-        let all = food.nutrition.allMeasures
-        return all.contains { $0.name == serving.measure.name } ? all : [serving.measure] + all
+    /// What Favorite and Duplicate keep. A quick add under a name just typed is a new one.
+    private var pick: LoggerPick {
+        guard isQuickAdd, Food.quickAddName(title) != food.name else { return LoggerPick(helping) }
+        return LoggerPick(.quickAdd(helping.amounts, name: title)) ?? LoggerPick(helping)
     }
 
     private var settings: AppSettings { owner.settings }
 
     var body: some View {
-        let amounts = self.amounts
+        let amounts = helping.amounts
+        let units = helping.units().all
         let targets = owner.on(CalendarDay(time))
         NavigationStack {
             Form {
@@ -87,16 +66,20 @@ struct EntryEditor: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: Theme.margin, bottom: 0, trailing: Theme.margin))
                 .listSectionSeparator(.hidden)
                 ThemedSection {
-                    if food.source != .quickAdd {
+                    if !isQuickAdd {
                         HStack {
                             TextField("Quantity", text: $quantity)
                                 .keyboardType(.decimalPad)
                                 .font(AppFont.number(20))
                                 .onChange(of: quantity) { _, text in
-                                    if let value = Double(text.replacingOccurrences(of: ",", with: ".")) { serving.quantity = value }
+                                    if let typed = NumberText.parse(text), let next = helping.at(FoodAmount(typed, helping.amount.unit)) { helping = next }
                                 }
-                            Picker("Unit", selection: $serving.measure) {
-                                ForEach(measures, id: \.self) { Text($0.name).tag($0) }
+                            Picker("Unit", selection: Binding { helping.amount.unit } set: { unit in
+                                if let next = helping.at(FoodAmount(helping.amount.quantity, unit)) { helping = next }
+                            }) {
+                                ForEach(units) { Text($0.name).tag($0.id) }
+                                // One replaced since, which the food no longer offers.
+                                if !units.contains(where: { $0.id == helping.amount.unit }) { Text(helping.unitName).tag(helping.amount.unit) }
                             }
                             .labelsHidden()
                         }
@@ -119,9 +102,9 @@ struct EntryEditor: View {
                     }
                     actions.listRowInsets(EdgeInsets(top: 10, leading: Theme.margin, bottom: 8, trailing: Theme.margin))
                 }
-                placeSection
+                ThemedSection { PlacePicker(selection: $placeID) }
                 ImpactGauges(amounts: amounts, day: CalendarDay(time), excluding: entry.id).id(CalendarDay(time))
-                IngredientsSection(FoodLog.ingredients(serving, of: entry, recipe: recipe), of: recipe)
+                IngredientsSection(helping)
                 NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                     NutrientRow(nutrient: nutrient, value: amounts.amount(of: nutrient.id) ?? 0, range: targets.range(nutrient.id))
                 }
@@ -143,23 +126,12 @@ struct EntryEditor: View {
         }
         .presentationDetents([.large])
         .sheet(isPresented: $choosingIcon) {
-            FoodIconPicker(selection: Binding(get: { food.icon }, set: { picked in
-                food.icon = picked
-                store.setIcon(picked, of: food)
-            }))
+            FoodIconPicker(selection: Binding { food.icon } set: { icon in
+                helping = helping.with(icon: icon)
+                store.setIcon(icon, of: food.id)
+            })
         }
-        .sheet(item: $updating) { update in
-            FoodEditor(updating: update) { corrected in
-                let snapshot = corrected.snapshot
-                food = snapshot
-                serving = serving.kept(in: snapshot.nutrition)
-                quantity = NumberText.plain(serving.quantity)
-                store.edit(FoodEntry.self, id: entry.id) {
-                    $0.food = snapshot
-                    $0.serving = $0.serving.kept(in: snapshot.nutrition)
-                }
-            }
-        }
+        .sheet(item: $sheet) { $0.editor }
         .feedback(self)
     }
 
@@ -167,54 +139,25 @@ struct EntryEditor: View {
     /// one line. A quick add is no food, so it has no icon to edit, and its name belongs to the entry alone, so it is
     /// typed in place.
     @ViewBuilder private func identity(_ amounts: NutrientAmounts) -> some View {
-        if food.source == .quickAdd {
+        if isQuickAdd {
             HStack(spacing: 12) {
                 FoodIcon(food: food, size: 36)
-                TextField(FoodSnapshot.quickAddName, text: $title)
+                TextField(Food.quickAddName, text: $title)
                     .font(AppFont.headline(18))
                     .submitLabel(.done)
                     .focused($naming)
                     .accessibilityLabel("Name")
-                MealRatingBadge(title: named.name, amounts: amounts)
+                MealRatingBadge(title: Food.quickAddName(title), amounts: amounts)
             }
         } else {
             HStack(spacing: 12) {
                 FoodIcon(food: food, size: 36).editsIcon { choosingIcon = true }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(food.name).font(AppFont.headline(18))
-                    if let brand = food.brand, !brand.isEmpty {
-                        Text(brand).font(AppFont.caption()).foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                MealRatingBadge(title: food.name, amounts: amounts)
-            }
-        }
-    }
-
-    /// Where it was eaten, and whether it follows its recipe or custom food: an entry of an altered recipe holds its own
-    /// nutrition, so it follows nothing.
-    private var placeSection: some View {
-        let linkable = entry.alterations == nil && (recipe != nil || customFood != nil)
-        return ThemedSection {
-            PlacePicker(selection: $placeID)
-            if linkable {
-                Toggle(isOn: $linked) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Linked")
-                            Text(linked ? "Edits to \(food.name) update this entry" : "A copy that never changes")
-                                .font(AppFont.rowDetail)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                    } icon: {
-                        Image(systemName: "link")
-                    }
-                }
-                .tint(Theme.accent)
+                Text(helping.name)
+                    .font(AppFont.headline(18))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                MealRatingBadge(title: helping.name, amounts: amounts)
             }
         }
     }
@@ -245,33 +188,29 @@ struct EntryEditor: View {
                     self.favorite = nil
                 } else {
                     let id = UUID()
-                    store.addFavorite(FoodPortion(named, serving: serving), alterations: entry.alterations, id: id)
+                    let pick = pick
+                    store.addFavorite(pick.helping.portion, keeping: pick.found, id: id)
                     favorite = id
                 }
             }
             action("Duplicate", systemImage: "plus.square.on.square") {
                 state.expectAdditions()
-                var copy = entry.copy(day: CalendarDay(time), minute: minute, section: section)
-                copy.food = named
-                copy.serving = serving
+                let pick = pick
+                var copy = entry.entry.copy(day: CalendarDay(time), minute: minute, section: section)
+                copy.portion = pick.helping.portion
                 copy.placeID = placeID
-                if !linked { copy.linkedID = nil }
-                store.log([copy])
-                if linked && copy.linkedID == nil { store.setLinked(true, entry: copy.id) }
+                store.log([copy], keeping: [pick.found].compactMap(\.self))
                 dismiss()
             }
-            switch food.source {
+            switch food.kind {
             case .recipe:
                 action("Explode", systemImage: "square.grid.3x3.square") {
                     if isValid { write() }
                     state.explode(entry.id, in: store)
                     dismiss()
                 }
-            case .custom, .usda, .openFoodFacts:
-                action("Update", systemImage: "square.and.pencil") {
-                    let food = food
-                    Task { updating = try? await store.read { try FoodUpdate.of(food, in: $0) } }
-                }
+            case .plain, .product, .dish:
+                action("Edit", systemImage: "pencil", run: edit)
             case .quickAdd:
                 EmptyView()
             }
@@ -286,23 +225,39 @@ struct EntryEditor: View {
     private var minute: Int { time.minuteOfDay() }
     private var sections: [MealSection] { settings.nutrition.mealSections }
 
-    private var isValid: Bool { (Double(quantity.replacingOccurrences(of: ",", with: ".")) ?? 0) > 0 }
+    private var isValid: Bool { (NumberText.parse(quantity) ?? 0) > 0 }
+
+    /// Edits the food as it is now. What was eaten then reads as the log has it, which a fix changes and "From now on"
+    /// doesn't.
+    private func edit() {
+        let id = food.id
+        let logged = FoodEntry.filter(key: entry.entry.key)
+        Task {
+            guard let now = try? await store.read({ try Food.helpings($0, Food.filter(key: id)).first }) else { return }
+            sheet = LibraryEditorSheet(.edit(now), saved: { _ in
+                Task {
+                    guard let eaten = try? await store.read({ try LoggedFood.read($0, logged).first })?.helping else { return }
+                    helping = eaten.at(helping.amount) ?? eaten
+                    quantity = NumberText.text(helping.amount.quantity)
+                }
+            })
+        }
+    }
 
     private func write() {
-        let food = named
-        let serving = serving
+        let portion = helping.portion
+        let changed = portion != entry.helping.portion
         let day = CalendarDay(time)
         let minute = minute
         let section = section
         let placeID = placeID
         store.edit(FoodEntry.self, id: entry.id) {
-            if food.source == .quickAdd { $0.food.name = food.name }
-            $0.serving = serving
+            if changed { $0.portion = portion }
             $0.day = day
             $0.minute = minute
             $0.section = section
             $0.placeID = placeID
         }
-        if linked != (entry.linkedID != nil) { store.setLinked(linked, entry: entry.id) }
+        if isQuickAdd { store.editQuickAdd(entry.id, name: title) }
     }
 }

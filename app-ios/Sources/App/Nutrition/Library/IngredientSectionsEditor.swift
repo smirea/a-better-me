@@ -11,7 +11,7 @@ struct IngredientSectionsEditor: View {
     let focus: FocusState<RecipeDraft.Field?>.Binding
     let issues: [RecipeDraft.Field: String]
     let add: (UUID) -> Void
-    let swap: (UUID, FoodSnapshot) -> Void
+    let swap: (String, Food) -> Void
     /// Hears the draft from just before groups that placed themselves (not the toggle's) landed.
     let autoGrouped: (RecipeDraft) -> Void
     @Environment(Toasts.self) private var toasts
@@ -60,7 +60,7 @@ struct IngredientSectionsEditor: View {
     }
 
     @ViewBuilder
-    private func listRow(_ row: RecipeDraft.Row, parts: [IngredientSections.Part], byID: [UUID: RecipeDraft.Ingredient], canDelete: Bool) -> some View {
+    private func listRow(_ row: RecipeDraft.Row, parts: [IngredientSections.Part<RecipeDraft.Ingredient>], byID: [String: RecipeDraft.Ingredient], canDelete: Bool) -> some View {
         switch row {
         case let .section(id):
             if let index = parts.firstIndex(where: { $0.section.id == id }) {
@@ -73,7 +73,7 @@ struct IngredientSectionsEditor: View {
         }
     }
 
-    private func header(_ part: IngredientSections.Part, first: Bool, canDelete: Bool) -> some View {
+    private func header(_ part: IngredientSections.Part<RecipeDraft.Ingredient>, first: Bool, canDelete: Bool) -> some View {
         let name = part.section.name
         return HStack(spacing: 4) {
             Button { rename(part.section.id) } label: {
@@ -118,13 +118,13 @@ struct IngredientSectionsEditor: View {
         .swipeActions {
             Button("Delete", systemImage: "trash") { draft.ingredients.removeAll { $0.id == ingredient.id } }
                 .tint(Theme.destructive)
-            Button("Swap", systemImage: "arrow.left.arrow.right") { swap(ingredient.id, ingredient.value.food) }
+            Button("Swap", systemImage: "arrow.left.arrow.right") { swap(ingredient.id, ingredient.helping.food) }
                 .tint(Theme.surfaceRaised)
         }
     }
 
     private func moveMenu(_ ingredient: RecipeDraft.Ingredient) -> some View {
-        let current = draft.sections.sectionID(of: ingredient.value)
+        let current = draft.sections.sectionID(of: ingredient)
         return Menu {
             ForEach(draft.sections.shown.filter { $0.id != current }) { section in
                 Button(section.name) { remembering { withAnimation(.snappy) { draft.move(ingredient.id, to: section.id) } } }
@@ -138,7 +138,7 @@ struct IngredientSectionsEditor: View {
             Label("Move", systemImage: "arrow.up.and.down.text.horizontal")
         }
         .tint(Theme.surfaceRaised)
-        .accessibilityLabel("Move \(ingredient.value.food.displayName)")
+        .accessibilityLabel("Move \(ingredient.helping.food.displayName)")
     }
 
     /// Remembers the group of every food `change` moved among the groups, for every recipe.
@@ -155,9 +155,9 @@ struct IngredientSectionsEditor: View {
         store.updateSettings { $0.nutrition.ingredientGroups.merge(groups) { $1 } }
     }
 
-    /// The foods in a group, by `FoodSearchResult.key`.
+    /// The foods in a group, by id.
     private func foods(in group: UUID) -> [String] {
-        draft.ingredients.map(\.value).filter { $0.group == group }.map { FoodSearchResult.key($0.food) }
+        draft.ingredients.filter { $0.group == group }.map(\.helping.food.id)
     }
 
     /// A renamed group carries the foods remembered in it to its new name; naming a New Section remembers every food

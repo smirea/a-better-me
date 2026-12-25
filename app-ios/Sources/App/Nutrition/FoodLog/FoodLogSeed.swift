@@ -3,50 +3,74 @@ import Foundation
 import GRDB
 
 /// The dev seed's (`DevSeed`) real foods: today and the five days before it with entries across the hours, among them
-/// `LibrarySeed`'s recipes and custom foods at full and partial servings, and a fasted day three days ago. Yesterday's
-/// breakfast is a meal of three foods no recipe holds, which the meal line names, and its lunch and the one the day
-/// before are the Chicken Rice Bowl's foods, logged loose.
-/// Earlier days get quick adds from `insertHistory`.
+/// `LibrarySeed`'s recipes and foods at full and partial amounts, a dish with its dressing left out and one with chicken
+/// added, a recipe with changed ingredients, a quick add, and a fasted day three days ago. Overnight Oats is eaten at its
+/// older version four days ago and at its newer one today. Yesterday's breakfast is a meal of three foods no recipe
+/// holds, which the meal line names, and its lunch and the one the day before are the Chicken Rice Bowl's foods, logged
+/// loose. Earlier days get quick adds from `insertHistory`.
 enum FoodLogSeed {
-    private static func food(_ name: String, _ icon: String, brand: String? = nil, _ nutrients: NutrientAmounts, grams: Double?, measure: Measure) -> FoodSnapshot {
-        FoodSnapshot(source: .usda, name: name, brand: brand, icon: icon, nutrition: FoodNutrition(nutrients: nutrients, baseGrams: grams, measures: [measure]))
-    }
+    static let oats = FoundFood.usda("Oatmeal", "cereal", [.energy: 150, .protein: 5, .fat: 3, .carbs: 27, .fiber: 4, "307": 115, "303": 1.7], grams: 40, sizes: [FoodSize("cup", grams: 80)])
+    static let banana = FoundFood.usda("Banana, Fresh", "banana", [.energy: 105, .protein: 1.3, .fat: 0.4, .carbs: 27, .fiber: 3.1, "306": 422, "401": 10.3], grams: 118, sizes: [FoodSize("medium", grams: 118)])
+    static let chicken = FoundFood.usda("Chicken Breast, Grilled", "chicken", [.energy: 165, .protein: 31, .fat: 3.6, .carbs: 0, "307": 74, "309": 1], grams: 100, sizes: [FoodSize("breast", grams: 170)])
+    static let rice = FoundFood.usda("White Rice, Cooked", "rice", [.energy: 130, .protein: 2.7, .fat: 0.3, .carbs: 28, "303": 1.2], grams: 100, sizes: [FoodSize("cup", grams: 158)])
+    static let salmon = FoundFood.usda("Salmon, Baked", "fish", [.energy: 206, .protein: 22, .fat: 12, .carbs: 0, "901": 2.3, "328": 11], grams: 100, sizes: [FoodSize("fillet", grams: 150)])
+    static let salad = FoundFood.usda("Mixed Salad", "salad", [.energy: 20, .protein: 1.5, .fat: 0.2, .carbs: 3.6, .fiber: 2, "320": 370], grams: 85, sizes: [FoodSize("bowl", grams: 85)])
+    static let almonds = FoundFood.usda("Almonds", "peanuts", [.energy: 164, .protein: 6, .fat: 14, .carbs: 6, .fiber: 3.5, "304": 76], grams: 28)
+    static let foods = [oats, banana, chicken, rice, salmon, salad, almonds]
 
-    static let oats = food("Oatmeal", "cereal", [.energy: 150, .protein: 5, .fat: 3, .carbs: 27, .fiber: 4, "307": 115, "303": 1.7], grams: 40, measure: Measure(name: "cup", quantity: 1, servings: 2))
-    static let banana = food("Banana, Fresh", "banana", [.energy: 105, .protein: 1.3, .fat: 0.4, .carbs: 27, .fiber: 3.1, "306": 422, "401": 10.3], grams: 118, measure: Measure(name: "medium", quantity: 1, servings: 1))
-    static let yogurt = food("Greek Yogurt", "milk", brand: "Fage", [.energy: 100, .protein: 18, .fat: 0, .carbs: 6, "301": 200], grams: 170, measure: Measure(name: "container", quantity: 1, servings: 1))
-    static let chicken = food("Chicken Breast, Grilled", "chicken", [.energy: 165, .protein: 31, .fat: 3.6, .carbs: 0, "307": 74, "309": 1], grams: 100, measure: Measure(name: "breast", quantity: 1, servings: 1.7))
-    static let rice = food("White Rice, Cooked", "rice", [.energy: 130, .protein: 2.7, .fat: 0.3, .carbs: 28, "303": 1.2], grams: 100, measure: Measure(name: "cup", quantity: 1, servings: 1.58))
-    static let salmon = food("Salmon, Baked", "fish", [.energy: 206, .protein: 22, .fat: 12, .carbs: 0, "901": 2.3, "328": 11], grams: 100, measure: Measure(name: "fillet", quantity: 1, servings: 1.5))
-    static let salad = food("Mixed Salad", "salad", [.energy: 20, .protein: 1.5, .fat: 0.2, .carbs: 3.6, .fiber: 2, "320": 370], grams: 85, measure: Measure(name: "bowl", quantity: 1, servings: 1))
-    static let almonds = food("Almonds", "peanuts", [.energy: 164, .protein: 6, .fat: 14, .carbs: 6, .fiber: 3.5, "304": 76], grams: 28, measure: Measure(name: "oz", quantity: 1, servings: 1))
+    static let airportSandwich: FoundFood = {
+        var found = FoundFood.seed(
+            "quick-add/airport", .quickAdd, "Airport Sandwich", nil, source: .owner,
+            FoodContents(per: FoodAmount(servings: 1), nutrients: [.energy: 540, .protein: 24, .fat: 22, .carbs: 58])
+        )
+        found.food.icon = "sandwich"
+        return found
+    }()
 
-    private static let overnightOats = LibrarySeed.overnightOats.snapshot
-    private static let chickenRiceBowl = LibrarySeed.chickenRiceBowl.snapshot
-    private static let salmonSalad = LibrarySeed.salmonSalad.snapshot
-    private static let proteinPancakes = LibrarySeed.proteinPancakes.snapshot
+    private static let library = LibrarySeed.self
+    private static var fage: FoodPortion { library.fage.portion(1, FoodAmount.containerUnit) }
 
-    /// A day of meals: (minute, food, quantity of its measure).
-    static let days: [[(Int, FoodSnapshot, Double)]] = [
-        [(7 * 60 + 40, overnightOats, 1), (7 * 60 + 40, LibrarySeed.coldBrew.snapshot, 1), (12 * 60 + 15, chickenRiceBowl, 1), (15 * 60 + 30, yogurt, 1), (15 * 60 + 30, LibrarySeed.granola.snapshot, 0.5)],
-        [(8 * 60 + 5, yogurt, 1), (8 * 60 + 5, banana, 1), (8 * 60 + 5, LibrarySeed.granola.snapshot, 0.5), (13 * 60, salad, 1), (13 * 60, chicken, 1), (13 * 60, rice, 1), (16 * 60 + 10, almonds, 1.5), (16 * 60 + 10, LibrarySeed.whey.snapshot, 1), (19 * 60 + 47, salmonSalad, 1), (19 * 60 + 48, rice, 1), (19 * 60, LibrarySeed.pastaSauce.snapshot, 1)],
-        [(9 * 60, proteinPancakes, 0.5), (9 * 60, LibrarySeed.coldBrew.snapshot, 1), (12 * 60 + 30, chicken, 1.5), (12 * 60 + 30, rice, 1), (12 * 60 + 30, salad, 1), (18 * 60 + 45, salmon, 1), (18 * 60 + 45, salad, 2)],
+    /// A day of meals: (minute, what was eaten).
+    static let days: [[(Int, FoodPortion)]] = [
+        [
+            (7 * 60 + 40, library.overnightOats.portion()), (7 * 60 + 40, library.coldBrew.portion()),
+            (12 * 60 + 15, library.greekSalad.portion(1, nil, [.part(id: library.greekSalad.component(2), 0)])),
+            (15 * 60 + 30, fage), (15 * 60 + 30, library.granola.portion(0.5)),
+        ],
+        [
+            (8 * 60 + 5, library.chobani.portion(1, FoodAmount.containerUnit)), (8 * 60 + 5, banana.portion()), (8 * 60 + 5, library.granola.portion(0.5)),
+            (13 * 60, salad.portion()), (13 * 60, chicken.portion()), (13 * 60, rice.portion()),
+            (16 * 60 + 10, almonds.portion(1.5, "oz")), (16 * 60 + 10, library.whey.portion()),
+            // Half the almonds, more salmon, and olive oil the recipe doesn't have.
+            (19 * 60 + 47, library.salmonSalad.portion(1, nil, [
+                .part(id: library.salmonSalad.component(2), 0.5), .amount(id: library.salmonSalad.component(0), FoodAmount(200, .g)),
+                .amount(id: DevSeed.key("food/salmon-salad/oil"), FoodAmount(1, .tbsp), version: library.oliveOil.version.id),
+            ])),
+            (19 * 60 + 48, rice.portion()), (19 * 60, library.pastaSauce.portion()),
+        ],
+        [
+            (9 * 60, library.proteinPancakes.portion(0.5)), (9 * 60, library.coldBrew.portion()),
+            (12 * 60 + 30, chicken.portion(1.5)), (12 * 60 + 30, rice.portion()), (12 * 60 + 30, salad.portion()),
+            (18 * 60 + 45, library.caesar.portion(1, nil, [.part(id: library.caesar.component(2), 1)])), (21 * 60, airportSandwich.portion()),
+        ],
         [],
-        [(7 * 60 + 30, overnightOats, 0.5), (7 * 60 + 30, LibrarySeed.sourdough.snapshot, 2), (11 * 60 + 50, chicken, 1), (11 * 60 + 50, salad, 1), (20 * 60 + 15, almonds, 1)],
-        [(8 * 60 + 20, oats, 1), (13 * 60 + 5, chickenRiceBowl, 1.5), (17 * 60, banana, 2), (19 * 60 + 30, salmonSalad, 0.75)],
+        [
+            (7 * 60 + 30, library.overnightOatsBefore.portion()), (7 * 60 + 30, library.sourdough.portion(2)),
+            (11 * 60 + 50, chicken.portion(180, "g")), (11 * 60 + 50, salad.portion()), (20 * 60 + 15, almonds.portion(28, "g")),
+        ],
+        [(8 * 60 + 20, oats.portion(0.5)), (13 * 60 + 5, library.chickenRiceBowl.portion(1.5)), (17 * 60, banana.portion(2)), (19 * 60 + 30, library.salmonSalad.portion(0.75))],
     ]
 
     static func insert(in db: Database) throws {
         let today = CalendarDay.today
         let nowMinute = Date.now.minuteOfDay()
+        for found in foods + [airportSandwich] { try LocalStore.keep(found, in: db, at: found.food.createdAt) }
         for (offset, meals) in days.enumerated() {
-            let day = today.adding(days: -offset)
-            for (index, (minute, food, quantity)) in meals.enumerated() where offset > 0 || minute <= nowMinute {
-                var entry = FoodEntry(FoodPortion(food, serving: Serving(measure: food.nutrition.measures[0], quantity: quantity)), day: day, minute: minute, at: Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day.date)!)
-                entry.id = DevSeed.id("food/\(offset)/\(index)")
-                // Logged as they would be: into the section the minute falls in, except the early lunch at 11:50, which
-                // the owner put in Lunch, so a stored section over its AM Snack minute shows in the seed.
-                entry.section = minute == 11 * 60 + 50 ? "lunch" : MealSection.defaults.section(at: minute).id
+            for (index, (minute, portion)) in meals.enumerated() where offset > 0 || minute <= nowMinute {
+                var entry = FoodEntry.seed("food/\(offset)/\(index)", portion, day: today.adding(days: -offset), minute: minute)
+                // The early lunch at 11:50, which the owner put in Lunch, so a stored section over its AM Snack minute
+                // shows in the seed.
+                if minute == 11 * 60 + 50 { entry.section = "lunch" }
                 try entry.insert(db)
             }
         }
@@ -100,8 +124,11 @@ extension FoodLogSeed {
             let kcal = 2050 + Double((offset * 137) % 400) - 200
             for (meal, (minute, share)) in [(480, 0.25), (780, 0.35), (1140, 0.4)].enumerated() {
                 let amounts: NutrientAmounts = [.energy: kcal * share, .protein: kcal * share * 0.3 / 4, .fat: kcal * share * 0.3 / 9, .carbs: kcal * share * 0.4 / 4]
-                var entry = FoodEntry(FoodPortion(.quickAdd(amounts)), day: day, minute: minute)
-                entry.id = DevSeed.id("quick-add/\(offset)/\(meal)")
+                let key = "quick-add/\(offset)/\(meal)"
+                let found = FoundFood.seed(key, .quickAdd, Food.quickAddName, nil, source: .owner, FoodContents(per: FoodAmount(servings: 1), nutrients: amounts), age: offset)
+                try LocalStore.keep(found, in: db, at: found.food.createdAt)
+                var entry = FoodEntry(found.portion(), day: day, minute: minute)
+                entry.id = DevSeed.id(key)
                 try entry.insert(db)
             }
         }

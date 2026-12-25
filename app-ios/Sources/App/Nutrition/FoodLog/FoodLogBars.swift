@@ -58,7 +58,7 @@ private struct SelectionBar: View {
                         }
                         if entries.count == 1, let entry = entries.first {
                             Button("Edit") { state.editing = entry }
-                            if entry.food.source == .recipe {
+                            if entry.food.kind == .recipe {
                                 Button("Explode") {
                                     state.explode(entry.id, in: store)
                                     state.endSelection()
@@ -85,29 +85,29 @@ private struct SelectionBar: View {
 /// The foods a Copy or Move carries, as up to three distinct icons, each tucked under the last.
 private struct CarriedIcons: View {
     let emojis: [String?]
-    let sources: [FoodSource]
+    let kinds: [Food.Kind]
     let count: Int
 
-    init(entries: [FoodEntry]) {
+    init(entries: [LoggedFood]) {
         var seen: Set<String> = []
         var emojis: [String?] = []
-        var sources: [FoodSource] = []
+        var kinds: [Food.Kind] = []
         for entry in entries {
             let emoji = FoodIconChoice.emoji(icon: entry.food.icon, name: entry.food.name)
-            guard seen.insert(emoji ?? entry.food.source.rawValue).inserted else { continue }
+            guard seen.insert(emoji ?? entry.food.kind.rawValue).inserted else { continue }
             emojis.append(emoji)
-            sources.append(entry.food.source)
+            kinds.append(entry.food.kind)
             if emojis.count == 3 { break }
         }
         self.emojis = emojis
-        self.sources = sources
+        self.kinds = kinds
         count = entries.count
     }
 
     var body: some View {
         HStack(spacing: -7) {
             ForEach(emojis.indices, id: \.self) { index in
-                FoodIcon(emoji: emojis[index], source: sources[index], size: 20)
+                FoodIcon(emoji: emojis[index], kind: kinds[index], size: 20)
                     .zIndex(Double(-index))
             }
         }
@@ -122,12 +122,12 @@ struct DayMenu: View {
     @Environment(FoodLogState.self) private var state
     @Environment(LocalStore.self) private var store
     @Observe(AppSettings.current) private var settings
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @Observe private var row: NutritionDay
 
     init(day: CalendarDay) {
         self.day = day
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
         _row = Observe(NutritionDay.one(day))
     }
 

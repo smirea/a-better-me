@@ -61,6 +61,12 @@ struct IngredientList: Hashable, Sendable {
         items[index].pick.helping = helping
     }
 
+    mutating func setIcon(_ icon: String?, of food: String) {
+        for index in items.indices where items[index].pick.helping.food.id == food {
+            items[index].pick.helping = items[index].pick.helping.with(icon: icon)
+        }
+    }
+
     mutating func remove(_ id: String) {
         items.removeAll { $0.id == id }
     }

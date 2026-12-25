@@ -35,6 +35,17 @@ struct Helping: Sendable {
         next.changes = changes
         return try? book.helping(next)
     }
+
+    /// The same with an icon just picked for its food.
+    func with(icon: String?) -> Helping {
+        var (food, book) = (food, book)
+        food.icon = icon
+        book.add(foods: [food], versions: [])
+        return (try? book.helping(portion)) ?? self
+    }
+
+    /// Whether the food is in it, itself or as part of what it is made of.
+    func holds(_ food: String) -> Bool { book.only([portion]).foods[food] != nil }
 }
 
 extension Helping: Hashable {

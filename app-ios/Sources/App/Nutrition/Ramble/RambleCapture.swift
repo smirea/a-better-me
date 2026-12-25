@@ -122,8 +122,8 @@ final class RambleCapture {
 
     /// What the ramble logs on `row`'s day besides `row`, for its detail's Impact on Targets.
     func others(than row: RambleRow) -> NutrientAmounts {
-        var rest = rows.filter { $0.day == row.day }.flatMap(\.planned).map(\.pick.portion.amounts)
-        let own = row.planned.map(\.pick.portion.amounts)
+        var rest = rows.filter { $0.day == row.day }.flatMap(\.planned).map(\.pick.helping.amounts)
+        let own = row.planned.map(\.pick.helping.amounts)
         for amounts in own { if let index = rest.firstIndex(of: amounts) { rest.remove(at: index) } }
         return rest.reduce(into: NutrientAmounts()) { $0 = $0 + $1 }
     }
@@ -285,30 +285,31 @@ final class RambleCapture {
 
     /// False when the row no longer holds the food `row` showed, and nothing changed.
     @discardableResult
-    func setServing(_ serving: Serving, of row: RambleRow) -> Bool {
+    func setAmount(_ amount: FoodAmount, of row: RambleRow) -> Bool {
         if let entry = row.kept {
             guard holds(row) else { return false }
             var choice = choices[row.id].flatMap { $0.name == row.item.identity ? $0 : nil } ?? RambleChoice(name: row.item.identity)
-            choice.keptServings[entry] = serving
+            choice.keptAmounts[entry] = amount
             choices[row.id] = choice
             editedKey = row.key
             edited += 1
-            // A copy needs no search, so the resolution's first pass, before this returns, already holds the serving.
+            // A copy needs no search, so the resolution's first pass, before this returns, already holds the amount.
             resolve()
             return true
         }
-        // The detail was opened on `row`; a later read may have put another food at its position since, and a measure
-        // never moves to a food it was not made for.
-        guard holds(row), let index = rows.firstIndex(where: { $0.id == row.id }), case var .food(food) = rows[index].content
+        // The detail was opened on `row`; a later read may have put another food at its position since, and a unit
+        // never moves to a food that does not have it.
+        guard holds(row), let index = rows.firstIndex(where: { $0.id == row.id }), case var .food(food) = rows[index].content,
+              let helping = food.pick.helping.at(amount)
         else { return false }
         var choice = choices[row.id].flatMap { $0.name == row.item.identity ? $0 : nil } ?? RambleChoice(name: row.item.identity)
         choice.option = food.key
-        choice.serving = serving
+        choice.amount = amount
         choices[row.id] = choice
         editedKey = row.key
         edited += 1
         // Applied to the row now as well, so a log right after it never waits on a resolution to see it.
-        food.pick.portion.serving = serving
+        food.pick.helping = helping
         rows[index].content = .food(food)
         resolve()
         return true
@@ -319,7 +320,7 @@ final class RambleCapture {
         if let entry = row.kept {
             guard let current = rows.first(where: { $0.id == row.id }), current.item.identity == row.item.identity,
                   case let .copy(copy) = current.content else { return false }
-            return copy.kept.contains { $0.entry.key == entry }
+            return copy.kept.contains { $0.entry.entry.key == entry }
         }
         guard let current = rows.first(where: { $0.id == row.id }), current.item.identity == row.item.identity,
               case let .food(food) = current.content, case let .food(opened) = row.content
@@ -421,7 +422,7 @@ final class RambleCapture {
         let today = CalendarDay(clock())
         let start = today.adding(days: -(RambleContext.usualDays - 1))
         do {
-            let entries = try await store.database.pool.read(FoodEntry.between(start, today).fetch)
+            let entries = try await store.database.pool.read(LoggedFood.between(start, today).fetch)
             // Grouping and ranking 60 days of entries stays off the main actor.
             return await Task.detached { RambleContext(entries: entries, today: today) }.value
         } catch {
@@ -433,7 +434,7 @@ final class RambleCapture {
     private func currentShown() -> [RambleRequest.Shown] {
         rows.compactMap { row -> RambleRequest.Shown? in
             guard case let .food(food) = row.content, !food.options.isEmpty else { return nil }
-            return RambleRequest.Shown(item: row.id, options: food.options.prefix(RambleResolver.collapsedOptions).map { String($0.portion.food.displayName.prefix(200)) })
+            return RambleRequest.Shown(item: row.id, options: food.options.prefix(RambleResolver.collapsedOptions).map { String($0.helping.name.prefix(200)) })
         }
     }
 

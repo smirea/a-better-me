@@ -129,7 +129,7 @@ struct RootView: View {
             .id(today)
         }
         .sheet(item: $foodLog.recipeRequest) { request in
-            RecipeEditor(draft: request.draft, onCreate: { foodLog.replace(request.entries, with: $0, in: store) })
+            RecipeEditor(draft: request.draft, onSave: { foodLog.replace(request.entries, with: $0, in: store) })
         }
         // A session's insert and the observation that shows it land a moment apart, so the cover waits for both.
         .fullScreenCover(isPresented: Binding(get: { presenter.isExpanded && activeSessionID != nil }, set: { presenter.isExpanded = $0 })) {

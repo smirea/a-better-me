@@ -71,10 +71,10 @@ struct SearchTab: View {
                     focused = false
                     open(LoggerPick(result))
                 } label: {
-                    FoodRow(food: result.portion.food, serving: result.portion.serving, matching: terms)
+                    FoodRow(helping: result.helping, matching: terms)
                 }
                 .buttonStyle(.plain)
-                AddFoodButton(food: result.portion.food) { session.add(LoggerPick(result)) }
+                AddFoodButton(food: result.helping.food) { session.add(LoggerPick(result)) }
             }
             .listRowInsets(EdgeInsets(top: 2, leading: Theme.margin, bottom: 2, trailing: 8))
             .listRowBackground(Color.clear)
@@ -86,12 +86,12 @@ struct SearchTab: View {
                 case .picks:
                     let slot = session.picksSlot
                     Button("Remove from Picks", systemImage: "trash", role: .destructive) {
-                        Task { await session.hidePick(result.portion.food, from: slot) }
+                        Task { await session.hidePick(result.helping.food, from: slot) }
                     }
                     .tint(Theme.destructive)
                 case .history:
                     Button("Remove from History", systemImage: "trash", role: .destructive) {
-                        Task { await session.hideFromHistory(result.portion.food) }
+                        Task { await session.hideFromHistory(result.helping.food) }
                     }
                     .tint(Theme.destructive)
                 default:
@@ -204,20 +204,20 @@ struct QuickAddTab: View {
         .scrollDismissesKeyboard(.interactively)
         .focusToolbar(QuickAddDraft.focusOrder, focus: $focus) {
             Button("Add", action: quickAdd)
-                .disabled(draft.portion == nil)
+                .disabled(draft.food == nil)
         }
         .safeAreaInset(edge: .bottom) {
             if focus == nil {
                 Button("Add", action: quickAdd)
                     .primaryPill()
-                    .disabled(draft.portion == nil)
+                    .disabled(draft.food == nil)
                     .padding(.horizontal, Theme.margin)
                     .padding(.bottom, 8)
             }
         }
-        .onChange(of: draft) { session.pending = draft.portion }
+        .onChange(of: draft) { session.pending = draft.food?.helping() }
         .onAppear {
-            session.pending = draft.portion
+            session.pending = draft.food?.helping()
             guard !unitChosen else { return }
             unitChosen = true
             draft.unit = settings.nutrition.energyUnit
@@ -228,8 +228,8 @@ struct QuickAddTab: View {
     }
 
     private func quickAdd() {
-        guard let portion = draft.portion else { return }
-        session.add(LoggerPick(portion))
+        guard let pick = draft.food.flatMap(LoggerPick.init) else { return }
+        session.add(pick)
         draft = QuickAddDraft(unit: draft.unit)
         focus = nil
     }

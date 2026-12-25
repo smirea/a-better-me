@@ -9,8 +9,8 @@ struct DayPage: View {
     @Environment(FoodLogState.self) private var state
     @Environment(MealCatalog.self) private var meals
     @Observe(AppSettings.current) private var settings
-    @Observe private var entries: [FoodEntry]
-    @Observe private var recipeIngredients: [UUID: RecipeTileIngredients]
+    @Observe private var entries: [LoggedFood]
+    @Observe private var tiles: [UUID: TileIngredients]
     @Observe(Place.byID) private var places
     /// One width for every hour pill, so "8 AM" and "12 PM" line up; it scales with the text.
     @ScaledMetric private var hourPillWidth: CGFloat = 60
@@ -26,8 +26,8 @@ struct DayPage: View {
 
     init(day: CalendarDay) {
         self.day = day
-        _entries = Observe(FoodEntry.on(day))
-        _recipeIngredients = Observe(FoodEntry.recipeIngredients(on: day))
+        _entries = Observe(LoggedFood.on(day))
+        _tiles = Observe(LoggedFood.tiles(on: day))
     }
 
     private var timeline: NutritionSettings.Timeline { settings.nutrition.timeline }
@@ -39,7 +39,7 @@ struct DayPage: View {
     }
 
     private struct GroupsKey: Equatable {
-        let entries: [FoodEntry]
+        let entries: [LoggedFood]
         let timeline: NutritionSettings.Timeline
         let sections: [MealSection]
         let currentSlot: TimelineSlot?
@@ -117,7 +117,7 @@ struct DayPage: View {
 
     private func entryRow(_ row: TimelineRow, column: TimelineColumn, indent: CGFloat = 0) -> some View {
         EntryRow(
-            row: row, ingredients: recipeIngredients[row.id], column: column, indent: indent,
+            row: row, ingredients: tiles[row.id], column: column, indent: indent,
             showsTime: timeline.foodTimestamps && !isSections, hidesDetails: timeline.hideFoodDetails
         )
         .id(row.id)
@@ -198,7 +198,7 @@ private struct CurrentSlotWatch: View {
 private struct MealLineRow: View {
     let meal: MealComponents
     let fallback: String
-    let entries: [FoodEntry]
+    let entries: [LoggedFood]
 
     @Environment(MealCatalog.self) private var meals
     @Environment(FoodLogState.self) private var state
@@ -276,11 +276,11 @@ struct ShownDayEntries: View {
     let day: CalendarDay
 
     @Environment(FoodLogState.self) private var state
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
 
     init(day: CalendarDay) {
         self.day = day
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
     }
 
     var body: some View {
@@ -573,11 +573,11 @@ private struct HourTotals: View {
 /// edge, on every day, since a selection gathers foods from any. Tapping the tile opens its editor, or toggles it in
 /// select mode. A long press selects it: the bar holds the selection's actions, so there is no context menu. Swiping a
 /// tile left reveals Remove and Copy, as MacroFactor's does; it has no full swipe, because a left swipe that misses
-/// the blank space was meant to page. Swiping a logged recipe right reveals Alter.
+/// the blank space was meant to page. Swiping one made of others right reveals Alter.
 private struct EntryRow: View {
     let row: TimelineRow
-    /// A logged recipe's ingredients, which its tile lists under its totals.
-    let ingredients: RecipeTileIngredients?
+    /// What a logged recipe or dish is made of, which its tile lists under its totals.
+    let ingredients: TileIngredients?
     let column: TimelineColumn
     /// Past the gutter: a place's tiles sit in under its header.
     var indent: CGFloat = 0
@@ -601,7 +601,7 @@ private struct EntryRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                FoodRow(food: entry.food, serving: entry.serving, showsDetail: !hidesDetails)
+                FoodRow(helping: entry.helping, showsDetail: !hidesDetails)
                 if let ingredients {
                     IngredientLines(ingredients: ingredients)
                         // Under the name, past the 28 pt icon and the row's 12 pt spacing.
@@ -621,7 +621,7 @@ private struct EntryRow: View {
                 }
             }
             .rowSwipeActions(
-                // Only a recipe with ingredients to alter takes a right swipe; every other tile still pages the day.
+                // Only a food with ingredients to alter takes a right swipe; every other tile still pages the day.
                 leading: state.selecting || ingredients == nil ? [] : [
                     SwipeAction(title: "Alter", systemImage: "slider.horizontal.3") { state.altering = entry },
                 ],
@@ -667,10 +667,10 @@ private struct EntryRow: View {
 /// A logged recipe's ingredients under its tile's name, with no nutrition since the tile's totals above are what
 /// counts. Single-total-serving recipes and generated meals (`.detailed`) show one row each (amount capped at 30%,
 /// tiny icon, short name, up to 5 + `+N more`); multi-serving recipes (`.compact`) omit servings and wrap icon + short
-/// name across up to two lines with `+N more` overflow. An altered recipe lists its alterations first and colors what
+/// name across up to two lines with `+N more` overflow. One with changes lists them first and colors what
 /// changed: yellow for changed, green with `+` for added, and red struck through for removed.
 private struct IngredientLines: View {
-    let ingredients: RecipeTileIngredients
+    let ingredients: TileIngredients
 
     var body: some View {
         Group {
@@ -695,7 +695,7 @@ private struct IngredientLines: View {
                 Group {
                     Text(line.amount)
                         .foregroundStyle(Self.changeColor(line.change))
-                    FoodIcon(emoji: line.emoji, source: line.source, size: 14)
+                    FoodIcon(emoji: line.emoji, kind: line.kind, size: 14)
                     Text(line.change == .added ? "+ \(line.name)" : line.name)
                         .foregroundStyle(line.change == .changed ? Theme.textSecondary : Self.changeColor(line.change))
                 }
@@ -709,12 +709,12 @@ private struct IngredientLines: View {
         }
     }
 
-    static func changeColor(_ change: IngredientAlteration.Change) -> Color {
+    static func changeColor(_ change: HelpingLine.Change) -> Color {
         switch change {
         case .added: Theme.ratingGreen
         case .changed: Theme.ratingYellow
         case .removed: Theme.ratingRed
-        case .kept: Theme.textSecondary
+        case .kept, .off: Theme.textSecondary
         }
     }
 }
@@ -726,7 +726,7 @@ private struct CompactIngredientLines: View {
     /// while `totalCount` still computes the exact `+N more` overflow.
     static let maxCandidates = 16
 
-    let ingredients: RecipeTileIngredients
+    let ingredients: TileIngredients
 
     var body: some View {
         let candidates = Array(ingredients.lines.prefix(Self.maxCandidates))
@@ -736,7 +736,7 @@ private struct CompactIngredientLines: View {
             ForEach(Array(candidates.enumerated()), id: \.offset) { _, line in
                 Hideable {
                     HStack(spacing: 4) {
-                        FoodIcon(emoji: line.emoji, source: line.source, size: 14)
+                        FoodIcon(emoji: line.emoji, kind: line.kind, size: 14)
                         Text(line.change == .added ? "+ \(line.name)" : line.name)
                             .foregroundStyle(IngredientLines.changeColor(line.change))
                             .strikethrough(line.change == .removed)

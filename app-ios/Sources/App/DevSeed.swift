@@ -41,8 +41,9 @@ enum DevSeed {
     static func seed(in db: Database) throws {
         if try WorkoutTemplate.fetchCount(db) == 0 { try SampleData.insert(in: db) }
         if try Program.fetchCount(db) == 0 { try ProgramSeed.insertProgram(in: db) }
-        if try Recipe.fetchCount(db) == 0, try FoodFavorite.fetchCount(db) == 0 { try LibrarySeed.insert(in: db) }
-        if try FoodEntry.fetchCount(db) == 0, try BodyWeight.fetchCount(db) == 0 {
+        // One area: the recipes are made of the log's foods, and the log eats the library's.
+        if try Food.fetchCount(db) == 0, try BodyWeight.fetchCount(db) == 0 {
+            try LibrarySeed.insert(in: db)
             try FoodLogSeed.insertHistory(in: db)
             try FoodLogSeed.insert(in: db)
         }

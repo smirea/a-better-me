@@ -1,32 +1,35 @@
 import Feedback
 import SwiftUI
 
-/// A create or edit sheet for a food or recipe. `created` hears which kind a new item was, and `add`, the logger's
+/// A create or edit sheet for a food or recipe. `saved` hears about it as stored, and `add`, the logger's
 /// add, gives a new food or recipe the editor's Create & Add.
 struct LibraryEditorSheet: Identifiable {
     enum Kind {
-        case newFood(FoodDraft), editFood(Food), newRecipe(RecipeDraft), editRecipe(Recipe)
+        case newFood(FoodDraft), newRecipe(RecipeDraft), edit(Helping)
     }
 
     let id = UUID()
     let kind: Kind
-    var created: ((FoodLibraryView.Tab) -> Void)?
-    var add: ((FoodPortion) -> Void)?
+    var saved: ((FoundFood) -> Void)?
+    var add: ((LoggerPick) -> Void)?
 
-    init(_ kind: Kind, created: ((FoodLibraryView.Tab) -> Void)? = nil, add: ((FoodPortion) -> Void)? = nil) {
+    init(_ kind: Kind, saved: ((FoundFood) -> Void)? = nil, add: ((LoggerPick) -> Void)? = nil) {
         self.kind = kind
-        self.created = created
+        self.saved = saved
         self.add = add
     }
 
+    /// Duplicate, in the editor the food needs.
+    static func duplicate(_ helping: Helping) -> Kind {
+        helping.food.kind == .recipe ? .newRecipe(RecipeDraft(helping).duplicate()) : .newFood(FoodDraft(helping).duplicate())
+    }
+
     @MainActor @ViewBuilder var editor: some View {
+        let add = add.map { add in { (food: FoundFood) in if let pick = LoggerPick(food) { add(pick) } } }
         switch kind {
-        case let .newFood(draft):
-            FoodEditor(draft: draft, onSave: { _ in created?(.foods) }, onCreateAndAdd: add.map { add in { add(FoodPortion($0.snapshot)) } })
-        case let .editFood(food): FoodEditor(food: food)
-        case let .newRecipe(draft):
-            RecipeEditor(draft: draft, onCreate: { _ in created?(.recipes) }, onCreateAndAdd: add.map { add in { add(FoodPortion($0.snapshot)) } })
-        case let .editRecipe(recipe): RecipeEditor(recipe: recipe)
+        case let .newFood(draft): FoodEditor(draft: draft, onSave: saved, onCreateAndAdd: add)
+        case let .newRecipe(draft): RecipeEditor(draft: draft, onSave: saved, onCreateAndAdd: add)
+        case let .edit(food): if food.food.kind == .recipe { RecipeEditor(recipe: food, onSave: saved) } else { FoodEditor(food: food, onSave: saved) }
         }
     }
 }
@@ -40,32 +43,35 @@ struct LibraryEditorSheet: Identifiable {
 struct FoodLibraryView: View {
     typealias Tab = FoodLibraryTab
 
-    enum Item {
-        case food(Food), recipe(Recipe), favorite(FoodFavorite)
-    }
-
     private let session: LoggerSession?
-    private let onOpen: ((Item) -> Void)?
-    private let onPrepare: ((Recipe) -> Void)?
+    private let onOpen: ((LoggerPick) -> Void)?
+    private let onPrepare: ((Helping) -> Void)?
     private let onOpenPlace: ((UUID) -> Void)?
     @Environment(LocalStore.self) private var store
     @Environment(Toasts.self) private var toasts
     @Observe(Food.library) private var foods
-    @Observe(Recipe.library) private var recipes
-    @Observe(FoodFavorite.all) private var favorites
+    @Observe(FavoriteFood.all) private var favorites
     @Observe(Place.listings) private var places
     @AppStorage(Tab.storageKey) private var tab = Tab.recipes
     @State private var sort = LibrarySort.created
     @State private var query = ""
     @State private var sheet: LibraryEditorSheet?
-    @State private var openedRecipe: UUID?
+    @State private var openedRecipe: String?
     @State private var openedPlace: UUID?
     @State private var creatingPlace = false
-    @State private var preparedRecipe: UUID?
+    @State private var preparedRecipe: String?
+    @State private var shown = ViewMemo<ShownKey, [Helping]>()
     @State private var favorited = false
 
+    private struct ShownKey: Equatable {
+        let foods: [Helping]
+        let recipes: Bool
+        let query: String
+        let sort: LibrarySort
+    }
+
     init(
-        session: LoggerSession? = nil, onOpen: ((Item) -> Void)? = nil, onPrepare: ((Recipe) -> Void)? = nil, onOpenPlace: ((UUID) -> Void)? = nil
+        session: LoggerSession? = nil, onOpen: ((LoggerPick) -> Void)? = nil, onPrepare: ((Helping) -> Void)? = nil, onOpenPlace: ((UUID) -> Void)? = nil
     ) {
         self.session = session
         self.onOpen = onOpen
@@ -79,8 +85,7 @@ struct FoodLibraryView: View {
         // Flat rows straight under the bar, as Search lists them: an inset card left a band of empty space above it.
         List {
             switch tab {
-            case .recipes: recipeRows
-            case .foods: foodRows
+            case .recipes, .foods: foodRows
             case .places: placeRows
             case .favorites: favoriteRows
             }
@@ -134,16 +139,19 @@ struct FoodLibraryView: View {
         .navigationDestination(item: $openedPlace) { PlaceDetailView(placeID: $0) }
         .sheet(isPresented: $creatingPlace) { PlaceEditor { openPlace($0.id) } }
         .navigationDestination(item: $preparedRecipe) { id in
-            if let recipe = recipes.first(where: { $0.id == id }) { RecipePrepareView(recipe: recipe) }
+            if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe) }
         }
         .sensoryFeedback(.success, trigger: favorited)
         .feedback(self)
     }
 
-    /// Cached USDA and Open Food Facts rows are database copies that a refresh overwrites, so only the owner's own
-    /// foods are listed and editable here.
-    private var customFoods: [Food] { foods.filter { $0.source == .custom && $0.placeID == nil } }
-    private var libraryRecipes: [Recipe] { recipes.filter { $0.placeID == nil } }
+    /// The segment's foods. A place's menu items list on its page.
+    private var shownFoods: [Helping] {
+        let recipes = tab == .recipes
+        return shown(ShownKey(foods: foods, recipes: recipes, query: query, sort: sort)) {
+            LibraryFilter.foods(foods.filter { ($0.food.kind == .recipe) == recipes && $0.food.placeID == nil }, matching: query, sort: sort)
+        }
+    }
 
     private var shownPlaces: [PlaceListing] {
         let query = query.trimmingCharacters(in: .whitespaces)
@@ -170,101 +178,82 @@ struct FoodLibraryView: View {
     }
 
     private var foodRows: some View {
-        ForEach(LibraryFilter.foods(customFoods, matching: query, sort: sort)) { food in
-            row(food.snapshot, serving: nil) {
-                if let onOpen { onOpen(.food(food)) } else { sheet = LibraryEditorSheet(.editFood(food)) }
-            }
-            .swipeActions { deleteButton(.food(food)) }
-            .contextMenu {
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.editFood(food)) }
-                Button("Favorite", systemImage: "heart") { favorite(FoodPortion(food.snapshot)) }
-                Button("Duplicate", systemImage: "plus.square.on.square") { create(.newFood(FoodDraft(food).duplicate())) }
-                Button("Delete", systemImage: "trash", role: .destructive) { delete(.food(food)) }
-            }
-        }
-    }
-
-    private var recipeRows: some View {
-        ForEach(LibraryFilter.recipes(libraryRecipes, matching: query, sort: sort)) { recipe in
-            row(recipe.snapshot, serving: nil) {
-                if let onOpen { onOpen(.recipe(recipe)) } else { openedRecipe = recipe.id }
+        ForEach(shownFoods, id: \.food.id) { helping in
+            let isRecipe = helping.food.kind == .recipe
+            row(helping) {
+                if let onOpen {
+                    onOpen(LoggerPick(helping))
+                } else if isRecipe {
+                    openedRecipe = helping.food.id
+                } else {
+                    sheet = LibraryEditorSheet(.edit(helping))
+                }
             }
             .swipeActions {
-                deleteButton(.recipe(recipe))
-                Button("Prepare", systemImage: "frying.pan") { if let onPrepare { onPrepare(recipe) } else { preparedRecipe = recipe.id } }.tint(Theme.surfaceRaised)
-                editButton(.editRecipe(recipe))
+                Button("Delete", systemImage: "trash") { delete(helping.food) }.tint(Theme.destructive)
+                if isRecipe {
+                    Button("Prepare", systemImage: "frying.pan") { if let onPrepare { onPrepare(helping) } else { preparedRecipe = helping.food.id } }.tint(Theme.surfaceRaised)
+                    Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }.tint(Theme.surfaceRaised)
+                }
             }
             .contextMenu {
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.editRecipe(recipe)) }
-                Button("Favorite", systemImage: "heart") { favorite(FoodPortion(recipe.snapshot)) }
-                Button("Duplicate", systemImage: "plus.square.on.square") { create(.newRecipe(RecipeDraft(recipe).duplicate())) }
-                Button("Delete", systemImage: "trash", role: .destructive) { delete(.recipe(recipe)) }
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }
+                Button("Favorite", systemImage: "heart") {
+                    store.addFavorite(helping.portion)
+                    favorited.toggle()
+                }
+                Button("Duplicate", systemImage: "plus.square.on.square") { create(LibraryEditorSheet.duplicate(helping)) }
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(helping.food) }
             }
         }
     }
 
     private var favoriteRows: some View {
         ForEach(LibraryFilter.favorites(favorites, matching: query)) { favorite in
-            row(favorite.food, serving: favorite.serving, alterations: favorite.alterations) { onOpen?(.favorite(favorite)) }
-                .swipeActions { deleteButton(.favorite(favorite), title: "Remove") }
+            row(favorite.helping) { onOpen?(LoggerPick(favorite.helping)) }
+                .swipeActions { Button("Remove", systemImage: "trash") { remove(favorite) }.tint(Theme.destructive) }
                 .contextMenu {
-                    Button("Remove", systemImage: "heart.slash", role: .destructive) { delete(.favorite(favorite)) }
+                    Button("Remove", systemImage: "heart.slash", role: .destructive) { remove(favorite) }
                 }
         }
     }
 
     /// In the logger a row also swipes right to add it, as Search's rows do.
-    private func row(_ food: FoodSnapshot, serving: Serving?, alterations: [IngredientAlteration]? = nil, open: @escaping () -> Void) -> some View {
-        let pick = LoggerPick(FoodPortion(food, serving: serving ?? FoodPortion(food).serving), alterations: alterations)
-        return HStack {
-            Button(action: open) { FoodRow(food: food, serving: pick.portion.serving) }
+    private func row(_ helping: Helping, open: @escaping () -> Void) -> some View {
+        HStack {
+            Button(action: open) { FoodRow(helping: helping) }
                 .buttonStyle(.plain)
             if let onAdd {
-                AddFoodButton(food: food) { onAdd(pick) }
+                AddFoodButton(food: helping.food) { onAdd(LoggerPick(helping)) }
             }
         }
         .listRowInsets(EdgeInsets(top: 2, leading: Theme.margin, bottom: 2, trailing: onAdd == nil ? Theme.margin : 8))
         .listRowBackground(Color.clear)
         .swipeActions(edge: .leading) {
             if let onAdd {
-                Button("Add", systemImage: "plus") { onAdd(pick) }.tint(Theme.accent)
+                Button("Add", systemImage: "plus") { onAdd(LoggerPick(helping)) }.tint(Theme.accent)
             }
         }
     }
 
     private func create(_ kind: LibraryEditorSheet.Kind) {
-        sheet = LibraryEditorSheet(kind, created: { tab = $0 }, add: onAdd.map { add in { add(LoggerPick($0)) } })
+        sheet = LibraryEditorSheet(kind, saved: { tab = $0.food.kind == .recipe ? .recipes : .foods }, add: onAdd)
     }
 
-    private func editButton(_ kind: LibraryEditorSheet.Kind) -> some View {
-        Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(kind) }.tint(Theme.surfaceRaised)
+    /// No question asked: the toast's Undo puts it back. Days it was logged on keep it either way.
+    private func delete(_ food: Food) {
+        toasts.deleted(food.name, store.archive(food.id), in: store)
     }
 
-    private func deleteButton(_ item: Item, title: String = "Delete") -> some View {
-        Button(title, systemImage: "trash") { delete(item) }.tint(Theme.destructive)
-    }
-
-    /// No question asked: the toast's Undo puts it back. Logged entries keep their copy either way.
-    private func delete(_ item: Item) {
-        switch item {
-        case let .food(food): toasts.deleted(food.name, store.deleteFood(food.id), in: store)
-        case let .recipe(recipe): toasts.deleted(recipe.name, store.deleteRecipe(recipe.id), in: store)
-        case let .favorite(favorite):
-            let point = store.deleteFavorite(favorite.id)
-            toasts.show("Removed \(favorite.food.name) from Favorites") { store.restore(point) }
-        }
-    }
-
-    private func favorite(_ portion: FoodPortion) {
-        store.addFavorite(portion)
-        favorited.toggle()
+    private func remove(_ favorite: FavoriteFood) {
+        let point = store.deleteFavorite(favorite.id)
+        toasts.show("Removed \(favorite.helping.name) from Favorites") { store.restore(point) }
     }
 
     @ViewBuilder
     private var emptyState: some View {
         let isEmpty = switch tab {
-        case .recipes: LibraryFilter.recipes(libraryRecipes, matching: query).isEmpty
-        case .foods: LibraryFilter.foods(customFoods, matching: query).isEmpty
+        case .recipes, .foods: shownFoods.isEmpty
         case .places: shownPlaces.isEmpty
         case .favorites: LibraryFilter.favorites(favorites, matching: query).isEmpty
         }
@@ -276,7 +265,7 @@ struct FoodLibraryView: View {
                 case .recipes:
                     ContentUnavailableView("No recipes yet", systemImage: "frying.pan", description: Text("Use the + above to add recipes."))
                 case .foods:
-                    ContentUnavailableView("No custom foods yet", systemImage: "carrot", description: Text("Use the + above to create a food."))
+                    ContentUnavailableView("No foods yet", systemImage: "carrot", description: Text("Use the + above to create a food."))
                 case .places:
                     ContentUnavailableView(
                         "No places yet", systemImage: "fork.knife",

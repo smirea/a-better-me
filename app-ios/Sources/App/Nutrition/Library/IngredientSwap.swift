@@ -6,16 +6,16 @@ import SwiftUI
 /// serving, while the field is empty, otherwise one section per group. Add Ingredient is the logger itself.
 struct IngredientSwap: View {
     /// The recipe being edited, which cannot contain itself.
-    let recipeID: UUID?
-    let swapping: FoodSnapshot
-    let pick: @MainActor (FoodPortion) -> Void
+    let recipeID: String?
+    let swapping: Food
+    let pick: @MainActor (Helping) -> Void
     @Environment(LocalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Observe(AppSettings.current) private var settings
     @State private var session: LoggerSession?
     @State private var query: String
 
-    init(recipeID: UUID?, swapping: FoodSnapshot, pick: @escaping @MainActor (FoodPortion) -> Void) {
+    init(recipeID: String?, swapping: Food, pick: @escaping @MainActor (Helping) -> Void) {
         self.recipeID = recipeID
         self.swapping = swapping
         self.pick = pick
@@ -72,11 +72,11 @@ struct IngredientSwap: View {
     private func rows(_ results: [FoodSearchResult], _ terms: [String]) -> some View {
         ForEach(results) { result in
             Button {
-                if let food = result.food { store.saveFood(food) }
-                pick(result.portion)
+                if let found = result.found { store.keep([found]) }
+                pick(result.helping)
                 dismiss()
             } label: {
-                FoodRow(food: result.portion.food, serving: result.portion.serving, matching: terms)
+                FoodRow(helping: result.helping, matching: terms)
             }
             .buttonStyle(.plain)
         }
@@ -84,7 +84,7 @@ struct IngredientSwap: View {
 
     /// The results without the recipe being edited and the food being swapped out.
     private func choices(_ session: LoggerSession) -> [FoodSearchResult] {
-        let excluded = Set([recipeID.map(Recipe.key), FoodSearchResult.key(swapping)].compactMap(\.self))
+        let excluded = Set([recipeID, swapping.id].compactMap(\.self))
         return session.results.filter { !excluded.contains($0.key) }
     }
 }

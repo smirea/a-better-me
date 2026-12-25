@@ -1,12 +1,5 @@
-import GRDB
 import Feedback
 import SwiftUI
-
-extension Recipe {
-    static func one(_ id: UUID) -> DatabaseQuery<Recipe?> {
-        DatabaseQuery(nil) { try Recipe.fetchOne($0, key: Recipe.key(id)) }
-    }
-}
 
 /// A recipe's page in the library: per-serving nutrition, the ingredients, and the steps, flat. Favorite is the toolbar's
 /// heart, and Prepare, Add to Shopping List, Edit, Duplicate, and Delete sit in its Recipe Options menu.
@@ -15,7 +8,7 @@ struct RecipeDetailView: View {
     @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.summaryNutrients) private var columns
-    @Observe private var recipe: Recipe?
+    @Observe private var recipe: Helping?
     @State private var sheet: LibraryEditorSheet?
     /// The favorite this page saved, which a second tap removes.
     @State private var favorite: UUID?
@@ -23,12 +16,12 @@ struct RecipeDetailView: View {
     @AppStorage(RecipeNutrientsScope.storageKey) private var nutrientsScope = RecipeNutrientsScope.serving
     @State private var shopping = false
 
-    init(recipeID: UUID) {
-        _recipe = Observe(Recipe.one(recipeID))
+    init(recipeID: String) {
+        _recipe = Observe(Food.one(recipeID))
     }
 
     var body: some View {
-        if let recipe {
+        if let recipe, !recipe.food.isArchived {
             content(recipe).feedback(self)
         } else {
             // Deleting from the editor sheet leaves this page behind; it pops once its recipe is gone.
@@ -37,37 +30,36 @@ struct RecipeDetailView: View {
         }
     }
 
-    private func content(_ recipe: Recipe) -> some View {
-        let portion = FoodPortion(recipe.snapshot)
+    /// `recipe` is one serving of it.
+    private func content(_ recipe: Helping) -> some View {
+        let food = recipe.food
+        let whole = recipe.at(recipe.version.contents.per) ?? recipe
         return Form {
             ThemedSection {
                 HStack(spacing: 12) {
-                    FoodIcon(food: recipe.snapshot, size: 44)
+                    FoodIcon(food: food, size: 44)
                     Spacer(minLength: 0)
-                    MealRatingBadge(title: recipe.name, amounts: portion.amounts)
+                    MealRatingBadge(title: food.name, amounts: recipe.amounts)
                 }
-                MacroSummary(amounts: portion.amounts, caption: "Per \(NutritionFormat.serving(portion.serving, of: portion.food))")
+                MacroSummary(amounts: recipe.amounts, caption: "Per \(recipe.amountText)")
             }
             ThemedSection("Details") {
-                LabeledContent("Makes", value: "\(NumberText.plain(recipe.servings)) \(recipe.servings == 1 ? "serving" : "servings")")
-                if let cookedGrams = recipe.cookedGrams {
-                    LabeledContent("Total Weight", value: "\(NutritionFormat.amount(cookedGrams)) g")
+                LabeledContent("Makes", value: whole.amountText)
+                if let hundred = recipe.at(FoodAmount(100, .g)) {
+                    LabeledContent("Per 100 g") { Text(macroLine: hundred.amounts, columns: columns) }
                 }
-                if let perGram = RecipeMath.perGram(recipe) {
-                    LabeledContent("Per 100 g") { Text(macroLine: perGram.scaled(by: 100), columns: columns) }
-                }
-                if let prep = recipe.prepMinutes { LabeledContent("Preparation Time", value: "\(prep) min") }
-                if let cook = recipe.cookMinutes { LabeledContent("Cooking Time", value: "\(cook) min") }
-                if let link = recipe.link, let url = URL(string: link) {
+                if let prep = food.prepMinutes { LabeledContent("Preparation Time", value: "\(prep) min") }
+                if let cook = food.cookMinutes { LabeledContent("Cooking Time", value: "\(cook) min") }
+                if let link = food.link, let url = URL(string: link) {
                     Link(destination: url) { Label(url.host() ?? link, systemImage: "link") }
                 }
-                if !recipe.notes.isEmpty { Text(recipe.notes).font(AppFont.body(15)) }
+                if !food.notes.isEmpty { Text(food.notes).font(AppFont.body(15)) }
             }
-            IngredientsSection(recipe.ingredients, sections: recipe.sections)
-            if !recipe.steps.isEmpty {
-                StepsSection(steps: recipe.steps)
+            IngredientsSection(whole)
+            if !food.steps.isEmpty {
+                StepsSection(steps: food.steps)
             }
-            NutrientBreakdown(amounts: nutrientsScope == .serving ? recipe.nutrition.nutrients : RecipeMath.total(recipe.ingredients)) {
+            NutrientBreakdown(amounts: nutrientsScope == .serving ? recipe.amounts : whole.amounts) {
                 RecipeNutrientsScopePicker(scope: $nutrientsScope)
             }
         }
@@ -75,16 +67,16 @@ struct RecipeDetailView: View {
         .nutrientTableList()
         .listSectionSpacing(.compact)
         .contentMargins(.top, 0, for: .scrollContent)
-        .detailTitle(recipe.name)
-        .toolbar { toolbar(recipe, portion: portion) }
+        .detailTitle(food.name)
+        .toolbar { toolbar(recipe) }
         .sheet(item: $sheet) { $0.editor }
         .navigationDestination(isPresented: $preparing) { RecipePrepareView(recipe: recipe) }
-        .sheet(isPresented: $shopping) { AddToShoppingListSheet(recipe: recipe, ingredients: recipe.ingredients) }
+        .sheet(isPresented: $shopping) { AddToShoppingListSheet(recipe: whole) }
         .sensoryFeedback(.success, trigger: favorite) { _, new in new != nil }
     }
 
     @ToolbarContentBuilder
-    private func toolbar(_ recipe: Recipe, portion: FoodPortion) -> some ToolbarContent {
+    private func toolbar(_ recipe: Helping) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Button(favorite != nil ? "Remove Favorite" : "Favorite", systemImage: favorite != nil ? "heart.fill" : "heart") {
                 if let favorite {
@@ -92,17 +84,17 @@ struct RecipeDetailView: View {
                     self.favorite = nil
                 } else {
                     let id = UUID()
-                    store.addFavorite(portion, id: id)
+                    store.addFavorite(recipe.portion, id: id)
                     favorite = id
                 }
             }
             .foregroundStyle(favorite != nil ? Theme.favorite : Theme.textPrimary)
             Menu("Recipe Options", systemImage: "ellipsis") {
                 Button("Prepare", systemImage: "frying.pan") { preparing = true }
-                if !recipe.ingredients.isEmpty {
+                if !recipe.version.contents.components.isEmpty {
                     Button("Add to Shopping List", systemImage: "cart.badge.plus") { shopping = true }
                 }
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.editRecipe(recipe)) }
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(recipe)) }
                 Button("Duplicate", systemImage: "plus.square.on.square") {
                     sheet = LibraryEditorSheet(.newRecipe(RecipeDraft(recipe).duplicate()))
                 }
@@ -111,9 +103,9 @@ struct RecipeDetailView: View {
         }
     }
 
-    /// No question asked: the toast's Undo puts it back, ingredients and all. Logged entries keep their copy either way.
-    private func delete(_ recipe: Recipe) {
-        toasts.deleted(recipe.name, store.deleteRecipe(recipe.id), in: store)
+    /// No question asked: the toast's Undo puts it back. Days it was logged on keep it either way.
+    private func delete(_ recipe: Helping) {
+        toasts.deleted(recipe.food.name, store.archive(recipe.food.id), in: store)
         dismiss()
     }
 }
@@ -136,34 +128,34 @@ private struct StepsSection: View {
 /// Prepare: MacroFactor's cooking view. The recipe summary per serving, then the ingredients scaled to the servings
 /// being cooked, the numbered steps, and the nutrients per serving or for everything being cooked.
 struct RecipePrepareView: View {
-    let recipe: Recipe
+    let recipe: Helping
     @State private var servings: Double
     @AppStorage(RecipeNutrientsScope.storageKey) private var nutrientsScope = RecipeNutrientsScope.serving
     @State private var shopping = false
 
-    init(recipe: Recipe) {
+    init(recipe: Helping) {
         self.recipe = recipe
-        _servings = State(initialValue: recipe.servings)
+        _servings = State(initialValue: recipe.version.contents.per.quantity)
     }
 
     var body: some View {
-        let perServing = recipe.nutrition.nutrients
-        let scaled = RecipeMath.scaled(recipe.ingredients, from: recipe.servings, to: servings)
+        let food = recipe.food
+        let cooking = recipe.at(FoodAmount(servings: servings)) ?? recipe
+        let serving = recipe.at(FoodAmount(servings: 1)) ?? recipe
         Form {
             ThemedSection {
-                MacroSummary(amounts: perServing, caption: "Per serving")
+                MacroSummary(amounts: serving.amounts, caption: "Per \(serving.amountText)")
             }
-            IngredientsSection(scaled, sections: recipe.sections, checkable: true) {
+            IngredientsSection(cooking, checkable: true) {
                 Stepper(value: $servings, in: 0.5...100, step: 0.5) {
-                    Text("\(NumberText.plain(servings)) \(servings == 1 ? "serving" : "servings")")
-                        .font(AppFont.rowTitle)
+                    Text(cooking.amountText).font(AppFont.rowTitle)
                 }
-                .accessibilityValue("\(NumberText.plain(servings)) servings")
+                .accessibilityValue(cooking.amountText)
             }
-            if !recipe.steps.isEmpty {
-                StepsSection(steps: recipe.steps)
+            if !food.steps.isEmpty {
+                StepsSection(steps: food.steps)
             }
-            NutrientBreakdown(amounts: nutrientsScope == .serving ? perServing : RecipeMath.total(scaled)) {
+            NutrientBreakdown(amounts: nutrientsScope == .serving ? serving.amounts : cooking.amounts) {
                 RecipeNutrientsScopePicker(scope: $nutrientsScope)
             }
         }
@@ -171,17 +163,15 @@ struct RecipePrepareView: View {
         .nutrientTableList()
         .listSectionSpacing(.compact)
         .contentMargins(.top, 0, for: .scrollContent)
-        .detailTitle(recipe.name)
+        .detailTitle(food.name)
         .toolbar {
-            if !recipe.ingredients.isEmpty {
+            if !recipe.version.contents.components.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add to Shopping List", systemImage: "cart.badge.plus") { shopping = true }
                 }
             }
         }
-        .sheet(isPresented: $shopping) {
-            AddToShoppingListSheet(recipe: recipe, ingredients: RecipeMath.scaled(recipe.ingredients, from: recipe.servings, to: servings))
-        }
+        .sheet(isPresented: $shopping) { AddToShoppingListSheet(recipe: cooking) }
         .feedback(self)
     }
 }

@@ -21,6 +21,8 @@ struct AlterDraft: Equatable {
         }
 
         var id: String { ingredient.id }
+        /// Eaten and not one of the food's own, or an extra switched on.
+        var isAdded: Bool { usual == nil || isExtra && !isRemoved }
 
         fileprivate init(_ line: HelpingLine, change: FoodChange?) {
             ingredient = RecipeDraft.Ingredient(line.helping, id: line.id)

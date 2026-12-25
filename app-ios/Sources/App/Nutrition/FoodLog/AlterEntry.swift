@@ -2,39 +2,29 @@ import Feedback
 import GRDB
 import SwiftUI
 
-/// Alter: one serving of a logged recipe with its ingredients out on the table, to change, remove, or add to. The top
-/// holds the recipe's name and its macros as altered, and the day's bars with it counted in, as the logger's banner
-/// counts a plate. Saving keeps the entry the recipe's, with the alterations on it (`LocalStore.alter`); the recipe
-/// itself is never edited.
+/// Alter: a logged recipe or dish with what it is made of out on the table, to change, remove, or add to. The top holds
+/// its name and macros as altered, and the day's bars with it counted in, as the logger's banner counts a plate. Saving
+/// keeps the entry the food's, with the changes on it (`LocalStore.alter`); the food itself is never edited.
 struct AlterEntry: View {
-    let entry: FoodEntry
+    let entry: LoggedFood
 
     @Environment(LocalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Observe private var recipe: Recipe?
-    /// Nil until the starting list is known: the entry's own alterations, else its recipe's ingredients.
-    @State private var opened: AlterDraft?
-    @State private var draft = AlterDraft([])
+    private let opened: AlterDraft
+    @State private var draft: AlterDraft
     @State private var adding = false
     @FocusState private var focus: RecipeDraft.Field?
 
-    init(entry: FoodEntry) {
+    init(entry: LoggedFood) {
         self.entry = entry
-        let id = entry.food.foodID
-        _recipe = Observe(DatabaseQuery(nil) { db in try id.flatMap { try Recipe.fetchOne(db, key: $0) } })
-        if let alterations = entry.alterations {
-            let draft = AlterDraft(alterations)
-            _opened = State(initialValue: draft)
-            _draft = State(initialValue: draft)
-        }
+        opened = AlterDraft(entry.helping)
+        _draft = State(initialValue: opened)
     }
 
     var body: some View {
-        let alterations = draft.alterations
-        let perServing = Self.amounts(alterations.isAltered ? alterations.eaten : alterations.originals)
         NavigationStack {
             Form {
-                summary(perServing)
+                summary(entry.helping.with(draft.changes) ?? entry.helping)
                 ingredients
             }
             .flatList()
@@ -47,42 +37,32 @@ struct AlterEntry: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) {
-                        store.alter(entry.id, to: draft.alterations)
+                        store.alter(entry.id, to: draft.changes)
                         dismiss()
                     }
-                    .disabled(opened == nil || !draft.isValid)
+                    .disabled(!draft.isValid)
                 }
             }
             .sheet(isPresented: $adding) {
                 LoggerSheet(start: LoggerStart(), destination: .ingredients(
-                    draft.ingredientList, recipe: entry.food.foodID, update: { draft.setIngredients($0) }
+                    draft.ingredientList, recipe: entry.food.id, update: { draft.setIngredients($0) }
                 ))
             }
         }
-        .interactiveDismissDisabled(opened != nil && draft != opened)
-        .onChange(of: recipe, initial: true) {
-            guard opened == nil, let recipe else { return }
-            let draft = AlterDraft(.unaltered(recipe))
-            opened = draft
-            self.draft = draft
-        }
+        .interactiveDismissDisabled(draft != opened)
         .feedback(self)
     }
 
-    private static func amounts(_ portions: [FoodPortion]) -> NutrientAmounts {
-        portions.reduce(into: NutrientAmounts()) { $0 = $0 + $1.amounts }
-    }
-
-    private func summary(_ perServing: NutrientAmounts) -> some View {
+    private func summary(_ altered: Helping) -> some View {
         ThemedSection {
             HStack(spacing: 12) {
-                FoodIcon(food: entry.food, size: 36)
-                Text(entry.food.displayName).font(AppFont.rowTitle).foregroundStyle(Theme.textPrimary)
+                FoodIcon(food: altered.food, size: 36)
+                Text(altered.name).font(AppFont.rowTitle).foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
-                MealRatingBadge(title: entry.food.displayName, amounts: perServing)
+                MealRatingBadge(title: altered.name, amounts: altered.amounts)
             }
-            MacroSummary(amounts: perServing, caption: "Per serving")
-            PlateDayTotals(day: entry.day, plate: perServing.scaled(by: entry.serving.servings), replacing: entry.id)
+            MacroSummary(amounts: altered.amounts, caption: altered.amountText)
+            PlateDayTotals(day: entry.day, plate: altered.amounts, replacing: entry.id)
                 .padding(.vertical, 4)
         }
     }
@@ -94,18 +74,21 @@ struct AlterEntry: View {
                     if row.isRemoved {
                         RemovedIngredientRow(row: row)
                             .swipeActions {
-                                Button("Restore", systemImage: "arrow.uturn.backward") { draft.restore(row.id) }
+                                Button(row.isExtra ? "Add" : "Restore", systemImage: row.isExtra ? "plus" : "arrow.uturn.backward") { draft.restore(row.id) }
                                     .tint(Theme.surfaceRaised)
                             }
                     } else {
                         VStack(alignment: .leading, spacing: 4) {
                             IngredientRow(ingredient: $draft.rows.element(row).ingredient, focus: $focus)
-                            change(row)
+                            if row.isAdded {
+                                Text("Added").font(AppFont.rowDetail).foregroundStyle(Theme.ratingGreen)
+                                    .padding(.leading, 38)
+                            }
                         }
                         .swipeActions {
                             Button("Remove", systemImage: "trash") { draft.remove(row.id) }
                                 .tint(Theme.destructive)
-                            if row.alteration.change == .changed {
+                            if !row.isAdded, row.change != nil {
                                 Button("Reset", systemImage: "arrow.uturn.backward") { draft.restore(row.id) }
                                     .tint(Theme.surfaceRaised)
                             }
@@ -118,42 +101,30 @@ struct AlterEntry: View {
             Button("Add") { adding = true }
                 .chipButton()
                 .underline(false)
-                .disabled(opened == nil)
                 .accessibilityLabel("Add Food")
-        }
-    }
-
-    @ViewBuilder
-    private func change(_ row: AlterDraft.Row) -> some View {
-        switch (row.alteration.change, row.original) {
-        case (.added, _):
-            Text("Added").font(AppFont.rowDetail).foregroundStyle(Theme.ratingGreen)
-                .padding(.leading, 38)
-        default:
-            EmptyView()
         }
     }
 }
 
-/// A recipe ingredient the owner took out: red and struck through at the recipe's amount, until Restore.
+/// An ingredient the owner took out, red and struck through until Restore, or an extra nobody switched on, dimmed: at its
+/// usual amount.
 private struct RemovedIngredientRow: View {
     let row: AlterDraft.Row
 
     var body: some View {
+        let helping = row.usual ?? row.ingredient.helping
         HStack(spacing: 10) {
-            FoodIcon(food: row.ingredient.value.food).opacity(0.5)
-            Text(row.ingredient.value.food.displayName).lineLimit(1)
+            FoodIcon(food: helping.food).opacity(0.5)
+            Text(helping.name).lineLimit(1)
             Spacer(minLength: 8)
-            if let original = row.original {
-                Text(NutritionFormat.serving(original)).monospacedDigit()
-            }
+            Text(helping.amountText).monospacedDigit()
         }
         .font(AppFont.rowTitle)
-        .strikethrough()
-        .foregroundStyle(Theme.ratingRed)
+        .strikethrough(!row.isExtra)
+        .foregroundStyle(row.isExtra ? Theme.textSecondary : Theme.ratingRed)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Removed \(row.ingredient.value.food.displayName)")
-        .accessibilityHint("Swipe to restore")
+        .accessibilityLabel("\(row.isExtra ? "Not included" : "Removed"), \(helping.name)")
+        .accessibilityHint("Swipe to \(row.isExtra ? "add" : "restore")")
         .feedback(self)
     }
 }

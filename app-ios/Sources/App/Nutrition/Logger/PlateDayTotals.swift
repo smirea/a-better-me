@@ -12,7 +12,7 @@ struct PlateDayTotals: View {
     var plateOnly = false
     @Environment(LocalStore.self) private var store
     private var targets = OwnerTargets()
-    @Observe<[FoodEntry]> private var entries: [FoodEntry]
+    @Observe<[LoggedFood]> private var entries: [LoggedFood]
     @Observe<NutritionDay> private var dayRow: NutritionDay
 
     init(day: CalendarDay, plate: NutrientAmounts?, replacing: UUID? = nil, plateOnly: Bool = false) {
@@ -20,7 +20,7 @@ struct PlateDayTotals: View {
         self.plate = plate
         self.replacing = replacing
         self.plateOnly = plateOnly
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
         _dayRow = Observe(NutritionDay.one(day))
     }
 

@@ -82,10 +82,15 @@ extension LocalStore {
         }
     }
 
-    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along.
+    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. `package` is one
+    /// more package that is this food.
     @discardableResult
-    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope) -> Task<FoundFood?, any Error> {
-        write { try Self.save(edit, scope, in: $0) }
+    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, package: FoodProduct? = nil) -> Task<FoundFood?, any Error> {
+        write { db in
+            let saved = try Self.save(edit, scope, in: db)
+            if let package { try Self.put(package, in: db) }
+            return saved
+        }
     }
 
     @discardableResult

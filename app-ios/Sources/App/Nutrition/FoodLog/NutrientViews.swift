@@ -191,7 +191,7 @@ struct ImpactGauges: View {
     let adding: NutrientAmounts
     let excluding: UUID?
     private var targets = OwnerTargets()
-    @Observe<[FoodEntry]> private var entries: [FoodEntry]
+    @Observe<[LoggedFood]> private var entries: [LoggedFood]
     @Observe<NutritionDay> private var row: NutritionDay
 
     init(amounts: NutrientAmounts, day: CalendarDay, adding: NutrientAmounts = [:], excluding: UUID? = nil) {
@@ -199,7 +199,7 @@ struct ImpactGauges: View {
         self.day = day
         self.adding = adding
         self.excluding = excluding
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
         _row = Observe(NutritionDay.one(day))
     }
 

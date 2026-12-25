@@ -8,7 +8,7 @@ struct PlaceDetailView: View {
     @Observe private var page: PlacePage?
     @State private var editing = false
     @State private var sheet: LibraryEditorSheet?
-    @State private var openedRecipe: UUID?
+    @State private var openedRecipe: String?
     @FocusState private var searching: Bool
     @State private var searchVisible = true
     @State private var focusOnReturn = false
@@ -158,11 +158,11 @@ struct PlaceDetailView: View {
     }
 
     private func menuRow(_ item: PlaceMenuItem, place: Place) -> some View {
-        let pick = LoggerPick(FoodPortion(item.snapshot))
+        let pick = LoggerPick(item.helping)
         return HStack(spacing: 8) {
             Button { tap(item, pick: pick) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    FoodRow(food: item.snapshot, serving: pick.portion.serving)
+                    FoodRow(helping: item.helping)
                     if item.timesLogged > 0 {
                         Text("Ordered \(item.timesLogged)×")
                             .font(AppFont.caption(11))
@@ -173,7 +173,7 @@ struct PlaceDetailView: View {
             }
             .buttonStyle(.plain)
             if let session {
-                AddFoodButton(food: item.snapshot) { session.add(pick) }
+                AddFoodButton(food: item.helping.food) { session.add(pick) }
             }
         }
         .swipeActions(edge: .leading) {
@@ -182,27 +182,19 @@ struct PlaceDetailView: View {
             }
         }
         .swipeActions {
-            Button("Edit", systemImage: "pencil") { edit(item) }.tint(Theme.surfaceRaised)
+            Button("Edit", systemImage: "pencil") { edit(item.helping) }.tint(Theme.surfaceRaised)
         }
     }
 
     private func tap(_ item: PlaceMenuItem, pick: LoggerPick) {
         if let open { return open(pick) }
-        switch item.item {
-        case let .food(food): sheet = LibraryEditorSheet(.editFood(food))
-        case let .recipe(recipe): openedRecipe = recipe.id
-        }
+        if item.helping.food.kind == .recipe { openedRecipe = item.helping.food.id } else { edit(item.helping) }
     }
 
-    private func edit(_ item: PlaceMenuItem) {
-        switch item.item {
-        case let .food(food): sheet = LibraryEditorSheet(.editFood(food))
-        case let .recipe(recipe): sheet = LibraryEditorSheet(.editRecipe(recipe))
-        }
-    }
+    private func edit(_ food: Helping) { sheet = LibraryEditorSheet(.edit(food)) }
 
     private func create(_ kind: LibraryEditorSheet.Kind) {
-        sheet = LibraryEditorSheet(kind, add: session.map { session in { session.add(LoggerPick($0)) } })
+        sheet = LibraryEditorSheet(kind, add: session.map { session in { session.add($0) } })
     }
 
     private func foodDraft(_ place: Place) -> FoodDraft {
@@ -239,20 +231,10 @@ struct PlaceVisitRow: View {
         .feedback(self)
     }
 
-    /// "Taco Costra, 0.5 × Camarones, 2 × Agua de Jamaica": each food once, with how many of its default measure were
-    /// eaten when not one.
+    /// "Al Pastor Taco (3 tacos), Horchata": what was eaten in order, with how much when it isn't one.
     private var items: String {
-        var order: [String] = []
-        var servings: [String: Double] = [:]
-        for entry in visit.entries {
-            let name = entry.food.name
-            if servings[name] == nil { order.append(name) }
-            let measure = entry.food.nutrition.measures[0]
-            servings[name, default: 0] += entry.serving.servings * measure.quantity / measure.servings
-        }
-        return order.map { name in
-            let count = servings[name] ?? 1
-            return abs(count - 1) < 0.001 ? name : "\(NumberText.plain(count)) × \(name)"
+        visit.entries.map { entry in
+            entry.helping.amount.quantity == 1 ? entry.helping.name : "\(entry.helping.name) (\(entry.helping.amountText))"
         }
         .joined(separator: ", ")
     }
