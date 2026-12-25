@@ -15,7 +15,7 @@ Proposal from 2026-12-24 by claude-code/claude-opus-5-6 (high), argued through w
 |---|---|---|
 | `foods` | something that can be eaten: a plain food, a branded one, the owner's own, a recipe, or a quick add | name, optional short name, brand, icon, photo, place, serving sizes, current version, steps and notes for a recipe |
 | `food_versions` (new) | what is known about a food for a stretch of time | any of: measured numbers, components, the ingredients statement; and one source |
-| `food_products` (new) | one package, keyed by its barcode, or by store and item code for a store's own label | the food it is, brand, package name, photo, what the container and the label's serving weigh |
+| `food_products` (new) | one package, keyed by its barcode, or by store and item code for a store's own label | the food it is, brand, package name, photo, what the container weighs |
 | `food_entries` | one time something was eaten | version, package if scanned, amount, changes to the recipe |
 
 Favorites and recipe components point at a food the same way an entry does: version, package, amount, changes. Recipes move into `foods` under their existing ids. A quick add is a food that search and the library skip, so every entry has a version and nothing needs a second path. Each quick add gets its own, and renaming one entry makes a new one, so two never share a title by accident.
@@ -54,8 +54,8 @@ Every food gets the same short list, and nothing else:
 - **Every size has grams or mL.** 19 stored foods have no weight, 17 of them menu items. Theirs is estimated and marked. Their published numbers stay per serving, so the estimate cannot change a calorie.
 - **Names come from one list,** singular, with no sizes or brands in them. "Serving" is used only when there is no better word.
 - **The amount starts at what was last eaten,** and at the typical serving the first time. The log is steadier than any table: chia seeds were 10 g in 24 of 29 entries, eggs 150 g in 18 of 34.
-- **Sizes belong to the food, not to a version,** so they are written once. A new size from now on is a new row in the list, and the old one is hidden while entries still use it.
-- **The model drafts the list; checks catch the mistakes.** A piece cannot outweigh its container, and a size must agree with the label and with USDA where both exist. Only disagreements go to the review list.
+- **Sizes belong to the food, not to a version,** so they are written once. A new size from now on is a new row in the list, and the old one is hidden while entries still use it. A recipe's serving is the exception: it is the version's cooked weight divided by its servings, calculated and never written.
+- **Weights come from the sources above, never from the model when a source has one.** The model only matches the food to its USDA row and FDA category, and estimates what is left. A piece cannot outweigh its container, and a size must agree with the label and with USDA where both exist. Only disagreements go to the review list.
 
 ## Parts that can be left out
 
@@ -64,11 +64,13 @@ The owner's ask, 2026-12-24: a salad scanned from the store should offer its dre
 **A part is a component marked optional.** Nothing else is new: leaving it out is the same change an entry already stores when a recipe is eaten without an ingredient.
 
 - **On the food's page,** from a scan, search, or the menu, each optional part is a switch: "Dressing, 57 g, 280 kcal". The same switch is on the logged entry. Tapping the amount allows half.
-- **It starts as it was last time.** The first time, it starts as the food is sold. A paid extra ("add chicken") is an optional part that starts off, so extras stop being foods of their own.
-- **The numbers follow the one rule.** The food keeps its label's total, and a part left out subtracts its own numbers. The Greek salad becomes one food of 450 kcal with a 280 kcal dressing.
+- **It starts as it was last time.** The first time, it starts as the food is sold. Latest and the hour's picks show the food once, as last eaten; today they skip every changed entry.
+- **Each part says whether the food's numbers include it.** Dressing in the box is included, so leaving it out subtracts. A paid extra ("add chicken") is not, so it starts off and adding it adds. Extras stop being foods of their own.
+- **The numbers follow the one rule.** The Greek salad becomes one food of 450 kcal with a 280 kcal dressing.
 - **Where the dressing's numbers come from,** best first: its own panel, since a label may give nutrition [for each component or as a composite](https://www.law.cornell.edu/cfr/text/21/101.9); the difference between two labels, as with the Greek salad; a matching dressing at the weight in the package, marked as an estimate.
 - **How a part gets there:** the label reader adds it when a panel lists it separately, or the owner adds it once with the food picker. The cleanup proposes parts only for foods stored both ways and for logged foods whose name says "no" or "add". It does not guess across all 480 menu items.
 - **The log's tile says "no dressing",** as it shows a changed recipe today.
+- **A weight means what was on the plate.** Without its 57 g of dressing the salad weighs 283 g, so 283 g logged that way is the whole salad, 170 kcal, not 283/340 of it. `IngredientAlteration` already works this way.
 
 A dressing brought from home is still its own entry.
 
@@ -114,7 +116,7 @@ Identical entries are not duplicates: 12 pairs with the same food, amount, and m
 | A source, link, and date for each kind of information | One source on the version. |
 | "At least" on totals | None of 20 real recipes has magnesium for every ingredient, so it would show nearly everywhere. |
 | Merging old numbers that differ only by rounding (894 to 690) | It saves 204 small rows and costs a tolerance, a drift limit, and an approval. Keeping them makes the check "nothing changed". |
-| The serving size copied into every amount, and converting amounts between base weights | An amount names its unit, and the version knows what that unit weighs. |
+| The serving size copied into every amount, and converting amounts between base weights | An amount names its unit, and the food knows what that unit weighs. |
 | Redirects for merged foods | Merging moves the versions and packages. |
 | Special numbers on the entry for quick adds | A quick add is a food like any other. |
 | Hiding search results with no scan and no photo | Showing each food once already removes the repeats. |
