@@ -20,7 +20,7 @@ Two people use this. The owner tracks a day, wants it accurate, and does not wan
 - **A `portion` says what was eaten in one shape everywhere:** `{ version, product?, amount, changes? }`, in entries, favorites, and components. It is one column, and so are a version's `contents`, so of two edits made apart the later wins whole. An amount in one food's scoops can't end up on another food's version, nor numbers for 170 g beside a `per` of 100 g.
 - **An entry does not name the food,** only the version, which does.
 - **Nothing is deleted.** Foods, versions, and packages are archived or pointed away from, so no reference can dangle.
-- **Ids that two devices would both make are fixed:** `usda-<fdcId>`, `gtin-<14 digits>`, `<food id>-v1` for such a food's first version, and 14 digits or `<store>-<item code>` for a package. Everything else is a UUID.
+- **Ids that two devices would both make are fixed:** `usda-<fdcId>`, `gtin-<14 digits>` (the first barcode of the product), `<food id>-v1` for such a food's first version, and 14 digits or `<store>-<item code>` for a package. Everything else is a UUID.
 - **A reference to a row that isn't there is an error, not a zero.** Rows can arrive one at a time, so a reader leaves out what it can't resolve and logs it.
 
 ## Amounts and sizes

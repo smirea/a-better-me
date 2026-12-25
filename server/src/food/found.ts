@@ -57,6 +57,9 @@ export function knownPackage(db: Db, id: string): FoundFood | undefined {
   return row && known(db, live(db, row.foodId), is(row, true));
 }
 
+const agrees = (db: Db, { food, version }: FoundFood, label: Label | undefined) =>
+  !label || Boolean(version && !differences(readerOf(db, { food, version }), version.id, label).length);
+
 /**
  * The one food a product is, by what is printed on it and what it is said to be: the food of its package, the food it is
  * known to be, the plain food or the saved product its label proves it is, or a product of its own. Where the label can't
@@ -65,8 +68,6 @@ export function knownPackage(db: Db, id: string): FoundFood | undefined {
  */
 export function settle(db: Db, printed: Printed, identity: Identity, now: string): FoundFood {
   const { barcode } = printed;
-  const agrees = ({ food, version }: FoundFood, label: Label | undefined) =>
-    !label || Boolean(version && !differences(readerOf(db, { food, version }), version.id, label).length);
   const row = barcode ? db.get("food_products", barcode) : undefined;
   const wrong = printed.label && contradiction(printed.label);
   const said = wrong ? undefined : evidence(printed.label);
@@ -77,7 +78,7 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
   const sizes = labelSizes(printed.serving, identity.serving, printed.whole);
   // `container` means the package's own weight once it was scanned, so a four-pack's is one of its four.
   const seen: Weighed = sizes.find(({ id }) => id === "container") ?? printed.whole;
-  if (all && agrees(all, label)) return wrong ? all : completed(db, all, printed, identity, { label, sizes, weight: seen }, now);
+  if (all && agrees(db, all, label)) return wrong ? all : completed(db, all, printed, identity, { label, sizes, weight: seen }, now);
 
   const holds = seen.grams || seen.milliliters ? seen : row;
   const packaged = (food: Food, own: Package["label"]): Saved<Package> | undefined =>
@@ -102,7 +103,7 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
 
   const { name, shortName, brand } = identity;
   const isOf = (found: FoundFood, names: string[]) =>
-    agrees(found, said) &&
+    agrees(db, found, said) &&
     (Boolean(said && found.version && proves(readerOf(db, found), found.version.id, said)) ||
       [name, printed.name].some((one) => isCalled(one, [brand, printed.brand ?? null], names)));
   const join = (found: FoundFood): FoundFood => {
@@ -130,7 +131,8 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
   }
 
   // Two devices that meet a package make the same food of it.
-  const [first, firstVersion] = !barcode ? [] : /^\d+$/.test(barcode) ? [`gtin-${barcode}`, `gtin-${barcode}-v1`] : [derivedId("package", barcode), derivedId("package", barcode, "v1")];
+  const of = identity.first ?? barcode;
+  const [first, firstVersion] = !of ? [] : /^\d+$/.test(of) ? [`gtin-${of}`, `gtin-${of}-v1`] : [derivedId("package", of), derivedId("package", of, "v1")];
   const [id, versionId] = first && firstVersion && !db.get("foods", first) ? [first, firstVersion] : [M.newId(), M.newId()];
   const { parts, components } = partsOf(db, printed, identity, id, versionId, label, now);
   const version = label && versionOf(printed, id, versionId, label, now, components);
@@ -212,17 +214,20 @@ function partsLacking(db: Db, found: FoundFood, version: Version, printed: Print
  */
 function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: Product }, now: string): FoundFood {
   const { barcodes, name, shortName = null, brand, per, nutrients, serving, size, packages, ingredients, plain, parts = [], source } = product;
-  const [another] = db.byIds("food_products", barcodes);
+  const label = nutrients && { per, nutrients };
+  // A dish is only of its own place. Where the owner made two foods of its packages, this is of the one with its numbers.
+  const others = db.byIds("food_products", barcodes).map((row) => live(db, row.foodId)).filter((food) => food.kind !== "dish");
+  const another = others.find((food) => agrees(db, known(db, food), label)) ?? others[0];
   return (
     knownPackage(db, barcode) ??
     settle(
       db,
       {
         barcode, name, brand, store: storeOf(barcode, brand), serving, whole: packages?.[barcode] ?? {}, ingredients, source,
-        label: nutrients && { per, nutrients },
+        label,
         sourceUrl: source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined,
       },
-      { is: another?.foodId ?? plain, name, shortName, brand: brand ?? null, serving: size, parts },
+      { is: another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: size, parts },
       now,
     )
   );

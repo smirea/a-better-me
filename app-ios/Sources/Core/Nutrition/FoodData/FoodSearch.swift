@@ -195,10 +195,13 @@ final class FoodSearch {
         }
         // By name too: a food logged a minute ago may not have reached the server, which then offers it again.
         var shown = Set(results.flatMap { [$0.key, $0.helping.food.displayName.lowercased()] })
-        let stored = results.count { $0.group == .branded }
-        for result in remote.prefix(max(0, Self.limit - stored)).compactMap(\.found).compactMap({ library.result(.branded, $0) }) {
+        var room = Self.limit - results.count { $0.group == .branded }
+        for result in remote.compactMap(\.found).compactMap({ library.result(.branded, $0) }) where room > 0 {
             let names = [result.key, result.helping.food.displayName.lowercased()]
-            if shown.isDisjoint(with: names) { results.append(result) }
+            if shown.isDisjoint(with: names) {
+                results.append(result)
+                room -= 1
+            }
             shown.formUnion(names)
         }
         return results

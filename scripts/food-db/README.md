@@ -18,7 +18,7 @@ nice -n 10 bun scripts/food-db/download.ts
 nice -n 10 bun scripts/food-db/ingest.ts
 nice -n 10 bun scripts/food-db/build.ts           # writes .data/food-db/out/products.ndjson
 bun scripts/food-db/release.ts                    # checks every record and writes .data/food-db/release
-bun scripts/food-db/release.ts upload             # uploads missing files, keeps RELEASE + new release
+bun scripts/food-db/release.ts upload             # uploads missing files, keeps last three whole releases
 ```
 
 ## Reader Overrides (`reading/done/*.tsv`)
@@ -36,5 +36,5 @@ Tab-separated `<barcode>\t<field>\t<value>` applied in sorted filename order aft
 ## Publishing a Release
 
 1. Run `bun scripts/food-db/release.ts` and check the printed release name (`<date>-<hash>`).
-2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; keeps `RELEASE` for the live server).
+2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; keeps the last three whole releases, including `RELEASE`).
 3. Update `RELEASE` in [database.ts](../../server/src/food/database.ts), test scans and searches locally, then merge and deploy. Changes to [words.ts](../../server/src/food/words.ts) also require a new release.

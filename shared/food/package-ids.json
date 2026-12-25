@@ -6,6 +6,7 @@
     { "barcode": "201234005995", "store": "365", "id": "365-201234" },
     { "barcode": "2012345012342", "store": "Café Nº 7", "id": "cafe-no-7-2012345" },
     { "barcode": "00614207", "store": "Trader Joe's", "id": "trader-joes-614207" },
+    { "barcode": "00022088", "store": "Trader Joe's", "id": "trader-joes-22088" },
     { "barcode": "210843007991", "store": "The Fresh Market of New York City", "id": "the-fresh-market-of-new-210843" }
   ]
 }

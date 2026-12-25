@@ -61,27 +61,33 @@ export function foodDatabase(bucket: R2Bucket) {
 
   /** The names in one string, since the object has 128 MB for everything it does. */
   let names: Promise<string> | undefined;
-  /** The lines that have every one of these words, or a word it begins. */
-  function* linesWith(all: string, words: string[]) {
-    const [longest, ...rest] = words.map((word) => ` ${word}`).toSorted((a, b) => b.length - a.length) as [string, ...string[]];
-    for (let end = 0, at; (at = all.indexOf(longest, end)) >= 0; ) {
+  /** The lines that hold a text, and where each is. */
+  function* linesWith(all: string, held: string) {
+    for (let end = 0, at; (at = all.indexOf(held, end)) >= 0; ) {
       end = all.indexOf("\n", at);
       if (end < 0) end = all.length;
-      const line = all.slice(all.lastIndexOf("\n", at) + 1, end);
-      if (rest.every((word) => line.includes(word))) yield line.split("\t") as [barcode: string, same: string, name: string, brand: string];
+      yield { at, line: all.slice(all.lastIndexOf("\n", at) + 1, end) };
     }
+  }
+  /** The foods whose names have every one of these words, or a word it begins. */
+  function hitsOf(all: string, words: string[]) {
+    const [longest, ...rest] = words.map((word) => ` ${word}`).toSorted((a, b) => b.length - a.length) as [string, ...string[]];
+    return [...linesWith(all, longest)].flatMap(({ at, line }) => {
+      if (!rest.every((word) => line.includes(word))) return [];
+      const [barcode, same, name, brand] = line.split("\t") as [string, string, string, string];
+      return { at, barcode, same, rank: rank(words, name.split(" ").slice(1), brand.split(" ").slice(1)) };
+    });
   }
 
   return {
     /** The product with this package id, or with the only one that ends so: `-614207` is that item of whichever store has it. */
     async product(id: string): Promise<{ barcode: string; product: Product } | undefined> {
-      const lines = await read(barcodesKey(RELEASE, endingOf(id)));
-      const found = [...lines.matchAll(new RegExp(`"([a-z0-9-]*${id})"`, "g"))];
-      const [barcode, another] = new Set(found.map((match) => match[1]!));
-      if (!barcode || another) return undefined;
-      const at = found[0]!.index;
-      const end = lines.indexOf("\n", at);
-      return { barcode, product: JSON.parse(lines.slice(lines.lastIndexOf("\n", at) + 1, end < 0 ? undefined : end)) as Product };
+      const isIt = (barcode: string) => (id.startsWith("-") ? barcode.endsWith(id) : barcode === id);
+      const found = [...linesWith(await read(barcodesKey(RELEASE, endingOf(id))), `${id}"`)].flatMap(({ line }) => {
+        const product = JSON.parse(line) as Product;
+        return product.barcodes.filter(isIt).map((barcode) => ({ barcode, product }));
+      });
+      return found.length === 1 ? found[0] : undefined;
     },
 
     /**
@@ -95,8 +101,8 @@ export function foodDatabase(bucket: R2Bucket) {
       });
       const all = await names;
       const hits = asked(query)
-        .flatMap((words) => [...linesWith(all, words)].map(([barcode, same, name, brand]) => ({ barcode, same, rank: rank(words, name.split(" ").slice(1), brand.split(" ").slice(1)) })))
-        .toSorted((a, b) => b.rank - a.rank);
+        .flatMap((words) => hitsOf(all, words))
+        .toSorted((a, b) => b.rank - a.rank || a.at - b.at);
       const found = new Map<string, string>();
       for (const { barcode, same } of hits) if (!found.has(same || barcode)) found.set(same || barcode, same.startsWith("usda-") ? same : barcode);
       return [...found.values()].slice(0, limit);
@@ -107,7 +113,8 @@ export function foodDatabase(bucket: R2Bucket) {
 /**
  * Whole words before ones only begun, so "egg" is no eggplant. Then a name that opens or closes with them, which is that
  * food and doesn't only hold some: "Chunk Chicken Breast" before "Breaded Chicken Breast Nuggets", and "Extra Virgin Olive
- * Oil" before "Sardines in Olive Oil". What the brand says is left out of that, so a brand's own foods rank by the rest.
+ * Oil" before "Sardines in Olive Oil". What the brand says is left out of that, so a brand's own foods rank by the rest, and
+ * one that only the brand fits is no "chicken" for being by Chicken of the Sea.
  */
 function rank(words: string[], name: string[], brand: string[]) {
   const whole = words.every((word) => name.includes(word) || brand.includes(word));
@@ -115,5 +122,5 @@ function rank(words: string[], name: string[], brand: string[]) {
   const held = name.findIndex((word) => word === "with" || word === "in");
   const food = held < 0 ? name : name.slice(0, held);
   const isIt = (some: string[]) => some.length === rest.length && some.every((one) => rest.some((word) => one.startsWith(word)));
-  return Number(whole) * 2 + Number(isIt(food.slice(0, rest.length)) || isIt(food.slice(-rest.length)));
+  return Number(whole) * 2 + Number(rest.length > 0 && (isIt(food.slice(0, rest.length)) || isIt(food.slice(-rest.length))));
 }

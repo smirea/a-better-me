@@ -33,6 +33,8 @@ export type Printed = {
 export type Identity = {
   /** The id of the saved or plain food it is, which our own database is sure of, so its label isn't asked. */
   is?: string;
+  /** The first of all packages of it, whose id a new food of it is made from: two devices that meet two of them make one food. */
+  first?: string;
   /** The id of the plain food any brand of this could be, in the database or of the plain list. */
   plain?: string;
   /** The id of the saved product of the same brand that this is another package of. */
