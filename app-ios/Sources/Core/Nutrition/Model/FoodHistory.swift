@@ -23,11 +23,16 @@ struct FoodDifference: Hashable, Sendable {
         // Each label at its own serving, when that has the same name on both.
         let (then, now) = (before.labelled(old), after.labelled(new))
         var was = then
-        if then.unit != now.unit {
-            was = now
-            if (try? before.held(FoodPortion(version: old.id, amount: now.amount))) == nil { return }
-        }
         per = now.unit
+        if then.unit != now.unit {
+            if (try? before.held(FoodPortion(version: old.id, amount: now.amount))) != nil {
+                was = now
+            } else {
+                // Nobody knows how much of one the other is.
+                made.append("Per \(then.unit) → \(now.unit)")
+                per = ""
+            }
+        }
         let (a, b) = ((try? before.held(FoodPortion(version: old.id, amount: was.amount)))?.nutrients ?? [:], (try? after.held(FoodPortion(version: new.id, amount: now.amount)))?.nutrients ?? [:])
         let ids = Set((old.contents.nutrients ?? [:]).keys).union((new.contents.nutrients ?? [:]).keys)
         let moved = ids.compactMap { id -> (id: NutrientID, by: Double)? in
@@ -51,16 +56,18 @@ struct FoodDifference: Hashable, Sendable {
     }
 
     private static func made(from old: FoodVersion, in before: FoodBook, to new: FoodVersion, in after: FoodBook) -> [String] {
-        let was = Dictionary(old.contents.components.map { ($0.id, $0.portion) }, uniquingKeysWith: { first, _ in first })
+        let was = Dictionary(old.contents.components.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let now = Set(new.contents.components.map(\.id))
         func food(_ portion: FoodPortion, _ book: FoodBook) -> Food? { book.food(ofVersion: portion.version) }
         var (swapped, added, amounts, numbers): ([String], [String], [String], [String]) = ([], [], [], [])
         for component in new.contents.components {
             guard let next = food(component.portion, after) else { continue }
-            guard let then = was[component.id], let last = food(then, before) else {
+            guard let line = was[component.id], let last = food(line.portion, before) else {
                 added.append("Added \(next.name)")
                 continue
             }
+            let then = line.portion
+            if line.optional != component.optional { numbers.append("\(next.name) \(Self.name(line.optional)) → \(Self.name(component.optional))") }
             if last.id != next.id {
                 let same = last.name == next.name
                 swapped.append("\(same ? last.displayName : last.name) → \(same ? next.displayName : next.name)")
@@ -84,6 +91,14 @@ struct FoodDifference: Hashable, Sendable {
         // Another ingredient weighs something else by itself.
         if all.isEmpty, let was = a.grams, let now = b.grams, abs(was - now) > 0.001 { all.append("Weighs \(arrow(was, now)) g") }
         return all
+    }
+
+    private static func name(_ part: FoodComponent.Switch?) -> String {
+        switch part {
+        case nil: "always in"
+        case .included: "optional"
+        case .extra: "extra"
+        }
     }
 
     /// With no more decimals than tell them apart.
