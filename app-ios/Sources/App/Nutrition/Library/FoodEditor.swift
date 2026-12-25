@@ -47,7 +47,7 @@ struct FoodEditor: View {
         _baseline = State(initialValue: initial)
         opened = initial
         draftKey = food.map { "food.\($0.version.id)" } ?? (initial == FoodDraft() && photos == nil ? "food.new" : nil)
-        _photos = State(initialValue: photos ?? FoodPhotoReader())
+        _photos = State(initialValue: photos ?? FoodPhotoReader(barcode: package))
         _expanded = State(initialValue: Set(NutrientSection.allCases.filter { section in
             section.nutrients.contains { !(initial.nutrients[$0.id] ?? "").isEmpty }
         }))

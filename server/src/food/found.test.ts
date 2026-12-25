@@ -264,6 +264,32 @@ test("a label that agrees with a known package adds what is missing, and changes
   expect((await same.read()).body).toEqual((await same.look(QUAKER.code)).body);
 });
 
+test("a photo of another package of a food, or of none it can tell, adds what the food lacks beside the parts it has", async () => {
+  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 180, fat: 15.5, carbohydrates: 8, proteins: 3.6 });
+  const dressing = { number: 0, name: "dressing", plain: "Caesar dressing", grams: 15 };
+  const photo = {
+    name: "Caesar Salad Kit", brand: "Taylor", package: { grams: 680 }, serving: { quantity: 1, unit: "bowl", grams: 110 },
+    nutrients: { calories_kcal: 200, protein_g: 4, total_fat_g: 17, total_carbohydrate_g: 9 },
+  };
+  for (const barcode of [undefined, "030223047810"]) {
+    const world: World = { products: [kit], is: { Salad: { parts: [dressing] } }, photo: { ...photo, barcode }, statement: ["romaine", "oil"] };
+    const server = serverIn(world);
+    await server.add(kit.code);
+    const before = (await server.look(kit.code)).body;
+    expect(before.version.contents.components.map((line: any) => line.id)).toEqual(["dressing"]);
+    // The model calls the same dressing something else this time.
+    world.is = { Salad: { parts: [{ ...dressing, name: "caesar dressing packet" }, { number: 0, name: "croutons", plain: "Croutons", grams: 10 }] } };
+    const { known, food, version, product, parts } = (await server.read()).body;
+    expect([known, food.id, version.id, version.ingredients]).toEqual([true, before.food.id, before.version.id, "romaine, oil"]);
+    expect(version.contents.nutrients).toEqual(before.version.contents.nutrients);
+    expect(version.contents.components).toMatchObject([before.version.contents.components[0], { id: "croutons", estimated: true }]);
+    expect(parts.map((part: any) => part.id)).toEqual(["dressing", "croutons"]);
+    // The second package's weight is its own, and without a barcode it can only be the first's.
+    expect(product?.grams).toBe(barcode && 680);
+    expect(food.sizes.some((size: any) => size.id === "container")).toBe(!barcode);
+  }
+});
+
 describe("a part that comes apart", () => {
   const panel = { calories_kcal: 430, protein_g: 20, total_fat_g: 34, total_carbohydrate_g: 12 };
   const salad = { name: "Cobb Salad", brand: "Harvest", serving: { quantity: 1, unit: "bowl", grams: 298 }, nutrients: panel };

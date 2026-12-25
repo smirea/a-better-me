@@ -39,7 +39,7 @@ extension LocalStore {
         guard stored.foodID == product.foodID else { return }
         var filled = stored
         if stored.label?.ingredients == nil, let label = product.label { filled.label = label }
-        if stored.grams == nil, stored.milliliters == nil { (filled.grams, filled.milliliters) = (product.grams, product.milliliters) }
+        if !stored.isWeighed { filled = try weighing(filled, as: product, in: db) }
         if filled != stored { try filled.update(db, from: stored) }
     }
 
@@ -54,9 +54,26 @@ extension LocalStore {
                 let there = Set(food.sizes.map(\.id))
                 food.sizes += known.food.sizes.filter { !there.contains($0.id) }
                 version.ingredients = version.ingredients ?? known.version.ingredients
-                if version.contents.components.isEmpty { version.contents.components = known.version.contents.components }
+                // A food that adds up what it is made of would count a part twice.
+                guard version.contents.nutrients != nil else { return }
+                let parts = Set(version.contents.components.map(\.id))
+                version.contents.components += known.version.contents.components.filter { !parts.contains($0.id) }
             }, .fix, in: db)
         }
+    }
+
+    /// The package at the weight another reading of it gives, unless something was logged or made in containers of it. That
+    /// would hold another amount then, which nobody was asked about.
+    private nonisolated static func weighing(_ package: FoodProduct, as read: FoodProduct, in db: Database) throws -> FoodProduct {
+        guard read.isWeighed, (package.grams, package.milliliters) != (read.grams, read.milliliters) else { return package }
+        let isUsed = try Bool.fetchOne(db, sql: """
+            SELECT EXISTS (SELECT 1 FROM food_entries WHERE instr(portion, :id) AND instr(portion, :container))
+                OR EXISTS (SELECT 1 FROM food_versions WHERE instr(contents, :id) AND instr(contents, :container))
+            """, arguments: ["id": "\"\(package.id)\"", "container": "\"\(FoodAmount.containerUnit)\""]) ?? false
+        guard !isUsed else { return package }
+        var weighed = package
+        (weighed.grams, weighed.milliliters) = (read.grams, read.milliliters)
+        return weighed
     }
 
     /// The foods parts are, which a food made with them names. One that was deleted stays deleted.
@@ -76,9 +93,9 @@ extension LocalStore {
     }
 
     /// Saves a food the owner made. One with its package, its id, or its name, brand, and place, is that food, which has
-    /// these numbers from now on; a recipe is always its own. A package of a food that others are too becomes its own food
-    /// when its numbers are others (`FoodBook.ownFood`), and else changes nothing, since a label says less than the food
-    /// does. Resolves to the food as stored.
+    /// these numbers from now on; a recipe is always its own. A package of a food that isn't its alone becomes its own food
+    /// when its numbers are others (`FoodBook.ownFood`), and else changes nothing but the package, since a label says less
+    /// than the food does. Resolves to the food as stored.
     @discardableResult
     func create(_ made: FoundFood) -> Task<FoundFood, any Error> {
         write { try Self.create(made, in: $0) }
@@ -93,13 +110,21 @@ extension LocalStore {
         }
         var product = made.product
         product?.foodID = known.id
-        if let stored { product?.createdAt = stored.createdAt }
+        if let stored, var again = product {
+            again.createdAt = stored.createdAt
+            again.label = again.label ?? stored.label
+            (again.grams, again.milliliters) = (stored.grams, stored.milliliters)
+            product = try weighing(again, as: made.product ?? again, in: db)
+        }
         // First, since a food of its own is named as its package is.
         if let product { try put(product, in: db) }
-        let isShared = try stored.map { try FoodProduct.filter(Column("food_id") == known.id && Column("id") != $0.id).fetchCount(db) > 0 } ?? false
-        let edit = FoodEdit(known.id, package: stored?.id, parts: made.parts) { food, version in
-            // What a spoon or cup of it weighs also counts for the past, so it isn't corrected without asking.
-            let sizes = made.food.sizes.filter { size in isShared || FoodVolume(size.id) == nil || !food.sizes.contains { $0.id == size.id } }
+        let book = try FoodBook.all(db)
+        let isShared = product.map { book.isShared(known, $0) } ?? false
+        let edit = FoodEdit(known.id, package: product?.id, parts: made.parts) { food, version in
+            // The first spoon or cup says what a milliliter of it weighs, for the past too, so another isn't put before it unasked.
+            let sizes = made.food.sizes.filter { size in
+                isShared || FoodVolume(size.id).map { FoodBook.density(food.sizes, state: $0.state) == nil } ?? true
+            }
             food.sizes = sizes + food.sizes.filter { old in !sizes.contains { $0.id == old.id } }
             food.icon = made.food.icon ?? food.icon
             food.image = made.food.image ?? food.image
@@ -108,10 +133,14 @@ extension LocalStore {
             version.ingredients = made.version.ingredients ?? version.ingredients
             version.source = made.version.source
         }
-        if isShared, try FoodBook.all(db).ownFood(of: edit) == nil {
+        if isShared, book.ownFood(of: edit) == nil {
             var food = known
             food.isArchived = false
             if food != known { try food.update(db, from: known) }
+            if let was = product, was.label?.ingredients == nil, let ingredients = made.version.ingredients, let nutrients = made.version.contents.nutrients {
+                product?.label = FoodProduct.Label(per: made.version.contents.per, nutrients: nutrients, ingredients: ingredients)
+                try product?.update(db, from: was)
+            }
             return FoundFood(food, version, product: product)
         }
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)

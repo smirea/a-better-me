@@ -153,7 +153,7 @@ struct FoodEditTests {
 
     /// The merged row is one nobody sees, so what was typed would be gone.
     @Test func aFoodCreatedUnderAMergedFoodsBarcodeIsTheFoodItBecame() async throws {
-        let plain = food("Kefir", [.energy: 60])
+        let plain = food("Kefir", kind: .product, [.energy: 60])
         var merged = kefir
         merged.food.mergedInto = plain.food.id
         merged.food.isArchived = true
@@ -305,6 +305,74 @@ struct FoodEditTests {
         label.product?.label?.ingredients = "Other"
         try await store.join(label).value
         #expect(try store.readBlocking(Food.one(kefir.food.id).fetch) == stored)
+    }
+
+    /// Two tubs of a yogurt whose own container is 150 g, one of them eaten, and what a photo says they weigh.
+    @Test func aPackageOnlyLearnsWhatItWeighsWhenNothingWasLoggedInContainersOfIt() async throws {
+        let yogurt = food("Skyr", kind: .product, [.energy: 180], sizes: [FoodSize("container", grams: 150)])
+        func tub(_ id: String, _ grams: Double? = nil) -> FoundFood {
+            var tub = yogurt
+            tub.product = FoodProduct(id: id, of: yogurt.food.id, name: "Skyr")
+            tub.product?.grams = grams
+            return tub
+        }
+        let (eaten, other) = ("00017077001328", "00017077001335")
+        store.keep([tub(eaten), tub(other)])
+        store.log(yogurt, FoodPortion(version: yogurt.version.id, product: eaten, amount: FoodAmount(1, "container")), on: yesterday, minute: 480)
+        for id in [eaten, other] {
+            try await store.join(tub(id, 300)).value
+            _ = try await store.create(tub(id, 300)).value
+        }
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 270)
+        let weights = try store.readBlocking { try FoodProduct.order(Column("id")).fetchAll($0) }.map(\.grams)
+        #expect(weights == [nil, 300])
+    }
+
+    @Test func aLabelAddsThePartsAFoodLacksBesideThoseItHas() async throws {
+        let (dressing, croutons) = (food("Dressing", [.energy: 400]), food("Croutons", [.energy: 450]))
+        var kit = food("Kit", kind: .product, [.energy: 150], source: .label)
+        kit.version.contents.components = [FoodComponent(id: "dressing", dressing.portion(20, "g"), optional: .included)]
+        kit.parts = [FoundPart(id: "dressing", food: dressing.food, version: dressing.version)]
+        store.keep([kit])
+        store.log(kit, FoodPortion(version: kit.version.id, amount: FoodAmount(200, .g)), on: yesterday, minute: 480)
+        var label = kit
+        label.version.contents.components += [FoodComponent(id: "croutons", croutons.portion(5, "g"), optional: .included)]
+        label.parts += [FoundPart(id: "croutons", food: croutons.food, version: croutons.version)]
+        try await store.join(label).value
+        #expect(try store.readBlocking(Food.one(kit.food.id).fetch)?.version.contents.components.map(\.id) == ["dressing", "croutons"])
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 300)
+    }
+
+    /// Recipes and logs name the plain food without any package.
+    @Test func theOnlyPackageOfAPlainFoodIsAFoodOfItsOwnOnceItsNumbersAreOthers() async throws {
+        let plain = food("Greek yogurt", [.energy: 60, .protein: 10])
+        var package = plain
+        package.product = FoodProduct(id: "00017077001335", of: plain.food.id, name: "Whole Milk Yogurt")
+        package.product?.brand = "Fage"
+        store.keep([package])
+        try await store.settled()
+        var draft = FoodDraft(try #require(plain.helping()))
+        draft.nutrients[.energy] = "97"
+        let edit = try #require(draft.valid).edit(of: plain.food.id, package: package.product?.id)
+        let own = try #require(try await store.save(edit, .fix).value)
+        #expect(own.food.displayName == "Whole Milk Yogurt By Fage")
+
+        // Typed in Create Food, under the plain food's name and with a barcode nobody has scanned.
+        var made = food("Greek yogurt", kind: .product, id: "gtin-00017077001342", [.energy: 130])
+        made.product = FoodProduct(id: "00017077001342", of: made.food.id, name: "Greek yogurt")
+        #expect(try await store.create(made).value.food.id != plain.food.id)
+        #expect(try store.readBlocking(Food.one(plain.food.id).fetch)?.version.contents == plain.version.contents)
+    }
+
+    @Test func aFoodCreatedAgainWithAnotherSpoonMovesNoLoggedCup() async throws {
+        let oats = food("Granola", kind: .product, brand: "Purely", [.energy: 180], sizes: [FoodSize("cup", grams: 120)])
+        store.log(oats, FoodPortion(version: oats.version.id, amount: FoodAmount(1, "cup")), on: yesterday, minute: 480)
+        try await store.settled()
+        let again = food("Granola", kind: .product, brand: "Purely", [.energy: 200], sizes: [FoodSize("tbsp", grams: 10), FoodSize("container", grams: 340)])
+        let saved = try await store.create(again).value
+        #expect(saved.food.id == oats.food.id)
+        #expect(saved.food.sizes.map(\.id) == ["container", "cup"])
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 216)
     }
 
     /// The version a logged entry used, after the food got new numbers.

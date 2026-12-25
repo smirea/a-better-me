@@ -117,12 +117,12 @@ extension FoodBook {
         return impact
     }
 
-    /// The package's own food, when it was edited as this package, others are the same food, and the new numbers are none
-    /// that rounding turns the food's into (`agrees`). What was logged keeps the numbers it had, and
-    /// the other packages stay.
+    /// The package's own food, when it was edited as this package, the food isn't its alone (`isShared`), and the new
+    /// numbers are none that rounding turns the food's into (`agrees`). What was logged keeps the numbers it had, and the
+    /// other packages stay.
     func ownFood(of edit: FoodEdit, at date: Date = .now) -> FoundFood? {
-        guard let package = edit.package.flatMap({ products[$0] }), package.foodID == edit.food, products.values.contains(where: { $0.foodID == edit.food && $0.id != package.id }),
-              let old = foods[edit.food], let (edited, version) = applying(edit, .fix), !agrees(version.id, with: version.contents)
+        guard let package = edit.package.flatMap({ products[$0] }), let old = foods[edit.food], isShared(old, package),
+              let (edited, version) = applying(edit, .fix), !agrees(version.id, with: version.contents)
         else { return nil }
         var food = Food(.product, name: edited.name == old.name ? package.name : edited.name, brand: old.kind == .plain || edited.brand == old.brand ? package.brand ?? old.brand : edited.brand, sizes: edited.sizes.filter { !$0.isHidden }, at: date)
         (food.icon, food.image) = (edited.icon, edited.image)
@@ -133,6 +133,12 @@ extension FoodBook {
         // It said how the other food's numbers weren't this package's.
         product.label = nil
         return FoundFood(food, own, product: product)
+    }
+
+    /// Whether the food is more than this package of it: other packages are it too, or it is a plain one, which recipes
+    /// and logs name without any package.
+    func isShared(_ food: Food, _ package: FoodProduct) -> Bool {
+        package.foodID == food.id && (food.kind == .plain || products.values.contains { $0.foodID == food.id && $0.id != package.id })
     }
 
     /// With a food found in a database or on a label, as storing it leaves them: what is here stays as it is.

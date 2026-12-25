@@ -10,7 +10,7 @@ import { identify, plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, isCalled, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames } from "./lookup";
 import { lookupBarcode, searchProducts } from "./openFoodFacts";
-import { foodReader } from "./reader";
+import { foodReader, weighs } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
 
@@ -109,7 +109,9 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
     const own = said && { ...said, ...(printed.ingredients && { ingredients: printed.ingredients }) };
     const same = own && found.version && printsSame(readerOf(db, found), found.version, own);
     const scanned = packaged(found.food, same || !own ? null : own);
-    return { ...found, ...(scanned && { product: scanned }) };
+    const joined = { ...found, ...(scanned && { product: scanned }) };
+    // A photo of another package shows the food too. Another package's page only says that it is one.
+    return found.food.kind === "product" && printed.source === "label" ? completed(db, joined, printed, identity, { label, sizes, weight: seen }, now) : joined;
   };
 
   const plain = wrong ? undefined : identity.plain;
@@ -143,39 +145,58 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
 }
 
 /**
- * The food of a package that is there, with what a label that agrees with it has and it lacks. What is there stays,
- * whoever wrote it, and so do the food's numbers. Those of a plain food are nobody's own, so its package keeps the label.
+ * A food that is there, with what a label that agrees with it has and it lacks. What is there stays, whoever wrote it,
+ * and so do the food's numbers. Those of a plain food are nobody's own, so its package keeps the label.
  */
 function completed(
   db: Db, found: FoundFood, printed: Printed, identity: Identity,
   { label, sizes, weight }: { label?: Label; sizes: FoodSize[]; weight: Weighed }, now: string,
 ): FoundFood {
   const { food, version, product } = found;
-  if (!version || !product) return found;
+  if (!version) return found;
   const { ingredients } = printed;
   const changed = <Row extends { updatedAt: string }>(row: Saved<Row>, more: Partial<Row>): Saved<Row> =>
     Object.keys(more).length ? { ...row, ...more, updatedAt: now, saved: false } : row;
-  const weighed = !product.grams && !product.milliliters && Boolean(weight.grams || weight.milliliters) && { grams: weight.grams ?? null, milliliters: weight.milliliters ?? null };
+  // The phone leaves the weight out when something was logged in containers of it (`LocalStore.weighing`).
+  const weighed = product && !weighs(product) && Boolean(weight.grams || weight.milliliters) && { grams: weight.grams ?? null, milliliters: weight.milliliters ?? null };
   if (food.kind !== "product") {
-    const own = ingredients && !product.label?.ingredients ? (product.label ?? label) : undefined;
-    return { ...found, product: changed(product, { ...weighed, ...(own && { label: { ...own, ingredients } }) }) };
+    const own = product && ingredients && !product.label?.ingredients ? (product.label ?? label) : undefined;
+    return product ? { ...found, product: changed(product, { ...weighed, ...(own && { label: { ...own, ingredients } }) }) } : found;
   }
+  // What one of several packages holds is its own. A photo without a barcode is of the only one.
+  const packages = db.all("food_products", "food_id = ?", [food.id]);
+  const isOnly = product ? packages.every(({ id }) => id === product.id) : packages.length < 2;
   // One hidden for weighing the same as another is no news.
-  const joined = joinedSizes(sizes, food.sizes).filter((size) => food.sizes.includes(size) || !size.hidden);
-  // Under ids of their own, so that a part taken out of it before stays as it was.
-  const { parts, components } = version.contents.components?.length ? { parts: [], components: [] } : partsOf(db, printed, identity, food.id, M.newId(), label, now);
-  const scale = components.length ? pers(readerOf(db, found), version.id, label!.per) : 1;
-  const lines = components.map((line) => ({ ...line, amount: { ...line.amount, quantity: tidy(line.amount.quantity / scale) } }));
+  const joined = joinedSizes(sizes.filter(({ id }) => isOnly || (id !== "container" && id !== "package")), food.sizes).filter((size) => food.sizes.includes(size) || !size.hidden);
+  const added = label && version.contents.nutrients ? partsLacking(db, found, version, printed, identity, label, now) : { parts: [], components: [] };
   return {
     known: true,
     food: changed(food, joined.length > food.sizes.length ? { sizes: joined } : {}),
     version: changed(version, {
       ...(!version.ingredients && ingredients && { ingredients }),
-      ...(lines.length && { contents: { ...version.contents, components: lines } }),
+      ...(added.components.length && { contents: { ...version.contents, components: [...(version.contents.components ?? []), ...added.components] } }),
     }),
-    product: changed(product, { ...weighed }),
-    parts: lines.length ? parts : found.parts,
+    ...(product && { product: changed(product, { ...weighed }) }),
+    parts: [...found.parts, ...added.parts],
   };
+}
+
+/** What comes apart in the package and isn't among what the food is made of yet, for the amount the food's numbers are for. */
+function partsLacking(db: Db, found: FoundFood, version: Version, printed: Printed, identity: Identity, label: Label, now: string) {
+  const reader = readerOf(db, found);
+  const there = version.contents.components ?? [];
+  reader.load(there.map((line) => line.version));
+  const scale = pers(reader, version.id, label.per);
+  // What is there has taken its room already.
+  const held = there.filter((line) => line.optional !== "extra").map((line) => reader.read(line));
+  const taken = scaled(total(held.map((one) => (one.error === undefined ? one.nutrients : {}))), scale);
+  const left = Object.fromEntries(Object.entries(label.nutrients).map(([id, value]) => [id, Math.max(0, value - (taken[id] ?? 0))]));
+  const { parts, components } = partsOf(
+    // Under ids of their own, so that a part taken out of it before stays as it was.
+    db, printed, identity, found.food.id, M.newId(), { ...label, nutrients: left }, now,
+    there.map((line) => ({ id: line.id, food: reader.foodOf(line.version)?.id })),
+  );
+  return { parts, components: components.map((line) => ({ ...line, amount: { ...line.amount, quantity: tidy(line.amount.quantity / scale) } })) };
 }
 
 /** The food a package is, by its barcode: its own when the package is known, else what Open Food Facts says it is. */
@@ -243,10 +264,13 @@ function plainFood(db: Db, id: string, now: string): FoundFood {
 }
 
 /**
- * What comes apart in the package. A part with numbers of its own on the label is a food of its own, and one without
- * is the plain food closest to it. Whatever the label doesn't print of it is an estimate.
+ * What comes apart in the package, but for what is `there`. A part with numbers of its own on the label is a food of its
+ * own, and one without is the plain food closest to it. Whatever the label doesn't print of it is an estimate.
  */
-function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, parent: string, versionOfParent: string, label: Label | undefined, now: string) {
+function partsOf(
+  db: Db, printed: Printed, { parts: named, brand }: Identity, parent: string, versionOfParent: string, label: Label | undefined, now: string,
+  there: { id: string; food?: string }[] = [],
+) {
   const parts: Part[] = [];
   const components: FoodComponent[] = [];
   if (!label) return { parts, components };
@@ -257,7 +281,8 @@ function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, pa
   const left = (printed.parts ?? []).flatMap(({ name }, at) => (named.some((part) => part.printed === at) ? [] : [{ name, printed: at, closest: undefined, grams: 0, counted: true }]));
   for (const { name, printed: at, closest, grams, counted } of [...named, ...left]) {
     const line = slug(name);
-    if (components.some((one) => one.id === line)) continue;
+    // The same dressing may be called something else on the next photo.
+    if (components.some((one) => one.id === line) || there.some((one) => one.id === line || (closest && one.food === closest))) continue;
     const prints = at === undefined ? undefined : printed.parts?.[at];
     const plain = closest ? plainFood(db, closest, now) : undefined;
     let optional: "included" | "extra" = (prints?.counted ?? counted) ? "included" : "extra";
