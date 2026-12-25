@@ -1,6 +1,5 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
 import type { Space, SqlDriver, Values } from "sync-engine/core";
-import { SYNCED_TABLES } from "../../shared/db/schema";
 
 export const BACKUP_CRON = "0 9 * * *";
 const BACKUP_PREFIX = "sqlite/";
@@ -25,7 +24,6 @@ export const dump = (space: Pick<Space, "dump">, driver: SqlDriver): Tables => (
 export function restore({ [HISTORY]: history = [], ...tables }: Tables, space: Pick<Space, "change">, driver: SqlDriver): string[] {
   const counts = space.change((server) =>
     Object.entries(tables).map(([table, rows]) => {
-      if (!(table in SYNCED_TABLES)) return `${table} left out: the schema dropped it`;
       for (const { id, ...values } of rows) server.put(table, String(id), values);
       return `${table} ${rows.length}`;
     }),
