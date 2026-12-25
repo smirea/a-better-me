@@ -46,6 +46,21 @@ struct RecipeDraftTests {
         let draft = RecipeDraft(try book.helping(of: third.food.id))
         #expect(book.applying(try #require(draft.valid).edit(of: third.food.id), .fromNowOn)?.version == third.version)
     }
+
+    @Test func aGuessedAmountIsOneUntilSomebodyGivesTheAmount() throws {
+        var kit = recipe("Kit", servings: 1, [banana.portion(20, "g")])
+        kit.version.contents.components[0].isEstimated = true
+        let kept = RecipeDraft(try book([banana, kit]).helping(of: kit.food.id))
+        func isGuess(_ change: (inout RecipeDraft.Ingredient) -> Void) -> Bool? {
+            var draft = kept
+            change(&draft.ingredients[0])
+            return draft.valid?.components[0].isEstimated
+        }
+        #expect(isGuess { $0.place(in: UUID(), grouped: false) } == true)
+        #expect(isGuess { $0.type("25") } == false)
+        #expect(isGuess { $0.switchUnit(to: "oz") } == false)
+        #expect(isGuess { $0.replace(with: yogurt.helping()!) } == false)
+    }
 }
 
 struct LibraryFilterTests {

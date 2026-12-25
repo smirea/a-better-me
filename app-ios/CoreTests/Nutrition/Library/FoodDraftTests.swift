@@ -199,7 +199,7 @@ struct FoodDraftReadingTests {
         let dressing = food("Dressing", id: "usda-1", [.energy: 400])
         var kit = food("Kit", kind: .product, [.energy: 150], source: .label)
         kit.version.contents.components = [FoodComponent(id: "dressing", dressing.portion(20, "g"), optional: .included)]
-        kit.parts = [FoundPart(id: "dressing", food: dressing.food, version: dressing.version, isEstimated: true)]
+        kit.parts = [FoundPart(id: "dressing", food: dressing.food, version: dressing.version)]
         let made = try #require(FoodDraft().reading(FoodAnswer(kit)).valid?.newFood())
         #expect(made.parts.map(\.food.id) == ["usda-1"])
         #expect(made.helping(FoodAmount(100, .g))?.amounts[.energy] == 150)

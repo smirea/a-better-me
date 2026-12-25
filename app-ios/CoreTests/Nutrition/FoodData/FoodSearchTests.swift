@@ -232,6 +232,21 @@ struct FoodSearchTests {
         #expect(try store.readBlocking { try FoodProduct.fetchAll($0) }.filter { $0.foodID == "eggs" }.map(\.name) == ["Pasture eggs"])
     }
 
+    @Test func aCupStartsOnTheWholeCupAndATubOnAServing() async throws {
+        var greek = food("Greek yogurt", id: "greek", [.energy: 59], sizes: [FoodSize("serving", grams: 170)])
+        func package(_ id: String, _ grams: Double, serving: Double) -> FoodAnswer {
+            greek.product = FoodProduct(id: id, of: "greek", name: "Yogurt")
+            greek.product?.grams = grams
+            greek.product?.label = .init(per: FoodAmount(serving, .g), nutrients: [.energy: 59])
+            return FoodAnswer(greek)
+        }
+        let search = try await search(StubBranded(products: [
+            "00850000000021": package("00850000000021", 150, serving: 150), "00850000000038": package("00850000000038", 907, serving: 170),
+        ]))
+        #expect(try await search.lookup("850000000021").pick?.helping.amount == FoodAmount(1, "container"))
+        #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(1, "serving"))
+    }
+
     @Test func aWholeTubIsNeverWhereAScanStartsAfterASmallCup() async throws {
         func package(_ id: String, _ grams: Double) -> FoodProduct {
             var product = FoodProduct(id: id, of: yogurt.food.id, name: "Yogurt")
@@ -250,23 +265,49 @@ struct FoodSearchTests {
         #expect(try await search.lookup("850000000045").pick?.helping.amount == FoodAmount(1, "container"))
     }
 
+    /// Two foods that turned out to be one, and turned out to be each other when both devices said so.
+    @Test func aPackageOfAMergedFoodScansAsTheFoodItIsAsLastEaten() async throws {
+        var old = food("Skyr", id: "old", [.energy: 60])
+        old.product = FoodProduct(id: "00850000000076", of: "old", name: "Skyr")
+        store.log(old, old.portion(200, "g"), on: monday, minute: 480)
+        let new = food("Skyr, plain", id: "new", [.energy: 63])
+        store.keep([new])
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'new' WHERE id = 'old'") }.value
+        let scanned = try #require(try await search().lookup("850000000076").pick)
+        #expect(scanned.helping.food.id == "new")
+        #expect(scanned.helping.amount == FoodAmount(200, .g))
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'old' WHERE id = 'new'") }.value
+        #expect(try await search().lookup("850000000076").pick != nil)
+    }
+
+    @Test func aDeliLabelIsKnownTheNextTimeAtAnotherPrice() async throws {
+        let label = try #require(ScannedBarcode("210843007991"))
+        var draft = FoodDraft()
+        draft.name = "Deli Turkey"
+        draft.barcode = label.code
+        draft.nutrients[.energy] = "100"
+        store.keep([try #require(draft.valid?.newFood())])
+        #expect(try await search().lookup("210843012346").pick?.helping.food.name == "Deli Turkey")
+    }
+
     /// The server answers a kit with the foods its parts are; logging it has to keep them all, or it can't be read back.
     /// A weight is what was on the plate, so 100 g without dressing is more of the rest.
     @Test func aScannedKitIsLoggedWithoutAPartNobodyHadSaved() async throws {
         let answer = try JSONDecoder().decode(FoodAnswer.self, from: Data(#"""
         {"food":{"id":"gtin-00850000000052","kind":"product","name":"Chopped Kit","brand":"Farm","versionId":"gtin-00850000000052-v1","sizes":[{"id":"cup","name":"cup","grams":100}],"archived":false,"notes":"","saved":false},
          "version":{"id":"gtin-00850000000052-v1","foodId":"gtin-00850000000052","source":"open_food_facts","saved":false,"contents":{"per":{"quantity":100,"unit":"g"},"nutrients":{"k":150},
-           "components":[{"id":"dressing","version":"usda-1-v1","amount":{"quantity":20,"unit":"g"},"optional":"included"}]}},
+           "components":[{"id":"dressing","version":"usda-1-v1","amount":{"quantity":20,"unit":"g"},"optional":"included","estimated":true}]}},
          "product":{"id":"00850000000052","foodId":"gtin-00850000000052","name":"Chopped Kit","brand":"Farm","grams":300,"label":null,"saved":false},
-         "parts":[{"id":"dressing","estimated":true,"food":{"id":"usda-1","kind":"plain","name":"Dressing","versionId":"usda-1-v1","sizes":[],"archived":false,"notes":"","saved":false},
+         "parts":[{"id":"dressing","food":{"id":"usda-1","kind":"plain","name":"Dressing","versionId":"usda-1-v1","sizes":[],"archived":false,"notes":"","saved":false},
            "version":{"id":"usda-1-v1","foodId":"usda-1","source":"usda","contents":{"per":{"quantity":100,"unit":"g"},"nutrients":{"k":400}},"saved":false}}]}
         """#.utf8))
         let pick = try #require(try await search(StubBranded(products: ["00850000000052": answer])).lookup("850000000052").pick)
-        #expect(pick.found?.parts.map(\.isEstimated) == [true])
         let without = try #require(pick.helping.with(0, of: "dressing"))
         store.log([FoodEntry(without.portion, day: monday, minute: 720)], keeping: [pick.found].compactMap(\.self))
         #expect(try await store.logged(on: monday).map { $0.helping.amounts[.energy] } == [87.5])
-        #expect(try await search(StubBranded(offline: true)).lookup("850000000052").pick?.helping.amounts[.energy] == 87.5)
+        let again = try #require(try await search(StubBranded(offline: true)).lookup("850000000052").pick?.helping)
+        #expect(again.amounts[.energy] == 87.5)
+        #expect([pick.helping, again].map { FoodParts($0).rows(of: $0).map(\.isEstimated) } == [[true], [true]])
     }
 
     @Test func aPackageWhoseNumbersCantBeRightIsNoFoodYet() async throws {
@@ -282,6 +323,10 @@ struct FoodSearchTests {
         #expect(try search.index.match("rice cooked") == nil)
         let bundled = try await FoodSearch.load(store: store, branded: StubBranded()).index
         #expect(try bundled.match("Rice, white, long-grain, regular, cooked, enriched, with salt")?.helping.food.name == "White rice, cooked")
+        // A description USDA lacks loses its last parts first, and its match is still the same kind of food.
+        #expect(try bundled.match("Chicken, broiler or fryers, breast, skinless, boneless, meat only, cooked, stir-fried")?.helping.food.name.hasPrefix("Chicken breast") == true)
+        #expect(try bundled.match("Oil, vegetable, unspecified")?.helping.food.name == "Vegetable oil")
+        #expect(try bundled.match("Salad greens, mixed, raw") == nil)
         #expect(try search.index.match("Egg, white, dried, chicken")?.helping.food.name == "Egg, white, raw, fresh")
     }
 }

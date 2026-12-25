@@ -130,14 +130,17 @@ struct FoodComponent: Hashable, Identifiable, Sendable {
     var id: String
     var portion: FoodPortion
     var optional: Switch?
+    /// The amount is a guess, until somebody gives one.
+    var isEstimated = false
     /// Its section in the food's `IngredientSections.sections`, and its automatic group in `.groups`.
     var section: UUID?
     var group: UUID?
 
-    init(id: String = UUID().uuidString.lowercased(), _ portion: FoodPortion, optional: Switch? = nil, section: UUID? = nil, group: UUID? = nil) {
+    init(id: String = UUID().uuidString.lowercased(), _ portion: FoodPortion, optional: Switch? = nil, isEstimated: Bool = false, section: UUID? = nil, group: UUID? = nil) {
         self.id = id
         self.portion = portion
         self.optional = optional
+        self.isEstimated = isEstimated
         self.section = section
         self.group = group
     }
@@ -147,13 +150,14 @@ struct FoodComponent: Hashable, Identifiable, Sendable {
 }
 
 extension FoodComponent: Codable {
-    private enum Key: String, CodingKey { case id, optional, section, group }
+    private enum Key: String, CodingKey { case id, optional, estimated, section, group }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         id = try container.decode(String.self, forKey: .id)
         portion = try FoodPortion(from: decoder)
         optional = try container.decodeIfPresent(Switch.self, forKey: .optional)
+        isEstimated = try container.decodeIfPresent(Bool.self, forKey: .estimated) ?? false
         section = try container.decodeIfPresent(UUID.self, forKey: .section)
         group = try container.decodeIfPresent(UUID.self, forKey: .group)
     }
@@ -163,6 +167,7 @@ extension FoodComponent: Codable {
         var container = encoder.container(keyedBy: Key.self)
         try container.encode(id, forKey: .id)
         try container.encodeIfPresent(optional, forKey: .optional)
+        if isEstimated { try container.encode(true, forKey: .estimated) }
         try container.encodeIfPresent(section, forKey: .section)
         try container.encodeIfPresent(group, forKey: .group)
     }

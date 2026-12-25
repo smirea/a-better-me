@@ -114,6 +114,11 @@ struct FoodEditTests {
         let results = try await search().local("banana")
         #expect(results.map { "\($0.group) \($0.key)" } == ["custom usda-173944"])
         #expect(results.first?.helping.amounts[.energy] == 105 * 1.18)
+
+        store.archive(banana.food.id)
+        let back = try #require(try await search().local("banana").first)
+        store.log([LoggerPick(back).entry(day: today, minute: 600, section: nil)], keeping: [back.found].compactMap(\.self))
+        #expect(try await store.logged(on: today).totals[.energy] == 105 * 1.18)
     }
 
     @Test func aFoodCreatedTwiceIsOneFoodWithTheNewNumbersFromNowOn() async throws {

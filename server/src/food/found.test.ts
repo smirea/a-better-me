@@ -160,7 +160,7 @@ describe("a part that comes apart", () => {
     const { line, part } = only(await serverIn({ photo: { ...salad, parts: [{ name: "Dressing", without, withoutGrams: 255 }] }, is: model(dressing) }).read());
     expect(line).toMatchObject({ amount: { quantity: 43, unit: "g" }, optional: "included" });
     expect(part.version.contents.nutrients).toMatchObject({ k: 220, p: 1, f: 23, c: 3 });
-    expect(part.estimated).toBe(false);
+    expect(line).not.toHaveProperty("estimated");
   });
 
   test("a dressing the panel leaves out is extra, with the numbers its packet prints, whatever the model calls it", async () => {
@@ -177,9 +177,21 @@ describe("a part that comes apart", () => {
   test("a dressing with no numbers of its own is the closest plain food, estimated, and holds no more than the whole", async () => {
     const light = { ...salad, nutrients: { calories_kcal: 200, protein_g: 12, total_fat_g: 10, total_carbohydrate_g: 15 } };
     const { line, part } = only(await serverIn({ photo: light, is: model({ ...dressing, number: 0, grams: 40 }) }).read());
-    expect(part).toMatchObject({ estimated: true, food: { name: "Blue cheese dressing", kind: "plain" } });
+    expect(line.estimated).toBe(true);
+    expect(part).toMatchObject({ food: { name: "Blue cheese dressing", kind: "plain" } });
     const { nutrients, per } = part.version.contents;
     expect((nutrients.f * line.amount.quantity) / per.quantity).toBeLessThan(11);
+  });
+
+  test("two guessed parts together hold no more than the whole", async () => {
+    const kit = { ...salad, nutrients: { calories_kcal: 200, protein_g: 12, total_fat_g: 10, total_carbohydrate_g: 15 } };
+    const parts = [{ ...dressing, number: 0, grams: 20 }, { number: 0, name: "croutons", plain: "Croutons", grams: 20 }];
+    const { body } = await serverIn({ photo: kit, is: { Salad: { parts } } }).read();
+    expect(body.version.contents.components).toHaveLength(2);
+    for (const id of ["k", "f", "c"]) {
+      const held = body.parts.map((part: any, at: number) => (part.version.contents.nutrients[id] * body.version.contents.components[at].amount.quantity) / part.version.contents.per.quantity);
+      expect(held[0] + held[1]).toBeLessThan(body.version.contents.nutrients[id] * 1.1);
+    }
   });
 });
 

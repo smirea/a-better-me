@@ -24,7 +24,6 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
         let id: String
         let food: StoredRow<Food>
         let version: StoredRow<FoodVersion>
-        let estimated: Bool
     }
 
     init(from decoder: any Decoder) throws {
@@ -34,7 +33,7 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
         version = try container.decodeIfPresent(StoredRow<FoodVersion>.self, forKey: .version)?.record
         problem = try container.decodeIfPresent(String.self, forKey: .problem)
         product = try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record
-        parts = try container.decode([Part].self, forKey: .parts).map { FoundPart(id: $0.id, food: $0.food.record, version: $0.version.record, isEstimated: $0.estimated) }
+        parts = try container.decode([Part].self, forKey: .parts).map { FoundPart(id: $0.id, food: $0.food.record, version: $0.version.record) }
     }
 
     init(_ found: FoundFood) {

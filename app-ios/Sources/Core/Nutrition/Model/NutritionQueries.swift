@@ -29,6 +29,11 @@ struct LoggedDay: Equatable, Sendable {
     }
 }
 
+extension FoodEntry {
+    /// Orders entries by when they were last written, so a copy onto a future day ranks by when it was copied.
+    static let written = "updated_at || day || printf('%04d', minute) || created_at || id"
+}
+
 extension Sequence<LoggedFood> {
     var inOrder: [LoggedFood] { sorted { ($0.day, $0.minute, $0.createdAt) < ($1.day, $1.minute, $1.createdAt) } }
 }
@@ -69,7 +74,7 @@ extension Food {
             .filter(sql: "EXISTS (SELECT 1 FROM food_versions WHERE id = foods.version_id AND source <> ?)", arguments: [FoodVersion.Source.usda.rawValue]))
         // The order and the portion search's history has (`FoodLibrary.read`).
         let last = try Row.fetchAll(db, sql: """
-            SELECT portion ->> 'version' AS version, portion, MAX(updated_at || day || printf('%04d', minute) || created_at || id) AS last
+            SELECT portion ->> 'version' AS version, portion, MAX(\(FoodEntry.written)) AS last
             FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY last DESC
             """).compactMap { try? $0.json("portion") as FoodPortion }
         let current = foods.compactMap { food in food.versionID.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) } }

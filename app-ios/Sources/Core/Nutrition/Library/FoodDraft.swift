@@ -210,9 +210,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
 
         for part in parts where !part.isValid { issues[.part(part.id)] = "Must be greater than 0" }
 
-        if let code = Self.optional(barcode), ScannedBarcode(code)?.productID(store: Self.optional(store)) == nil {
-            if ScannedBarcode(code)?.isStoreItem == true { issues[.store] = "Needed for a store's own code" } else { issues[.barcode] = "Not a barcode" }
-        }
+        if let code = Self.optional(barcode), ScannedBarcode(code) == nil { issues[.barcode] = "Not a barcode" }
 
         guard issues.isEmpty else { return (nil, issues) }
         let valid = Valid(
@@ -300,7 +298,7 @@ extension FoodDraft.Valid {
 
     /// The scanned package, as itself and as the food first met by it.
     private var code: (package: String, food: String)? {
-        guard let barcode, let read = ScannedBarcode(barcode), let package = read.productID(store: store) else { return nil }
+        guard let barcode, let read = ScannedBarcode(barcode), let package = read.productID(store: store ?? brand ?? "store") else { return nil }
         return (package, read.isStoreItem ? UUID().uuidString.lowercased() : "gtin-\(package)")
     }
 
@@ -337,7 +335,7 @@ extension Helping {
     /// What it is made of that can be left out or added, as an editor lists it.
     var parts: [RecipeDraft.Ingredient] {
         version.contents.components.filter { $0.optional != nil }.compactMap { part in
-            (try? book.helping(part.portion)).map { RecipeDraft.Ingredient($0, id: part.id, optional: part.optional, section: part.section, group: part.group) }
+            (try? book.helping(part.portion)).map { RecipeDraft.Ingredient($0, id: part.id, optional: part.optional, isEstimated: part.isEstimated, section: part.section, group: part.group) }
         }
     }
 }

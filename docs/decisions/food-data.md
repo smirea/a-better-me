@@ -56,7 +56,7 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 
 ## Parts that can be left out
 
-A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts exactly as the food was last eaten, changes and all, since whoever wants "the usual" means the milk in it too; the agent API's `lastPortion` does the same. Only "1 container" is checked first: it carries over to a package that weighs the same, and otherwise the food starts on its first size.
+A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. `estimated` on a component says its amount is a guess, and goes once somebody gives one; the part's row says "about 40 g" for it, or for a food whose calories, protein, fat, or carbs are guessed, and no number or question depends on it. A new log starts exactly as the food was last eaten, changes and all, since whoever wants "the usual" means the milk in it too; the agent API's `lastPortion` does the same. Only "1 container" is checked first: it carries over to a package that weighs the same, and otherwise the food starts on its first size.
 
 ## Correcting and changing
 
@@ -94,7 +94,7 @@ Brand matters to the owner only when the numbers differ, so a plain food shows n
 One shape, `FoundFood` (`server/src/food/found.ts`), and nothing is saved until the phone saves it or an agent posts it. By claude-code/claude-opus-5-6 (high).
 
 ```
-{ food, version?, problem?, product?, parts: [{ id, food, version, estimated }] }
+{ food, version?, problem?, product?, parts: [{ id, food, version }] }
 ```
 
 - **Every row is as it would be saved, with `saved`:** whether it is already there. The phone writes the ones that aren't through sync, now or offline a minute later, and `POST /foods` with only `package: { barcode }` does the same in one call. Ids follow the contract, so both together are one food.
@@ -105,8 +105,8 @@ One shape, `FoundFood` (`server/src/food/found.ts`), and nothing is saved until 
 - **Sizes come from the panel:** its serving ("1 bar", "2 Tbsp" as `serving` and one `tbsp`), one piece, and the `container`. In a four-pack whose serving is one container, `container` is one of the four and the whole is `package`, since "1 container" must never log all four.
 - **A part is one component with `optional`, and `parts` holds the food it is,** by the component's `id`. Only what lies in a packet or cup of its own is one: a kit's dressing, cheese, and croutons, a yogurt's topping. Never a sandwich's mayonnaise.
   - Printed by itself, or in a column with and one without, it is a food of the brand's with those numbers. What the label leaves out of it is filled in from the closest plain food and listed in `contents.estimated`.
-  - Otherwise it is the closest plain food at an amount the model guesses, capped at what the whole food's numbers have room for.
-  - `estimated` is true when its amount or its calories, protein, fat, or carbs are a guess, so the screen can say so. The food's own total never is: with the part in, it is what the label prints.
+  - Otherwise it is the closest plain food at an amount the model guesses, capped at what the whole food's numbers have room for, all such parts together.
+  - An amount the label doesn't print is `estimated` on the component. The food's own total never is: with the part in, it is what the label prints.
   - `optional` is `extra` when the panel says it leaves the part out, or its total has next to no room for it. Else `included`.
   - A part no plain food is like, such as a ramen's seasoning, isn't listed.
 

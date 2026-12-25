@@ -46,7 +46,7 @@ struct FoodDetailView: View {
             ThemedSection {
                 header(helping, amounts)
                 let parts = parts.rows(of: shown)
-                if !parts.isEmpty { PartRows(helping: shown, parts: parts, estimated: estimated) { amount.base = $0 } }
+                if !parts.isEmpty { PartRows(helping: shown, parts: parts) { amount.base = $0 } }
                 if shown.food.kind != .quickAdd || editing != nil { actions(shown) }
             }
             .listRowSeparator(.hidden)
@@ -116,9 +116,6 @@ struct FoodDetailView: View {
             }
         })
     }
-
-    /// The parts of a food just found whose amounts a label reader or a menu could only guess.
-    private var estimated: Set<String> { Set((pick.found?.parts ?? []).filter(\.isEstimated).map(\.id)) }
 
     private func header(_ helping: Helping?, _ amounts: NutrientAmounts) -> some View {
         let food = amount.base.food

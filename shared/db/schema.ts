@@ -867,6 +867,8 @@ export const foodComponent = foodPortion.extend({
   id: z.string().min(1),
   changes: z.array(foodPart).min(1).refine(once, "One change for each component").optional(),
   optional: z.enum(["included", "extra"]).optional(),
+  /** The amount is a guess. */
+  estimated: z.literal(true).optional(),
   section: z.guid().optional(),
   group: z.guid().optional(),
 });

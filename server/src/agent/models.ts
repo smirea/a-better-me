@@ -772,6 +772,7 @@ const sectionRefs = {
 const optional = z.enum(["included", "extra"]).optional().meta({
   description: "Can be switched off or on: `included` is in the food's numbers (a salad's dressing), `extra` is not (added chicken).",
 });
+const guessed = z.literal(true).optional().meta({ description: "`amount` is a guess. Leave it out once somebody gave the amount." });
 const FoodComponentInput = z
   .strictObject({
     id: z.string().min(1).optional().meta({
@@ -781,6 +782,7 @@ const FoodComponentInput = z
     amount: FoodAmount,
     changes: z.array(Part).min(1).optional(),
     optional,
+    estimated: guessed,
     ...sectionRefs,
   })
   .refine((line) => namesOne(line) === 1, "Give exactly one of foodId, version, and barcode")
@@ -882,6 +884,7 @@ export const FoodComponent = z
     amount: FoodAmount,
     changes: z.array(Part).optional(),
     optional,
+    estimated: guessed,
     ...sectionRefs,
     grams: z.number().optional(),
     nutrients: NutrientAmounts.nullable(),
@@ -1049,7 +1052,6 @@ export const FoundFood = z
       id: z.string(),
       food: FoodRow.extend(saved),
       version: FoodVersionRow.extend(saved),
-      estimated: z.boolean().meta({ description: "The label doesn't print its weight, or not its numbers." }),
     })).meta({
       description: "What can be left out or added, such as a salad kit's dressing: the food that the `optional` component with this `id` in `version.contents` is, and how much.",
     }),
