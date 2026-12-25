@@ -1,4 +1,4 @@
-import type { RambleItem, RambleOutline } from "../../server/src/food/ramble";
+import { singular, type RambleItem, type RambleOutline } from "../../server/src/food/ramble";
 import type { Case, Expected } from "./cases";
 
 const UNITS: Record<string, string> = {
@@ -12,20 +12,12 @@ const UNITS: Record<string, string> = {
   lbs: "lb",
   milliliter: "ml",
   milliliters: "ml",
-  ml: "ml",
   liter: "l",
   cups: "cup",
   tablespoon: "tbsp",
   tablespoons: "tbsp",
   teaspoon: "tsp",
   teaspoons: "tsp",
-};
-/** "berries" and "berry", "potatoes" and "potato", "eggs" and "egg" compare equal. */
-const singular = (word: string) => {
-  if (word.length <= 3 || !word.endsWith("s") || word.endsWith("ss")) return word;
-  if (word.endsWith("ies")) return `${word.slice(0, -3)}y`;
-  if (word.endsWith("oes")) return word.slice(0, -2);
-  return word.slice(0, -1);
 };
 const BASE: Record<string, [string, number]> = {
   g: ["g", 1],

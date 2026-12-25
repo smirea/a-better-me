@@ -195,8 +195,7 @@ function kept(serving: Serving, nutrition: Nutrition): Serving {
   if (unit && base)
     return { measure: { name: serving.measure.name, quantity: 1, servings: unit.size / base }, quantity: serving.quantity };
   const [first] = nutrition.measures;
-  const servings = (serving.measure.servings * serving.quantity) / serving.measure.quantity;
-  return { measure: first!, quantity: (servings * first!.quantity) / first!.servings };
+  return { measure: first!, quantity: (servings(serving) * first!.quantity) / first!.servings };
 }
 
 /** Rewrites every entry that follows `id` to `food`, as `LocalStore.relink` does. `updated_at` stays, as the app's
@@ -363,9 +362,7 @@ export const nutritionRoutes: Route[] = [
     response: M.Food,
     run({ db, body, now }) {
       const [pattern, shape] = FOOD_IDS[body.source];
-      if (body.id && !pattern.test(body.id))
-        throw new ApiError(400, `A ${body.source} food's id is ${shape}`);
-      if (!body.id && body.source !== "custom")
+      if (body.id ? !pattern.test(body.id) : body.source !== "custom")
         throw new ApiError(400, `A ${body.source} food's id is ${shape}`);
       checkPlace(db, body.placeId);
       const row: RowOf<"foods"> = {

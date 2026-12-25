@@ -1,5 +1,5 @@
 import { getTableColumns } from "drizzle-orm";
-import type { ServerWrite, Space, SqlDriver, SqlValue, Values } from "sync-engine/core";
+import type { Space, SqlDriver, SqlValue, Values } from "sync-engine/core";
 import { SYNCED_TABLES, type SyncedTable } from "../../../shared/db/schema";
 import { ApiError } from "../http";
 
@@ -100,12 +100,7 @@ export function openDb(space: Space, driver: SqlDriver) {
      */
     commit(...changes: Change[]) {
       if (!changes.length) return;
-      const writes: ServerWrite[] = changes.map((change) =>
-        change.op === "delete"
-          ? { table: change.table, id: change.id, op: "delete" }
-          : { table: change.table, id: change.id, op: change.op, values: change.values },
-      );
-      const { rejected } = space.write(writes, undefined, { atomic: false });
+      const { rejected } = space.write(changes, undefined, { atomic: false });
       if (rejected.length) {
         throw new ApiError(422, rejected.map((r) => `${r.table} ${r.id}: ${r.reason}`).join("; "));
       }

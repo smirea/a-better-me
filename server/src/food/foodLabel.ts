@@ -95,7 +95,7 @@ const PROMPT = `You read food packaging for a calorie tracker. The photos all sh
 - "nutrients" are the amounts per serving, in the unit each key names, read from the panel's amount column. "sugar_alcohols_g" is the panel's Sugar Alcohol line; a single sugar alcohol (erythritol, xylitol, maltitol, sorbitol) or allulose goes in its own key only when the panel prints its amount. Use a % Daily Value only for a nutrient that has no amount printed, converting with the FDA's 2020 Daily Values. Null for a nutrient the photos don't show.
 - Leave everything null that no photo shows. Never guess nutrition for a food whose panel is not in the photos.`;
 
-const nullable = (type: string) => ({ type, nullable: true });
+export const nullable = (type: string) => ({ type, nullable: true });
 
 /** The `responseSchema` subset Gemini accepts (OpenAPI 3.0), not JSON Schema. */
 const RESPONSE_SCHEMA = {
@@ -138,7 +138,7 @@ const RESPONSE_SCHEMA = {
   ],
 };
 
-const text = (value: string | null | undefined) => value?.trim() || undefined;
+export const text = (value: string | null | undefined) => value?.trim() || undefined;
 const tidy = (value: number) => Number(value.toPrecision(6));
 
 /**
@@ -170,33 +170,44 @@ function nutrition(label: ModelLabel): FoodLabel["nutrition"] {
   };
 }
 
-export async function readFoodLabel(
-  request: z.output<typeof FoodLabelRequest>,
+/** Gemini's answer about a package's photos, in `responseSchema`'s shape. */
+export function askAboutPhotos<T>(
+  { images }: z.output<typeof FoodLabelRequest>,
+  prompt: string,
+  responseSchema: object,
+  schema: z.ZodType<T>,
   apiKey: string,
-): Promise<FoodLabel> {
-  const label = await generateJson(
+) {
+  return generateJson(
     GEMINI_MODEL,
     {
       contents: [
         {
           role: "user",
           parts: [
-            ...request.images.map((image) => ({
+            ...images.map((image) => ({
               inline_data: { mime_type: image.mediaType, data: image.image },
             })),
-            { text: PROMPT },
+            { text: prompt },
           ],
         },
       ],
       generationConfig: {
         responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA,
+        responseSchema,
         thinkingConfig: { thinkingLevel: "low" },
       },
     },
-    ModelLabel,
+    schema,
     { apiKey, signal: AbortSignal.timeout(TIMEOUT_MS) },
   );
+}
+
+export async function readFoodLabel(
+  request: z.output<typeof FoodLabelRequest>,
+  apiKey: string,
+): Promise<FoodLabel> {
+  const label = await askAboutPhotos(request, PROMPT, RESPONSE_SCHEMA, ModelLabel, apiKey);
   const result: FoodLabel = {};
   const name = text(label.name);
   const brand = text(label.brand);

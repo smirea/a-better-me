@@ -212,7 +212,7 @@ const ProgramPosition = z
   .object({ programId: ref, dayId: ref, cycle: z.int().min(1) })
   .meta({ id: "ProgramPosition", description: "The program day and cycle a session trains." });
 
-const ExerciseStats = z
+export const ExerciseStats = z
   .object({
     exerciseID: z.string(),
     name: z.string(),

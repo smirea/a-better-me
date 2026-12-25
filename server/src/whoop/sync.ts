@@ -104,6 +104,16 @@ export interface WhoopSyncMeta {
   timeZone: string | null;
 }
 
+type SyncOptions = {
+  force?: boolean;
+  refresh?: boolean;
+  throttleMs?: number;
+  days?: number;
+  from?: string;
+  to?: string;
+  timeZone?: string;
+};
+
 export interface WhoopStatus {
   configured: boolean;
   token: {
@@ -322,7 +332,7 @@ function enumerateDays(fromDay: string, toDay: string): string[] {
   return days;
 }
 
-function utcDaysCovering(startMs: number, endMs: number): { day: string; startMs: number; endMs: number }[] {
+export function utcDaysCovering(startMs: number, endMs: number): { day: string; startMs: number; endMs: number }[] {
   const DAY_MS = 86_400_000;
   const out: { day: string; startMs: number; endMs: number }[] = [];
   const first = Math.floor(startMs / DAY_MS) * DAY_MS;
@@ -845,17 +855,7 @@ export class WhoopSyncer {
    * Syncs WHOOP data into `whoop_days`, `whoop_activities`, and `_whoop_hr_6s` with single-flight coalescing,
    * foreground throttling, settled-day skipping, automatic token keepalive, and exponential 429 backoff.
    */
-  async sync(
-    options: {
-      force?: boolean;
-      refresh?: boolean;
-      throttleMs?: number;
-      days?: number;
-      from?: string;
-      to?: string;
-      timeZone?: string;
-    } = {},
-  ): Promise<WhoopSyncOutcome> {
+  async sync(options: SyncOptions = {}): Promise<WhoopSyncOutcome> {
     if (!this.loadToken()) return { status: "unconfigured" };
     if (this.inFlight) return this.inFlight;
 
@@ -896,18 +896,7 @@ export class WhoopSyncer {
     return run;
   }
 
-  private async executeSync(
-    meta: WhoopSyncMeta,
-    options: {
-      force?: boolean;
-      refresh?: boolean;
-      throttleMs?: number;
-      days?: number;
-      from?: string;
-      to?: string;
-      timeZone?: string;
-    },
-  ): Promise<WhoopSyncOutcome> {
+  private async executeSync(meta: WhoopSyncMeta, options: SyncOptions): Promise<WhoopSyncOutcome> {
     const now = this.clock();
     const timeZone =
       validTimeZone(options.timeZone) ?? validTimeZone(meta.timeZone) ?? DEFAULT_TIME_ZONE;

@@ -7,6 +7,7 @@ import {
   supplementRegimen,
 } from "../../../shared/db/schema";
 import type { Db, RowOf } from "./db";
+import { addDays } from "./engine";
 import { day, ref } from "./models";
 import { dayParam, dayRange, days, list, route, type Route } from "./route";
 
@@ -96,12 +97,6 @@ const DosePut = z
     alterations: z.array(SupplementAlteration).min(1).nullable().default(null),
   })
   .meta({ id: "SupplementDosePut" });
-
-function addDays(value: string, n: number) {
-  const date = new Date(`${value}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + n);
-  return date.toISOString().slice(0, 10);
-}
 
 /** The regimen fields a plan sets, the way the app encodes `SupplementRegimen.Schedule`. */
 function planFields(plan: z.output<typeof PlanPut>) {

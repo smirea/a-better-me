@@ -229,7 +229,7 @@ const clock = (time: string) => {
 };
 
 /** "potatoes" is "potato" and "berries" is "berry", where dropping the "s" alone made "potatoe". */
-const singular = (word: string) => {
+export const singular = (word: string) => {
   if (word.length <= 3 || !word.endsWith("s") || word.endsWith("ss")) return word;
   if (word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.endsWith("oes")) return word.slice(0, -2);

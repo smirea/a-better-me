@@ -1,9 +1,5 @@
 import { z } from "zod";
-import { generateJson } from "./gemini";
-import { FoodLabelRequest } from "./foodLabel";
-import { GEMINI_MODEL } from "./mealPhoto";
-
-const TIMEOUT_MS = 45_000;
+import { askAboutPhotos, FoodLabelRequest, nullable, text } from "./foodLabel";
 
 export const SupplementLabelRequest = FoodLabelRequest;
 
@@ -49,8 +45,6 @@ const PROMPT = `You read supplement and medication packaging for a tracker. The 
 - "components" is one row per ingredient the Supplement Facts panel or the active ingredients list gives an amount per serving for, in the panel's order: its name as printed without the parenthesised source ("Magnesium", not "Magnesium (as Magnesium Bisglycinate Chelate)"), the amount as a number, and the unit as printed ("mg", "mcg", "g", "IU", "mcg DFE", "billion CFU"). "EPA 400 mg" is amount 400, unit "mg". An ingredient of a proprietary blend that has no amount of its own keeps a null amount and unit. Never list "Other Ingredients", calories, or % Daily Value.
 - "components" is null when no photo shows a facts panel or an active ingredients list. Leave everything null that no photo shows, and never guess amounts.`;
 
-const nullable = (type: string) => ({ type, nullable: true });
-
 /** The `responseSchema` subset Gemini accepts (OpenAPI 3.0), not JSON Schema. */
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
@@ -82,35 +76,11 @@ const RESPONSE_SCHEMA = {
   propertyOrdering: ["name", "brand", "serving", "components"],
 };
 
-const text = (value: string | null | undefined) => value?.trim() || undefined;
-
 export async function readSupplementLabel(
   request: z.output<typeof SupplementLabelRequest>,
   apiKey: string,
 ): Promise<SupplementLabel> {
-  const label = await generateJson(
-    GEMINI_MODEL,
-    {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            ...request.images.map((image) => ({
-              inline_data: { mime_type: image.mediaType, data: image.image },
-            })),
-            { text: PROMPT },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA,
-        thinkingConfig: { thinkingLevel: "low" },
-      },
-    },
-    ModelLabel,
-    { apiKey, signal: AbortSignal.timeout(TIMEOUT_MS) },
-  );
+  const label = await askAboutPhotos(request, PROMPT, RESPONSE_SCHEMA, ModelLabel, apiKey);
   const result: SupplementLabel = {};
   const name = text(label.name);
   const brand = text(label.brand);
