@@ -1071,7 +1071,7 @@ export const FoodFound = z
       description: "False when it was there. Then, and for a food of the plain list, nothing sent but a new package was saved.",
     }),
     foundBy: z.enum(["barcode", "id", "name", "label"]).nullable().meta({
-      description: "`label`: a barcode looked up turned out to be this food, and its label agrees.",
+      description: "`label`: a barcode looked up turned out to be a package of this food.",
     }),
     dryRun: z.boolean(),
     differences: differences.nullable().meta({
@@ -1675,7 +1675,7 @@ const NutritionSettingsPatch = z
     hideAdditionalNutrients: z.boolean(),
     searchBranded: z
       .boolean()
-      .meta({ description: "Include Open Food Facts branded foods in search." }),
+      .meta({ description: "Include branded foods in search." }),
     favoriteMeasures: z.array(z.string()),
     timeline: z
       .object({

@@ -1,4 +1,7 @@
-/** Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. */
+/**
+ * Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. A release of
+ * the food database holds them as they come out here (`namesLine` in `database.ts`), so a change needs a new one.
+ */
 export const words = (text: string): string[] =>
   text
     .normalize("NFKD")
@@ -22,6 +25,16 @@ export function stem(word: string): string {
 }
 
 export const stems = (text: string | null | undefined) => words(text ?? "").map(stem);
+
+/**
+ * What a search asks for, as its words can be read: as they are, and with the last as the plural it may be on the way to.
+ * "Blueberri" and "peache" begin "blueberries" and "peaches", which `stem` makes "blueberry" and "peach", and "frie" begins
+ * "fries" as well as "fried".
+ */
+export function asked(query: string): string[][] {
+  const plural = query.replace(/([^aeiou\W]i)e?$/i, "$1es").replace(/(\w{4}e)$/i, "$1s");
+  return [...new Set([query, plural].map((text) => stems(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
+}
 
 /** A readable id out of a name: "Olive Oil, extra virgin" is `olive-oil-extra-virgin`. */
 export const slug = (name: string) => words(name).slice(0, 5).join("-") || "item";

@@ -3,7 +3,8 @@ import * as M from "../agent/models";
 import { ApiError } from "../http";
 import { limit, route, type Route } from "../agent/route";
 import { FoodLabelRequest, readFoodLabel } from "./foodLabel";
-import { scan, searchBranded, settle, type FoundFood } from "./found";
+import type { FoodDatabase } from "./database";
+import { scan, searchBranded, settle } from "./found";
 import type { GeminiHost } from "./gemini";
 import { identify } from "./identify";
 import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
@@ -11,20 +12,23 @@ import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
 import { readSupplementLabel, SupplementLabel, SupplementLabelRequest } from "./supplementLabel";
 import { namesStarbucks, searchStarbucks } from "./starbucks";
 
+/** What the routes that look a food up need from their host. */
+export type FoodHost = GeminiHost & { foodDatabase: FoodDatabase };
+
 /**
- * Foods from outside the database: a barcode, a label photo, a branded search. Each answers the food it is as the rows
- * the phone saves, and saves nothing. The third-party clients and keys stay here.
+ * Foods the owner hasn't saved: a barcode, a label photo, a branded search. Each answers the food it is as the rows the
+ * phone saves, and saves nothing. The third-party clients and keys stay here.
  */
-export const foodRoutes = (host: GeminiHost): Route[] => [
+export const foodRoutes = (host: FoodHost): Route[] => [
   route({
     method: "GET",
     path: "/food-database/barcode/{barcode}",
     tag: "Food database",
     summary: "Find the food a package is, by its barcode",
     description:
-      "A package the database has is its food as it is now. Any other is looked up on Open Food Facts, and is a plain food when its label agrees with that food's numbers, else a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
+      "A saved package is its food as it is now. Any other is looked up in our own database of US products, and is a plain food, a saved product that it is another package of, or a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
     response: M.FoundFood,
-    run: ({ db, params, now }) => scan(db, params.barcode!, host, now),
+    run: ({ db, params, now }) => scan(db, params.barcode!, host.foodDatabase, now),
   }),
   route({
     method: "GET",
@@ -32,21 +36,15 @@ export const foodRoutes = (host: GeminiHost): Route[] => [
     tag: "Food database",
     summary: "Search branded foods by name",
     description:
-      "What the database doesn't have yet, each food once: Starbucks' US menu items matching `q` (a dish per item and size), then Open Food Facts products in its relevance order. Find what it has with `GET /foods`. When Open Food Facts fails, the menu items alone answer, else 502.",
-    query: z.object({ q: z.string().trim().min(2), limit: limit(20, 50) }),
+      "Starbucks' US menu items matching `q` that aren't saved yet (a dish per item and size), then the products of our own database that hold every word of `q`, the best match and then the most scanned first. Each food is there once, as it is saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
+    // A product is a file to read, and a request can read 50.
+    query: z.object({ q: z.string().trim().min(2), limit: limit(20, 40) }),
     response: z.array(M.FoundFood),
     async run({ db, query, now }) {
       const menu = searchStarbucks(db, query.q, query.limit, now);
-      if (namesStarbucks(query.q) && menu.length === query.limit) return menu;
-      let products: FoundFood[];
-      try {
-        products = await searchBranded(db, query.q, query.limit, host, now);
-      } catch (error) {
-        if (menu.length) return menu;
-        throw error;
-      }
+      const products = await searchBranded(db, query.q, query.limit, host.foodDatabase, now);
       // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names
-      // Starbucks, the menu takes half and Open Food Facts the rest, and either fills what the other leaves.
+      // Starbucks, the menu takes half and the products the rest, and either fills what the other leaves.
       const share = namesStarbucks(query.q) ? query.limit : Math.ceil(query.limit / 2);
       const shown = Math.min(menu.length, Math.max(share, query.limit - products.length));
       return [...menu.slice(0, shown), ...products].slice(0, query.limit);
@@ -80,8 +78,7 @@ export const foodRoutes = (host: GeminiHost): Route[] => [
       if (!host.geminiApiKey)
         throw new ApiError(503, "Reading labels needs GEMINI_API_KEY on the server");
       const printed = await readFoodLabel(body, host.geminiApiKey);
-      const [identity] = await identify(db, [printed], host);
-      return settle(db, printed, identity!, now);
+      return settle(db, printed, await identify(db, printed, host.geminiApiKey, host.report), now);
     },
   }),
   route({

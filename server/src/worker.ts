@@ -24,6 +24,7 @@ import { handle } from "./api";
 import { BACKUP_CRON, backup, dump } from "./backup";
 import { parseConfig, type Config, type Settings } from "./config";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
+import { foodDatabase } from "./food/database";
 import { foodKeeper } from "./food/keeper";
 import { liveRambleSetup, serveLiveRamble } from "./food/ramble-live";
 import { handleWhoopRequest } from "./whoop/http";
@@ -36,7 +37,7 @@ declare const WebSocketPair: typeof import("@cloudflare/workers-types").WebSocke
 
 const QUOTA_RESET_ALARM_DELAY_MS = 60_000;
 
-type Env = Settings & { SPACE: DurableObjectNamespace; BACKUPS: R2Bucket; IMAGES: R2Bucket };
+type Env = Settings & { SPACE: DurableObjectNamespace; BACKUPS: R2Bucket; IMAGES: R2Bucket; ASSETS: R2Bucket };
 
 /**
  * The owner's one space. `/dump` is reachable only through the stub, which the Worker calls from the cron alone. The
@@ -71,6 +72,7 @@ class OwnerSpace extends SpaceObject<Env> {
       keeper,
       ownerToken: config.ownerToken,
       geminiApiKey: config.geminiApiKey,
+      foodDatabase: foodDatabase(env.ASSETS),
       publish,
     });
     this.whoop = new WhoopSyncer(

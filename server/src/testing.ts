@@ -4,6 +4,7 @@ import { schema } from "../../shared/db/schema";
 import { agentApi } from "./agent";
 import { handle, type App, type Report } from "./api";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
+import { foodDatabase } from "./food/database";
 import { foodKeeper } from "./food/keeper";
 import { imagesRoute } from "./images";
 import { localBucket } from "./local-bucket";
@@ -27,6 +28,7 @@ export function testServer(options: { report?: Report; clock?: () => Date } = {}
       keeper,
       ownerToken: config.ownerToken,
       geminiApiKey,
+      foodDatabase: foodDatabase(bucket),
       publish: () => undefined,
       clock: options.clock,
     });

@@ -13,4 +13,13 @@ struct PackageIDTests {
             #expect(try #require(ScannedBarcode(one.barcode)).productID(store: one.store) == one.id)
         }
     }
+
+    @Test func aPackageReadFromAPhotoIsSavedUnderTheIDTheServerGaveIt() throws {
+        for one in try sharedFood("package-ids.json", as: Cases.self).cases {
+            var found = food("Corn chips", kind: .product, brand: "Late July", [.energy: 100])
+            found.product = FoodProduct(id: one.id, of: found.food.id, name: "Corn chips")
+            found.product?.store = one.store
+            #expect(FoodDraft().reading(FoodAnswer(found)).valid?.newFood().product?.id == one.id)
+        }
+    }
 }

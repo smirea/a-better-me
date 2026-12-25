@@ -8,8 +8,9 @@ import { agentApi } from "./agent";
 import { handle } from "./api";
 import { ASSETS_DIR, assetRoutes } from "./assets";
 import { parseConfig } from "./config";
-import { DATA_FILE } from "./data-file";
+import { DATA_FILE, FOOD_RELEASES } from "./data-file";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
+import { foodDatabase } from "./food/database";
 import { foodKeeper } from "./food/keeper";
 import { serveLiveRamble, type LiveRambleSetup } from "./food/ramble-live";
 import { handleWhoopRequest } from "./whoop/http";
@@ -47,6 +48,7 @@ const agent = agentApi({
   keeper,
   ownerToken: config.ownerToken,
   geminiApiKey: config.geminiApiKey,
+  foodDatabase: foodDatabase(localBucket(FOOD_RELEASES)),
   publish,
 });
 const whoop = new WhoopSyncer(space, driver, config.whoopAppTokens, publish);

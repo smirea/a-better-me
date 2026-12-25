@@ -2,24 +2,20 @@ import { z } from "zod";
 import type { Db } from "../agent/db";
 import type { Report } from "../api";
 import { PLAIN } from "./find";
-import { generateJson, type GeminiHost } from "./gemini";
+import { generateJson } from "./gemini";
 import { isCalled, type Label } from "./label";
-import { foodNames, homeOf, lookup, type FoodNames } from "./lookup";
+import { foodNames, homeOf, lookup } from "./lookup";
 import { RAMBLE_MODEL } from "./ramble";
 import type { Serving, Weighed } from "./sizes";
 import { stem, stems, words } from "./words";
 
-/** What is printed about one product, on Open Food Facts' page or on the package in a photo. */
+/** What is printed about one product, as our own database has it or a photo of the package shows it. */
 export type Printed = {
   /** 14 digits, or `<store>-<item code>`. */
   barcode?: string;
   name: string;
   brand?: string;
   store?: string;
-  /** Whatever else says what it is, such as its categories. */
-  about?: string;
-  /** The net weight as printed. */
-  quantity?: string;
   /** The serving as printed, "2 Tbsp (32 g)", and what it weighs. */
   servingText?: string;
   serving?: { quantity: number; unit: "g" | "mL" };
@@ -29,12 +25,14 @@ export type Printed = {
   label?: Label;
   /** What the label says can be left out, with what it prints for the part's share of a serving. */
   parts?: { name: string; grams?: number; nutrients?: Label["nutrients"]; counted?: boolean }[];
-  source: "open_food_facts" | "label";
+  source: "open_food_facts" | "usda" | "label";
   sourceUrl?: string;
 };
 
-/** What the model says a product is, checked against what exists. It never sees or gives a nutrition number. */
+/** What a product is, as the model says, checked against what exists, or as our own database does. Neither is about its numbers. */
 export type Identity = {
+  /** The id of the saved or plain food it is, which our own database is sure of, so its label isn't asked. */
+  is?: string;
   /** The id of the plain food any brand of this could be, in the database or of the plain list. */
   plain?: string;
   /** The id of the saved product of the same brand that this is another package of. */
@@ -52,8 +50,6 @@ export type Identity = {
  * half took 1.1 s and the slowest 4.0 s; giving up on one that would have come can make a food of its own out of a plain one.
  */
 const TIMEOUT_MS = 5_000;
-/** A few products a call: one call for a search's twenty would answer as slowly as twenty in a row. */
-const BATCH = 5;
 /** The plain foods a product is asked about share a word with it; more than these few share only a common one. */
 const LIKELY = 40;
 
@@ -83,8 +79,8 @@ const COMMON = new Set("raw cooked dry dried fresh frozen canned plain whole low
 /** What a kit's packets are mostly like, which none of its other words say. */
 const ADDED = /\b(dressing|vinaigrette|sauce|croutons|granola|parmesan|cheddar|feta|bacon|almonds|sunflower|tortilla chips|seasoning|jam|honey|caramel|salsa|chocolate chips)\b/i;
 
-function likely(foods: Iterable<Plain>, { name, about = "", ingredients = "" }: Printed): Plain[] {
-  const said = new Set(stems(`${name} ${about} ${ingredients.split(/[,.;]/, 2).join(" ")}`));
+function likely(foods: Iterable<Plain>, { name, ingredients = "" }: Printed): Plain[] {
+  const said = new Set(stems(`${name} ${ingredients.split(/[,.;]/, 2).join(" ")}`));
   return [...foods]
     .map((food) => {
       const shares = [food.name, ...food.aliases].map((text) => {
@@ -183,38 +179,28 @@ function called(one: Printed, plain: Map<string, Plain>): Identity {
   return { plain: another ? undefined : food?.id, name: one.name, shortName: null, brand, parts: [] };
 }
 
-/** What each product is, in order. Only a server outside production has no key (`config.ts`). */
-export async function identify(db: Db, products: Printed[], { geminiApiKey, report }: GeminiHost): Promise<Identity[]> {
-  if (!products.length) return [];
+/** What the product in a photo is. */
+export async function identify(db: Db, one: Printed, apiKey: string, report: Report): Promise<Identity> {
   const plain = plainFoods(db);
-  if (!geminiApiKey) return products.map((one) => called(one, plain));
-  const branded = Map.groupBy(foodNames(db).filter((food) => food.kind === "product"), (food) => brandKey(food.brand));
-  const batches = Array.from({ length: Math.ceil(products.length / BATCH) }, (_, at) => products.slice(at * BATCH, (at + 1) * BATCH));
-  return (await Promise.all(batches.map((batch) => ask(batch, plain, branded, geminiApiKey, report)))).flat();
-}
-
-async function ask(batch: Printed[], plain: Map<string, Plain>, branded: Map<string, FoodNames[]>, apiKey: string, report: Report): Promise<Identity[]> {
-  const added = batch.some((one) => one.parts?.length || /\b(kit|topping|packet|noodles?|ramen|flip|dressing)\b/i.test(`${one.name} ${one.about} ${one.ingredients}`));
-  const offered = new Set([...batch.flatMap((one) => likely(plain.values(), one)), ...(added ? [...plain.values()].filter(({ name }) => ADDED.test(name)) : [])]);
-  const savedOf = batch.map((one) => (one.brand && branded.get(brandKey(one.brand))) || []);
+  const saved = one.brand ? foodNames(db).filter((food) => food.kind === "product" && brandKey(food.brand) === brandKey(one.brand)) : [];
+  const added = one.parts?.length || /\b(kit|topping|packet|noodles?|ramen|flip|dressing)\b/i.test(`${one.name} ${one.ingredients}`);
+  const offered = new Set([...likely(plain.values(), one), ...(added ? [...plain.values()].filter(({ name }) => ADDED.test(name)) : [])]);
   const list = [...offered].map(({ name, aliases }) => (aliases.length ? `${name} (${aliases.join(", ")})` : name));
-  const asked = batch.map((one, index) => ({
-    number: index + 1,
+  const asked = {
+    number: 1,
     name: one.name,
     brand: one.brand,
-    about: one.about || undefined,
-    quantity: one.quantity,
     serving: one.servingText,
     ingredients: one.ingredients?.slice(0, 600),
     ...(one.parts?.length && { parts: one.parts.map(({ name }, at) => ({ number: at + 1, name })) }),
-    ...(savedOf[index]!.length && { saved: savedOf[index]!.map((food) => food.name) }),
-  }));
-  let failure = "It left them out";
+    ...(saved.length && { saved: saved.map((food) => food.name) }),
+  };
+  let failure = "It left it out";
   const { products } = await generateJson(
     RAMBLE_MODEL.model,
     {
       systemInstruction: { parts: [{ text: RULES }] },
-      contents: [{ role: "user", parts: [{ text: `Plain foods, with other names for them:\n${list.join("\n") || "none"}\n\nProducts:\n${JSON.stringify(asked)}` }] }],
+      contents: [{ role: "user", parts: [{ text: `Plain foods, with other names for them:\n${list.join("\n") || "none"}\n\nProducts:\n${JSON.stringify([asked])}` }] }],
       generationConfig: {
         temperature: 0,
         responseMimeType: "application/json",
@@ -228,29 +214,27 @@ async function ask(batch: Printed[], plain: Map<string, Plain>, branded: Map<str
     failure = String(error);
     return { products: [] };
   });
-  const missing = batch.filter((_, index) => !products.some(({ number }) => number === index + 1));
-  if (missing.length)
+  const answer = products.find(({ number }) => number === 1);
+  if (!answer) {
     report.captureMessage("Gemini didn't say which food a product is", {
       level: "warning",
-      extra: { failure: failure.slice(0, 4_000), products: missing.map(({ name, barcode }) => ({ name, barcode })) },
+      extra: { failure: failure.slice(0, 4_000), name: one.name, barcode: one.barcode },
       fingerprint: ["identify-failed"],
     });
-  return batch.map((one, index) => {
-    const answer = products.find(({ number }) => number === index + 1);
-    if (!answer) return called(one, plain);
-    const name = answer.name.trim() || one.name;
-    const shortName = answer.shortName.trim();
-    const { serving } = answer;
-    return {
-      plain: plain.get(answer.plain.trim())?.id,
-      known: savedOf[index]!.find((food) => food.name === answer.known.trim())?.id,
-      name,
-      shortName: shortName && shortName !== name ? shortName : null,
-      brand: answer.brand.trim() || one.brand || null,
-      serving: serving && counts(one.servingText, serving) ? serving : undefined,
-      parts: answer.parts.map(({ number, ...part }) => ({ ...part, ...(number > 0 && { printed: number - 1 }), closest: plain.get(part.plain.trim())?.id })),
-    };
-  });
+    return called(one, plain);
+  }
+  const name = answer.name.trim() || one.name;
+  const shortName = answer.shortName.trim();
+  const { serving } = answer;
+  return {
+    plain: plain.get(answer.plain.trim())?.id,
+    known: saved.find((food) => food.name === answer.known.trim())?.id,
+    name,
+    shortName: shortName && shortName !== name ? shortName : null,
+    brand: answer.brand.trim() || one.brand || null,
+    serving: serving && counts(one.servingText, serving) ? serving : undefined,
+    parts: answer.parts.map(({ number, ...part }) => ({ ...part, ...(number > 0 && { printed: number - 1 }), closest: plain.get(part.plain.trim())?.id })),
+  };
 }
 
 /** Whether the serving as printed says this word and has a count, so that none is made up. */

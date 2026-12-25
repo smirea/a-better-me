@@ -16,6 +16,7 @@ struct USDACatalogTests {
     @Test(arguments: [
         ("egg", "Egg"), ("eggs", "Egg"), ("oats", "Rolled oats, dry"), ("evoo", "Olive oil"), ("scallion", "Green onion"),
         ("salt", "Salt"), ("peas", "Green peas, cooked"), ("banana", "Banana"),
+        ("soy milk", "Soy milk, unsweetened"), ("milk chocolate", "Milk chocolate"),
     ])
     func whatAPersonTypesFindsThePlainFoodFirst(query: String, food: String) throws {
         #expect(try top(query) == [food])
