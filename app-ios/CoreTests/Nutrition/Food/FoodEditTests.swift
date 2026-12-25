@@ -254,14 +254,57 @@ struct FoodEditTests {
         #expect(try await store.logged(on: yesterday).totals[.energy] == 110)
     }
 
-    @Test func aPackageWhoseLabelOnlyRoundsOtherwiseStaysTheSameFood() async throws {
-        let (_, scanned) = twoPackages()
-        var draft = FoodDraft(try #require(kefir.helping()))
-        draft.nutrients[.energy] = "115"
-        // A vitamin or mineral makes no other food.
-        draft.nutrients["301"] = "900"
-        let saved = try await store.save(try #require(draft.valid).edit(of: kefir.food.id, package: scanned), .fix).value
-        #expect(saved?.food.id == kefir.food.id)
+    private struct LabelCases: Decodable {
+        struct Case: Decodable {
+            let name: String
+            let food: FoodContents
+            let label: FoodContents
+            let agrees: Bool
+        }
+
+        let sizes: [FoodSize]
+        let cases: [Case]
+    }
+
+    /// Whether a package edited to a label's numbers stays the food it was.
+    @Test func aLabelAgreesWithAFoodWhenItCouldBePrintedOfItAsOnTheServer() throws {
+        let file = try sharedFood("label-cases.json", as: LabelCases.self)
+        #expect(!file.cases.isEmpty)
+        for one in file.cases {
+            var food = Food(.product, name: "F")
+            food.sizes = file.sizes
+            let version = FoodVersion(of: food.id, one.food)
+            #expect(FoodBook(foods: [food], versions: [version]).agrees(version.id, with: one.label) == one.agrees, "\(one.name)")
+        }
+    }
+
+    @Test func aLabelThatAgreesAddsWhatIsMissingAndMovesNoLoggedDay() async throws {
+        var package = kefir
+        package.product = FoodProduct(id: "00017077001328", of: kefir.food.id, name: "Kefir")
+        store.keep([package])
+        store.log(package, on: yesterday, minute: 480)
+        let honey = food("Honey", [.energy: 300])
+        var label = package
+        label.version.ingredients = "Milk, cultures"
+        label.version.contents.components = [FoodComponent(id: "honey", honey.portion(10, "g"), optional: .included)]
+        label.food.sizes = [FoodSize("bottle", milliliters: 500), FoodSize("cup", milliliters: 120)]
+        label.product?.label = FoodProduct.Label(per: FoodAmount(240, .mL), nutrients: [.energy: 110], ingredients: "Milk, cultures")
+        label.parts = [FoundPart(id: "honey", food: honey.food, version: honey.version)]
+        try await store.join(label).value
+
+        let stored = try #require(try store.readBlocking(Food.one(kefir.food.id).fetch))
+        #expect(stored.version.id == kefir.version.id)
+        #expect(stored.version.ingredients == "Milk, cultures")
+        #expect(stored.version.contents.components.map(\.id) == ["honey"])
+        #expect(stored.food.sizes.map(\.milliliters) == [240, 120])
+        #expect(try store.readBlocking { try FoodProduct.fetchOne($0, key: "00017077001328") }?.label?.ingredients == "Milk, cultures")
+        #expect(try await store.logged(on: yesterday).totals[.energy] == 110)
+
+        // A photo of the same package later replaces none of it.
+        label.version.ingredients = "Other"
+        label.product?.label?.ingredients = "Other"
+        try await store.join(label).value
+        #expect(try store.readBlocking(Food.one(kefir.food.id).fetch) == stored)
     }
 
     /// The version a logged entry used, after the food got new numbers.

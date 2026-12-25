@@ -22,6 +22,8 @@ struct FoodEditor: View {
     @State private var baseline: FoodDraft
     private let opened: FoodDraft
     private let draftKey: String?
+    /// What the photos say of the food edited, when they agree with it.
+    @State private var agreeing: FoundFood?
     @State private var photos: FoodPhotoReader
     @State private var showErrors = false
     @State private var choosingIcon = false
@@ -101,8 +103,11 @@ struct FoodEditor: View {
                 }
             }
             .onChange(of: photos.state, initial: true) {
-                guard case let .read(label) = photos.state else { return }
+                guard case var .read(label) = photos.state else { return }
                 if editing == nil, draft == baseline, let known = label.known { return join(known) }
+                agreeing = label.isKnown && label.food.id == editing?.food.id ? label.found : nil
+                // The food keeps its own name and numbers then, and saving gives the package its label.
+                if agreeing != nil { label.product = nil }
                 var read = baseline.reading(label)
                 read.keepSizes(of: opened)
                 draft.merge(read, over: baseline)
@@ -274,7 +279,7 @@ struct FoodEditor: View {
         let picture = valid.image == opened.image ? nil : pickedPhoto
         if picture == nil, valid.image != nil { valid.image = opened.image }
         saving = FoodSave(
-            editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: found) }
+            editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: found ?? agreeing) }
                 ?? .new(valid.newFood(), add: adding ? onCreateAndAdd : nil),
             picture: picture.map { NewPicture(id: $0.id, jpeg: $0.jpeg) }
         )
@@ -284,7 +289,7 @@ struct FoodEditor: View {
     private func join(_ known: FoundFood) {
         Task {
             do {
-                try await store.keep([known]).value
+                try await store.join(known).value
                 finish(known)
             } catch {
                 LocalStore.log.error("Keeping a package failed: \(String(describing: error))")

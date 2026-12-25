@@ -218,7 +218,7 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
       // Kept only when it isn't word for word what the food says already.
       const reader = foodReader(db);
       const version = label && reader.at(found);
-      const same = version && printsSame(reader, version, label);
+      const same = version && printsSame(reader, db.get("food_versions", version)!, label);
       db.commit(db.put("food_products", product(found, same ? null : label)));
     }
     return answer(db.find("foods", found.id, "food"), false);

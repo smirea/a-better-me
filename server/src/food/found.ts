@@ -1,4 +1,4 @@
-import type { FoodComponent } from "../../../shared/food/food";
+import type { FoodComponent, FoodSize } from "../../../shared/food/food";
 import { derivedId } from "../../../shared/food/carry";
 import { scaled, total, type Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
@@ -7,11 +7,11 @@ import { ApiError } from "../http";
 import { inStore, live, nameKey, newFood, packageId, plainRows, sameName } from "./find";
 import type { GeminiHost } from "./gemini";
 import { identify, plainFoods, type Identity, type Printed } from "./identify";
-import { contradiction, differences, isCalled, printsSame, proves, share, type Label } from "./label";
+import { contradiction, differences, isCalled, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames } from "./lookup";
 import { lookupBarcode, searchProducts } from "./openFoodFacts";
 import { foodReader } from "./reader";
-import { labelSizes, type Weighed } from "./sizes";
+import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
 
 type Food = RowOf<"foods">;
@@ -20,6 +20,8 @@ type Package = RowOf<"food_products">;
 type Saved<Row> = Row & { saved: boolean };
 /** The rows a food is, as they are or would be saved. */
 export type FoundFood = {
+  /** The food is there already, and nothing about it changes. A row of it that isn't `saved` only has more. */
+  known?: true;
   food: Saved<Food>;
   /** Missing when its numbers aren't known, for `problem`. */
   version?: Saved<Version>;
@@ -39,6 +41,7 @@ function known(db: Db, food: Food, scanned?: Saved<Package>): FoundFood {
   const lines = (version?.contents.components ?? []).filter((line) => line.optional);
   const versions = new Map(db.byIds("food_versions", lines.map((line) => line.version)).map((one) => [one.id, one]));
   return {
+    known: true,
     food: is(food, true),
     ...(version && { version: is(version, true) }),
     ...(scanned && { product: scanned }),
@@ -71,20 +74,20 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
 
   const its = row && live(db, row.foodId);
   const all = its && known(db, its, is(row, true));
-  if (all && agrees(all, label)) return all;
-
   const sizes = labelSizes(printed.serving, identity.serving, printed.whole);
   // `container` means the package's own weight once it was scanned, so a four-pack's is one of its four.
   const seen: Weighed = sizes.find(({ id }) => id === "container") ?? printed.whole;
+  if (all && agrees(all, label)) return wrong ? all : completed(db, all, printed, identity, { label, sizes, weight: seen }, now);
+
   const holds = seen.grams || seen.milliliters ? seen : row;
-  const packaged = (food: Food, own: Label | null): Saved<Package> | undefined =>
+  const packaged = (food: Food, own: Package["label"]): Saved<Package> | undefined =>
     barcode === undefined
       ? undefined
       : is(
           {
             id: barcode, foodId: food.id, brand: identity.brand, name: identity.name, store: printed.store ?? row?.store ?? null, image: row?.image ?? null,
             grams: holds?.grams ?? null, milliliters: holds?.milliliters ?? null,
-            label: own && { ...own, ...(printed.ingredients && { ingredients: printed.ingredients }) },
+            label: own,
             createdAt: row?.createdAt ?? now, updatedAt: now,
           },
           false,
@@ -103,8 +106,9 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
     (Boolean(said && found.version && proves(readerOf(db, found), found.version.id, said)) ||
       [name, printed.name].some((one) => isCalled(one, [brand, printed.brand ?? null], names)));
   const join = (found: FoundFood): FoundFood => {
-    const same = said && found.version && printsSame(readerOf(db, found), found.version.id, said);
-    const scanned = packaged(found.food, same || !said ? null : said);
+    const own = said && { ...said, ...(printed.ingredients && { ingredients: printed.ingredients }) };
+    const same = own && found.version && printsSame(readerOf(db, found), found.version, own);
+    const scanned = packaged(found.food, same || !own ? null : own);
     return { ...found, ...(scanned && { product: scanned }) };
   };
 
@@ -135,6 +139,42 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
     ...(version ? { version: is(version, false) } : { problem: wrong ? `Its numbers can't be right: ${wrong}` : "No nutrition numbers were found" }),
     ...(scanned && { product: scanned }),
     parts,
+  };
+}
+
+/**
+ * The food of a package that is there, with what a label that agrees with it has and it lacks. What is there stays,
+ * whoever wrote it, and so do the food's numbers. Those of a plain food are nobody's own, so its package keeps the label.
+ */
+function completed(
+  db: Db, found: FoundFood, printed: Printed, identity: Identity,
+  { label, sizes, weight }: { label?: Label; sizes: FoodSize[]; weight: Weighed }, now: string,
+): FoundFood {
+  const { food, version, product } = found;
+  if (!version || !product) return found;
+  const { ingredients } = printed;
+  const changed = <Row extends { updatedAt: string }>(row: Saved<Row>, more: Partial<Row>): Saved<Row> =>
+    Object.keys(more).length ? { ...row, ...more, updatedAt: now, saved: false } : row;
+  const weighed = !product.grams && !product.milliliters && Boolean(weight.grams || weight.milliliters) && { grams: weight.grams ?? null, milliliters: weight.milliliters ?? null };
+  if (food.kind !== "product") {
+    const own = ingredients && !product.label?.ingredients ? (product.label ?? label) : undefined;
+    return { ...found, product: changed(product, { ...weighed, ...(own && { label: { ...own, ingredients } }) }) };
+  }
+  // One hidden for weighing the same as another is no news.
+  const joined = joinedSizes(sizes, food.sizes).filter((size) => food.sizes.includes(size) || !size.hidden);
+  // Under ids of their own, so that a part taken out of it before stays as it was.
+  const { parts, components } = version.contents.components?.length ? { parts: [], components: [] } : partsOf(db, printed, identity, food.id, M.newId(), label, now);
+  const scale = components.length ? pers(readerOf(db, found), version.id, label!.per) : 1;
+  const lines = components.map((line) => ({ ...line, amount: { ...line.amount, quantity: tidy(line.amount.quantity / scale) } }));
+  return {
+    known: true,
+    food: changed(food, joined.length > food.sizes.length ? { sizes: joined } : {}),
+    version: changed(version, {
+      ...(!version.ingredients && ingredients && { ingredients }),
+      ...(lines.length && { contents: { ...version.contents, components: lines } }),
+    }),
+    product: changed(product, { ...weighed }),
+    parts: lines.length ? parts : found.parts,
   };
 }
 

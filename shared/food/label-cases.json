@@ -1,0 +1,20 @@
+{
+  "note": "Whether a label could be printed of a food: every number labels lead with that both report is within what rounding explains. Run by server/src/food/found.test.ts and CoreTests/Nutrition/Food/FoodEditTests.swift. The food has the sizes in `sizes`.",
+  "sizes": [{ "id": "cup", "name": "cup", "grams": 240 }, { "id": "bottle", "name": "bottle", "milliliters": 480 }],
+  "cases": [
+    { "name": "fiber rounded to zero is a little of it", "food": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 30, "291": 0 } }, "label": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 30, "291": 1 } }, "agrees": true },
+    { "name": "but not any amount", "food": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 30, "291": 0 } }, "label": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 30, "291": 4 } }, "agrees": false },
+    { "name": "a zero is measured at the label's own serving, also across grams and milliliters", "food": { "per": { "quantity": 1000, "unit": "g" }, "nutrients": { "f": 0 } }, "label": { "per": { "quantity": 10, "unit": "mL" }, "nutrients": { "f": 0.5 } }, "agrees": false },
+    { "name": "a zero in 100 g may be 1 g in a cup", "food": { "per": { "quantity": 100, "unit": "g" }, "nutrients": { "f": 0 } }, "label": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "f": 1 } }, "agrees": true },
+    { "name": "less than a label's first step tells no two foods apart", "food": { "per": { "quantity": 100, "unit": "g" }, "nutrients": { "p": 10.4 } }, "label": { "per": { "quantity": 30, "unit": "g" }, "nutrients": { "p": 4 } }, "agrees": true },
+    { "name": "more than that does", "food": { "per": { "quantity": 100, "unit": "g" }, "nutrients": { "p": 10.4 } }, "label": { "per": { "quantity": 30, "unit": "g" }, "nutrients": { "p": 5 } }, "agrees": false },
+    { "name": "54 kcal prints as 50, and 144 mg of sodium as 140", "food": { "per": { "quantity": 1000, "unit": "g" }, "nutrients": { "k": 540, "307": 1440 } }, "label": { "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 50, "307": 140 } }, "agrees": true },
+    { "name": "a serving's weight is rounded too: 1.5 g of salt may be 1.52 g", "food": { "per": { "quantity": 100, "unit": "g" }, "nutrients": { "307": 38758 } }, "label": { "per": { "quantity": 1.5, "unit": "g" }, "nutrients": { "307": 590 } }, "agrees": true },
+    { "name": "but not 1.7 g", "food": { "per": { "quantity": 100, "unit": "g" }, "nutrients": { "307": 38758 } }, "label": { "per": { "quantity": 1.5, "unit": "g" }, "nutrients": { "307": 660 } }, "agrees": false },
+    { "name": "five kcal is rounding", "food": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 110, "p": 11 } }, "label": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 115, "p": 11 } }, "agrees": true },
+    { "name": "50 kcal more is another food", "food": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 110, "p": 11 } }, "label": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 160, "p": 11 } }, "agrees": false },
+    { "name": "a vitamin or mineral makes no other food", "food": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 110, "301": 300 } }, "label": { "per": { "quantity": 240, "unit": "mL" }, "nutrients": { "k": 110, "301": 900 } }, "agrees": true },
+    { "name": "numbers for a bottle are compared with those for its volume", "food": { "per": { "quantity": 100, "unit": "mL" }, "nutrients": { "k": 50 } }, "label": { "per": { "quantity": 1, "unit": "bottle" }, "nutrients": { "k": 240 } }, "agrees": true },
+    { "name": "a serving nobody weighed can't be compared with grams", "food": { "per": { "quantity": 1, "unit": "serving" }, "nutrients": { "k": 200 } }, "label": { "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 200 } }, "agrees": false }
+  ]
+}

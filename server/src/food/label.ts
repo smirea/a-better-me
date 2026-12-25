@@ -12,7 +12,7 @@ export type Difference = { nutrient: string; label: number; food: number };
 /**
  * The numbers every label leads with: energy, protein, fat, saturated fat, carbs, fiber, sugar, and sodium. They decide
  * whether a package is a food. Vitamins, minerals, and the rest don't: they are mistyped most, and two samples of one food
- * differ in them. `FoodContents.agrees` on the phone lists the same.
+ * differ in them.
  */
 const LEADING = ["k", "p", "f", "606", "c", "291", "269", "307"];
 
@@ -39,21 +39,27 @@ function step(nutrient: string, amount: number): number {
 const weightSlack = ({ quantity, unit }: Label["per"]) =>
   unit === "serving" ? 0 : (quantity < 2 ? 0.05 : quantity < 5 ? 0.25 : 0.5) / quantity;
 
+/** How many of a version's own amount a label's is, in anything the food can be measured in. */
+export function pers(reader: FoodReader, version: string, amount: Label["per"]): number {
+  const { per } = reader.versions.get(version)!;
+  const [read, full] = [reader.read({ version, amount }), reader.read({ version, amount: per })] as Resolved[];
+  return (
+    read!.grams && full!.grams ? read!.grams / full!.grams
+    : read!.milliliters && full!.milliliters ? read!.milliliters / full!.milliliters
+    : amount.quantity / per.quantity
+  );
+}
+
 /**
  * Where a label disagrees with a food's version by more than rounding explains, on the leading numbers both report. Both
  * numbers may be rounded ones, each at its own serving, so each side brings its slack. A string says why the two
- * can't be compared.
+ * can't be compared. `FoodBook.agrees` on the phone is the same rule, and `shared/food/label-cases.json` is run by both.
  */
 export function differences(reader: FoodReader, version: string, label: Label): Difference[] | string {
   const read = reader.read({ version, amount: label.per });
   if (read.error !== undefined) return read.error;
-  const { per } = reader.versions.get(version)!;
   const whole = reader.math.whole(version);
-  const full = reader.read({ version, amount: per }) as Resolved;
-  const scale =
-    read.grams && full.grams ? read.grams / full.grams
-    : read.milliliters && full.milliliters ? read.milliliters / full.milliliters
-    : label.per.quantity / per.quantity;
+  const scale = pers(reader, version, label.per);
   return LEADING.flatMap((nutrient) => {
     const [printed, food] = [label.nutrients[nutrient], (read.nutrients as Nutrients)[nutrient]];
     if (printed === undefined || food === undefined) return [];
@@ -117,11 +123,12 @@ export function isCalled(product: string, brands: (string | null)[], names: stri
   return names.some((name) => said.includes(plainly(name)));
 }
 
-/** Whether a food prints these very numbers, so a package of it has no label of its own to keep. */
-export function printsSame(reader: FoodReader, version: string, label: Label) {
-  const read = reader.read({ version, amount: label.per });
+/** Whether a food says word for word what a label does, so a package of it has none of its own to keep. */
+export function printsSame(reader: FoodReader, version: Pick<RowOf<"food_versions">, "id" | "ingredients">, label: NonNullable<RowOf<"food_products">["label"]>) {
+  const read = reader.read({ version: version.id, amount: label.per });
   return (
     read.error === undefined &&
+    (!label.ingredients || label.ingredients === version.ingredients) &&
     Object.entries(label.nutrients).every(([id, value]) => Math.abs((read.nutrients[id] ?? 0) - value) <= 1e-6 * Math.max(1, value))
   );
 }

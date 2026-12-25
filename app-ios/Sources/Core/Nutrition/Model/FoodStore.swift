@@ -5,7 +5,7 @@ import GRDB
 /// (`docs/decisions/food-data.md`).
 extension LocalStore {
     /// Stores foods found in a database or on a label that are not here yet, as they came. One that is here stays as it
-    /// is, and comes back if it was deleted.
+    /// is, and comes back if it was deleted. Only a package gets what its label adds.
     @discardableResult
     func keep(_ found: [FoundFood]) -> Task<Void, any Error> {
         write { db in for food in found { try Self.keep(food, in: db) } }
@@ -30,9 +30,32 @@ extension LocalStore {
             (version.createdAt, version.updatedAt) = (date, date)
             try version.insert(db)
         }
-        if var product = found.product, try !FoodProduct.exists(db, key: product.id) {
+        guard var product = found.product else { return }
+        guard let stored = try FoodProduct.fetchOne(db, key: product.id) else {
             (product.createdAt, product.updatedAt) = (date, date)
-            try product.insert(db)
+            return try product.insert(db)
+        }
+        // What its label says and nobody had read yet, which is never counted.
+        guard stored.foodID == product.foodID else { return }
+        var filled = stored
+        if stored.label?.ingredients == nil, let label = product.label { filled.label = label }
+        if stored.grams == nil, stored.milliliters == nil { (filled.grams, filled.milliliters) = (product.grams, product.milliliters) }
+        if filled != stored { try filled.update(db, from: stored) }
+    }
+
+    /// Stores a food that a label agrees with, and gives the one that is here the ingredients, parts, and sizes it lacks. It
+    /// keeps what it has, its numbers too, so no logged day moves.
+    @discardableResult
+    func join(_ known: FoundFood) -> Task<Void, any Error> {
+        write { db in
+            try Self.keep(known, in: db)
+            try Self.save(FoodEdit(known.food.id, parts: known.parts) { food, version in
+                guard version.id == known.version.id else { return }
+                let there = Set(food.sizes.map(\.id))
+                food.sizes += known.food.sizes.filter { !there.contains($0.id) }
+                version.ingredients = version.ingredients ?? known.version.ingredients
+                if version.contents.components.isEmpty { version.contents.components = known.version.contents.components }
+            }, .fix, in: db)
         }
     }
 

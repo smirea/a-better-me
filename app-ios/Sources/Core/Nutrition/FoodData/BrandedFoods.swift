@@ -9,17 +9,16 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
     var problem: String?
     var product: FoodProduct?
     var parts: [FoundPart] = []
-    /// The server has the food already.
-    var isSaved = false
+    /// The food is there already, and what is new of it only adds to it.
+    var isKnown = false
 
     /// The food this package is one more of: one that is there, or a plain one, which is nobody's own.
-    var known: FoundFood? { isSaved || food.kind == .plain ? found : nil }
+    var known: FoundFood? { isKnown || food.kind == .plain ? found : nil }
 
     /// The rows to store, once there are numbers to trust.
     var found: FoundFood? { version.map { FoundFood(food, $0, product: product, parts: parts) } }
 
-    private enum Key: String, CodingKey { case food, version, problem, product, parts }
-    private struct Saved: Decodable { let saved: Bool }
+    private enum Key: String, CodingKey { case known, food, version, problem, product, parts }
     private struct Part: Decodable {
         let id: String
         let food: StoredRow<Food>
@@ -29,7 +28,7 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         food = try container.decode(StoredRow<Food>.self, forKey: .food).record
-        isSaved = try container.decode(Saved.self, forKey: .food).saved
+        isKnown = try container.decodeIfPresent(Bool.self, forKey: .known) ?? false
         version = try container.decodeIfPresent(StoredRow<FoodVersion>.self, forKey: .version)?.record
         problem = try container.decodeIfPresent(String.self, forKey: .problem)
         product = try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record

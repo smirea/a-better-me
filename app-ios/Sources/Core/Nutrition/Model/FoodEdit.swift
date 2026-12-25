@@ -118,11 +118,11 @@ extension FoodBook {
     }
 
     /// The package's own food, when it was edited as this package, others are the same food, and the new numbers are none
-    /// that rounding turns the food's into (`FoodContents.agrees`). What was logged keeps the numbers it had, and
+    /// that rounding turns the food's into (`agrees`). What was logged keeps the numbers it had, and
     /// the other packages stay.
     func ownFood(of edit: FoodEdit, at date: Date = .now) -> FoundFood? {
         guard let package = edit.package.flatMap({ products[$0] }), package.foodID == edit.food, products.values.contains(where: { $0.foodID == edit.food && $0.id != package.id }),
-              let old = foods[edit.food], let (edited, version) = applying(edit, .fix), let before = versions[version.id], !before.contents.agrees(with: version.contents)
+              let old = foods[edit.food], let (edited, version) = applying(edit, .fix), !agrees(version.id, with: version.contents)
         else { return nil }
         var food = Food(.product, name: edited.name == old.name ? package.name : edited.name, brand: old.kind == .plain || edited.brand == old.brand ? package.brand ?? old.brand : edited.brand, sizes: edited.sizes.filter { !$0.isHidden }, at: date)
         (food.icon, food.image) = (edited.icon, edited.image)
@@ -193,15 +193,13 @@ extension FoodSize {
     }
 }
 
-extension FoodContents {
-    /// Whether both could be the same food's label: every number labels lead with that both report is within what label
-    /// rounding explains, at this one's amount. The server compares the same ones (`LEADING` in `server/src/food/label.ts`).
-    func agrees(with label: FoodContents) -> Bool {
-        guard let own = nutrients, let printed = label.nutrients else { return self == label }
-        guard let unit = SizeUnit(rawValue: per.unit), let other = SizeUnit(rawValue: label.per.unit), unit.isVolume == other.isVolume else {
-            return per == label.per && own == printed
-        }
-        let scale = label.per.quantity * other.size / (per.quantity * unit.size)
+extension FoodBook {
+    /// Whether these numbers could be a label of this version: every number labels lead with that both report is within what
+    /// label rounding explains. Twin of `differences` in `server/src/food/label.ts`; both run `shared/food/label-cases.json`.
+    func agrees(_ version: String, with label: FoodContents) -> Bool {
+        guard versions[version]?.contents != label else { return true }
+        let amount = FoodPortion(version: version, amount: label.per)
+        guard let printed = label.nutrients, let whole = try? whole(version), let own = try? held(amount).nutrients, let scale = try? made(amount) else { return false }
         /// How far rounding moves a printed number (21 CFR 101.9(c)): half its step, and all of it below the first.
         func slack(_ id: NutrientID, _ amount: Double) -> Double {
             let step: Double = switch id {
@@ -212,10 +210,13 @@ extension FoodContents {
             }
             return amount == 0 ? step : step / 2
         }
+        let quantity = label.per.quantity
+        /// The serving's weight is rounded too.
+        let weight = label.per.unit == FoodAmount.servingUnit ? 0 : (quantity < 2 ? 0.05 : quantity < 5 ? 0.25 : 0.5) / quantity
         return (NutrientID.macros + ["606", .fiber, "269", "307"]).allSatisfy { id in
-            guard let printed = printed[id], let own = own[id] else { return true }
-            let off = abs(printed - own * scale)
-            return off < slack(id, 0) || off <= slack(id, printed) + slack(id, own) * scale + 1e-6
+            guard let printed = printed[id], let own = own[id], let full = whole[id] else { return true }
+            let off = abs(printed - own)
+            return off < slack(id, 0) || off <= slack(id, printed) + slack(id, full) * scale + own * weight + 1e-6
         }
     }
 }

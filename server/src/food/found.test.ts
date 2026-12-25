@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import cases from "../../../shared/food/label-cases.json";
 import { testServer } from "../testing";
 import { contradiction, differences, type Label } from "./label";
 import { foodReader } from "./reader";
@@ -30,6 +31,8 @@ type World = {
   silent?: string;
   /** What the photos of a label show. */
   photo?: Record<string, unknown>;
+  /** The ingredients they show. */
+  statement?: string[];
 };
 
 /** A server whose outside world is `world`, and the calls a phone and an agent make to it. */
@@ -49,7 +52,7 @@ function serverIn(world: World) {
     const request = JSON.parse(String(init!.body));
     if (!request.systemInstruction) {
       const schema = request.generationConfig.responseSchema.properties;
-      return text("nutrients" in schema ? world.photo : { ingredients: [], allergens: [] });
+      return text("nutrients" in schema ? world.photo : { ingredients: (world.statement ?? []).map((name) => ({ name })), allergens: [] });
     }
     const asked: { number: number; name: string; brand?: string }[] = JSON.parse(request.contents[0].parts[0].text.split("Products:\n")[1]);
     if (world.silent === "") return new Response("Overloaded", { status: 503 });
@@ -85,6 +88,10 @@ afterEach(() => {
 const QUAKER = offProduct("00030000010402", "Old Fashioned Oats", "Quaker", 40, OATS);
 // 400 mg of magnesium is a mistake of the page, since 40 g of oats have 55, and 6 mg of sodium is next to none.
 const STORE = offProduct("00099482434618", "ORGANIC ROLLED OATS 18 OZ", "365", 40, { ...OATS, magnesium: 0.4, sodium: 0.006 });
+const OATS_PHOTO = {
+  name: "Old Fashioned Oats", brand: "Quaker", barcode: "030000010402", serving: { quantity: 1, unit: "serving", grams: 40 },
+  nutrients: { calories_kcal: 150, protein_g: 5, total_fat_g: 3, total_carbohydrate_g: 27 },
+};
 const oats = { Oats: { plain: "Rolled oats, dry" }, OATS: { plain: "Rolled oats, dry" } };
 
 describe("a barcode", () => {
@@ -224,6 +231,39 @@ test("a known package whose label changed is read whole again: its parts, its si
   expect(product.grams).toBe(340);
 });
 
+test("a label that agrees with a known package adds what is missing, and changes nothing that is there", async () => {
+  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 180, fat: 15.5, carbohydrates: 8, proteins: 3.6 });
+  const panel = { calories_kcal: 200, protein_g: 4, total_fat_g: 17, total_carbohydrate_g: 9 };
+  const photo = {
+    name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803",
+    serving: { quantity: 1, unit: "bowl", grams: 110 }, nutrients: panel,
+    parts: [{ name: "Dressing", grams: 22, own: { calories_kcal: 90, protein_g: 0, total_fat_g: 9, total_carbohydrate_g: 1 }, counted: true }],
+  };
+  const server = serverIn({ products: [kit], photo, statement: ["romaine", "oil"], is: { Salad: { serving: { quantity: 1, unit: "bowl" } } } });
+  await server.add(kit.code);
+  const before = (await server.look(kit.code)).body;
+  const { known, food, version, product, parts } = (await server.read()).body;
+  expect(known).toBe(true);
+  expect(version).toMatchObject({ id: before.version.id, ingredients: "romaine, oil", saved: false });
+  // Its numbers are still for 100 g, and so is the 22 g of dressing in 110 g.
+  expect(version.contents).toEqual({ ...before.version.contents, components: [{ id: "dressing", version: parts[0].version.id, amount: { quantity: 20, unit: "g" }, optional: "included" }] });
+  expect(food.sizes).toEqual([...before.food.sizes, { id: "bowl", name: "bowl", grams: 110 }]);
+  expect(product).toEqual(before.product);
+
+  // Of a plain food only the package has a label, and what it says first stays.
+  const bag = serverIn({ products: [QUAKER], is: oats, photo: OATS_PHOTO, statement: ["whole grain oats"] });
+  await bag.add(QUAKER.code);
+  const plain = (await bag.look(QUAKER.code)).body;
+  const kept = (await bag.read()).body;
+  expect([kept.food, kept.version]).toEqual([plain.food, plain.version]);
+  expect(kept.product).toMatchObject({ label: { ingredients: "whole grain oats" }, saved: false });
+
+  // And one with nothing new is today's answer.
+  const same = serverIn({ products: [QUAKER], is: oats, photo: OATS_PHOTO });
+  await same.add(QUAKER.code);
+  expect((await same.read()).body).toEqual((await same.look(QUAKER.code)).body);
+});
+
 describe("a part that comes apart", () => {
   const panel = { calories_kcal: 430, protein_g: 20, total_fat_g: 34, total_carbohydrate_g: 12 };
   const salad = { name: "Cobb Salad", brand: "Harvest", serving: { quantity: 1, unit: "bowl", grams: 298 }, nutrients: panel };
@@ -276,24 +316,13 @@ describe("a part that comes apart", () => {
   });
 });
 
-test("two labels agree when both could be printed of the same food, at whatever serving each is", () => {
-  const compare = (own: Label, label: Label) => {
-    const reader = foodReader({ byIds: () => [] } as never);
-    reader.versions.set("v", { id: "v", foodId: "f", ...own });
-    reader.foods.set("f", { id: "f", name: "F", sizes: [{ id: "cup", name: "cup", grams: 240 }] } as never);
-    const found = differences(reader, "v", label);
-    return typeof found !== "string" && !found.length;
-  };
-  const of = (quantity: number, unit: "g" | "mL", nutrients: Nutrients): Label => ({ per: { quantity, unit }, nutrients });
-  // Fiber rounded to zero is a little of it, not any amount.
-  expect(compare(of(240, "mL", { k: 30, "291": 0 }), of(240, "mL", { k: 30, "291": 1 }))).toBe(true);
-  expect(compare(of(240, "mL", { k: 30, "291": 0 }), of(240, "mL", { k: 30, "291": 4 }))).toBe(false);
-  // A zero is measured at the label's own serving, also across grams and milliliters.
-  expect(compare(of(1000, "g", { f: 0 }), of(10, "mL", { f: 0.5 }))).toBe(false);
-  expect(compare(of(100, "g", { f: 0 }), of(240, "mL", { f: 1 }))).toBe(true);
-  // Nor does what a label prints as zero tell two foods apart.
-  expect(compare(of(100, "g", { p: 10.4 }), of(30, "g", { p: 4 }))).toBe(true);
-  expect(compare(of(100, "g", { p: 10.4 }), of(30, "g", { p: 5 }))).toBe(false);
-  // 54 kcal prints as 50, and 144 mg of sodium as 140.
-  expect(compare(of(1000, "g", { k: 540, "307": 1440 }), of(100, "g", { k: 50, "307": 140 }))).toBe(true);
+describe("a label agrees with a food when it could be printed of it, at whatever serving each is", () => {
+  for (const { name, food, label, agrees } of cases.cases as unknown as { name: string; food: Label; label: Label; agrees: boolean }[])
+    test(name, () => {
+      const reader = foodReader({ byIds: () => [] } as never);
+      reader.versions.set("v", { id: "v", foodId: "f", ...food });
+      reader.foods.set("f", { id: "f", name: "F", sizes: cases.sizes } as never);
+      const found = differences(reader, "v", label);
+      expect(typeof found !== "string" && !found.length).toBe(agrees);
+    });
 });

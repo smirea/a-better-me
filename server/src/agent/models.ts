@@ -1047,6 +1047,7 @@ const saved = {
 };
 export const FoundFood = z
   .object({
+    known: z.literal(true).optional().meta({ description: "The food is there already, and nothing about it changes. A row of it that isn't `saved` only has what its label adds: ingredients, parts, sizes." }),
     food: FoodRow.extend(saved),
     version: FoodVersionRow.extend(saved).optional().meta({ description: "The food's current numbers. Missing when nobody has printed them, and `problem` says why." }),
     problem: z.string().optional(),
