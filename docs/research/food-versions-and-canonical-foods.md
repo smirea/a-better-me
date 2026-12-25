@@ -52,7 +52,7 @@ Every food gets the same short list, and nothing else:
 | The container | 1 container (340 g) | The package, since brands differ |
 
 - **Every size has grams or mL.** 19 stored foods have no weight, 17 of them menu items. Theirs is estimated and marked. Their published numbers stay per serving, so the estimate cannot change a calorie.
-- **Names come from one list,** singular, with no sizes or brands in them. "Serving" is used only when there is no better word.
+- **Names come from one list,** singular, with no brands in them. A word that changes the weight stays: USDA gives brown sugar 220 g for a packed cup and 145 g for a loose one. "Serving" is used only when there is no better word.
 - **The amount starts at what was last eaten,** and at the typical serving the first time. The log is steadier than any table: chia seeds were 10 g in 24 of 29 entries, eggs 150 g in 18 of 34.
 - **Sizes belong to the food, not to a version,** so they are written once. A new size from now on is a new row in the list, and the old one is hidden while entries still use it. A recipe's serving is the exception: it is the version's cooked weight divided by its servings, calculated and never written.
 - **Weights come from the sources above, never from the model when a source has one.** The model only matches the food to its USDA row and FDA category, and estimates what is left. A piece cannot outweigh its container, and a size must agree with the label and with USDA where both exist. Only disagreements go to the review list.
@@ -64,13 +64,13 @@ The owner's ask, 2026-12-24: a salad scanned from the store should offer its dre
 **A part is a component marked optional.** Nothing else is new: leaving it out is the same change an entry already stores when a recipe is eaten without an ingredient.
 
 - **On the food's page,** from a scan, search, or the menu, each optional part is a switch: "Dressing, 57 g, 280 kcal". The same switch is on the logged entry. Tapping the amount allows half.
-- **It starts as it was last time.** The first time, it starts as the food is sold. Latest and the hour's picks show the food once, as last eaten; today they skip every changed entry.
+- **It starts as it was last time.** The first time, it starts as the food is sold. Latest and the hour's picks show the food once, as last eaten; today they skip every changed entry. The row says "no dressing", so its + logs that without opening the page.
 - **Each part says whether the food's numbers include it.** Dressing in the box is included, so leaving it out subtracts. A paid extra ("add chicken") is not, so it starts off and adding it adds. Extras stop being foods of their own.
 - **The numbers follow the one rule.** The Greek salad becomes one food of 450 kcal with a 280 kcal dressing.
 - **Where the dressing's numbers come from,** best first: its own panel, since a label may give nutrition [for each component or as a composite](https://www.law.cornell.edu/cfr/text/21/101.9); the difference between two labels, as with the Greek salad; a matching dressing at the weight in the package, marked as an estimate.
 - **How a part gets there:** the label reader adds it when a panel lists it separately, or the owner adds it once with the food picker. The cleanup proposes parts only for foods stored both ways and for logged foods whose name says "no" or "add". It does not guess across all 480 menu items.
 - **The log's tile says "no dressing",** as it shows a changed recipe today.
-- **A weight means what was on the plate.** Without its 57 g of dressing the salad weighs 283 g, so 283 g logged that way is the whole salad, 170 kcal, not 283/340 of it. `IngredientAlteration` already works this way.
+- **Switching a part keeps the amount as it was typed,** whichever came first. One container without its 57 g of dressing and 283 g without dressing are the same 170 kcal; one container with half of it is 311.5 g and 310 kcal. Today changing an ingredient keeps the fraction of the serving instead, so 283 g typed first would come out as 141 kcal.
 
 A dressing brought from home is still its own entry.
 
