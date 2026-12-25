@@ -42,6 +42,7 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     response: z.array(M.FoundFood),
     async run({ db, query, now }) {
       const menu = searchStarbucks(db, query.q, query.limit, now);
+      if (namesStarbucks(query.q) && menu.length === query.limit) return menu;
       const products = await searchBranded(db, query.q, query.limit, host.foodDatabase, now);
       // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names
       // Starbucks, the menu takes half and the products the rest, and either fills what the other leaves.

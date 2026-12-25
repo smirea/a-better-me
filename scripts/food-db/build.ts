@@ -7,7 +7,7 @@ import { density } from "../../shared/food/food";
 import type { Nutrients } from "../../shared/food/nutrients";
 import { Product } from "../../server/src/food/database";
 import { PLAIN, packageId, type PlainFood } from "../../server/src/food/find";
-import { contradiction, type Label } from "../../server/src/food/label";
+import { contradiction, countsTheSame, type Label } from "../../server/src/food/label";
 import { stems } from "../../server/src/food/words";
 import {
   brandCollapseKey, checkLabelContradiction, chooseBestName, cleanBrand, cleanServingText, fixSolidAsMl, hasUsableName, isForeignOffTaggedUs,
@@ -20,7 +20,7 @@ import {
   DROPPED_NOT_US_GZ, NEW_NAMES_FILE, OUT_DIR, READING_DONE_DIR, READING_ROUND2_DIR, READING_TODO_DIR, SALT_TWINS_FILE, STAGE_DIR, WORK_DB,
   openGzipWriter, openNdjsonWriter, parsePackageSize, tidy,
 } from "./lib";
-import { countsTheSame, problem } from "./release";
+import { problem } from "./release";
 
 type PlainEntry = PlainFood & { density: number };
 const PLAIN_BY_ID = new Map<string, PlainEntry>([...PLAIN.values()].map((p) => [p.id, { ...p, density: density(p.sizes, "") ?? 1 }]));

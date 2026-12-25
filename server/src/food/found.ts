@@ -7,7 +7,7 @@ import { ApiError } from "../http";
 import { inStore, itemCode, live, newFood, packageId, PLAIN, plainRows, sameName } from "./find";
 import type { FoodDatabase, Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
-import { contradiction, differences, isCalled, pers, printsSame, proves, share, type Label } from "./label";
+import { contradiction, differences, fits, isCalled, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames } from "./lookup";
 import { foodReader, weighs } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
@@ -59,6 +59,9 @@ export function knownPackage(db: Db, id: string): FoundFood | undefined {
 
 const agrees = (db: Db, { food, version }: FoundFood, label: Label | undefined) =>
   !label || Boolean(version && !differences(readerOf(db, { food, version }), version.id, label).length);
+/** The same for a package that was said to be this food before, which leaves a plain food more room (`fits`). */
+const stays = (db: Db, { food, version }: FoundFood, label: Label | undefined) =>
+  !label || Boolean(version && fits(readerOf(db, { food, version }), food, version.id, label));
 
 /**
  * The one food a product is, by what is printed on it and what it is said to be: the food of its package, the food it is
@@ -78,7 +81,7 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
   const sizes = labelSizes(printed.serving, identity.serving, printed.whole);
   // `container` means the package's own weight once it was scanned, so a four-pack's is one of its four.
   const seen: Weighed = sizes.find(({ id }) => id === "container") ?? printed.whole;
-  if (all && agrees(db, all, label)) return wrong ? all : completed(db, all, printed, identity, { label, sizes, weight: seen }, now);
+  if (all && stays(db, all, label)) return wrong ? all : completed(db, all, printed, identity, { label, sizes, weight: seen }, now);
 
   const holds = seen.grams || seen.milliliters ? seen : row;
   const packaged = (food: Food, own: Package["label"]): Saved<Package> | undefined =>
@@ -217,7 +220,7 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
   const label = nutrients && { per, nutrients };
   // A dish is only of its own place. Where the owner made two foods of its packages, this is of the one with its numbers.
   const others = db.byIds("food_products", barcodes).map((row) => live(db, row.foodId)).filter((food) => food.kind !== "dish");
-  const another = others.find((food) => agrees(db, known(db, food), label)) ?? others[0];
+  const another = others.find((food) => stays(db, known(db, food), label)) ?? others[0];
   return (
     knownPackage(db, barcode) ??
     settle(

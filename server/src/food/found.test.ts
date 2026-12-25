@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { pack } from "../../../scripts/food-db/release";
 import cases from "../../../shared/food/label-cases.json";
 import { testServer } from "../testing";
-import { barcodesKey, namesKey, RELEASE, type Product } from "./database";
+import { barcodesKey, namesKey, RELEASE, unscannedKey, type Product } from "./database";
 import { PLAIN, printedPackage } from "./find";
 import { contradiction, differences, type Label } from "./label";
 import { foodReader } from "./reader";
@@ -57,7 +57,7 @@ function serverIn(world: World) {
     });
   }) as unknown as typeof fetch);
   const release = pack((world.products ?? []).map((one) => JSON.stringify(one)));
-  const files = [[namesKey(RELEASE), release.names], ...[...release.barcodes].map(([ending, lines]) => [barcodesKey(RELEASE, ending), lines.join("\n")])] as const;
+  const files = [[namesKey(RELEASE), release.names], [unscannedKey(RELEASE), release.unscanned], ...[...release.barcodes].map(([ending, lines]) => [barcodesKey(RELEASE, ending), lines.join("\n")])] as const;
   const stocked = Promise.all(files.map(([key, text]) => bucket.put(key!, Bun.gzipSync(text!))));
   const call = async (method: string, path: string, body?: unknown) => {
     await stocked;
@@ -93,9 +93,10 @@ const oats = { Oats: { plain: "Rolled oats, dry" } };
 
 describe("a barcode", () => {
   test("packages our database calls one plain food are packages of it, each with the label it prints", async () => {
-    // Its label is further from the plain food's numbers than rounding explains, which only a photo has to answer for.
+    // Its label is further from the plain food's numbers than rounding explains, but 40 g of it count the same.
     const store = made("00099482434618", "Organic Rolled Oats", "365", 40, { ...OATS, k: 165 }, { plain: QUAKER.plain });
-    const server = serverIn({ products: [QUAKER, store] });
+    const photo = { ...OATS_PHOTO, name: "Organic Rolled Oats", brand: "365", barcode: "099482434618", nutrients: { ...OATS_PHOTO.nutrients, calories_kcal: 165 } };
+    const server = serverIn({ products: [QUAKER, store], photo });
     const first = await server.add(QUAKER.barcodes[0]!);
     const second = await server.add(store.barcodes[0]!);
     expect([first.body.created, second.body.created]).toEqual([true, false]);
@@ -104,6 +105,9 @@ describe("a barcode", () => {
       [QUAKER.barcodes[0], "Old Fashioned Oats", 150],
       [store.barcodes[0], "Organic Rolled Oats", 165],
     ]);
+    // So a photo of it, the health check, and an agent that moves it back all leave it there.
+    expect((await server.read()).body).toMatchObject({ known: true, food: { id: first.body.food.id } });
+    expect((await server.call("GET", "/food-health?kind=label_disagrees")).body).toEqual([]);
   });
 
   test("a plain food that was merged away is the food it became, for its packages and in a search", async () => {
@@ -282,6 +286,16 @@ test("a search lists the food asked for before what only holds it or starts like
   const seasoning = made("00072252100924", "Clásico Seasoning", "Tajín", 85, BAR, { scans: 9 });
   const tajin = serverIn({ products: [seasoning, made("00072252100931", "Tajin Peanuts", "Snak Club", 85, BAR)] });
   expect((await tajin.search("tajin")).map((one) => one.food.name)).toEqual(["Clásico Seasoning", "Tajin Peanuts"]);
+});
+
+test("what nobody scanned is found by name after what was scanned, when that is little", async () => {
+  const all = Array.from({ length: 12 }, (_, at) => made(`000722521000${10 + at}`, `Bar ${"abcdefghijkl"[at]}`, "Clif", 68, BAR));
+  const found = async (scanned: number) => {
+    const products = all.map((one, at) => (at < scanned ? one : { ...one, scans: undefined }));
+    return (await serverIn({ products }).search("clif bar")).map((one) => one.food.name);
+  };
+  expect(await found(3)).toEqual(all.map(({ name }) => name));
+  expect(await found(10)).toEqual(all.slice(0, 10).map(({ name }) => name));
 });
 
 test("a half-typed plural finds what the whole word does", async () => {

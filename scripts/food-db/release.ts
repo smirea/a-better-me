@@ -11,34 +11,15 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
-import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE } from "../../server/src/food/database";
+import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE, unscannedKey } from "../../server/src/food/database";
 import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
-import { contradiction, type Label } from "../../server/src/food/label";
+import { comparedAt, contradiction, countsTheSame, type Label } from "../../server/src/food/label";
 import { stems, words } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
 
-/**
- * How far apart two amounts that count the same can be: by this much, or by a share of the larger. Labels round to a gram, get
- * carbs by subtracting the rest, and one strawberry is sweeter than another, so what matters less may differ by more.
- */
-const SAME: Record<string, [amount: number, share: number]> = {
-  k: [15, 0.1], p: [2.5, 0.1], f: [2.5, 0.1], c: [3, 0.1], "269": [5, 0.25], "291": [4, 0.25], "606": [2, 0.25], "307": [150, 0.3],
-};
-
-/** Whether so much of two foods, in g or mL, counts the same. What either has no number for says nothing. */
-export function countsTheSame(one: Label, other: Label, amount: number): boolean {
-  return (
-    one.per.unit === other.per.unit &&
-    Object.entries(SAME).every(([id, [least, share]]) => {
-      const [a, b] = [one, other].map(({ per, nutrients }) => (nutrients[id] === undefined ? undefined : (nutrients[id] * amount) / per.quantity));
-      return a === undefined || b === undefined || Math.abs(a - b) <= Math.max(least, share * Math.max(a, b)) + 1e-6;
-    })
-  );
-}
-
-/** The amount two products are compared at: the serving, or 100 where that is a spoonful, which tells too little. */
-const amountOf = ({ per, serving }: Product) => (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100);
+/** The amount two products are compared at. */
+const amountOf = ({ per, serving }: Product) => comparedAt(serving?.unit === per.unit ? serving.quantity : 100);
 
 /** Filler/format words ignored when deduplicating two records of the SAME brand in search (e.g. "Peanut Butter Chip Bar" vs "Peanut Butter Chip"). */
 const SEARCH_FILLER = new Set("a an the and of in with for to by on bar shake drink beverage flavor flavored style original classic natural pure organic real 100 high pack pouch bottle can cup box bag jar tub carton container".split(" "));
@@ -90,9 +71,10 @@ export function problem({ barcodes, per, nutrients, packages = {}, plain, like, 
   return nutrients && contradiction({ per, nutrients });
 }
 
-/** The files of a release: the names, and the products by the last four digits of their barcodes. */
-export function pack(lines: Iterable<string>): { names: string; barcodes: Map<string, string[]> } {
+/** The files of a release: the names, those of what nobody scanned, and the products by the last four digits of their barcodes. */
+export function pack(lines: Iterable<string>): { names: string; unscanned: string; barcodes: Map<string, string[]> } {
   const names: string[] = [];
+  const unscanned: string[] = [];
   const barcodes = new Map<string, string[]>();
   const seen = new Set<string>();
   const wrong: string[] = [];
@@ -123,7 +105,7 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
       barcodes.get(ending)!.push(line);
     }
     const { name, brand, plain, like, per, nutrients } = product;
-    if (!scans || (!plain && nutrients?.k === undefined)) continue;
+    if (!plain && nutrients?.k === undefined) continue;
     let same: Product | undefined;
     if (!plain) {
       const key = like ?? nameKey(name, null);
@@ -141,10 +123,11 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
       }
       if (!same) kept.set(key, [...alike, product]);
     }
-    names.push(namesLine(product.barcodes[0]!, plain ?? same?.barcodes[0] ?? "", name, brand));
+    (scans ? names : unscanned).push(namesLine(product.barcodes[0]!, plain ?? same?.barcodes[0] ?? "", name, brand));
   }
   if (wrong.length) throw new Error(`${wrong.length} records break the contract, such as:\n${wrong.slice(0, 20).join("\n")}`);
-  return { names: names.join("\n"), barcodes };
+  // Nothing says which of these people buy, and the shorter name is more likely the food itself.
+  return { names: names.join("\n"), unscanned: unscanned.toSorted((a, b) => a.length - b.length).join("\n"), barcodes };
 }
 
 function* linesOf(bytes: Uint8Array) {
@@ -158,10 +141,10 @@ function* linesOf(bytes: Uint8Array) {
 
 /** Writes the release of these products to the local folder, unless it is there. */
 export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
-  const { names, barcodes } = pack(linesOf(await Bun.file(products).bytes()));
+  const { names, unscanned, barcodes } = pack(linesOf(await Bun.file(products).bytes()));
   const endings = Array.from({ length: 10_000 }, (_, number) => String(number).padStart(4, "0"));
   const files = endings.map((ending) => ({ ending, text: (barcodes.get(ending) ?? []).join("\n") }));
-  const hash = createHash("sha256").update(names);
+  const hash = createHash("sha256").update(names).update(`\n\n${unscanned}`);
   for (const { ending, text } of files) hash.update(`\n${ending}\n`).update(text);
   const release = `${statSync(products).mtime.toISOString().slice(0, 10)}-${hash.digest("hex").slice(0, 8)}`;
   const local = localBucket(FOOD_RELEASES);
@@ -169,10 +152,11 @@ export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
   // The names go last here and in the bucket, so a release that has them is whole.
   if (!(await local.head(namesKey(release)))) {
     await inParallel(files, ({ ending, text }) => put(barcodesKey(release, ending), text));
+    await put(unscannedKey(release), unscanned);
     await put(namesKey(release), names);
   }
   console.log(`Release ${release} is in ${FOOD_RELEASES}`);
-  return { release, local, keys: endings.map((ending) => barcodesKey(release, ending)) };
+  return { release, local, keys: [...endings.map((ending) => barcodesKey(release, ending)), unscannedKey(release)] };
 }
 
 async function upload() {

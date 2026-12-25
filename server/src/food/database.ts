@@ -43,6 +43,10 @@ export const barcodesKey = (release: string, ending: string) => `food/${release}
 export const endingOf = (barcode: string) => barcode.replace(/^.*-/, "").slice(-4).padStart(4, "0");
 /** What a search reads: a line for each scanned product, the most scanned first. */
 export const namesKey = (release: string) => `food/${release}/names.tsv.gz`;
+/** The same for the products nobody has scanned, the shortest first, which a search reads when it found few. */
+export const unscannedKey = (release: string) => `food/${release}/names-unscanned.tsv.gz`;
+/** Fewer foods than this are few: less than a screen of them. */
+const FEW = 10;
 /**
  * A line of it: the product's first barcode, what it is the same food as (a plain food's id, or the first barcode of a more
  * scanned product), and the words of its name and brand, each after a space. The words are as `stems` makes them, so that a
@@ -52,11 +56,22 @@ export const namesLine = (barcode: string, same: string, name: string, brand = "
 
 export type FoodDatabase = ReturnType<typeof foodDatabase>;
 export function foodDatabase(bucket: R2Bucket) {
-  async function read(key: string): Promise<string> {
+  async function open(key: string): Promise<ReadableStream<Uint8Array<ArrayBuffer>>> {
     const file = await bucket.get(key);
     if (!file)
       throw new Error(`The food database lacks ${key}. \`bun scripts/food-db/release.ts\` writes it for local servers, and \`bun scripts/food-db/release.ts upload\` puts it in the bucket`);
-    return new Response((file.body as unknown as ReadableStream<Uint8Array<ArrayBuffer>>).pipeThrough(new DecompressionStream("gzip"))).text();
+    return (file.body as unknown as ReadableStream<Uint8Array<ArrayBuffer>>).pipeThrough(new DecompressionStream("gzip"));
+  }
+  const read = async (key: string) => new Response(await open(key)).text();
+  /** Whole lines, some at a time, for a file there is no room to hold. */
+  async function* linesOf(key: string) {
+    let begun = "";
+    for await (const text of (await open(key)).pipeThrough(new TextDecoderStream())) {
+      const end = text.lastIndexOf("\n") + 1;
+      if (end) yield begun + text.slice(0, end);
+      begun = end ? text.slice(end) : begun + text;
+    }
+    yield begun;
   }
 
   /** The names in one string, since the object has 128 MB for everything it does. */
@@ -92,7 +107,8 @@ export function foodDatabase(bucket: R2Bucket) {
 
     /**
      * The foods whose name and brand have every word asked for, or a word it begins: a plain food by its id, a product by a
-     * barcode. The best match comes first, then the most scanned, and of what is the same food only the first.
+     * barcode. The best match comes first, then the most scanned, and of what is the same food only the first. When those
+     * are few, what nobody has scanned follows, read from its file each time: its names would take 23 MB to keep.
      */
     async search(query: string, limit: number): Promise<string[]> {
       names ??= read(namesKey(RELEASE)).catch((error: unknown) => {
@@ -100,11 +116,23 @@ export function foodDatabase(bucket: R2Bucket) {
         throw error;
       });
       const all = await names;
-      const hits = asked(query)
-        .flatMap((words) => hitsOf(all, words))
-        .toSorted((a, b) => b.rank - a.rank || a.at - b.at);
+      const readings = asked(query);
+      const hitsIn = (some: string, before = 0) => readings.flatMap((words) => hitsOf(some, words)).map((hit) => ({ ...hit, at: before + hit.at }));
       const found = new Map<string, string>();
-      for (const { barcode, same } of hits) if (!found.has(same || barcode)) found.set(same || barcode, same.startsWith("usda-") ? same : barcode);
+      const add = (hits: ReturnType<typeof hitsIn>) => {
+        for (const { barcode, same } of hits.toSorted((a, b) => b.rank - a.rank || a.at - b.at))
+          if (!found.has(same || barcode)) found.set(same || barcode, same.startsWith("usda-") ? same : barcode);
+      };
+      add(hitsIn(all));
+      if (found.size < Math.min(FEW, limit)) {
+        const more: ReturnType<typeof hitsIn> = [];
+        let before = 0;
+        for await (const some of linesOf(unscannedKey(RELEASE))) {
+          more.push(...hitsIn(some, before));
+          before += some.length;
+        }
+        add(more);
+      }
       return [...found.values()].slice(0, limit);
     },
   };

@@ -72,6 +72,38 @@ export function differences(reader: FoodReader, version: string, label: Label): 
   });
 }
 
+/**
+ * How far apart two amounts that count the same can be: by this much, or by a share of the larger. Labels round to a gram, get
+ * carbs by subtracting the rest, and one strawberry is sweeter than another, so what matters less may differ by more.
+ */
+const SAME_COUNT: Record<string, [amount: number, share: number]> = {
+  k: [15, 0.1], p: [2.5, 0.1], f: [2.5, 0.1], c: [3, 0.1], "269": [5, 0.25], "291": [4, 0.25], "606": [2, 0.25], "307": [150, 0.3],
+};
+
+/** Whether so much of two foods, in one unit, counts the same. What either has no number for says nothing. */
+export function countsTheSame(one: Label, other: Label, amount: number): boolean {
+  return (
+    one.per.unit === other.per.unit &&
+    Object.entries(SAME_COUNT).every(([id, [least, share]]) => {
+      const [a, b] = [one, other].map(({ per, nutrients }) => (nutrients[id] === undefined ? undefined : (nutrients[id] * amount) / per.quantity));
+      return a === undefined || b === undefined || Math.abs(a - b) <= Math.max(least, share * Math.max(a, b)) + 1e-6;
+    })
+  );
+}
+/** The amount that is told by, for a serving in g or mL: the serving, or 100 where that is a spoonful, which tells too little. */
+export const comparedAt = (serving: number) => (serving >= 15 ? serving : 100);
+
+/**
+ * Whether a package with this label can be this food. A plain food is many packages, so one is it as long as a serving counts
+ * the same, which is also how our own database says what a package is. Any other food is what its label says, but for rounding.
+ */
+export function fits(reader: FoodReader, food: Pick<RowOf<"foods">, "kind">, version: string, label: Label): boolean {
+  if (!differences(reader, version, label).length) return true;
+  const { per } = label;
+  const read = food.kind === "plain" ? reader.read({ version, amount: per }) : undefined;
+  return read?.error === undefined && read !== undefined && countsTheSame(label, { per, nutrients: read.nutrients }, per.unit === "serving" ? per.quantity : comparedAt(per.quantity));
+}
+
 const MACROS = ["k", "p", "f", "c"];
 const near = (a = 0, b = 0, least = 0) => Math.abs(a - b) <= Math.max(least, 0.05 * Math.max(a, b));
 /** Within 5% or half a gram (5 kcal) on energy, protein, fat, and carbs. */
