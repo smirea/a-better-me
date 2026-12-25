@@ -56,14 +56,16 @@ export function pers(reader: FoodReader, version: string, amount: Label["per"]):
  * can't be compared. `FoodBook.agrees` on the phone is the same rule, and `shared/food/label-cases.json` is run by both.
  */
 export function differences(reader: FoodReader, version: string, label: Label): Difference[] | string {
-  const read = reader.read({ version, amount: label.per });
-  if (read.error !== undefined) return read.error;
-  const whole = reader.math.whole(version);
-  const scale = pers(reader, version, label.per);
+  const { error } = reader.read({ version, amount: label.per });
+  return error ?? unexplained(label, reader.math.whole(version), pers(reader, version, label.per));
+}
+
+/** The same between a label and the numbers of any food, of whose own amount the label's is `scale`. */
+export function unexplained(label: Label, whole: Nutrients, scale: number): Difference[] {
   return LEADING.flatMap((nutrient) => {
-    const [printed, food] = [label.nutrients[nutrient], (read.nutrients as Nutrients)[nutrient]];
-    if (printed === undefined || food === undefined) return [];
-    const own = whole[nutrient]!;
+    const [printed, own] = [label.nutrients[nutrient], whole[nutrient]];
+    if (printed === undefined || own === undefined) return [];
+    const food = own * scale;
     const allowed = slack(nutrient, printed) + slack(nutrient, own) * scale + food * weightSlack(label.per);
     const off = Math.abs(printed - food);
     // What a label prints as zero, such as 4 mg of sodium, tells no two foods apart, also where the food's own number is

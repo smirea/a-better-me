@@ -13,30 +13,25 @@ import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE } from "../../server/src/food/database";
 import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
-import { contradiction } from "../../server/src/food/label";
+import { contradiction, unexplained } from "../../server/src/food/label";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
 
-/** How far apart two servings that count the same can be, by a share of the larger and by an amount, whichever is more. */
-const SAME: [nutrient: string, share: number, amount: number][] = [
-  ["k", 0.1, 10],
-  ["p", 0.1, 2],
-  ["f", 0.1, 2],
-  ["c", 0.1, 2],
-  ["269", 0, 3],
-  ["291", 0, 3],
-  ["606", 0, 1.5],
-  ["307", 0.25, 100],
-];
+/** How far apart two servings that count the same can be: by an amount, or by a share of the larger. */
+const SAME: Record<string, [amount: number, share: number]> = {
+  k: [15, 0.1], p: [2, 0.1], f: [2, 0.1], c: [2, 0.1], "269": [3, 0.15], "291": [3, 0.15], "606": [1.5, 0.2], "307": [100, 0.25],
+};
 
-/** Whether a serving of `one` counts the same as that much of `other`, as far as both have numbers. */
-function countsTheSame(one: Product, other: Product): boolean {
-  const { quantity, unit } = one.serving ?? { quantity: 100, unit: one.per.unit };
-  if (unit !== one.per.unit || unit !== other.per.unit) return false;
-  const inServing = ({ per, nutrients }: Product, id: string) => ((nutrients?.[id] ?? NaN) * quantity) / per.quantity;
-  return SAME.every(([id, share, amount]) => {
-    const [a, b] = [inServing(one, id), inServing(other, id)];
-    return !(Math.abs(a - b) > Math.max(amount, share * Math.max(a, b)) + 1e-6);
+/**
+ * Whether a serving of `one` counts the same as that much of `other`, but for what rounding explains and as far as both have
+ * numbers. A spoonful tells too little, so one under 15 g is compared by 100 g.
+ */
+function countsTheSame({ per, serving, nutrients = {} }: Product, other: Product): boolean {
+  if (per.unit !== other.per.unit) return false;
+  const servings = (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100) / per.quantity;
+  return unexplained({ per, nutrients }, other.nutrients ?? {}, per.quantity / other.per.quantity).every(({ nutrient, label, food }) => {
+    const [amount, share] = SAME[nutrient]!;
+    return Math.abs(label - food) * servings <= Math.max(amount, share * Math.max(label, food) * servings) + 1e-6;
   });
 }
 
