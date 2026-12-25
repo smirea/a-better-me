@@ -3,7 +3,7 @@ import Testing
 
 struct RambleRowKeyTests {
     func rows(_ names: [String]) -> [RambleRow] {
-        names.enumerated().map { RambleRow(id: $0, item: RambleItem(name: $1), day: calendarDay("2026-10-29"), minute: nil, content: .unmatched) }
+        names.enumerated().map { RambleRow(id: .init($0), item: RambleItem(name: $1), day: calendarDay("2026-10-29"), minute: nil, content: .unmatched) }
     }
 
     func keys(_ names: [String], after old: [RambleRow], next: inout Int) -> ([RambleRow], [Int]) {
@@ -61,10 +61,10 @@ struct RambleRowKeyTests {
 struct RambleLinedUpTests {
     @Test func aRowMovedUpByARemovalIsReadAtItsNewPosition() {
         let rows = ["apple", "pear", "dates"].enumerated().map {
-            RambleRow(id: $0, item: RambleItem(name: $1), day: calendarDay("2026-10-29"), minute: nil, content: .unmatched)
+            RambleRow(id: .init($0), item: RambleItem(name: $1), day: calendarDay("2026-10-29"), minute: nil, content: .unmatched)
         }
         let lined = rows.lined(up: [RambleItem(name: "apple"), RambleItem(name: "dates", amount: 3)])
-        #expect(lined.sorted { $0.id < $1.id }.map { "\($0.id) \($0.item.name)" } == ["0 apple", "1 dates"])
+        #expect(lined.sorted { $0.id.position < $1.id.position }.map { "\($0.id.position) \($0.item.name)" } == ["0 apple", "1 dates"])
     }
 }
 
@@ -88,12 +88,12 @@ struct RambleHeldTests {
 struct RambleUnsaidTests {
     @Test func aRemovalLiftsOnlyWhenTheFoodIsSaidAgainAfterItsWords() {
         let words = RambleWords(RambleHeard(committed: "Two tablespoons of salt. One tablespoon of pepper. One tablespoon of salt."))
-        let removed = [0: RambleChoice(name: "table salt", removed: true, through: 4)]
+        let removed = [RambleRow.ID(0): RambleChoice(name: "table salt", removed: true, through: 4)]
         let before = [RambleItem(name: "table salt", amount: 2, unit: "tbsp", said: "Two tablespoons of salt")]
         let again = [RambleItem(name: "table salt", amount: 1, unit: "tbsp", said: "One tablespoon of salt")]
         #expect(RambleRowRules.unsaid(removed, items: before, words: words) == removed)
         #expect(RambleRowRules.unsaid(removed, items: again, words: words).isEmpty)
-        let picked = [0: RambleChoice(name: "table salt", option: "usda-173468")]
+        let picked = [RambleRow.ID(0): RambleChoice(name: "table salt", option: "usda-173468")]
         #expect(RambleRowRules.unsaid(picked, items: again, words: words) == picked)
     }
 }

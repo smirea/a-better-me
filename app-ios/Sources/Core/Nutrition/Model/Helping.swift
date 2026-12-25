@@ -157,14 +157,22 @@ extension FoodBook {
         return both.isEmpty == known.isEmpty && both.allSatisfy { abs($0 - $1) <= share * max($0, $1) }
     }
 
-    /// What the portion weighs, as an amount of `next`; nil when that can't be measured so.
+    /// What the portion weighs, as an amount of `next`, or its volume when that is a drink; nil when that can't be measured
+    /// so.
     func weight(of portion: FoodPortion, as next: FoodPortion) -> FoodAmount? {
         guard let was = try? held(portion).mass else { return nil }
-        return [was.grams.map { FoodAmount($0, .g) }, was.milliliters.map { FoodAmount($0, .mL) }].lazy.compactMap(\.self).first { amount in
+        let known = [was.grams.map { FoodAmount($0, .g) }, was.milliliters.map { FoodAmount($0, .mL) }].compactMap(\.self)
+        return (isPoured(next) ? known.reversed() : known).first { amount in
             var next = next
             next.amount = amount
             return (try? held(next)) != nil
         }
+    }
+
+    /// Whether its label measures it in mL: its numbers are for a volume, or the package says only that of itself.
+    private func isPoured(_ portion: FoodPortion) -> Bool {
+        if let per = versions[portion.version]?.contents.per.unit, FoodVolume(per) != nil { return true }
+        return portion.product.flatMap { products[$0] }.map { $0.milliliters != nil && $0.grams == nil } ?? false
     }
 }
 

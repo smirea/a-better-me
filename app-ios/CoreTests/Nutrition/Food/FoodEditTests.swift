@@ -151,6 +151,19 @@ struct FoodEditTests {
         #expect(try await store.logged(on: yesterday).totals[.energy] == 200)
     }
 
+    @Test func aFoodCreatedFromALabelPhotoIsLoggedAsThePackageInThePhoto() async throws {
+        var tub = food("Skyr", kind: .product, brand: "Siggi's", per: FoodAmount(170, .g), [.energy: 110], sizes: [FoodSize("container", grams: 680)], source: .label)
+        tub.product = FoodProduct(id: "00898248001015", of: tub.food.id, name: "Skyr")
+        let opened = FoodDraft()
+        var draft = opened
+        draft.icon = "yogurt"
+        draft.merge(opened.reading(FoodAnswer(tub)), over: opened)
+        let pick = try await store.pick(try await store.create(try #require(draft.valid).newFood()).value)
+        #expect(pick.helping.product?.id == "00898248001015")
+        #expect(pick.helping.at(FoodAmount(1, FoodAmount.containerUnit))?.grams == 680)
+        #expect(try store.readBlocking { try FoodProduct.fetchAll($0) }.map(\.id) == ["00898248001015"])
+    }
+
     @Test func aDeletedFoodStaysInTheLogAndScanningItBringsItBack() async throws {
         var package = kefir
         package.product = FoodProduct(id: "00017077001328", of: kefir.food.id, name: "Kefir")

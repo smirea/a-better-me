@@ -167,8 +167,8 @@ struct FoodEditor: View {
 
     private var basis: some View {
         ThemedSection("Nutrition For") {
-            Picker("Nutrition For", selection: $draft.basis) {
-                ForEach(NutritionBasis.allCases) { Text($0 == .serving ? draft.sizes.first?.title ?? "1 serving" : $0.rawValue).tag($0) }
+            Picker("Nutrition For", selection: following(\.basis)) {
+                ForEach(draft.bases) { Text($0 == .serving ? draft.sizes.first?.title ?? "1 serving" : $0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
         }
@@ -179,7 +179,7 @@ struct FoodEditor: View {
         let isPast = draft.isPast
         return ThemedSection("Sizes") {
             ForEach(draft.sizes) { size in
-                SizeRow(size: $draft.sizes.element(size), focus: $focus, issues: issues)
+                SizeRow(size: following(\.sizes).element(size), focus: $focus, issues: issues)
                     .deleteDisabled(isPast)
             }
             .onDelete { offsets in for id in offsets.map({ draft.sizes[$0].id }) { draft.removeSize(id) } }
@@ -223,7 +223,7 @@ struct FoodEditor: View {
     private func nutrients(_ section: NutrientSection, _ blanks: NutrientAmounts, issues: [FoodDraft.Field: String]) -> some View {
         let rows = ForEach(section.nutrients) { nutrient in
             NutrientInputRow(
-                nutrient: nutrient, text: nutrientText(nutrient.id), energyUnit: $draft.energyUnit,
+                nutrient: nutrient, text: nutrientText(nutrient.id), energyUnit: following(\.energyUnit),
                 blank: blanks[nutrient.id].map { NutritionFormat.amount(nutrient.id == .energy ? $0 / draft.energyUnit.toKcal(1) : $0, of: nutrient.id) }
                     ?? (NutrientID.macros.contains(nutrient.id) ? "recommended" : "optional"),
                 // A breakdown's rows sit one level under their macro, so only what nests deeper (sugars added) indents.
@@ -248,6 +248,11 @@ struct FoodEditor: View {
                 }
             }
         }
+    }
+
+    /// A field the numbers follow (`FoodDraft.follow`).
+    private func following<Value>(_ field: WritableKeyPath<FoodDraft, Value>) -> Binding<Value> {
+        Binding { draft[keyPath: field] } set: { value in draft.follow { $0[keyPath: field] = value } }
     }
 
     private func nutrientText(_ id: NutrientID) -> Binding<String> {
@@ -286,7 +291,7 @@ struct FoodEditor: View {
             Task {
                 do {
                     let food = try await store.create(valid.newFood()).value
-                    if adding, let pick = try await store.pick(food.food.id) { onCreateAndAdd?(pick) }
+                    if adding { onCreateAndAdd?(try await store.pick(food)) }
                     finish(food)
                 } catch {
                     LocalStore.log.error("Creating a food failed: \(String(describing: error))")

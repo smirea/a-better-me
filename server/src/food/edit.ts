@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { sameAmount } from "../../../shared/food/carry";
+import { isPoured, sameAmount } from "../../../shared/food/carry";
 import { foodSize, nutrientAmounts } from "../../../shared/db/schema";
 import type { FoodComponent, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
@@ -285,7 +285,7 @@ export function mergeFoods(db: Db, id: string, body: z.output<typeof M.FoodMerge
       };
       const old = read(was, portion);
       if (!old) return portion;
-      const amount = sameAmount(portion, old, (one) => read(then, { ...portion, version: lead.versionId!, amount: one }));
+      const amount = sameAmount(portion, old, (one) => read(then, { ...portion, version: lead.versionId!, amount: one }), isPoured(then.versions.get(lead.versionId), portion.product ? then.products.get(portion.product) : undefined));
       if (amount) return { ...portion, version: lead.versionId, amount };
       throw new ApiError(
         422,

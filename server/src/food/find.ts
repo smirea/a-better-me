@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { sameAmount } from "../../../shared/food/carry";
+import { isPoured, sameAmount } from "../../../shared/food/carry";
 import type { FoodChange, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import plainFoods from "../../../shared/food/plain-foods.json";
@@ -17,6 +17,8 @@ type ChangeInput = z.output<typeof M.FoodChange> | (Named & { id?: string; amoun
 
 /** A package's id: any barcode as 14 digits, or `<store>-<item code>`. */
 export function packageId(text: string): string {
+  // "365" is a store too, and `365-201234` its item, where `ScannedBarcode` made it so on the phone.
+  if (/^\d{1,5}-2\d{5,6}$/.test(text)) return text;
   const digits = text.replaceAll(/[\s-]/g, "");
   if (/^\d{6,14}$/.test(digits)) return digits.padStart(14, "0");
   const code = text.trim().toLowerCase().replaceAll(/\s+/g, "-");
@@ -247,7 +249,7 @@ export function askedAgain(reader: FoodReader, food: Food, last: Portion): z.out
   };
   // A size from before a merge, or the container of a package that is another food's now, may weigh something else here.
   const same = (was: Portion, now: Portion) =>
-    now.product !== was.product || reader.versions.get(was.version)?.sizes ? sameAmount(was, read(was), (amount) => read({ ...now, amount })) : was.amount;
+    now.product !== was.product || reader.versions.get(was.version)?.sizes ? sameAmount(was, read(was), (amount) => read({ ...now, amount }), isPoured(reader.versions.get(now.version), now.product ? reader.products.get(now.product) : undefined)) : was.amount;
   type Asked = NonNullable<z.output<typeof M.FoodPortionInput>["changes"]>[number];
   const changes = (last.changes ?? []).flatMap((change): { now: NonNullable<Portion["changes"]>[number]; input: Asked }[] => {
     const id = parts.has(change.id) ? { id: change.id } : undefined;

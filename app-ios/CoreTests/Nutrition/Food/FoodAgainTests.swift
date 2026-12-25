@@ -63,6 +63,18 @@ struct FoodAgainTests {
         #expect(foods.now(FoodPortion(version: yogurt.version.id, amount: FoodAmount(200, .g), changes: sweet))?.portion.changes == sweet)
     }
 
+    /// Of a drink whose density is known, both would do.
+    @Test func aDrinkIsOfferedOfAnotherPackageInMilliliters() {
+        for per in [FoodAmount(240, .mL), FoodAmount(100, .g)] {
+            let milk = food("Milk", kind: .product, per: per, [.energy: 100], sizes: [FoodSize("cup", grams: 247.2)])
+            var (bottle, carton) = (FoodProduct(id: "00000000000004", of: milk.food.id, name: "Milk"), FoodProduct(id: "00000000000005", of: milk.food.id, name: "Milk"))
+            (bottle.milliliters, carton.milliliters) = (236, 1890)
+            var foods = book([milk])
+            foods.add(foods: [Food](), versions: [FoodVersion](), products: [bottle, carton])
+            #expect(foods.now(FoodPortion(version: milk.version.id, product: bottle.id, amount: FoodAmount(1, FoodAmount.containerUnit)), in: carton.id)?.amount == FoodAmount(236, .mL))
+        }
+    }
+
     @Test func aPackageThatIsAnotherFoodsNowIsLeftOutAndItsContainerIsAWeight() {
         var foods = foods
         var moved = small
