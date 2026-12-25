@@ -316,7 +316,7 @@ struct RambleResolver: Sendable {
         // The search matches by prefix, so "peas" also finds "Pears, raw"; an option holding every word said comes first
         // (the online search for "365 nonfat milk" lists other brands' nonfat milk too), then one sharing a word.
         let terms = FoodText.terms(item.name)
-        let holding = options.filter { FoodText($0.helping.food.name, brand: $0.helping.food.brand).holds(terms) }
+        let holding = options.filter { index.holds($0, terms) }
         // "1 can of San Marzano tomatoes" takes a product that knows its can over one that would log 100 g, unless the
         // owner logged one of them.
         let sized = holding.contains { $0.group == .history } ? nil : holding.first { RambleAmount.sizes(item.unit, of: $0.helping) }
