@@ -49,6 +49,12 @@ function brandSearchKey(brand: string, name: string): string {
   const kept = raw.filter((w) => !SEARCH_FILLER.has(w));
   return `${b}|${(kept.length ? kept : raw).sort().join(" ")}`;
 }
+/** The same keys as if the name's first words were the brand: "Fairlife, Core Power Vanilla" is also "Core Power, Vanilla". */
+const subBrandKeys = (name: string) =>
+  words(name).slice(0, 3).flatMap((_, at, first) => {
+    const rest = words(name).slice(at + 1).join(" ");
+    return rest ? [brandSearchKey(first.slice(0, at + 1).join(" "), rest)] : [];
+  });
 /** Same-brand reformulation envelope: collapses old vs current label of the exact same branded product in search (scanning each barcode still uses its own label). */
 function sameBrandedProduct(a: Product, b: Product): boolean {
   const amt = Math.min(amountOf(a), amountOf(b));
@@ -94,6 +100,8 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
   const kept = new Map<string, Product[]>();
   /** The most scanned products of each brand+canonical name, so old vs current labels don't clutter search. */
   const keptBrand = new Map<string, Product[]>();
+  /** The same products by their `subBrandKeys`, which only match another's own brand. */
+  const keptSubBrand = new Map<string, Product[]>();
   let last = Infinity;
   for (const line of lines) {
     const parsed = Product.safeParse(JSON.parse(line));
@@ -123,9 +131,13 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
       same = alike.find((one) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(product)));
       if (!same && brand) {
         const bk = brandSearchKey(brand, name);
-        const bAlike = keptBrand.get(bk) ?? [];
+        const sub = subBrandKeys(name);
+        const bAlike = [keptBrand, keptSubBrand].flatMap((by) => by.get(bk) ?? []).concat(sub.flatMap((key) => keptBrand.get(key) ?? []));
         same = bAlike.find((one) => sameBrandedProduct(product, one));
-        if (!same) keptBrand.set(bk, [...bAlike, product]);
+        if (!same) {
+          keptBrand.set(bk, [...(keptBrand.get(bk) ?? []), product]);
+          for (const key of sub) keptSubBrand.set(key, [...(keptSubBrand.get(key) ?? []), product]);
+        }
       }
       if (!same) kept.set(key, [...alike, product]);
     }
