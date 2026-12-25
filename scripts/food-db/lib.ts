@@ -7,6 +7,7 @@ export const SOURCES_DIR = join(FOOD_DIR, "sources");
 export const STAGE_DIR = join(FOOD_DIR, "stage");
 export const OUT_DIR = join(FOOD_DIR, "out");
 export const READING_DONE_DIR = join(FOOD_DIR, "reading", "done");
+export const READING_ROUND2_DIR = join(FOOD_DIR, "reading", "round2");
 export const READING_TODO_DIR = join(FOOD_DIR, "reading", "todo");
 export const SALT_TWINS_FILE = join(FOOD_DIR, "reading", "salt-twins.tsv");
 export const NEW_NAMES_FILE = join(FOOD_DIR, "reading", "new-names.tsv");
