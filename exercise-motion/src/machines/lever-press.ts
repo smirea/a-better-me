@@ -1,5 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { defineMachine, HANDS, PRESS_BACK_PAD, rotX, SEAT_PAD, slideY, specParam, type MachineSpec } from "./core";
+import { clamp, rad } from "../math";
+import { defineMachine, HANDS, PRESS_BACK_PAD, rotX, SEAT_PAD, slideY, specParam, pivotRange } from "./core";
 
 export interface LeverPressState {
   /** How far both arms have turned from bind toward the press (deg). */
@@ -10,12 +10,6 @@ export interface LeverPressState {
   seatOffset: number;
 }
 
-/** The press range in degrees: the axle's limits, which turn the other way (negative X lifts the handles). */
-const pressRange = (spec: MachineSpec): [number, number] => {
-  const p = spec.anchors.pivots!.arm_L;
-  return [-deg(p.maxAngleRad), -deg(p.minAngleRad)];
-};
-
 /**
  * Two press arms on rear or overhead axles, turned about world X. Pin-loaded ones (`lift`, metres of stack per
  * radian of press) raise their selector stack; plate-loaded ones carry plate horns instead (`hornPlates`).
@@ -25,7 +19,7 @@ function leverPress(id: string, lift?: number) {
     id,
     defaults: { pressDeg: 0, seatOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = pressRange(spec);
+      const [lo, hi] = pivotRange(spec, "arm_L", -1);
       const seat = spec.anchors.rails!.seat;
       return {
         pressDeg: clamp(s.pressDeg, lo, hi),

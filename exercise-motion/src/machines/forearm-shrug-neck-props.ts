@@ -1,22 +1,11 @@
 import { Quaternion, Vector3 } from "three";
 import type { Body, Frame, Side } from "../body";
-import { platesFor, type Part, type PropDef, type PropState } from "../equipment";
+import { platesFor, type PropDef, type PropState } from "../equipment";
 import type { Vec3 } from "../math";
 import { machineSpec, specParam } from "./core";
+import { specColliders } from "./free-weights";
 
-function colliders(glb: string, propId: string): Part[] {
-  return machineSpec(glb).parts.map((p) => ({
-    id: `${propId}.${p.id}`,
-    shape: p.shape,
-    size: p.size as Vec3,
-    pos: p.pos as Vec3,
-    quat: p.quat as [number, number, number, number],
-    material: p.material as Part["material"],
-    collide: p.collide,
-  }));
-}
-
-const glbProp = (glb: string) => (id: string): PropDef => ({ id, kind: "glb", glbId: `machines/${glb}`, colliders: colliders(glb, id) });
+const glbProp = (glb: string) => (id: string): PropDef => ({ id, kind: "glb", glbId: `machines/${glb}`, colliders: specColliders(glb, id) });
 
 /** A torsion-spring hand gripper, held by its back handle (`propHandles("prop-hand-gripper").grip`). */
 export const handGripperProp = glbProp("prop-hand-gripper");

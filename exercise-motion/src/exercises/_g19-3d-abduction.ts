@@ -10,6 +10,7 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, mirrored, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { trunkLean } from "./_g19-glute-kickback";
 
 const MACHINE = "hip-abductor-3d";
 const spec = machineSpec(MACHINE);
@@ -24,7 +25,7 @@ const kneeSpread = (body: Body, frame: Frame) => frame.pos[body.index.knee_L].x 
 const ka = new Vector3();
 const kb = new Vector3();
 /** The knee's bend from straight, in degrees. */
-function kneeBend(body: Body, frame: Frame, s: Side) {
+export function kneeBend(body: Body, frame: Frame, s: Side) {
   const knee = frame.pos[body.index[`knee_${s}`]];
   ka.subVectors(frame.pos[body.index[`hip_${s}`]], knee);
   kb.subVectors(frame.pos[body.index[`ankle_${s}`]], knee);
@@ -36,13 +37,6 @@ const lumbarBend = (body: Body, frame: Frame) =>
   ka.set(0, 1, 0).applyQuaternion(frame.rot[body.index.pelvis]).angleTo(kb.set(0, 1, 0).applyQuaternion(frame.rot[body.index.lumbar]));
 const kneeDrop = (body: Body, from: Frame, to: Frame) =>
   Math.min(...SIDES.map((s) => from.pos[body.index[`knee_${s}`]].y - to.pos[body.index[`knee_${s}`]].y));
-
-const up = new Vector3();
-/** How far the chest leans forward of vertical, in degrees (back past vertical is negative). */
-function trunkLean(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
 
 /** Distance from a hip joint to its arm's tilted axle: the pad stays put on the leg only with the hip on it. */
 function offAxle(body: Body, frame: Frame, s: Side) {

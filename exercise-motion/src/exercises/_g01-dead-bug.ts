@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame, type PoseHints, type Side } from "../body";
+import { anchorPoint, SIDES, sideSign, type Body, type Frame, type PoseHints, type Side, otherSide } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck, WaypointSpec } from "../exercise";
 import { deg } from "../math";
@@ -8,8 +8,6 @@ import { composeExercise } from "../scene";
 import { angleWithin, palmFlatOn, within, type Goal } from "../solver";
 import { backOnFloor, clearOfFloor, foot, lowest, mirroredAbout, unwound } from "./_g01-lying";
 import { hypertrophyTempo } from "./_tempo";
-
-const other = (side: Side): Side => (side === "L" ? "R" : "L");
 
 /** Off plumb, in degrees, of the segment from joint `a` to joint `b`. */
 const offPlumb = (body: Body, frame: Frame, a: string, b: string) => {
@@ -199,7 +197,7 @@ export function deadBug(options: DeadBugOptions) {
             [`clavicle_${FLOOR_HAND}.elev`]: 6,
           }
         : TABLE;
-      const reach = (leg: Side): PoseHints => ({ ...table, ...legDown(leg, spine), ...(limbs === "contralateral" ? armBack(other(leg)) : {}) });
+      const reach = (leg: Side): PoseHints => ({ ...table, ...legDown(leg, spine), ...(limbs === "contralateral" ? armBack(otherSide(leg)) : {}) });
       const legProgress = (side: Side) =>
         marching
           ? (frame: Frame) => frame.pos[body.index[`ankle_${side}`]].y
@@ -213,9 +211,9 @@ export function deadBug(options: DeadBugOptions) {
 
       /** The part of the rep that lowers `leg` (and the opposite arm) to the floor and the part that lifts it back. */
       const parts = (leg: Side): WaypointSpec[] => {
-        const arm = other(leg);
-        const resting: Goal[] = [...legUp(body, other(leg)), ...(limbs === "contralateral" ? armUp(body, other(arm)) : [])];
-        const stillOnes = [...legStill(body, other(leg)), ...(limbs === "contralateral" ? armStill(body, other(arm)) : [])];
+        const arm = otherSide(leg);
+        const resting: Goal[] = [...legUp(body, otherSide(leg)), ...(limbs === "contralateral" ? armUp(body, otherSide(arm)) : [])];
+        const stillOnes = [...legStill(body, otherSide(leg)), ...(limbs === "contralateral" ? armStill(body, otherSide(arm)) : [])];
         const moving: Goal[] = [
           kneeWithThigh(leg),
           ...(limbs === "contralateral" ? [armWithLeg(arm, leg), angleWithin(body, `elbow_${arm}.flex`, 0, 6, 60)] : []),
@@ -419,7 +417,7 @@ export function deadBug(options: DeadBugOptions) {
                 ...SIDES.map((leg) => {
                   const hip = thighOffPlumb(body, frame, leg);
                   const knee = Math.abs(deg(a[`knee_${leg}.flex`]) - 90);
-                  const arm = limbs === "contralateral" ? armOffPlumb(body, frame, other(leg)) : 0;
+                  const arm = limbs === "contralateral" ? armOffPlumb(body, frame, otherSide(leg)) : 0;
                   return Math.max(hip, knee, arm);
                 }),
               ),

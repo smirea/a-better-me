@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
-import { readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { catalogSlugMap, loadAppCatalog, MOTION_ROOT, type AppCatalogExercise } from "./catalog-io";
+import { writeFileSync } from "node:fs";
+import { catalogSlugMap, implementedSlugs, loadAppCatalog, type AppCatalogExercise } from "./catalog-io";
 
 export interface ExerciseBatch {
   id: string;
@@ -24,16 +23,6 @@ function equipmentBucket(ex: AppCatalogExercise): string {
     return "free-other";
   }
   return "machine";
-}
-
-function implementedSlugs(): Set<string> {
-  const dir = join(MOTION_ROOT, "src", "exercises");
-  const out = new Set<string>();
-  for (const file of readdirSync(dir)) {
-    if (!file.endsWith(".ts") || file === "index.ts" || file.startsWith("_")) continue;
-    out.add(file.slice(0, -3));
-  }
-  return out;
 }
 
 export function planBatches(maxBatchSize = 15): ExerciseBatch[] {

@@ -92,8 +92,9 @@ struct LiveSet: Codable, Hashable, Sendable, Identifiable {
 }
 
 extension LiveSet {
-    func platePlan(unit: WeightUnit) -> PlatePlan? {
-        plates?.plan(weightKg: values.weightKg, unit: unit)
+    /// The plates for `values`, else for the row's own.
+    func platePlan(values: LiveValues? = nil, unit: WeightUnit) -> PlatePlan? {
+        plates?.plan(weightKg: (values ?? self.values).weightKg, unit: unit)
     }
 
     /// What the rest notification says comes next: "Smith Machine Back Squat · 100 lb · 8", then its plates.

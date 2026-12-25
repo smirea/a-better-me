@@ -8,7 +8,7 @@ import { anchorPoint, withGrips, type Body } from "./body";
 import type { GlbNodePose, GlbRef } from "./equipment";
 import type { Kinematics, Sequence } from "./exercise";
 import { normalizeSemanticMaterial } from "./skin";
-import { pointTriangleDistSq } from "./tri-bvh";
+import { pointTriangleDistSq, TriBvh } from "./tri-bvh";
 import type { Issue } from "./validate";
 import { requiredAt } from "./schedule";
 
@@ -32,6 +32,15 @@ export interface PrimitiveMesh {
   tris: Float32Array;
   triCount: number;
   bvh: BvhNode[];
+}
+
+const triBvhs = new WeakMap<PrimitiveMesh, TriBvh>();
+
+/** A primitive's triangles as a `TriBvh`, which counts crossings; its own `bvh` measures distance. */
+export function primitiveBvh(prim: PrimitiveMesh) {
+  let bvh = triBvhs.get(prim);
+  if (!bvh) triBvhs.set(prim, (bvh = new TriBvh(prim.tris, Uint32Array.from({ length: prim.triCount * 3 }, (_, i) => i))));
+  return bvh;
 }
 
 interface ParsedNode {

@@ -9,6 +9,8 @@ import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { torsoTilt, armForward, armRaise, handFromChest } from "./_standing-cable";
+import { feetFlatCheck, solesOnFloor } from "./_dumbbells";
 
 const LOAD_KG = 5;
 /** A little above shoulder height. */
@@ -25,36 +27,6 @@ const STANCE_X = 0.12;
 const balls = { L: cableAttachment("ballL", "prop-cable-ball"), R: cableAttachment("ballR", "prop-cable-ball") };
 const ball = propHandles("prop-cable-ball").grip;
 const props = [balls.L, balls.R];
-
-const torsoUp = new Vector3();
-/** How far the torso tips from upright, any way, in degrees. */
-function torsoTilt(body: Body, frame: Frame) {
-  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.acos(Math.min(1, torsoUp.y)));
-}
-
-const arm = new Vector3();
-/** How far an upper arm points in front of (positive) or behind the chest's side line, in degrees, seen from above. */
-function armForward(body: Body, frame: Frame, side: Side) {
-  arm
-    .subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]])
-    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-  return deg(Math.atan2(arm.z, sideSign(side) * arm.x));
-}
-
-/** How far an upper arm is raised from hanging, in degrees. */
-function armRaise(body: Body, frame: Frame, side: Side) {
-  arm.subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]]).normalize();
-  return deg(Math.acos(Math.max(-1, Math.min(1, -arm.y))));
-}
-
-const hand = new Vector3();
-/** Where a hand sits from the middle of the chest, in the chest's frame. */
-function handFromChest(body: Body, frame: Frame, side: Side) {
-  return hand
-    .subVectors(anchorPoint(body, frame, `grip_${side}`), frame.pos[body.index.thoracic])
-    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-}
 
 /** How far each hand has crossed past the midline to the other side, in metres: positive once the arms form an X. */
 function crossed(body: Body, frame: Frame, side: Side) {
@@ -159,23 +131,7 @@ const checks: FormCheck[] = [
     evaluate: (context) => everyFrame(context, (frame) => torsoTilt(context.body, frame), 8, "° of torso tilt"),
   },
   checkFlatBack("After standing centered between the cables with your sides facing the cable stacks, take a step backward.", 8),
-  {
-    id: "feet-flat",
-    label: "Feet stay flat",
-    cue: "After standing centered between the cables with your sides facing the cable stacks, take a step backward.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.flatMap((side) =>
-              ["heel", "ballIn", "ballOut", "toe"].map((part) => Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y)),
-            ),
-          ) * 1000,
-        12,
-        " mm off the floor",
-      ),
-  },
+  feetFlatCheck("After standing centered between the cables with your sides facing the cable stacks, take a step backward."),
 ];
 
 export const spec = composeExercise({
@@ -283,13 +239,7 @@ export const spec = composeExercise({
             "The arms start crossed, one over the other: \"Return to being centered between the cables with your arms crossed in front of your torso\".",
         },
       ],
-      required: SIDES.flatMap((side) =>
-        (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-          label: `${side === "L" ? "Left" : "Right"} ${part}`,
-          anchor: `${part}_${side}`,
-          surfaceY: 0,
-        })),
-      ),
+      required: solesOnFloor(),
       checks: [...checks, checkControlledLowering("Reverse the motion by bringing your arms inward and toward each other in a controlled manner until your arms have crossed and returned to their starting position.", "toEnd")],
       // From behind, between the turned machine's columns: the angled view looks through a column and its stack.
       cameraHint: { view: "Back", azimuthDeg: -150, elevationDeg: 12 },

@@ -6,10 +6,10 @@ const outline = (...names: string[]): RambleOutline => ({
   items: names.map((name) => ({
     kind: "food",
     name,
-    amount: 0,
-    unit: "",
+    amount: null,
     ref: null,
     scale: 1,
+    changes: [],
     copy: null,
     except: [],
     day: null,

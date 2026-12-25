@@ -26,6 +26,7 @@ import {
   type Surface,
 } from "../solver";
 import { checkControlledLowering } from "./_tempo";
+import { elbowsLocked } from "./_g02-inverted-press";
 
 /**
  * The push-up family (dossier g02, "Push-ups"): a tall plank lowered until the chest touches what is under it, and
@@ -59,7 +60,7 @@ export function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
 }
 
 /** How far the hip sits off the shoulder-to-knee line, in the side view. */
-function hipOffLine(body: Body, frame: Frame): number {
+export function hipOffLine(body: Body, frame: Frame): number {
   let worst = 0;
   for (const side of SIDES) {
     const shoulder = frame.pos[body.index[`shoulder_${side}`]];
@@ -257,18 +258,9 @@ export interface PushUpVariant {
   cameraHint?: { view: "Front" | "Back" | "Side" | "Angle" | "Top"; azimuthDeg?: number; elevationDeg?: number; zoom?: number };
 }
 
-const elbowsStraight: FormCheck = {
-  id: "elbows-straight",
-  label: "Elbows finish straight",
-  cue: "Finish with your elbows fully straightened.",
-  evaluate: ({ angles, top }) => {
-    const left = deg(angles[top]["elbow_L.flex"]);
-    const right = deg(angles[top]["elbow_R.flex"]);
-    return { pass: Math.max(left, right) <= 10, measured: `elbows ${left.toFixed(0)}° and ${right.toFixed(0)}° bent at the top` };
-  },
-};
+export const elbowsStraight: FormCheck = { ...elbowsLocked, cue: "Finish with your elbows fully straightened." };
 
-const legsStraight: FormCheck = {
+export const legsStraight: FormCheck = {
   id: "legs-straight",
   label: "Legs stay straight",
   cue: "While keeping your torso rigid and your legs straight, bend your elbows to lower your chest",
@@ -283,10 +275,8 @@ const hipsStraight: FormCheck = {
   id: "hips-straight",
   label: "Hips stay straight on the knees",
   cue: "Walk your hands forward while allowing your hips to straighten until you can draw a straight line from your thighs through your hips to your torso",
-  evaluate: (context) => {
-    const worst = everyFrame(context, (_, a) => Math.max(Math.abs(deg(a["hip_L.flex"])), Math.abs(deg(a["hip_R.flex"]))), 8, "° of hip bend");
-    return worst;
-  },
+  evaluate: (context) =>
+    everyFrame(context, (_, a) => Math.max(Math.abs(deg(a["hip_L.flex"])), Math.abs(deg(a["hip_R.flex"]))), 8, "° of hip bend"),
 };
 
 const feetUp: FormCheck = {
@@ -301,14 +291,14 @@ const feetUp: FormCheck = {
   },
 };
 
-const straightLine = (cue: string): FormCheck => ({
+export const straightLine = (cue: string): FormCheck => ({
   id: "straight-line",
   label: "Body stays in a straight line",
   cue,
   evaluate: (context) => everyFrame(context, (frame) => hipOffLine(context.body, frame) * 100, 5, " cm off the shoulder-knee line"),
 });
 
-const shouldersDown: FormCheck = {
+export const shouldersDown: FormCheck = {
   id: "shoulders-down",
   label: "Shoulders stay down",
   cue: "Without shrugging your shoulders up toward your ears, allow your shoulder blades to pull back together as you lower yourself",
@@ -319,7 +309,7 @@ const shouldersDown: FormCheck = {
   },
 };
 
-const bladesTogether = (cue: string): FormCheck => ({
+export const bladesTogether = (cue: string): FormCheck => ({
   id: "blades-together",
   label: "Shoulder blades retract at the bottom",
   cue,

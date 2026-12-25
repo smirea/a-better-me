@@ -32,18 +32,7 @@ enum SupplementNotificationPlan {
         limit: Int = maxPending
     ) -> [ScheduledSupplementReminder] {
         guard settings.notificationsEnabled, horizonDays > 0, limit > 0 else { return [] }
-        var byKey: [String: SupplementDose] = [:]
-        var fallbackBefore = lastDosesBeforeToday
-        for dose in doses {
-            byKey[dose.id] = dose
-            if dose.settles, dose.day < today {
-                if let existing = fallbackBefore[dose.supplementID] {
-                    if dose.day > existing { fallbackBefore[dose.supplementID] = dose.day }
-                } else {
-                    fallbackBefore[dose.supplementID] = dose.day
-                }
-            }
-        }
+        let (byKey, fallbackBefore) = SupplementCheckIn.index(doses, before: today, lastDoses: lastDosesBeforeToday)
         let end = today.adding(days: horizonDays - 1)
         var planned: [ScheduledSupplementReminder] = []
         for supplement in supplements where supplement.notify {

@@ -1,6 +1,5 @@
-import { Euler, Quaternion, Vector3 } from "three";
 import { clamp, deg, rad } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, type NodeState, type NodeStates, rotX, SEAT_PAD, slideAlong, specParam } from "./core";
+import { BACK_PAD, defineMachine, FEET, HANDS, type NodeStates, rotX, SEAT_PAD, slideAlong, specParam, turnAbout } from "./core";
 
 export interface LegPress45State {
   /** Sled travel up the rail from the bottom stop (m, 0..0.62). */
@@ -10,12 +9,6 @@ export interface LegPress45State {
   /** Safety stops engaged under the sled's bearings, catching it `safetyTravel` above the bottom stop. */
   safetyEngaged?: boolean;
 }
-
-const turnAbout = (axis: number[], angle: number): NodeState => {
-  const q = new Quaternion().setFromAxisAngle(new Vector3(axis[0], axis[1], axis[2]).normalize(), angle);
-  const e = new Euler().setFromQuaternion(q, "XYZ");
-  return { rotOffset: [e.x, e.y, e.z] };
-};
 
 export const legPress45Machine = defineMachine<LegPress45State>({
   id: "leg-press-45",

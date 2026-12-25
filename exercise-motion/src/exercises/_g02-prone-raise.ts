@@ -277,7 +277,7 @@ function letterChecks(letter: Letter): FormCheck[] {
 }
 
 /** How far the palm faces up, 1 straight up: the palm's normal (the hand's -X on the left, +X on the right) in the world. */
-function palmUp(body: Body, frame: Frame, side: Side): number {
+export function palmUp(body: Body, frame: Frame, side: Side): number {
   return new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y;
 }
 

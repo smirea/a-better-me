@@ -3,13 +3,14 @@ import { nutrientID, SETTINGS_ID } from "../../../shared/db/schema";
 import { FoodError, type Portion } from "../../../shared/food/food";
 import { total, type Nutrients } from "../../../shared/food/nutrients";
 import { checked, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
-import { entriesEating, foodReader, type FoodReader } from "../food/reader";
+import { keepDays, keptDays, type DaySum } from "../food/lookup";
+import { entriesEating, foodReader, versionsOf, type FoodReader } from "../food/reader";
 import { newVersion, repointed } from "../food/rows";
 import { ApiError } from "../http";
 import { stableJson, type Change, type Db, type RowOf } from "./db";
 import { countedKcal, planOn } from "./engine";
 import * as M from "./models";
-import { dayParam, dayRange, days, list, page, paged, route, where, type Route } from "./route";
+import { dayParam, dayRange, days, list, page, route, where, type Route } from "./route";
 
 type Entry = RowOf<"food_entries">;
 type EntryView = z.output<typeof M.FoodEntry>;
@@ -225,13 +226,12 @@ type Plans = RowOf<"nutrition_plans">[];
 /** A day as the Dashboard reads it (`NutritionLogDay`), with the target of the plan in force. */
 function logSummary(
   day: string,
-  entries: EntryView[],
+  { entryCount, totals: sum, unresolved }: DaySum,
   row: RowOf<"nutrition_days"> | undefined,
   plans: Plans,
 ) {
-  const { totals: sum, unresolved } = totals(entries);
   // A day none of whose entries can be added up says nothing about what was eaten.
-  const known = entries.length > unresolved.length;
+  const known = entryCount > unresolved.length;
   const status = row?.status ?? "none";
   const override = (row?.override as Nutrients | null | undefined) ?? null;
   const placed = planOn(plans, day);
@@ -239,7 +239,7 @@ function logSummary(
     day,
     status,
     override,
-    entryCount: entries.length,
+    entryCount,
     totals: sum,
     consumed: override ? { ...sum, ...override } : sum,
     countedKcal: countedKcal(known ? (sum.k ?? 0) : null, status, override),
@@ -249,35 +249,46 @@ function logSummary(
   };
 }
 
+const summed = (entries: EntryView[]): DaySum => ({ entryCount: entries.length, ...totals(entries) });
+const byDay = (db: Db, rows: Entry[]) =>
+  new Map([...Map.groupBy(entryViews(db, rows), (entry) => entry.day)].map(([day, entries]) => [day, summed(entries)]));
+
 /** Every day in the range with entries or a day row, oldest first. */
-export function logDays(
-  db: Db,
-  range: { from?: string; to?: string },
-  preloaded?: { plans?: Plans },
-) {
-  const entries = Map.groupBy(
-    entryViews(db, list(db, "food_entries", dayRange("day", range), "day")),
-    (e) => e.day,
-  );
+export const logDays = (db: Db, range: { from: string; to?: string }) =>
+  summaries(db, byDay(db, db.all("food_entries", ...where(dayRange("day", range)))), range);
+
+/** The words are what the index matches. */
+export const ON_DAYS = "day IN (SELECT value FROM json_each(?))";
+/**
+ * Every day of the whole log, with only its energy and protein: what expenditure is worked out from. A day is added up
+ * again only once something it holds has changed, so this doesn't read every entry each time.
+ */
+export function wholeLog(db: Db, plans?: Plans) {
+  const kept = keptDays(db);
+  const stale = Object.entries(kept ?? {}).flatMap(([day, sum]) => (sum ? [] : [day]));
+  if (!kept || stale.length) {
+    const fresh = byDay(db, kept ? db.all("food_entries", ON_DAYS, [JSON.stringify(stale)]) : db.all("food_entries"));
+    const small = [...fresh].map(([day, { totals: { k, p }, ...sum }]) => [day, { ...sum, totals: { ...(k !== undefined && { k }), ...(p !== undefined && { p }) } }]);
+    const known = Object.entries(kept ?? {}).filter(([, sum]) => sum);
+    keepDays(db, Object.fromEntries([...known, ...small]));
+  }
+  return summaries(db, new Map(Object.entries(keptDays(db)!) as [string, DaySum][]), {}, plans);
+}
+
+function summaries(db: Db, entries: Map<string, DaySum>, range: { from?: string; to?: string }, plans = db.all("nutrition_plans")) {
   const rows = new Map(
     list(db, "nutrition_days", dayRange("id", range), "id").map((row) => [row.id, row]),
   );
-  const plans = preloaded?.plans ?? db.all("nutrition_plans");
+  const none: DaySum = { entryCount: 0, totals: {}, unresolved: [] };
   return [...new Set([...entries.keys(), ...rows.keys()])]
     .toSorted()
-    .map((day) => logSummary(day, entries.get(day) ?? [], rows.get(day), plans));
+    .map((day) => logSummary(day, entries.get(day) ?? none, rows.get(day), plans));
 }
 
 const favoriteViews = (db: Db, rows: RowOf<"food_favorites">[]) => {
   const reader = foodReader(db);
   reader.loadPortions(rows.map((row) => row.portion));
-  // The version only says which food: a favorite logs its current one.
-  const now = rows.map(({ portion }) => {
-    const current = portion && reader.foodOf(portion.version)?.versionId;
-    return current ? { ...portion, version: current } : portion;
-  });
-  reader.loadPortions(now);
-  return rows.map(({ id, createdAt }, index) => ({ id, ...eaten(reader, now[index]!), createdAt }));
+  return rows.map(({ id, createdAt, portion }) => ({ id, ...eaten(reader, portion && reader.current(portion)), createdAt }));
 };
 
 export const nutritionRoutes: Route[] = [
@@ -292,7 +303,7 @@ export const nutritionRoutes: Route[] = [
       const entries = entryViews(db, db.all("food_entries", "day = ? ORDER BY minute, created_at, id", [day]));
       const { entryCount: _, ...summary } = logSummary(
         day,
-        entries,
+        summed(entries),
         db.get("nutrition_days", day),
         db.all("nutrition_plans"),
       );
@@ -306,7 +317,7 @@ export const nutritionRoutes: Route[] = [
     summary: "Each day of a range with its totals, status, and target, without the entries",
     description:
       "One call for intake against targets over weeks or months. A day missing from the list has no entries and no day row: nothing was logged.",
-    query: days,
+    query: days.extend({ from: M.day.meta({ description: "The first day, inclusive." }) }),
     response: z.array(M.FoodLogSummary),
     run: ({ db, query }) => logDays(db, query),
   }),
@@ -322,20 +333,22 @@ export const nutritionRoutes: Route[] = [
       placeId: M.ref.optional().meta({ description: "Only entries eaten at this place." }),
       ...page,
     }),
-    response: paged(M.FoodEntry),
+    response: z.object({
+      more: z.boolean().meta({ description: "Whether there are more after these: ask again with a higher `offset`, or a later `from`." }),
+      items: z.array(M.FoodEntry),
+    }),
     run({ db, query }) {
       const conditions = dayRange("day", query);
       if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
       if (query.foodId) {
         // A plain food nobody used has no row, and no entry either.
         const id = PLAIN.has(query.foodId) && !db.get("foods", query.foodId) ? query.foodId : live(db, query.foodId).id;
-        const versions = db.all("food_versions", "food_id = ?", [id]).map((row) => row.id);
-        const ids = entriesEating(db, new Set(versions)).map((row) => row.id);
+        const ids = entriesEating(db, new Set(versionsOf(db, [id]).map((row) => row.id))).map((row) => row.id);
         conditions.push(["id IN (SELECT value FROM json_each(?))", JSON.stringify(ids)]);
       }
       const [sql, params] = where(conditions);
-      const rows = db.all("food_entries", `${sql ?? "1"} ORDER BY day, minute, created_at, id LIMIT ? OFFSET ?`, [...params, query.limit, query.offset]);
-      return { total: db.count("food_entries", sql, params), items: entryViews(db, rows) };
+      const rows = db.all("food_entries", `${sql ?? "1"} ORDER BY day, minute, created_at, id LIMIT ? OFFSET ?`, [...params, query.limit + 1, query.offset]);
+      return { more: rows.length > query.limit, items: entryViews(db, rows.slice(0, query.limit)) };
     },
   }),
   route({
@@ -458,7 +471,7 @@ export const nutritionRoutes: Route[] = [
     response: M.FoodFavoriteSaved,
     atomic: true,
     run({ db, body, now }) {
-      const { id, reason: _, quickAdd: __, ...input } = body;
+      const { id, reason: _, ...input } = body;
       const portion = portionOf(db, input, now);
       const existing = db.all("food_favorites", "1 ORDER BY created_at, id");
       const views = favoriteViews(db, existing);

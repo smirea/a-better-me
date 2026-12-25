@@ -9,10 +9,9 @@ import type {
   PulleySpec,
   RailSpec,
 } from "../contracts";
-import type { GlbNodePose, Material, Part, PropState } from "../equipment";
-import type { PadSurface } from "../equipment";
+import type { GlbNodePose, Material, Part, PropState, PadSurface } from "../equipment";
 import type { Carrier, Grasp } from "../grasp";
-import { clamp, type Vec3 } from "../math";
+import { clamp, type Vec3, deg } from "../math";
 import anchorsJson from "./anchors.json";
 
 type Quat = [number, number, number, number];
@@ -455,6 +454,21 @@ export const rotX = (rad: number): NodeState => ({ rotOffset: [rad, 0, 0] });
 export const rotY = (rad: number): NodeState => ({ rotOffset: [0, rad, 0] });
 export const slideY = (dy: number): NodeState => ({ posOffset: [0, dy, 0] });
 export const slideAlong = (dir: number[], t: number): NodeState => ({ posOffset: [dir[0] * t, dir[1] * t, dir[2] * t] });
+
+/** A pivot's limits in degrees, for a state angle that turns the node by `sign` times itself. */
+export function pivotRange(spec: MachineSpec, pivot: string, sign: 1 | -1 = 1): [number, number] {
+  const p = spec.anchors.pivots?.[pivot];
+  if (!p) throw new Error(`${spec.id}: no pivot "${pivot}"`);
+  const ends = [sign * deg(p.minAngleRad), sign * deg(p.maxAngleRad)];
+  return [Math.min(...ends), Math.max(...ends)];
+}
+
+/** `t` held inside rail `rail`'s travel. */
+export function railTravel(spec: MachineSpec, rail: string, t: number): number {
+  const r = spec.anchors.rails?.[rail];
+  if (!r) throw new Error(`${spec.id}: no rail "${rail}"`);
+  return clamp(t, r.minTravel, r.maxTravel);
+}
 
 /** A node turned `radians` about an axle of any direction through its pivot (machine space). */
 export function turnAbout(axis: number[], radians: number): NodeState {

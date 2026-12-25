@@ -650,8 +650,7 @@ function capsuleOverlap(a0: Vector3, a1: Vector3, a: Capsule, b0: Vector3, b1: V
   for (let i = 0; i <= 40; i++) {
     const t = i / 40;
     const p = a0.clone().lerp(a1, t);
-    const local = cap([p.x, p.y, p.z], [p.x, p.y, p.z], 0, 0);
-    const d = outside({ ...b, a: [b0.x, b0.y, b0.z], b: [b1.x, b1.y, b1.z] }, local.a[0], local.a[1], local.a[2]);
+    const d = outside({ ...b, a: [b0.x, b0.y, b0.z], b: [b1.x, b1.y, b1.z] }, p.x, p.y, p.z);
     best = Math.max(best, a.ra + (a.rb - a.ra) * t - d);
   }
   return best;

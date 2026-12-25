@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MEASURES } from "../../../shared/food/food";
 import { generateJson } from "./gemini";
 
 export type RambleModel = { model: string; thinking?: "minimal" | "low" | "medium" | "high" };
@@ -7,7 +8,7 @@ export type RambleModel = { model: string; thinking?: "minimal" | "low" | "mediu
  * Picked by `scripts/ramble-lab/replay.ts` (docs/decisions/nutrition.md, Ramble logging): the fastest model that kept
  * the labelled rambles near 100% when read live, with no final read.
  */
-const RAMBLE_MODEL: RambleModel = { model: "gemini-3.5-flash", thinking: "minimal" };
+export const RAMBLE_MODEL: RambleModel = { model: "gemini-3.6-flash", thinking: "minimal" };
 const TIMEOUT_MS = 15_000;
 
 export const MEALS = ["breakfast", "lunch", "dinner", "snack"] as const;
@@ -47,10 +48,21 @@ export const RambleRequest = z.object({
 });
 export type RambleRequest = z.input<typeof RambleRequest>;
 
+export const SpokenAmount = z
+  .object({
+    quantity: z.number().positive(),
+    unit: z.string().min(1).meta({
+      description: `A weight or a volume (${MEASURES.join(", ")}), a singular word that may be one of the food's sizes or the food itself ("slice", "scoop", "egg"), or "piece" for a count without a word ("2 bananas").`,
+    }),
+  })
+  .meta({ id: "SpokenAmount" });
+export type SpokenAmount = z.output<typeof SpokenAmount>;
+
 /**
  * One line of the ramble's list. `food` is searched on the phone by `name`; `ref` names a logged entry to reuse
- * instead. `copy` is a whole logged meal minus `except`. Amount 0 means none was said, so the phone logs one of the
- * food's usual serving; a unit always comes with an amount. `scale` multiplies a `ref`'s logged serving ("only half
+ * instead. `copy` is a whole logged meal minus `except`. `amount` is null when none was said, so the phone logs what is
+ * usually eaten. `changes` are the parts of the food the speaker left out or had another share of, which the phone
+ * matches by name to its optional components. `scale` multiplies a `ref`'s logged serving ("only half
  * the potatoes" is 0.5), and is 1 otherwise. A food that refs an entry of a copied meal changes that entry, so the
  * copy's `except` always lists it. `day` is an offset from today, or null when the speaker
  * named no day and the phone's open day applies; `time` is a 24-hour clock or empty. `said` quotes the transcript's
@@ -60,10 +72,12 @@ export const RambleItem = z
   .object({
     kind: z.enum(["food", "copy"]),
     name: z.string(),
-    amount: z.number().min(0),
-    unit: z.string(),
+    amount: SpokenAmount.nullable(),
     ref: z.string().nullable(),
     scale: z.number().positive(),
+    changes: z.array(z.object({ name: z.string().min(1), part: z.number().min(0) })).meta({
+      description: 'Shares of the food\'s parts, as an entry\'s `changes` has them: "without dressing" is `{ "name": "dressing", "part": 0 }`.',
+    }),
     copy: z.string().nullable(),
     except: z.array(z.string()),
     day: z.int().min(-30).max(0).nullable(),
@@ -108,7 +122,7 @@ const logged = (entry: z.output<typeof RambleLogged>) =>
   entry.serving ? `${entry.name} (${entry.serving})` : entry.name;
 
 const TRANSCRIPT = `The transcript is live speech-to-text: it has filler, false starts, missing punctuation, and misheard words, and it may stop mid-sentence. List what is clear so far: an item appears once its food is named, so a trailing "two slices of", "200 grams of", or "I drank" is not an item yet, and a copy appears once the meal it repeats is clear ("for lunch the steak" may still become "the steak dinner from last night"). The logged and usual foods below are the speaker's own, so a word that sounds like one of them is probably it.`;
-const OMIT_EMPTY = `Leave out every field that is empty, 0, or false, except day 0 for a said "today": a food item with only a name is { "kind": "food", "name": "pizza" }. Leaving them out keeps the answer short, and the list updates live while the speaker talks.`;
+const OMIT_EMPTY = `Leave out every field that is empty, 0, or false, except day 0 for a said "today": a food item with only a name is { "kind": "food", "name": "pizza" }, and "two cups of salad but only half the dressing" is { "kind": "food", "name": "salad", "amount": 2, "unit": "cup", "changes": [{ "name": "dressing", "part": 0.5 }] }. Leaving them out keeps the answer short, and the list updates live while the speaker talks.`;
 const SAID = `Each item also has "said": the words of the transcript it came from, copied exactly as written there (same spelling, digits, and punctuation), shortest span that holds its food and amount, e.g. "2 tablespoons of chia seeds". For an item changed by a correction, quote the correcting words ("actually make that 250"). The app highlights these words, so never paraphrase.`;
 
 function rambleInstructions(input: z.output<typeof RambleRequest>): string {
@@ -132,9 +146,10 @@ Corrections come first. When the speaker changes their mind, keep only the final
 Each item is one of two kinds.
 - "food": one food or drink.
   - name: the food to search a food database for, in the speaker's words without the amount, the meal, or filler: "oats", "blueberries", "chia seeds", "kefir", "pepperoni pizza", "2% milk". Keep words that tell foods apart (brand, flavor, cut, cooked or raw). A brand goes first, however it was said ("milk from Fairlife" is "Fairlife milk", "yogurt by Chobani" is "Chobani yogurt"), with spoken numbers as digits ("nonfat milk from three six five" is "365 nonfat milk"). Fix obvious speech-to-text mishearings of food names, and write the word a food database uses ("no fat milk" is "nonfat milk"). Name a seasoning the way a food database does, since a bare word also names other foods flavored with it: "salt" is "table salt", and "pepper" said as a seasoning is "black pepper".
-  - amount and unit: the amount, after corrections. Fractions are decimals: "half a cup" is 0.5 cup, "a cup and a half" is 1.5 cup. unit is g, kg, oz, lb, ml, l, fl oz, cup, tbsp, or tsp when the speaker used one of those, written that way ("grams" is g, "tablespoons" is tbsp). For counted foods unit is the counted thing in the singular ("slice", "egg", "scoop", "bar", "piece", "bowl", "glass", "can"), or "" when the count is of the food itself ("2 bananas" is amount 2, unit ""). Leave the amount out when none was said; a bare "a" or "an" ("a banana", "a beer") is no amount, but "a cup of", "a slice of" is 1 cup, 1 slice.
+  - amount and unit: the amount, after corrections. Fractions are decimals: "half a cup" is 0.5 cup, "a cup and a half" is 1.5 cup. unit is g, kg, oz, lb, mL, fl oz, cup, tbsp, or tsp when the speaker used one of those, written that way ("grams" is g, "tablespoons" is tbsp), with liters as mL. For counted foods unit is the counted thing in the singular ("slice", "egg", "scoop", "bar", "piece", "bowl", "glass", "can"), or "" when the count is of the food itself ("2 bananas" is amount 2, unit ""). Leave the amount out when none was said; a bare "a" or "an" ("a banana", "a beer") is no amount, but "a cup of", "a slice of" is 1 cup, 1 slice.
   - ref: the id of a logged entry when the speaker points back at a food they logged before: "my usual pancake", "the same coffee", "the oats from yesterday", "the pancakes from Sunday", or a food of a meal they copy ("but the steak should be 180 grams", "only half the potatoes"). Prefer a usual food (u…) for "my usual" or "my regular". Naming a food is not pointing back: "40 grams of oats" has no ref even when they logged oats before, because the app matches a name to the speaker's own foods itself. With a ref, name is still the food's name, and amount stays 0 unless they said a new amount.
   - scale: with a ref, a change relative to that entry's logged serving: "only half the potatoes" is 0.5, "double the rice" is 2, "a third of the pasta" is 0.33. Leave scale out for a said amount ("make the steak 180 grams") and when nothing changes.
+  - changes: only when the speaker left out a part of this food, or had less or more of that part than it comes with: "the salad without dressing" is name "salad", changes [{ "name": "dressing", "part": 0 }], "ramen, half the seasoning packet" is part 0.5, and "double the cheese" is part 2. It may be in a sentence of its own ("no topping", "I didn't use the dressing"), and a food with a ref has changes too ("my usual shake without the milk"). name is then the food without those words. Words for what kind of food it is stay in name ("sugar-free syrup", "skinless chicken", "black coffee"), and a repeated meal stays one copy, with a changed or missing food of it handled by except and scale, never by changes.
 - "copy": a whole logged meal again: "the same breakfast as yesterday", "yesterday's lunch", "the steak dinner from last night". copy is that meal's id (m…). Only when the speaker means the whole meal; one food from a meal ("the pancakes from Sunday") is a food item with that entry's ref. When they leave foods out, replace them, or change one's amount ("but with raspberries instead of blueberries", "without the syrup", "only half the potatoes"), except lists the ids of those entries (e…), and each replacement is its own food item right after the copy. Otherwise copy and except are empty for a food item.
 
 For every item:
@@ -182,6 +197,11 @@ function responseSchema(names: Aliases) {
       ...when,
       options: { type: "boolean" },
       said: { type: "string" },
+      // Last, right after the words it is in: before the amount it cost amounts, and before `said` it was forgotten.
+      changes: {
+        type: "array",
+        items: { type: "object", properties: { name: { type: "string" }, part: { type: "number" } }, required: ["name", "part"] },
+      },
     },
     required: ["kind", "name", "said"],
   };
@@ -212,6 +232,7 @@ const ModelItem = z.object({
   unit: z.string().default(""),
   ref: z.string().default(""),
   scale: z.number().default(0),
+  changes: z.array(z.object({ name: z.string(), part: z.number().min(0) })).default([]),
   copy: z.string().default(""),
   except: z.array(z.string()).default([]),
   meal: z.enum(["", ...MEALS]).default(""),
@@ -229,7 +250,7 @@ const clock = (time: string) => {
 };
 
 /** "potatoes" is "potato" and "berries" is "berry", where dropping the "s" alone made "potatoe". */
-const singular = (word: string) => {
+export const singular = (word: string) => {
   if (word.length <= 3 || !word.endsWith("s") || word.endsWith("ss")) return word;
   if (word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.endsWith("oes")) return word.slice(0, -2);
@@ -243,6 +264,18 @@ const nameWords = (name: string) =>
       .filter((word) => word.length > 2)
       .map(singular),
   );
+const WORDS: Record<string, string> = {
+  gram: "g", kilogram: "kg", kilo: "kg", ounce: "oz", pound: "lb", milliliter: "mL", ml: "mL", "fluid ounce": "fl oz", floz: "fl oz", teaspoon: "tsp", tablespoon: "tbsp",
+};
+/** An amount as the food tables have them: a measure spelled their way, or a word for a size. */
+export function spokenAmount(quantity: number, said: string): SpokenAmount | null {
+  const word = singular(said.trim().toLowerCase());
+  if (word === "l" || word === "liter" || word === "litre") return { quantity: quantity * 1000, unit: "mL" };
+  const unit = WORDS[word] ?? word;
+  if (!quantity && !unit) return null;
+  return { quantity: quantity || 1, unit: unit || "piece" };
+}
+
 /** A trailing "snack was one" read once as a food named "one": a name of only numbers is no food yet. */
 const NUMBERS =
   /^(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half|a half|dozen)(?:\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|half|dozen))*$/i;
@@ -293,7 +326,7 @@ function resolveAliases(
     const carried = follows && !item.meal && !item.time ? previous!.meal : "";
     const sameMeal = follows && (!item.meal || item.meal === previous!.meal);
     const ref = (item.kind === "food" && refTo(names.entries.get(item.ref), item.name)) || null;
-    const amount = item.kind === "food" ? item.amount || (item.unit.trim() ? 1 : 0) : 0;
+    const amount = item.kind === "food" ? spokenAmount(item.amount, item.unit) : null;
     // A scale of 1 changes nothing, so it never stands in for an amount the speaker did not say.
     const scaled =
       item.kind === "food" && !amount && item.scale > 0 && item.scale !== 1
@@ -303,10 +336,11 @@ function resolveAliases(
       kind: item.kind,
       name: item.kind === "food" ? item.name.trim() : "",
       // A scale without its ref ("half the potatoes" naming no logged food) is a count of the food.
-      amount: amount || (ref ? 0 : scaled),
-      unit: item.kind === "food" ? item.unit.trim().toLowerCase() : "",
+      amount: amount ?? (scaled && !ref ? { quantity: scaled, unit: "piece" } : null),
       ref,
       scale: (ref && scaled) || 1,
+      // All of a part is how the food comes.
+      changes: item.kind === "food" ? item.changes.map(({ name, part }) => ({ name: name.trim().toLowerCase(), part })).filter(({ name, part }) => name && part !== 1) : [],
       copy: meal?.id ?? null,
       except: item.except
         .map((alias) => names.entries.get(alias)!)

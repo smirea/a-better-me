@@ -26,7 +26,7 @@ const BENCH_X = 0.48;
 const HAND_IN = 0.04;
 
 /** How far the trunk tilts off vertical, in degrees, either way. */
-function trunkTilt(body: Body, frame: Frame): number {
+export function trunkTilt(body: Body, frame: Frame): number {
   const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
   return deg(Math.acos(Math.min(1, up.y)));
 }

@@ -1,6 +1,6 @@
 import type { Side } from "../body";
-import { clamp, deg, rad, type Vec3 } from "../math";
-import { ARMS, defineMachine, HANDS, rotX, SEAT_PAD, slideY, specParam, type MachineSpec, type NodeStates } from "./core";
+import { clamp, rad, type Vec3 } from "../math";
+import { ARMS, defineMachine, HANDS, rotX, SEAT_PAD, slideY, specParam, type MachineSpec, type NodeStates, pivotRange } from "./core";
 
 export type ForearmAttachment = "wristBar" | "roller" | "rotation" | "gripper";
 
@@ -28,11 +28,6 @@ const CAM = 0.08;
 const BAR_STOP = 70;
 const ROTATION_STOP = 80;
 
-const limits = (spec: MachineSpec, pivot: string): [number, number] => {
-  const p = spec.anchors.pivots![pivot];
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-};
-
 const parked = (spec: MachineSpec, node: string): Vec3 => (spec.params.parkOffsets as Record<string, Vec3>)[node];
 
 /**
@@ -52,8 +47,8 @@ export const multiForearmMachine = defineMachine<MultiForearmState>({
     seatOffset: 0,
   },
   normalize: (s, spec) => {
-    const [barLo, barHi] = limits(spec, "head");
-    const [, gripHi] = limits(spec, "grip_lever").map(Math.abs).sort((a, b) => a - b);
+    const [barLo, barHi] = pivotRange(spec, "head");
+    const [, gripHi] = pivotRange(spec, "grip_lever").map(Math.abs).sort((a, b) => a - b);
     const seat = spec.anchors.rails!.seat;
     return {
       ...s,

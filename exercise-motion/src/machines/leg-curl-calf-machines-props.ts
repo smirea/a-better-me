@@ -1,6 +1,6 @@
-import { platesFor, type Part, type PropDef, type PropState } from "../equipment";
-import type { Vec3 } from "../math";
+import { platesFor, type PropDef, type PropState } from "../equipment";
 import { machineSpec } from "./core";
+import { specColliders } from "./free-weights";
 
 const TIB_BAR = "prop-tib-bar";
 
@@ -9,20 +9,11 @@ const ALONG_SLEEVE: [number, number, number, number] = [0, -Math.SQRT1_2, 0, Mat
 
 /** The tib bar, its colliders the GLB's measured parts. Its frame: origin on the top rollers' axis, +Z toward the toes. */
 export function tibBarProp(id: string): PropDef {
-  const spec = machineSpec(TIB_BAR);
   return {
     id,
     kind: "glb",
     glbId: `machines/${TIB_BAR}`,
-    colliders: spec.parts.map((p) => ({
-      id: `${id}.${p.id}`,
-      shape: p.shape,
-      size: p.size as Vec3,
-      pos: p.pos as Vec3,
-      quat: p.quat as [number, number, number, number],
-      material: p.material as Part["material"],
-      collide: p.collide,
-    })),
+    colliders: specColliders(TIB_BAR, id),
   };
 }
 

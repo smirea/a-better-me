@@ -219,10 +219,6 @@ export function classifyZone(id: string, line: string): ZoneId {
     case "Personal":
       if (/(dumbbell|kettlebell|powerrack|bench)/i.test(id)) return "free-weights";
       return "cardio";
-    case "Flexability":
-    case "Technogym Reform":
-    case "Digital devices":
-      return "studio";
     default:
       return "studio";
   }

@@ -5,8 +5,9 @@ import plainFoods from "../../../shared/food/plain-foods.json";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
-import { EATS, foodReader, type FoodReader } from "./reader";
-import { freeSlug, stems, words } from "./words";
+import type { FoodNames } from "./lookup";
+import { foodReader, versionsOf, type FoodReader } from "./reader";
+import { freeSlug, slug, stems, words } from "./words";
 
 type Food = RowOf<"foods">;
 /** Which food a request means, one of them given. */
@@ -23,6 +24,20 @@ export function packageId(text: string): string {
     422,
     `"${text}" is not a barcode: 6 to 14 digits, or a store's own code as \`<store>-<item code>\`, such as \`trader-joes-51234\``,
   );
+}
+
+/** Barcodes starting with 2, and short codes, are a store's own, which another store gives another item. */
+export const inStore = (id: string) => !/^\d+$/.test(id) || /^(02|002|0{6,}2|0{8})/.test(id);
+
+/**
+ * The package a label names, whose barcode may be a store's own: that holds the item's code and this package's price or
+ * weight (`2 IIIII PPPPP C`), as `ScannedBarcode` reads it, and says nothing without the store.
+ */
+export function printedPackage(text: string, store: string | undefined): string | undefined {
+  const id = packageId(text);
+  if (!inStore(id) || !/^\d+$/.test(id)) return id;
+  const item = id.startsWith("002") ? id.slice(2, 8) : id.startsWith("02") ? id.slice(1, 8) : id.replace(/^0+/, "");
+  return store && `${slug(store)}-${item}`;
 }
 
 export type PlainFood = { id: string; name: string; shortName?: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
@@ -75,16 +90,21 @@ export function editable(db: Db, id: string, now: string): Food {
   return food;
 }
 
+export function packageRow(db: Db, barcode: string): RowOf<"food_products"> {
+  const id = packageId(barcode);
+  const row = db.get("food_products", id);
+  if (!row) throw new ApiError(404, `No package ${id} yet. POST /foods with only \`package: { "barcode": "${barcode}" }\` looks it up and saves the food it is`);
+  return row;
+}
+
 /** The food a request names, with the version and package a portion of it holds. */
 export function named(db: Db, { foodId, version, barcode }: Named, now: string): { food: Food; version: string; product?: string } {
   if (version) {
     const row = db.find("food_versions", version, "food version");
     return { food: live(db, row.foodId), version };
   }
-  const product = barcode === undefined ? undefined : packageId(barcode);
-  const known = product && db.get("food_products", product);
-  if (product && !known)
-    throw new ApiError(404, `No package ${product}. Find or make its food with POST /foods and \`package\``);
+  const known = barcode === undefined ? undefined : packageRow(db, barcode);
+  const product = known?.id;
   const food = live(db, known ? known.foodId : foodRow(db, foodId!, now).id);
   if (!food.versionId)
     throw new ApiError(422, `${food.name} has no current version. Give it one with PATCH /foods/${food.id} and \`version\``);
@@ -175,40 +195,41 @@ export const nameKey = (name: string, brand: string | null | undefined) => `${st
  * The food a request to make one means, by name and brand. A dish is only ever another of its own place, a recipe only
  * a recipe, and a plain food or a product either of the two. One merged away comes last, and means what it became.
  */
-export function sameName(foods: Food[], asked: Pick<Food, "kind" | "name"> & Partial<Pick<Food, "brand" | "placeId">>) {
+export function sameName(foods: FoodNames[], asked: Pick<Food, "kind" | "name"> & Partial<Pick<Food, "brand" | "placeId">>) {
   const group = (kind: Food["kind"]) => (kind === "plain" ? "product" : kind);
   return foods
     .filter(
       (food) =>
         group(food.kind) === group(asked.kind) &&
-        food.placeId === (asked.placeId ?? null) &&
+        (food.placeId ?? null) === (asked.placeId ?? null) &&
         nameKey(food.name, food.brand) === nameKey(asked.name, asked.brand),
     )
-    .toSorted((a, b) => Number(Boolean(a.mergedInto)) - Number(Boolean(b.mergedInto)) || Number(a.archived) - Number(b.archived))[0];
+    .toSorted((a, b) => Number(Boolean(a.mergedInto)) - Number(Boolean(b.mergedInto)) || Number(Boolean(a.archived)) - Number(Boolean(b.archived)))[0];
 }
 
-// SQLite takes `portion` from the row that has the MAX. `at` sorts by the day, then the minute, then when it was logged.
-const timesOf = (where: string) =>
-  `SELECT json_extract(portion, '$.version') AS version, COUNT(*) AS n, MAX(day || substr('000' || minute, -4) || created_at) AS at, portion FROM food_entries${where} GROUP BY json_extract(portion, '$.version')`;
-export const TIMES_EATEN = { all: timesOf(""), some: timesOf(` WHERE ${EATS}`) };
-/** How often each version was eaten, and what was eaten of it last. */
-export function timesEaten(db: Db, versionIds?: string[]) {
-  const rows = versionIds ? db.select(TIMES_EATEN.some, [JSON.stringify(versionIds)]) : db.select(TIMES_EATEN.all);
-  return new Map(
-    rows.flatMap((row) =>
-      row.version === null
-        ? []
-        : [[String(row.version), { times: Number(row.n), last: { at: String(row.at), portion: JSON.parse(String(row.portion)) as Portion } }]],
-    ),
-  );
+const OF_IT = "FROM food_entries WHERE json_extract(portion, '$.version') = value";
+/** Per version. `scripts/db-check.ts` checks them. `last` sorts by the day, then the minute, then when it was logged. */
+export const EATEN = {
+  times: `SELECT value AS version, (SELECT COUNT(*) ${OF_IT}) AS times FROM json_each(?)`,
+  last: `SELECT value AS version, (SELECT day || substr('000' || minute, -4) || created_at || ' ' || id ${OF_IT} ORDER BY day DESC, minute DESC, created_at DESC LIMIT 1) AS last FROM json_each(?)`,
+};
+/** How often each version was eaten, which reads every entry of them. */
+export const timesEaten = (db: Db, versionIds: string[]) =>
+  new Map(db.exec(EATEN.times, [JSON.stringify(versionIds)]).map((row) => [String(row.version), Number(row.times)]));
+
+export type LastEaten = Map<string, { at: string; day: string; entryId: string }>;
+/** What was eaten last of each food, and of each version of it, by id. */
+export function lastEaten(db: Db, foodIds: Iterable<string>): LastEaten {
+  const foodOf = new Map(versionsOf(db, foodIds).map((row) => [row.id, row.foodId]));
+  const last: LastEaten = new Map();
+  for (const row of db.exec(EATEN.last, [JSON.stringify([...foodOf.keys()])])) {
+    if (row.last === null) continue;
+    const [version, at] = [String(row.version), String(row.last)];
+    const one = { at, day: at.slice(0, 10), entryId: at.slice(at.indexOf(" ") + 1) };
+    for (const id of [version, foodOf.get(version)!]) if (!last.has(id) || last.get(id)!.at < at) last.set(id, one);
+  }
+  return last;
 }
-type Eaten = { times: number; last?: { at: string; portion: Portion } };
-/** The same of several versions together. */
-export const summed = (all: (Eaten | undefined)[]): Eaten =>
-  all.reduce<Eaten>(
-    (sum, one) => (one ? { times: sum.times + one.times, last: !sum.last || one.last!.at > sum.last.at ? one.last : sum.last } : sum),
-    { times: 0 },
-  );
 
 /**
  * What was eaten of a food, as a new log of it now would ask for it, or null when its current version can't be eaten

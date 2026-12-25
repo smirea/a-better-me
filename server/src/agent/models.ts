@@ -18,6 +18,7 @@ import {
   WEIGHT_UNITS,
   foodAmount,
   foodChange,
+  foodContents,
   foodPer,
   foodPortion,
   foodSize,
@@ -215,7 +216,7 @@ const ProgramPosition = z
   .object({ programId: ref, dayId: ref, cycle: z.int().min(1) })
   .meta({ id: "ProgramPosition", description: "The program day and cycle a session trains." });
 
-const ExerciseStats = z
+export const ExerciseStats = z
   .object({
     exerciseID: z.string(),
     name: z.string(),
@@ -844,10 +845,8 @@ const numbers = {
   nutrients: NutrientAmounts.nullable(),
   error: z.string().optional().meta({ description: "Why its numbers can't be added up." }),
 };
-const eaten = {
-  timesEaten: z.int().meta({ description: "Logged entries of it, not counting foods made with it." }),
-  lastEaten: day.nullable(),
-};
+const lastEaten = day.nullable();
+const timesEaten = z.int().meta({ description: "Logged entries of it, not counting foods made with it." });
 const lastPortion = FoodPortionInput.nullable().meta({
   description:
     "What was eaten of it last, changes and added foods included, ready to be an item of `POST /food-entries` as it is: it logs the food's current version. Null when never eaten, or when it can't be eaten like that any more.",
@@ -869,7 +868,7 @@ export const FoodSummary = z
     versionId: z.string().nullable(),
     ...numbers,
     sizes: z.array(FoodSize).meta({ description: "What it is usually eaten in, the first offered first. Weights and volumes come on top." }),
-    ...eaten,
+    lastEaten,
     lastPortion,
   })
   .meta({ id: "FoodSummary", description: "A food as lists show it, with kcal, protein, fat, and carbs only." });
@@ -905,7 +904,8 @@ export const FoodVersion = z
     source: z.enum(FOOD_VERSION_SOURCES),
     sourceUrl: z.string().nullable(),
     sourceNote: z.string().nullable(),
-    ...eaten,
+    timesEaten,
+    lastEaten,
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -935,6 +935,7 @@ export const Food = FoodSummary.extend({
   units: units.meta({
     description: "Every unit an amount of the current version can be in. `container` may need a package's `barcode` in place of `foodId`, since packages differ.",
   }),
+  timesEaten,
   notes: z.string(),
   image: z.string().nullable().meta({ description: "The id of the package photo. Bot tokens cannot read pictures." }),
   steps: z.array(z.string()).nullable(),
@@ -1002,15 +1003,58 @@ export const FoodCreate = z
     sizes: z.array(FoodSizeInput).default([]),
     version: FoodVersionInput.optional().meta({ description: "What is known about it. A new food needs one." }),
     package: z.strictObject({ barcode, ...z.object(packageFields).partial().shape }).optional().meta({
-      description: "The package its numbers are from.",
+      description: "The package its numbers are from. Alone, with only its barcode, it is looked up.",
     }),
     dryRun,
     reason,
   })
-  .meta({ id: "FoodCreate", description: "A food that isn't there yet needs a `kind`, a `name`, and a `version`, unless its `id` is of the plain list." });
+  .meta({ id: "FoodCreate", description: "A food that isn't there yet needs a `kind`, a `name`, and a `version`, unless its `id` is of the plain list or its `package` is a barcode to look up." });
 const change = z.int().nullable().meta({
   description: "The id of this change in the history: `POST /food-changes/{id}/undo` takes it back. Null when nothing was saved.",
 });
+const FoodRow = z.object({
+  id: z.string(),
+  kind: z.enum(FOOD_KINDS),
+  ...foodFields,
+  shortName: z.string().nullable(),
+  image: z.string().nullable(),
+  versionId: z.string().nullable(),
+  mergedInto: z.string().nullable(),
+  sizes: z.array(FoodSize),
+  archived: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+const FoodVersionRow = z.object({
+  id: z.string(),
+  foodId: z.string(),
+  contents: foodContents,
+  ingredients: z.string().nullable(),
+  source: z.enum(FOOD_VERSION_SOURCES),
+  sourceUrl: z.string().nullable(),
+  sourceNote: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+const saved = {
+  saved: z.boolean().meta({ description: "Whether the row is there already, just like this. Save the ones that aren't, under their ids." }),
+};
+export const FoundFood = z
+  .object({
+    food: FoodRow.extend(saved),
+    version: FoodVersionRow.extend(saved).optional().meta({ description: "The food's current numbers. Missing when nobody has printed them, and `problem` says why." }),
+    problem: z.string().optional(),
+    product: FoodPackage.omit({ barcode: true }).extend({ id: z.string(), ...saved }).optional(),
+    parts: z.array(z.object({
+      id: z.string(),
+      food: FoodRow.extend(saved),
+      version: FoodVersionRow.extend(saved),
+      estimated: z.boolean().meta({ description: "The label doesn't print its weight, or not its numbers." }),
+    })).meta({
+      description: "What can be left out or added, such as a salad kit's dressing: the food that the `optional` component with this `id` in `version.contents` is, and how much.",
+    }),
+  })
+  .meta({ id: "FoundFood", description: "The one food something is, as the rows of `foods`, `food_versions`, and `food_products`." });
 const Difference = z.object({ nutrient: z.string(), label: z.number(), food: z.number() });
 const differences = z.array(Difference).meta({
   description: "The nutrients on which the label and the food disagree by more than label rounding explains, at the label's amount.",
@@ -1020,7 +1064,9 @@ export const FoodFound = z
     created: z.boolean().meta({
       description: "False when it was there. Then, and for a food of the plain list, nothing sent but a new package was saved.",
     }),
-    foundBy: z.enum(["barcode", "id", "name"]).nullable(),
+    foundBy: z.enum(["barcode", "id", "name", "label"]).nullable().meta({
+      description: "`label`: a barcode looked up turned out to be this food, and its label agrees.",
+    }),
     dryRun: z.boolean(),
     differences: differences.nullable().meta({
       description: "Where the numbers sent disagree with the food found. Empty when they agree, null for a new food or when they can't be compared.",
@@ -1186,8 +1232,7 @@ export const QuickAdd = z
   .meta({ id: "QuickAdd", description: "Typed numbers for something not worth a food." });
 const portionInput = {
   ...foodNames,
-  quickAdd: QuickAdd.optional(),
-  amount: FoodAmount.optional().meta({ description: "How much, in any unit the food takes. A quick add needs none." }),
+  amount: FoodAmount.optional().meta({ description: "How much, in any unit the food takes." }),
   changes: z.array(FoodChangeInput).optional().meta({ description: "What was different from how the food is made." }),
 };
 type Asked = { quickAdd?: unknown; amount?: unknown; changes?: unknown };
@@ -1196,7 +1241,7 @@ const onlyNumbers = [
   "A quick add is its `nutrients`, as they were eaten: send no `amount` or `changes`",
 ] as const;
 const EntryItem = z
-  .strictObject({ id: createdId.optional(), ...portionInput })
+  .strictObject({ id: createdId.optional(), ...portionInput, quickAdd: QuickAdd.optional() })
   .refine((item) => namesOne(item, "quickAdd") === 1, "Give exactly one of foodId, version, barcode, and quickAdd")
   .refine(...onlyNumbers);
 export const FoodLogCreate = z
@@ -1225,6 +1270,7 @@ export const FoodEntryPatch = z
     section: entrySection,
     placeId: ref.nullable().optional(),
     ...portionInput,
+    quickAdd: QuickAdd.optional(),
     reason,
   })
   .refine((patch) => namesOne(patch, "quickAdd") <= 1, "Give at most one of foodId, version, barcode, and quickAdd")
@@ -1249,7 +1295,7 @@ export const FoodFavorite = z
   .meta({ id: "FoodFavorite", description: "A food at an amount, saved to log again. Several may be of one food." });
 export const FoodFavoriteSaved = z.object({ change, favorite: FoodFavorite }).meta({ id: "FoodFavoriteSaved" });
 export const FoodFavoriteCreate = z
-  .strictObject({ id: createdId.optional(), ...portionInput, quickAdd: z.undefined().optional(), reason })
+  .strictObject({ id: createdId.optional(), ...portionInput, reason })
   .refine((favorite) => namesOne(favorite) === 1, "Give exactly one of foodId, version, and barcode")
   .meta({ id: "FoodFavoriteCreate" });
 export const Unresolved = z

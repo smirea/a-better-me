@@ -47,10 +47,6 @@ struct RepSchemeTests {
 }
 
 struct DeloadRuleTests {
-    private func sets(_ reps: (Int, Int), _ rirs: [Int]) -> [WorkoutSet] {
-        rirs.map { WorkoutSet(target: SetTarget(repsMin: reps.0, repsMax: reps.1, rir: $0)) }
-    }
-
     private func describe(_ sets: [WorkoutSet]) -> [String] {
         sets.map { "\($0.target!.repsMin!)-\($0.target!.repsMax!) RIR \($0.target!.rir!)" }
     }

@@ -1,13 +1,20 @@
-import { Euler, Quaternion, Vector3 } from "three";
 import { clamp, deg, rad } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, SEAT_PAD, SHINS, slideAlong, slideY, specParam, THIGHS, type MachineSpec, type NodeState } from "./core";
-
-/** The limits of pivot `key` in degrees. */
-export const pivotRange = (spec: MachineSpec, key: string): [number, number] => {
-  const p = spec.anchors.pivots?.[key];
-  if (!p) throw new Error(`${spec.id}: no pivot "${key}"`);
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-};
+import {
+  BACK_PAD,
+  defineMachine,
+  FEET,
+  HANDS,
+  SEAT_PAD,
+  SHINS,
+  slideAlong,
+  slideY,
+  specParam,
+  THIGHS,
+  type MachineSpec,
+  type NodeState,
+  pivotRange,
+  turnAbout,
+} from "./core";
 
 /**
  * Pivot `key`'s node turned `degrees` about the pivot's own axis, clamped to its limits. The pivots here run along
@@ -15,10 +22,7 @@ export const pivotRange = (spec: MachineSpec, key: string): [number, number] => 
  */
 export function pivotTurn(spec: MachineSpec, key: string, degrees: number): NodeState {
   const [lo, hi] = pivotRange(spec, key);
-  const axis = new Vector3(...spec.anchors.pivots![key].axis).normalize();
-  const q = new Quaternion().setFromAxisAngle(axis, rad(clamp(degrees, lo, hi)));
-  const e = new Euler().setFromQuaternion(q, "XYZ");
-  return { rotOffset: [e.x, e.y, e.z] };
+  return turnAbout(spec.anchors.pivots![key].axis, rad(clamp(degrees, lo, hi)));
 }
 
 const KNEE_PADS = { ...THIGHS, shank_L: 0.03, shank_R: 0.03 };

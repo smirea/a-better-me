@@ -7,7 +7,10 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, plantFoot, within } from "../solver";
 import { checkControlledLowering, checkWristsNeutral, LIFT_FIRST } from "./_arms";
-import { armsAlike, elbowBend, handSpan, kneeBend, pelvisTilt, shinLean, soleContacts, spanOf, torsoLean } from "./_standing-cable";
+import { armsAlike, handSpan, kneeBend, pelvisTilt, shinLean, spanOf } from "./_standing-cable";
+import { torsoLean } from "./_dumbbells";
+import { soleContacts } from "./_smith";
+import { elbowBend } from "./_arm-lever";
 
 const LOAD_KG = 15;
 /** The tower stands behind the lifter, turned to face his back; its outlet sits this far behind his heels' line. */
@@ -25,7 +28,7 @@ const arm = new Vector3();
 const toThorax = new Quaternion();
 
 /** Where an upper arm points in the thorax's frame, as a unit vector. */
-function upperArm(body: Body, frame: Frame, side: Side) {
+export function upperArm(body: Body, frame: Frame, side: Side) {
   arm.subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]]).normalize();
   return arm.applyQuaternion(toThorax.copy(frame.rot[body.index.thoracic]).invert());
 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// The nutrition the home-screen widgets draw. The app's database lives in its private container, so the app writes
 /// this file to the app group whenever the log, the plan, the goals, or the settings change, then reloads the widgets.
-struct NutritionSnapshot: Codable, Equatable, Sendable {
+struct NutritionSnapshot: AppGroupFile, Equatable, Sendable {
     struct Nutrient: Codable, Hashable, Identifiable, Sendable {
         /// The registry id: `k`, `p`, `f`, `c`, or a USDA nutrient number.
         let id: String
@@ -49,17 +49,6 @@ struct NutritionSnapshot: Codable, Equatable, Sendable {
     static let horizon = 7
 
     static var url: URL? { AppGroup.url("Widgets/nutrition.json") }
-
-    static func load() -> NutritionSnapshot? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(NutritionSnapshot.self, from: data)
-    }
-
-    func save() throws {
-        guard let url = Self.url else { throw CocoaError(.fileNoSuchFile) }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: url, options: .atomic)
-    }
 
     func nutrient(_ id: String) -> Nutrient? { nutrients.first { $0.id == id } }
 

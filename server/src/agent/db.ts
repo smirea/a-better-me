@@ -101,8 +101,8 @@ export function openTables(driver: SqlDriver) {
       const list = [...new Set(ids)];
       return list.length ? all(table, "id IN (SELECT value FROM json_each(?))", [JSON.stringify(list)]) : [];
     },
-    /** A read that returns no table's rows, such as a `GROUP BY`; add it to `scripts/db-check.ts`. */
-    select: (sql: string, params: SqlValue[] = []) => driver.exec(sql, params),
+    /** Anything else, such as a `GROUP BY`; add it to `scripts/db-check.ts`. */
+    exec: (sql: string, params: SqlValue[] = []) => driver.exec(sql, params),
   };
 }
 export type Tables = ReturnType<typeof openTables>;

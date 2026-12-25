@@ -9,6 +9,8 @@ import { plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
 import { checkControlledLowering, LOWER_FIRST } from "./_arms";
+import { barCentre, barPastShoulders } from "./_specialty-bench";
+import { solesOnFloor, soleLift } from "./_dumbbells";
 
 const LOAD_KG = 25;
 /** Feet set wide, either side of the bench's front foot, which sits right under the knees with the head at the bench's end. */
@@ -16,10 +18,6 @@ const STANCE_X = 0.3;
 const HEEL_Z = 0.36;
 
 const handles = propHandles("prop-ez-bar");
-
-function barCentre(body: Body, frame: Frame, at = new Vector3()) {
-  return anchorPoint(body, frame, "press_L", at).add(anchorPoint(body, frame, "press_R")).multiplyScalar(0.5);
-}
 
 /** How far the upper arm leans off vertical seen from the side, toward the head (positive) or the feet, in degrees. */
 function upperArmLean(body: Body, frame: Frame, side: Side): number {
@@ -31,12 +29,6 @@ function upperArmLean(body: Body, frame: Frame, side: Side): number {
 /** Gap between the bar's line and the forehead, in metres. */
 function barToForehead(body: Body, frame: Frame): number {
   return barCentre(body, frame).distanceTo(anchorPoint(body, frame, "forehead"));
-}
-
-/** How far the bar sits toward the head (negative) or the feet from over the shoulder joints, in metres. */
-function barPastShoulders(body: Body, frame: Frame): number {
-  const shoulders = (frame.pos[body.index.shoulder_L].z + frame.pos[body.index.shoulder_R].z) / 2;
-  return barCentre(body, frame).z - shoulders;
 }
 
 const span = (angles: Record<string, number>[], key: string) => {
@@ -120,16 +112,7 @@ const checks: FormCheck[] = [
     id: "feet-planted",
     label: "Feet stay put",
     cue: "Once you are lying down, your feet should be on the ground in a stable position with your knees bent. You will keep them in this position throughout the exercise.",
-    evaluate: (context) =>
-      everyFrame(context, (frame) => {
-        let worst = 0;
-        for (const side of SIDES) {
-          for (const part of ["heel", "ballIn", "ballOut", "toe"]) {
-            worst = Math.max(worst, Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y));
-          }
-        }
-        return worst * 1000;
-      }, 12, " mm off the floor"),
+    evaluate: (context) => everyFrame(context, (frame) => soleLift(context.body, frame), 12, " mm off the floor"),
   },
 ];
 
@@ -219,13 +202,7 @@ export const spec = composeExercise({
         { label: "Buttocks", anchor: "sacrum", part: "adjustable-bench.back_pad" },
         { label: "Upper back", anchor: "upperBack", part: "adjustable-bench.back_pad" },
         { label: "Head", anchor: "occiput", part: "adjustable-bench.back_pad" },
-        ...SIDES.flatMap((side) =>
-          (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-            label: `${side === "L" ? "Left" : "Right"} ${part}`,
-            anchor: `${part}_${side}`,
-            surfaceY: 0,
-          })),
-        ),
+        ...solesOnFloor(),
       ],
       checks,
       cameraHint: { view: "Side", azimuthDeg: -75, elevationDeg: 15, zoom: 1.15 },

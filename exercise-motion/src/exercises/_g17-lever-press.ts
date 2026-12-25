@@ -8,7 +8,7 @@ import { deg, rad, type Vec3 } from "../math";
 import { hornPlates, machineSpec, type MachineInstance, type PressArmsState } from "../machines";
 import { checkFeetPlanted, checkJointWithinAt, checkNeutralNeck, handOnThigh, plantBothFeet, plantBothFeetOnPlate, restBackOnPad, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
-import { angleWithin, keepApart, lockAngle, mirrored, pin, restOnPlane, within, type Goal } from "../solver";
+import { angleWithin, keepApart, lockAngle, mirrored, pin, restOnPlane, within, type Goal, LEG_JOINTS, mirrorPairs } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 type Press = (options: Partial<PressArmsState> & { drive?: (frame: Frame) => Partial<PressArmsState> }) => MachineInstance<PressArmsState>;
@@ -92,7 +92,7 @@ function elbowOff(body: Body, frame: Frame, grasp: Grasp, axis: "y" | "z") {
 }
 
 /** How far the forearm rises above level, elbow to wrist, seen from the side, in degrees. */
-function forearmRise(body: Body, frame: Frame, side: Side) {
+export function forearmRise(body: Body, frame: Frame, side: Side) {
   const elbow = frame.pos[body.index[`elbow_${side}`]];
   const wrist = frame.pos[body.index[`wrist_${side}`]];
   return deg(Math.atan2(wrist.y - elbow.y, wrist.z - elbow.z));
@@ -120,15 +120,8 @@ const girdleLift = (angles: Record<string, number>, side: Side) =>
  * front, the spine and neck neither bent sideways nor turned, and the legs alike.
  */
 function squareBody(body: Body, weight: number): Goal {
-  const zero: number[] = [0, 4, 5];
-  const pairs: [number, number, number][] = [];
-  for (const joint of body.joints) {
-    if (joint.side === null && joint.kind === "ball") zero.push(joint.dofStart + 1, joint.dofStart + 2);
-    if (joint.side !== "L" || !/^(hip|knee|ankle|toes)_/.test(joint.name)) continue;
-    const twin = body.joints[body.index[`${joint.name.slice(0, -2)}_R`]];
-    if (joint.kind === "ball") pairs.push([joint.dofStart, twin.dofStart, 1], [joint.dofStart + 1, twin.dofStart + 1, -1], [joint.dofStart + 2, twin.dofStart + 2, -1]);
-    else joint.dofs.forEach((_, n) => pairs.push([joint.dofStart + n, twin.dofStart + n, 1]));
-  }
+  const { pairs, centred } = mirrorPairs(body, (name) => LEG_JOINTS.test(name));
+  const zero = [0, 4, 5, ...centred];
   return ({ q, push }) => {
     for (const [left, right, sign] of pairs) push(weight * (q[left] - sign * q[right]));
     for (const index of zero) push(weight * q[index]);

@@ -9,10 +9,9 @@ import math
 from mathutils import Vector
 
 import assemblies as A
-from lever_machines import _horn, _hub
+from lever_machines import SIDES, _horn, _hub
 from lib import Machine, frame_quat, quat_from_to
 
-SIDES = ((1, "L"), (-1, "R"))
 X = Vector((1, 0, 0))
 
 
@@ -47,10 +46,6 @@ def _grip(m, name, a, b, palm, node=None, r=0.016, grip="neutral"):
     a, b = Vector(a), Vector(b)
     m.tube(a, b, r, "mat_grip", node, 18, chamfer=0.003)
     m.handle(name, (a + b) / 2, b - a, palm, r, (b - a).length, grip, node=node)
-
-
-def _cable(m, pts):
-    m.sweep(pts, 0.004, "mat_cable", None, 8)
 
 
 def _sleeve_slide(m, node, x, z, y0, y1, w=0.075):
@@ -224,7 +219,7 @@ def _lying_leg_curl(plate):
         _lying_lever(m, "lever_arm", -0.30, 0.0, 0.40, "roller")
         travel, _ = A.stack_tower(m, -0.66, -0.72, 1, "stack", height=1.40, plates=12, part="stack_tower")
         m.beam((-0.46, 0.042, -0.72), (-0.22, 0.042, -0.72), 0.07, 0.05)
-        _cable(m, [(-0.30, k.y + 0.09, k.z), (-0.30, 1.36, -0.62), (-0.66, 1.36, -0.72)])
+        A.cable(m, [(-0.30, k.y + 0.09, k.z), (-0.30, 1.36, -0.62), (-0.66, 1.36, -0.72)])
         m.params.update({"stackTravel": travel, "stackPerRad": 0.09, "asymmetric": "The stack stands beside the legs on the lifter's right; x = 0 is the lifter's midline."})
     m.params.update({"kneeAxis": list(k), "thighDeg": LYING_THIGH_DEG, "crestY": 0.70})
     return m
@@ -316,7 +311,7 @@ def _standing_leg_curl(plate):
         _horn(m, "lever_arm", Vector((arm_x - 0.025, k.y, k.z)) + v * 0.32, (-1, 0, 0), "R", length=0.22)
     else:
         travel, _ = A.stack_tower(m, 0, 0.80, -1, "stack", height=1.45, plates=12, part="stack_tower")
-        _cable(m, [(hub_x, k.y + 0.09, k.z), (hub_x, k.y + 0.09, 0.40), (hub_x, 1.40, 0.70), (0, 1.40, 0.80)])
+        A.cable(m, [(hub_x, k.y + 0.09, k.z), (hub_x, k.y + 0.09, 0.40), (hub_x, 1.40, 0.70), (0, 1.40, 0.80)])
         m.params.update({"stackTravel": travel, "stackPerRad": 0.09})
     m.params.update({"deckY": deck, "kneeAxis": list(k), "asymmetric": "The lever sits outside the working (right) leg; x = 0 is the working knee."})
     return m
@@ -415,7 +410,7 @@ def _kneeling_leg_curl(plate):
         travel, _ = A.stack_tower(m, -0.62, 0.62, -1, "stack", height=1.40, plates=12, part="stack_tower")
         m.beam((-0.42, 0.042, 0.62), (-0.34, 0.042, 0.62), 0.07, 0.05)
         # The cable leans out from the hub so it clears the right arm resting on its forearm pad.
-        _cable(m, [(hub_x, k.y + 0.09, k.z), (-0.44, 1.36, 0.40), (-0.62, 1.36, 0.62)])
+        A.cable(m, [(hub_x, k.y + 0.09, k.z), (-0.44, 1.36, 0.40), (-0.62, 1.36, 0.62)])
         m.params.update({"stackTravel": travel, "stackPerRad": 0.09})
     m.params.update({
         "kneeAxis": list(k),
@@ -510,7 +505,7 @@ def _standing_calf(plate):
         m.tube((-YOKE_PAD_X, bar_y, sz), (YOKE_PAD_X, bar_y, sz), 0.02, "mat_frame", "yoke", 14)
         m.pivot("lever", axle, (1, 0, 0), -5, 25, node="lever")
         m.rail("yoke", (0, yu, yz), (0, 1, 0), -0.20, 0.20, node="yoke")
-        _cable(m, [(0, axle.y + 0.06, axle.z), (0, 2.05, axle.z + 0.08), (0, 2.05, tower_z)])
+        A.cable(m, [(0, axle.y + 0.06, axle.z), (0, 2.05, axle.z + 0.08), (0, 2.05, tower_z)])
         m.params.update({"stackTravel": travel, "stackPerRad": (axle.z - yz)})
     else:
         for sx in (1, -1):
@@ -624,7 +619,7 @@ def _donkey_calf(plate):
         m.tube((0, py + 0.08, pz), (0, py + 0.48, pz), 0.022, "mat_chrome", "hip_pad", 14)
         m.pivot("lever", axle, (1, 0, 0), -20, 12, node="lever")
         m.rail("hip_pad", (0, py, pz), (0, 1, 0), -0.17, 0.17, node="hip_pad")
-        _cable(m, [(0, axle.y + 0.06, axle.z), (0, 1.66, axle.z - 0.10), (0, 1.66, tower_z)])
+        A.cable(m, [(0, axle.y + 0.06, axle.z), (0, 1.66, axle.z - 0.10), (0, 1.66, tower_z)])
         m.params.update({"stackTravel": travel, "stackPerRad": pz - axle.z})
     else:
         for sx in (1, -1):
@@ -722,7 +717,7 @@ def _seated_calf(plate):
     else:
         travel, _ = A.stack_tower(m, -0.66, -0.20, -1, "stack", height=1.35, plates=12, part="stack_tower")
         m.beam((-0.46, 0.042, -0.20), (-0.42, 0.042, -0.20), 0.07, 0.05)
-        _cable(m, [(-0.34, pivot.y + 0.08, pivot.z), (-0.34, 1.30, -0.40), (-0.66, 1.30, -0.20)])
+        A.cable(m, [(-0.34, pivot.y + 0.08, pivot.z), (-0.34, 1.30, -0.40), (-0.66, 1.30, -0.20)])
         m.params.update({"stackTravel": travel, "stackPerRad": pz - pivot.z})
     m.params.update({
         "seatTopY": seat,

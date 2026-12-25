@@ -269,7 +269,12 @@ extension FoodBook {
 }
 
 extension [NutrientAmounts] {
-    var total: NutrientAmounts { reduce(into: [:]) { $0 = $0 + $1 } }
+    var total: NutrientAmounts {
+        var sum: NutrientAmounts = reduce(into: [:]) { $0 = $0 + $1 }
+        // From each by itself, or the sum would hang on their order: one's net carbs never go below zero.
+        if sum[.netCarbs] != nil { sum[.netCarbs] = reduce(0) { $0 + ($1.amount(of: .netCarbs) ?? 0) } }
+        return sum
+    }
 }
 
 extension NutrientAmounts {

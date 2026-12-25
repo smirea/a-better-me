@@ -99,38 +99,36 @@ function* folders(dir: string): Generator<string> {
 }
 
 for (const dir of folders(root)) {
-  {
-    if (filter && !dir.includes(filter)) continue;
-    const [engine, ...rest] = dir.slice(root.length + 1).split("/");
-    const set = rest.join("/");
-    const runs = readdirSync(dir)
-      .filter((f) => f.endsWith(".json") && said.has(f.replace(".json", "")))
-      .map((f) => require(`${process.cwd()}/${dir}/${f}`) as SttRun);
-    if (!runs.length) continue;
-    let wrong = 0;
-    let total = 0;
-    const finalize: number[] = [];
-    const cadence: number[] = [];
-    let failed = 0;
-    for (const run of runs) {
-      if (run.error) {
-        failed++;
-        continue;
-      }
-      const id = run.clip
-        .split("/")
-        .at(-1)!
-        .replace(/\.(wav|json)$/, "");
-      const truth = tokens(said.get(id) ?? "");
-      const heard = transcriptAt(run, Infinity).committed;
-      wrong += errors(truth, tokens(heard));
-      total += truth.length;
-      finalize.push(run.doneAt - run.audioEndAt);
-      const partials = run.events.filter((e) => e.kind === "partial").map((e) => e.at);
-      for (let i = 1; i < partials.length; i++) cadence.push(partials[i]! - partials[i - 1]!);
+  if (filter && !dir.includes(filter)) continue;
+  const [engine, ...rest] = dir.slice(root.length + 1).split("/");
+  const set = rest.join("/");
+  const runs = readdirSync(dir)
+    .filter((f) => f.endsWith(".json") && said.has(f.replace(".json", "")))
+    .map((f) => require(`${process.cwd()}/${dir}/${f}`) as SttRun);
+  if (!runs.length) continue;
+  let wrong = 0;
+  let total = 0;
+  const finalize: number[] = [];
+  const cadence: number[] = [];
+  let failed = 0;
+  for (const run of runs) {
+    if (run.error) {
+      failed++;
+      continue;
     }
-    console.log(
-      `${engine.padEnd(28)} ${set.padEnd(24)} n=${String(runs.length).padStart(3)} failed=${failed}  WER ${((100 * wrong) / Math.max(1, total)).toFixed(1)}%  last words committed after stop p50 ${q(finalize, 0.5).toFixed(0)}ms p90 ${q(finalize, 0.9).toFixed(0)}ms  partial every ${q(cadence, 0.5).toFixed(0)}ms`,
-    );
+    const id = run.clip
+      .split("/")
+      .at(-1)!
+      .replace(/\.(wav|json)$/, "");
+    const truth = tokens(said.get(id) ?? "");
+    const heard = transcriptAt(run, Infinity).committed;
+    wrong += errors(truth, tokens(heard));
+    total += truth.length;
+    finalize.push(run.doneAt - run.audioEndAt);
+    const partials = run.events.filter((e) => e.kind === "partial").map((e) => e.at);
+    for (let i = 1; i < partials.length; i++) cadence.push(partials[i]! - partials[i - 1]!);
   }
+  console.log(
+    `${engine.padEnd(28)} ${set.padEnd(24)} n=${String(runs.length).padStart(3)} failed=${failed}  WER ${((100 * wrong) / Math.max(1, total)).toFixed(1)}%  last words committed after stop p50 ${q(finalize, 0.5).toFixed(0)}ms p90 ${q(finalize, 0.9).toFixed(0)}ms  partial every ${q(cadence, 0.5).toFixed(0)}ms`,
+  );
 }

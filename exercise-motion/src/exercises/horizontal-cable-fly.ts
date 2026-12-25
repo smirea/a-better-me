@@ -8,8 +8,9 @@ import { cableAttachment, cableCrossoverMachine, cableEyeAt, cableTether, propHa
 import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { checkControlledLowering } from "./_tempo";
-import { pelvisTilt, torsoLean } from "./_standing-cable";
+import { pelvisTilt, torsoTilt, armForward, armRaise, thumbUp, palmForward, handFromChest } from "./_standing-cable";
 import { angleWithin, lockAngle, mirrored, plantFoot, within } from "../solver";
+import { torsoLean, feetFlatCheck } from "./_dumbbells";
 
 const LOAD_KG = 10;
 /** Lower-chest height. */
@@ -31,27 +32,7 @@ const handles = { L: cableAttachment("handleL", "prop-d-handle"), R: cableAttach
 const grip = propHandles("prop-d-handle").grip;
 const props = [handles.L, handles.R];
 
-const torsoUp = new Vector3();
-/** How far the torso tips from upright, any way, in degrees. */
-function torsoTilt(body: Body, frame: Frame) {
-  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.acos(Math.min(1, torsoUp.y)));
-}
-
 const arm = new Vector3();
-/** How far an upper arm points behind (negative) or in front of the chest's side line, in degrees, seen from above. */
-function armForward(body: Body, frame: Frame, side: Side) {
-  arm
-    .subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]])
-    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-  return deg(Math.atan2(arm.z, sideSign(side) * arm.x));
-}
-
-/** How far an upper arm is raised from hanging, in degrees. */
-function armRaise(body: Body, frame: Frame, side: Side) {
-  arm.subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]]).normalize();
-  return deg(Math.acos(Math.max(-1, Math.min(1, -arm.y))));
-}
 
 const handGap = (body: Body, frame: Frame) =>
   anchorPoint(body, frame, "grip_L").distanceTo(anchorPoint(body, frame, "grip_R"));
@@ -76,26 +57,6 @@ function handsAhead(body: Body, frame: Frame) {
     sum += arm.z;
   }
   return sum / 2;
-}
-
-const thumb = new Vector3();
-/** How far a thumb points up, as the cosine of its angle from vertical. */
-function thumbUp(body: Body, frame: Frame, side: Side) {
-  return thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y;
-}
-
-const palmDir = new Vector3();
-/** How far a palm faces forward, as the cosine of its angle from straight ahead. */
-function palmForward(body: Body, frame: Frame, side: Side) {
-  return palmDir.set(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).z;
-}
-
-const hand = new Vector3();
-/** Where a hand sits from the middle of the chest, in the chest's frame. */
-function handFromChest(body: Body, frame: Frame, side: Side) {
-  return hand
-    .subVectors(anchorPoint(body, frame, `grip_${side}`), frame.pos[body.index.thoracic])
-    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
 }
 
 const elbowAt = new Vector3();
@@ -219,23 +180,7 @@ const checks: FormCheck[] = [
       };
     },
   },
-  {
-    id: "feet-planted",
-    label: "Feet stay flat",
-    cue: "In this position, you should feel stable and balanced.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.flatMap((side) =>
-              ["heel", "ballIn", "ballOut", "toe"].map((part) => Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y)),
-            ),
-          ) * 1000,
-        12,
-        " mm off the floor",
-      ),
-  },
+  { ...feetFlatCheck("In this position, you should feel stable and balanced."), id: "feet-planted" },
 ];
 
 export const spec = composeExercise({

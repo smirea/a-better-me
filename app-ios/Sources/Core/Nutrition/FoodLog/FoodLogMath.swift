@@ -385,20 +385,7 @@ enum FoodLog {
 
     /// The nutrient's largest contributors on the day, largest first; foods without it are left out.
     static func contributors(_ entries: [LoggedFood], of nutrient: NutrientID, limit: Int? = nil) -> [Contributor] {
-        let sorted = entries
-            .compactMap { entry -> (entry: LoggedFood, amount: Double)? in
-                guard let amount = entry.amounts.amount(of: nutrient), amount > 0 else { return nil }
-                return (entry, amount)
-            }
-            .sorted { $0.amount > $1.amount }
-        let shown = limit.map { Array(sorted.prefix($0)) } ?? sorted
-        return shown.map {
-            Contributor(
-                entryID: $0.entry.id, name: $0.entry.food.name, amount: $0.amount,
-                emoji: FoodIconChoice.emoji(icon: $0.entry.food.icon, name: $0.entry.food.name),
-                kind: $0.entry.food.kind, image: $0.entry.food.image
-            )
-        }
+        contributors(entries, for: [nutrient], limit: limit)[nutrient] ?? []
     }
 
     /// Each nutrient's largest contributors on the day, resolving each entry's amounts and icon once across the table.

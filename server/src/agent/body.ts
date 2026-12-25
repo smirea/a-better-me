@@ -155,12 +155,7 @@ export const bodyRoutes: Route[] = [
     description:
       "Every weigh-in: the ones logged in the app or here (`manual`) and the phone's copies of Apple Health's (`healthkit`). A Health sample that is the same reading as a manual weigh-in is not copied. " +
       READ_ONLY,
-    query: z.object({
-      from: M.instant.optional(),
-      to: M.instant.optional(),
-      limit: limit(100, 1000),
-      offset,
-    }),
+    query: startedRange,
     response: paged(M.BodyWeight),
     run({ db, query }) {
       const conditions: Condition[] = [];

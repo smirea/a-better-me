@@ -9,7 +9,8 @@ import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { checkControlledLowering, LIFT_FIRST } from "./_arms";
 import { forearmTilt, overheadFlare } from "./_dumbbell-press";
-import { soleContacts, torsoLean } from "./_standing-cable";
+import { torsoLean } from "./_dumbbells";
+import { soleContacts } from "./_smith";
 
 const LOAD_KG = 15;
 /**

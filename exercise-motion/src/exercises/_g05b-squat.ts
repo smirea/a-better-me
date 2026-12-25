@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame, type PoseHints, type Side } from "../body";
+import { anchorPoint, SIDES, sideSign, type Body, type PoseHints } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { carryProp, graspProp } from "../grasp";
@@ -12,11 +12,7 @@ import { dumbbellsOffTrunk, feetFlatCheck, solesOnFloor, upperArmOut } from "./_
 import { hipKneeMomentRatio, hipShoulderLean, trunkLeanAtBottom } from "./_squat";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { holdShouldersSet } from "./_arms";
-
-/** Hip joint above the knee joint, in metres: zero is a thigh parallel to the floor. */
-function thighAboveParallel(body: Body, frame: Frame, side: Side): number {
-  return frame.pos[body.index[`hip_${side}`]].y - frame.pos[body.index[`knee_${side}`]].y;
-}
+import { thighAboveParallel } from "./_smith";
 
 const STANCE_X = 0.17;
 const TOE_OUT = 0.36;

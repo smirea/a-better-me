@@ -3,14 +3,15 @@ import { anchorPoint, SIDES, sideSign, type Body, type Frame, type Side } from "
 import { everyFrame } from "../checks";
 import { footContact, type FormCheck, type LoadAttachment } from "../exercise";
 import { holdGrasp } from "../grasp";
-import { padOnLimb, type SkinPoint } from "../machine-contacts";
+import { padOnLimb, type SkinPoint, skinPoint } from "../machine-contacts";
 import { deg, type Vec3 } from "../math";
 import { hornPlates, machineSpec, seatedCalfMachine, seatedCalfPlateMachine } from "../machines";
 import { sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, plantFootOnToeBreak, within } from "../solver";
-import { rollOverEdge, trunkTilt } from "./_g19-standing-calf";
+import { rollOverEdge } from "./_g19-standing-calf";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { trunkTilt } from "./_g02-ankle-raise";
 
 export interface SeatedCalfConfig {
   id: string;
@@ -110,8 +111,7 @@ export function seatedCalfRaise(config: SeatedCalfConfig) {
             const at = still.at({ raiseDeg: driveFor(context.body)(frame) }).surfaces!.thigh_pad.origin[1];
             return Math.min(
               ...feet.map((side) => {
-                const p = thighTop(side);
-                const skin = new Vector3(...p.local).applyQuaternion(frame.rot[context.body.index[p.joint]]).add(frame.pos[context.body.index[p.joint]]);
+                const skin = skinPoint(context.body, thighTop(side))(frame, new Vector3());
                 return (at - skin.y) * 1000;
               }),
             );

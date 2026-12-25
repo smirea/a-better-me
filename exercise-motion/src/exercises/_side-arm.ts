@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Side } from "../body";
+import { anchorPoint, sideSign, SIDES } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
@@ -11,6 +11,8 @@ import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver
 import { checkOnAxle, handleReach, holdOnAxle, hornLoads, leverAngles, stackLoads, type AnyMachine, type LeverRig } from "./_arm-lever";
 import { checkShouldersSet, checkWristsNeutral, holdShouldersSet } from "./_arms";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { trunkStill } from "./_g20-pad-curls";
+import { elbowEndChecks } from "./_pad-arm";
 
 const STRAIGHT = 6;
 
@@ -38,7 +40,6 @@ export function sideArmExercise(o: SideArmOptions) {
   const factory = curl ? (o.plate ? armSideCurlPlateMachine : armSideCurlMachine) : o.plate ? armTricepsPushdownPlateMachine : armTricepsPushdownMachine;
   const rig: LeverRig = { still: factory(), pivot: { L: "arm_L", R: "arm_R" }, handle: { L: "handle_L", R: "handle_R" }, shared: !o.plate };
   const [startFlex, endFlex] = curl ? [STRAIGHT, o.bentDeg] : [o.bentDeg, STRAIGHT];
-  const label = (side: Side, what: string) => `${side === "L" ? "Left" : "Right"} elbow ${what}`;
 
   return composeExercise({
     id: o.id,
@@ -95,38 +96,8 @@ export function sideArmExercise(o: SideArmOptions) {
               evaluate: (context) => everyFrame(context, (_, a) => Math.max(...SIDES.map((s) => Math.abs(deg(a[`forearm_${s}.pron`])))), 30, "° of forearm turn from neutral"),
             },
         checkWristsNeutral(o.cues.grip, SIDES),
-        ...SIDES.map(
-          (side): FormCheck => ({
-            id: `start-${side}`,
-            label: label(side, curl ? "starts straight" : "starts bent"),
-            cue: o.cues.start,
-            evaluate: ({ angles }) => {
-              const flex = deg(angles[0][`elbow_${side}.flex`]);
-              return { pass: curl ? flex <= 12 : flex >= o.bentDeg - 8, measured: `${flex.toFixed(0)}° of elbow bend at the start` };
-            },
-          }),
-        ),
-        ...SIDES.map(
-          (side): FormCheck => ({
-            id: `full-range-${side}`,
-            label: label(side, curl ? "fully bent" : "fully straight"),
-            cue: o.cues.full,
-            evaluate: ({ angles, sequence }) => {
-              const flex = deg(angles[sequence.phases[0].to][`elbow_${side}.flex`]);
-              return { pass: curl ? flex >= o.bentDeg - 8 : flex <= 12, measured: `${flex.toFixed(0)}° of elbow bend at the end of the ${curl ? "curl" : "press"}` };
-            },
-          }),
-        ),
-        {
-          id: "body-still",
-          label: "Trunk stays still",
-          cue: o.cues.still,
-          evaluate: ({ frames }) => {
-            const neck = frames.map((frame) => anchorPoint(body, frame, "traps"));
-            const worst = Math.max(...neck.map((p) => p.distanceTo(neck[0]))) * 100;
-            return { pass: worst <= 3, measured: `top of the trunk moves ${worst.toFixed(1)} cm through the rep` };
-          },
-        },
+        ...elbowEndChecks(curl, o.bentDeg, o.cues),
+        trunkStill(body, o.cues.still),
         checkShouldersSet(SIDES),
         checkFeetPlanted(o.cues.seat),
         checkControlledLowering(o.cues.lower, "toEnd"),

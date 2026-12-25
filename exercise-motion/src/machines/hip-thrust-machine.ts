@@ -1,5 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideAlong, slideY, specParam, type MachineSpec } from "./core";
+import { clamp, rad } from "../math";
+import { BACK_PAD, defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideAlong, slideY, specParam, railTravel, pivotRange } from "./core";
 
 export interface HipThrustMachineState {
   /** Hip pad lever lift from bind (deg); positive raises the pad. */
@@ -13,16 +13,6 @@ export interface HipThrustMachineState {
 /** Stack lift per radian of lever lift on the pin-loaded model (the pad travels about 0.55 m per radian). */
 const STACK_PER_RAD = 0.5;
 
-const railTravel = (spec: MachineSpec, rail: string, t: number) => {
-  const r = spec.anchors.rails![rail];
-  return clamp(t, r.minTravel, r.maxTravel);
-};
-
-const range = (lo: number, hi: number, sign: 1 | -1): [number, number] => {
-  const ends = [sign * deg(lo), sign * deg(hi)];
-  return [Math.min(...ends), Math.max(...ends)];
-};
-
 const HIP_PAD = { pelvis: 0.03, abdomen: 0.03, thigh_L: 0.03, thigh_R: 0.03, thighShaft_L: 0.03, thighShaft_R: 0.03 };
 
 /** `sign`: which way about world X the lever node turns as the pad rises. */
@@ -31,9 +21,8 @@ function hipThrust(id: string, opts: { stack: boolean; seat: boolean; sign: 1 | 
     id,
     defaults: { thrustDeg: 0, seatOffset: 0, backPadOffset: 0 },
     normalize: (s, spec) => {
-      const p = spec.anchors.pivots!.lever;
       return {
-        thrustDeg: clamp(s.thrustDeg, ...range(p.minAngleRad, p.maxAngleRad, opts.sign)),
+        thrustDeg: clamp(s.thrustDeg, ...pivotRange(spec, "lever", opts.sign)),
         seatOffset: opts.seat ? railTravel(spec, "seat", s.seatOffset) : 0,
         backPadOffset: railTravel(spec, "back_pad", s.backPadOffset),
       };

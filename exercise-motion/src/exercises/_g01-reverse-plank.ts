@@ -32,7 +32,7 @@ function pelvisRoll(body: Body, frame: Frame) {
 }
 
 /** How far a segment points off plumb, in degrees. */
-function offPlumb(body: Body, frame: Frame, from: string, to: string) {
+export function offPlumb(body: Body, frame: Frame, from: string, to: string) {
   const a = frame.pos[body.index[from]];
   const b = frame.pos[body.index[to]];
   return deg(Math.acos(Math.min(1, (a.y - b.y) / a.distanceTo(b))));

@@ -2,7 +2,7 @@ import Foundation
 
 /// What one step widget refresh showed, kept in the app group. A locked refresh can't read Health, so it starts from
 /// the last refresh's days, and the next refresh compares its count with `today` to tell whether the owner is moving.
-struct StepsReading: Codable, Equatable, Sendable {
+struct StepsReading: AppGroupFile, Equatable, Sendable {
     let date: Date
     /// Each day's largest count the widget has seen over the last month, from Health or the phone's pedometer.
     let days: [DatedValue]
@@ -10,11 +10,6 @@ struct StepsReading: Codable, Equatable, Sendable {
     let today: Double
 
     static var url: URL? { AppGroup.url("Widgets/steps-live.json") }
-
-    static func load() -> StepsReading? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(StepsReading.self, from: data)
-    }
 
     /// The last refresh's days raised by Health's fresh read and the phone's count for today, so a locked refresh never
     /// shows less than the widget already showed, also for yesterday once midnight passes.
@@ -24,12 +19,6 @@ struct StepsReading: Codable, Equatable, Sendable {
         for point in previous + health where point.date >= start { largest[point.date] = max(largest[point.date] ?? 0, point.value) }
         let days = largest.map { DatedValue(date: $0.key, value: $0.value) }.sorted { $0.date < $1.date }
         return PhonePedometer.merge(phoneToday, into: days, today: today)
-    }
-
-    func save() throws {
-        guard let url = Self.url else { throw CocoaError(.fileNoSuchFile) }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 }
 

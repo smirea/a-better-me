@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, centerOfMass, SIDES, sideSign, type Body, type Frame } from "../body";
+import { anchorPoint, centerOfMass, SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { graspProp, keepGraspSpan, type Grasp } from "../grasp";
@@ -8,9 +8,10 @@ import { kettlebellProp, propHandles } from "../machines";
 import { carryRigid, propPointAt } from "../machines/existing-equipment-props";
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
-import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
+import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { checkControlledLowering, LIFT_FIRST } from "./_arms";
 import { solesOnFloor, torsoLean } from "./_dumbbells";
+import { palmsFacing } from "./_g16-chest-weight";
 
 const LOAD_KG = 16;
 const STANCE_X = 0.12;
@@ -36,21 +37,6 @@ function bellClearance(body: Body, frame: Frame, bell: Vector3): number {
   const thighs = SIDES.map((side) => offSegment(bell, frame.pos[body.index[`hip_${side}`]], frame.pos[body.index[`knee_${side}`]]) - THIGH_R);
   const trunk = (["belly", "chestFront"] as const).map((anchor) => bell.distanceTo(anchorPoint(body, frame, anchor)));
   return Math.min(...thighs, ...trunk) - BELL_R;
-}
-
-/**
- * Palms face each other across the bell. `carryProp` takes the bell's roll from the thumbs when the palms face, and
- * with nothing holding the hands' roll the solver turned the thumbs toward each other, as on a bar, which laid the horns
- * across the closed fingers.
- */
-function palmsFacing(body: Body, weight: number): Goal {
-  return ({ frame, push }) => {
-    const across = frame.pos[body.index.wrist_R].clone().sub(frame.pos[body.index.wrist_L]).normalize();
-    for (const side of SIDES) {
-      const palm = new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
-      push(weight * (1 - palm.dot(across) * (side === "L" ? 1 : -1)));
-    }
-  };
 }
 
 /**

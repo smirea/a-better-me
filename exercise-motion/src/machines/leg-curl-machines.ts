@@ -1,6 +1,6 @@
 import { clamp, rad } from "../math";
-import { defineMachine, FEET, HANDS, rotX, SHINS, slideAlong, slideY, specParam, THIGHS, type MachineSpec } from "./core";
-import { legCalfPivotRange, legCalfRail } from "./leg-curl-calf-range";
+import { defineMachine, FEET, HANDS, rotX, SHINS, slideAlong, slideY, specParam, THIGHS, type MachineSpec, pivotRange } from "./core";
+import { legCalfRail } from "./leg-curl-calf-range";
 
 const stackLift = (spec: MachineSpec, curlDeg: number) =>
   clamp(specParam(spec, "stackPerRad") * rad(Math.max(0, curlDeg)), 0, specParam(spec, "stackTravel"));
@@ -34,7 +34,7 @@ export const lyingLegCurlMachine = defineMachine<LyingLegCurlState>({
   id: "lying-leg-curl",
   defaults: { curlDeg: 0, rollerOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = legCalfPivotRange(spec, "lever_arm", 1);
+    const [lo, hi] = pivotRange(spec, "lever_arm", 1);
     return { curlDeg: clamp(s.curlDeg, lo, hi), rollerOffset: legCalfRail(spec, "roller", s.rollerOffset).t };
   },
   nodes: (s, spec) => ({
@@ -51,7 +51,7 @@ export const lyingLegCurlPlateMachine = defineMachine<LyingLegCurlState>({
   id: "lying-leg-curl-plate",
   defaults: { curlDeg: 0, rollerOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = legCalfPivotRange(spec, "lever_L", 1);
+    const [lo, hi] = pivotRange(spec, "lever_L", 1);
     return {
       curlDeg: clamp(s.curlDeg, lo, hi),
       curlDegL: clamp(s.curlDegL ?? s.curlDeg, lo, hi),
@@ -85,7 +85,7 @@ const standingDefinition = (id: string) =>
     id,
     defaults: { curlDeg: 0, thighPadOffset: 0, chestPadOffset: 0, rollerOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = legCalfPivotRange(spec, "lever_arm", 1);
+      const [lo, hi] = pivotRange(spec, "lever_arm", 1);
       return {
         curlDeg: clamp(s.curlDeg, lo, hi),
         thighPadOffset: legCalfRail(spec, "thigh_pad", s.thighPadOffset).t,
@@ -127,7 +127,7 @@ const kneelingDefinition = (id: string) =>
     id,
     defaults: { curlDeg: 0, rollerOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = legCalfPivotRange(spec, "lever_arm", 1);
+      const [lo, hi] = pivotRange(spec, "lever_arm", 1);
       return { curlDeg: clamp(s.curlDeg, lo, hi), rollerOffset: legCalfRail(spec, "roller", s.rollerOffset).t };
     },
     nodes: (s, spec) => ({

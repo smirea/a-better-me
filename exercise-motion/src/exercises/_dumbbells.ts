@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, worldPoint, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, worldPoint, type Body, type Frame, type Side, sideSign } from "../body";
 import { everyFrame } from "../checks";
 import type { CheckContext, FormCheck, RequiredContact } from "../exercise";
 import { deg } from "../math";
@@ -225,6 +225,29 @@ export function dumbbellsOffTrunk(body: Body, weight: number, parts = ["pelvis",
           push(weight * Math.min(0, headAt.distanceTo(closest) - radius - HEAD_RADIUS - 0.005));
         }
       }
+    }
+  };
+}
+
+/** How far the hip bones tip off level, in degrees: the pelvis's side-to-side axis against the floor. */
+export function pelvisTilt(body: Body, frame: Frame): number {
+  const across = new Vector3(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
+  return deg(Math.asin(Math.min(1, Math.abs(across.y))));
+}
+
+/** How far an arm, shoulder to grip, hangs off plumb, in degrees. */
+export function armOffPlumb(body: Body, frame: Frame, side: "L" | "R"): number {
+  const arm = anchorPoint(body, frame, `grip_${side}`).sub(frame.pos[body.index[`shoulder_${side}`]]).normalize();
+  return deg(Math.acos(Math.min(1, -arm.y)));
+}
+
+/** Each dumbbell hangs a hand's width outside its thigh. */
+export function atSides(body: Body, weight: number): Goal {
+  const grip = new Vector3();
+  return ({ frame, push }) => {
+    for (const side of SIDES) {
+      anchorPoint(body, frame, `grip_${side}`, grip);
+      push(weight * Math.min(0, sideSign(side) * (grip.x - frame.pos[body.index[`hip_${side}`]].x) - 0.2));
     }
   };
 }

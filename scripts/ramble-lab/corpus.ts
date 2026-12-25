@@ -27,6 +27,75 @@ const copy = (id: string, meal: string, except: string[] = [], extra: Expected =
 const group = (persona: Persona, cases: Omit<LabCase, "id" | "persona">[]): LabCase[] =>
   cases.map((c, i) => ({ id: `${persona}-${i + 1}`, persona, ...c }));
 
+/** Parts of one food left out or eaten in another share, beside words that only sound like it. */
+const PARTS: Omit<LabCase, "id">[] = [
+  {
+    use: "meal", persona: "precise", scenario: "A part left out",
+    text: "For lunch I had the caesar salad kit without the dressing.",
+    items: [{ name: ["caesar salad kit", "caesar salad"], meal: "lunch", changes: [{ name: "dressing", part: 0 }] }],
+  },
+  {
+    use: "meal", persona: "casual", scenario: "A share of a part, with an amount of the food",
+    text: "Um, two cups of the southwest salad for dinner, but only half the dressing.",
+    items: [f("southwest salad", 2, "cup", "dinner", { changes: [{ name: "dressing", part: 0.5 }] })],
+  },
+  {
+    use: "correct", persona: "mind-changer", scenario: "A part removed after the fact",
+    text: "Lunch was a cobb salad and an apple. Oh, and I didn't use the dressing on the salad.",
+    items: [
+      { name: ["cobb salad"], meal: "lunch", changes: [{ name: "dressing", part: 0 }] },
+      { name: ["apple"], meal: "lunch" },
+    ],
+  },
+  {
+    use: "meal", persona: "list-maker", scenario: "Two parts of two foods",
+    text: "Snack: one chobani flip, no topping. Dinner: ramen, half the seasoning packet, and a glass of milk.",
+    items: [
+      { name: ["chobani flip"], meal: "snack", changes: [{ name: "topping", part: 0 }] },
+      { name: ["ramen"], meal: "dinner", changes: [{ name: "seasoning", part: 0.5 }] },
+      f("milk", 1, "glass", "dinner"),
+    ],
+  },
+  {
+    use: "meal", persona: "terse", scenario: "More of a part",
+    text: "Turkey sandwich. Double the cheese. No mayo.",
+    items: [{ name: ["turkey sandwich"], changes: [{ name: "cheese", part: 2 }, { name: "mayo", part: 0 }] }],
+  },
+  {
+    use: "correct", persona: "mind-changer", scenario: "A part put back",
+    text: "The caesar salad without dressing for dinner. No wait, I did have the dressing.",
+    items: [{ name: ["caesar salad"], meal: "dinner" }],
+  },
+  {
+    use: "search", persona: "precise", scenario: "Kinds of food that only sound like a part left out",
+    text: "For breakfast one tablespoon of sugar-free syrup, a cup of black coffee, and 200 milliliters of milk with no fat.",
+    items: [f("sugar-free syrup", 1, "tbsp", "breakfast"), f(["black coffee", "coffee"], 1, "cup", "breakfast"), f("nonfat milk", 200, "ml", "breakfast")],
+  },
+  {
+    use: "meal", persona: "rambling", scenario: "A dressing of its own is a food",
+    text: "So we went to that place again and I had 100 grams of romaine with, like, two tablespoons of ranch dressing on it for lunch.",
+    items: [f(["romaine", "romaine lettuce"], 100, "g", "lunch"), f("ranch dressing", 2, "tbsp", "lunch")],
+  },
+  {
+    use: "meal", persona: "casual", scenario: "Held the way people order",
+    text: "Dinner was a burger, hold the bun, and some fries.",
+    items: [{ name: ["burger"], meal: "dinner", changes: [{ name: "bun", part: 0 }] }, { name: ["fries", "french fries"], meal: "dinner" }],
+  },
+  {
+    use: "day", persona: "storyteller", scenario: "A third of a part, in the middle of a day",
+    text: "At noon I had an instant noodle cup and used a third of the flavor packet, then around four an iced latte.",
+    items: [
+      { name: ["instant noodle cup", "noodle cup", "instant noodles"], time: "12:00", changes: [{ name: "packet", part: 0.33 }] },
+      { name: ["iced latte"], time: "16:00" },
+    ],
+  },
+  {
+    use: "copy", persona: "referrer", scenario: "A usual food without a part of it",
+    text: "My usual pancakes for breakfast but skip the chocolate chips.",
+    items: [{ name: ["pancakes"], ref: "u-pancake", meal: "breakfast", changes: [{ name: "chocolate chips", part: 0 }] }],
+  },
+];
+
 export const LAB: LabCase[] = [
   ...group("precise", [
     {
@@ -1104,5 +1173,5 @@ export const LAB: LabCase[] = [
         f(MILK_TOP5[1]!, 1, "cup", "dinner"),
       ],
     },
-  ]),
+  ]),  ...PARTS.map((c, i) => ({ id: `parts-${i + 1}`, ...c })),
 ];

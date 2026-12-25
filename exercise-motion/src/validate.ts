@@ -6,7 +6,7 @@ import type { Built, CheckResult, Kinematics, Sequence } from "./exercise";
 import { isReleased } from "./release";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter, gripShaft, propEye, propPointWorld } from "./grasp";
 import { machineSpec } from "./machines/core";
-import { closestSegments, deg, quatFromRotVec, rad, rotVecFromQuat } from "./math";
+import { closestSegments, cm, deg, quatFromRotVec, rad, ranges, rotVecFromQuat } from "./math";
 import type { QualityRule } from "./motion-quality";
 import { MUSCLE_NAMES, MUSCLES, TENDONS, type Muscle } from "./muscles";
 import { floorShift, requiredAt } from "./schedule";
@@ -126,17 +126,6 @@ const LIMITS = {
   restLevel: 0.3,
 };
 
-function ranges(flags: boolean[]) {
-  const out: [number, number][] = [];
-  flags.forEach((flag, i) => {
-    if (!flag) return;
-    const last = out[out.length - 1];
-    if (last && last[1] === i - 1) last[1] = i;
-    else out.push([i, i]);
-  });
-  return out;
-}
-
 class Collector {
   private worst = new Map<
     string,
@@ -172,7 +161,6 @@ const pretty = (id: string) =>
     .replace(/_R$/, " (right)")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace("upperarm", "upper arm");
-const cm = (metres: number) => `${(metres * 100).toFixed(1)} cm`;
 
 /** Everything about the motion itself that a person wouldn't or couldn't do, whatever weight is on the bar. */
 export function validateMotion(relaxed: Body, sequence: Sequence, kin: Kinematics): Issue[] {

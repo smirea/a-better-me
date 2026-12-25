@@ -1,5 +1,5 @@
 {
-  "note": "Which foods get a new version when what they are made of has one. Run by shared/food/carry.test.ts and CoreTests/Nutrition/FoodCarryTests.swift. Each version is per 1 serving; `made` is its components, line id to version, one serving each. A version without `made` has 100 kcal. `carried` lists, in any order, each food that gets a new version and what is in it: `=<food>` is the new version of that food in this case. `ids` are the exact ids of some.",
+  "note": "Which foods get a new version when what they are made of has one. Run by shared/food/carry.test.ts and CoreTests/Nutrition/FoodCarryTests.swift. Each version is per 1 `unit`, a serving unless said; `made` is its components, line id to version, one serving each, or `<quantity> <unit> <version>`, with `extra` before it for one that is not in the food's numbers. A version without `made` has 100 kcal. `sizes` are weights in grams. `carried` lists, in any order, each food that gets a new version and what is in it: `=<food>` is the new version of that food in this case. `ids` are the exact ids of some.",
   "cases": [
     {
       "name": "nothing changed",
@@ -12,7 +12,7 @@
       "foods": { "egg": "egg-2", "milk": "milk-1", "pancake": "pancake-1" },
       "versions": { "egg-1": {}, "egg-2": {}, "milk-1": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
       "carried": { "pancake": { "a": "egg-2", "b": "milk-1" } },
-      "ids": { "pancake": "5f377b62-f4b1-20af-37fc-55fda98e8d5c" }
+      "ids": { "pancake": "e5784445-f250-2670-8bc8-6ebbb73c5830" }
     },
     {
       "name": "two at once make one version",
@@ -63,6 +63,33 @@
       "versions": { "egg-1": {}, "egg-2": { "unit": "g" }, "pancake-1": { "made": { "a": "egg-1" } } },
       "carried": {},
       "stuck": ["pancake"]
+    },
+    {
+      "name": "an extra its recipe can't measure any more",
+      "foods": { "egg": "egg-2", "salad": "salad-1" },
+      "versions": { "leaf-1": {}, "egg-1": {}, "egg-2": { "unit": "g" }, "salad-1": { "made": { "a": "leaf-1", "b": "extra 1 serving egg-1" } } },
+      "carried": {},
+      "stuck": ["salad"]
+    },
+    {
+      "name": "a scoop of a food that was merged into one with another scoop keeps its weight, or stays where that has none",
+      "foods": { "whey": { "version": "whey-1", "sizes": { "scoop": 30 } }, "shake": "shake-1", "milk": { "version": "milk-1", "sizes": { "glass": 200 } }, "latte": "latte-1" },
+      "versions": {
+        "whey-1": { "unit": "g" }, "protein-1": { "food": "whey", "unit": "g", "sizes": { "scoop": 25 } }, "shake-1": { "made": { "a": "2 scoop protein-1" } },
+        "milk-1": { "unit": "mL" }, "cream-1": { "food": "milk", "unit": "g", "sizes": { "glass": 150 } }, "latte-1": { "made": { "a": "1 glass cream-1" } }
+      },
+      "carried": { "shake": { "a": "50 g whey-1" } },
+      "stuck": ["latte"]
+    },
+    {
+      "name": "an id whose contents were corrected since is not used again",
+      "foods": { "egg": "egg-2", "milk": "milk-1", "pancake": "pancake-1" },
+      "versions": {
+        "egg-1": {}, "egg-2": {}, "milk-1": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } },
+        "e5784445-f250-2670-8bc8-6ebbb73c5830": { "food": "pancake", "made": { "a": "egg-2", "b": "2 serving milk-1" } }
+      },
+      "carried": { "pancake": { "a": "egg-2", "b": "milk-1" } },
+      "ids": { "pancake": "585f2195-2f0d-3f12-9caa-b715ec20233e" }
     }
   ]
 }

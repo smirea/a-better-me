@@ -1,7 +1,7 @@
 import type { Frame } from "../body";
 import type { PropState } from "../equipment";
 import { clamp, type Vec3 } from "../math";
-import { defineMachine, HANDS, machineSpec, rotY, slideY, specParam, stackLift, swivelYaw, type MachineInstance } from "./core";
+import { defineMachine, HANDS, machineSpec, rotY, slideY, specParam, stackLift, swivelYaw, type Drive, type MachineInstance, type Placement } from "./core";
 
 export interface DualAdjustablePulleyState {
   /**
@@ -79,8 +79,29 @@ export function cableCrossoverMachine(options: RigOptions = {}): MachineInstance
 type RigOptions = Partial<DualAdjustablePulleyState> & Parameters<Build>[0] & { handles?: HandleTracker; restCable?: number };
 
 function driven(id: keyof typeof builds, options: RigOptions): MachineInstance<DualAdjustablePulleyState> {
-  const build = builds[id];
-  const { handles, restCable = 0.3, ...rest } = options;
+  return trackHandles(id, builds[id], options, (probe, side, hand) => swivelYaw(probe.at({ [`swivel${side}`]: 0 }), `pulley_${side}`, hand));
+}
+
+/** What a machine with two swivelling pulleys and a stack behind each is driven through. */
+interface TwoCables {
+  stackL: number;
+  stackR: number;
+  swivelL: number;
+  swivelR: number;
+}
+
+/**
+ * Builds a two-cable station. Given `handles`, each swivel turns toward its handle (`swivelFor`) and each stack lifts
+ * with the cable paid out past `restCable`.
+ */
+export function trackHandles<S extends TwoCables>(
+  id: string,
+  build: (options: Partial<S> & Placement & { drive?: Drive<S> }) => MachineInstance<S>,
+  options: Partial<S> & Placement & { drive?: Drive<S>; handles?: HandleTracker; restCable?: number },
+  swivelFor: (probe: MachineInstance<S>, side: "L" | "R", hand: Vec3) => number,
+): MachineInstance<S> {
+  const { handles, restCable = 0.3, ...others } = options;
+  const rest = others as Partial<S> & Placement & { drive?: Drive<S> };
   if (!handles) return build(rest);
   const probe = build(rest);
   const travel = specParam(machineSpec(id), "stackTravel");
@@ -88,16 +109,16 @@ function driven(id: keyof typeof builds, options: RigOptions): MachineInstance<D
     ...rest,
     drive: (frame, extras, props) => {
       const h = handles(frame, extras, props);
-      const out: Partial<DualAdjustablePulleyState> = {};
+      const out: Partial<TwoCables> = {};
       for (const side of ["L", "R"] as const) {
         const hand = h[side];
         if (!hand) continue;
-        const swivel = swivelYaw(probe.at({ [`swivel${side}`]: 0 }), `pulley_${side}`, hand);
-        const outlet = probe.at({ [`swivel${side}`]: swivel }).pulleys![`pulley_${side}`];
+        const swivel = swivelFor(probe, side, hand);
+        const outlet = probe.at({ [`swivel${side}`]: swivel } as Partial<S>).pulleys![`pulley_${side}`];
         out[`swivel${side}`] = swivel;
         out[`stack${side}`] = stackLift(outlet, hand, restCable, travel);
       }
-      return out;
+      return out as Partial<S>;
     },
   });
 }

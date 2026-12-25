@@ -49,10 +49,7 @@ export function seatedLeverShoulderPress(config: {
   pressCue: string;
 }): ExerciseSpec {
   const still = config.machine({ seatOffset: config.seatOffset });
-  const pivots: Record<Side, ReturnType<typeof pivotOf>> = { L: pivotOf("L"), R: pivotOf("R") };
-  function pivotOf(side: Side) {
-    return still.pivots![`arm_${side}`];
-  }
+  const pivots = { L: still.pivots!.arm_L, R: still.pivots!.arm_R };
   const bindHandles = { L: still.handles!.handle_L.pos, R: still.handles!.handle_R.pos };
   // The arms lift the handles by turning negatively about +X, so a pressed handle reads a negative turn.
   const press = (body: Body, grasp: Grasp) => {

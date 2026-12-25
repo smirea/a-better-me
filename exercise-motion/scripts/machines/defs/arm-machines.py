@@ -44,10 +44,6 @@ def grip(m, name, node, center, axis, palm, length, kind, r=0.017, cap=True):
     m.handle(name, c, a, palm, r, length, kind, node=node)
 
 
-def stack_cable(m, points):
-    m.sweep(points, 0.004, "mat_cable", None, 8)
-
-
 def floor_frame_x(m, x, z):
     A.floor_beam_x(m, -x, x, z)
 
@@ -126,7 +122,7 @@ def _pad_lever(mid, name, pad_deg, top, seat_top, seat_z, grips, extension, note
     tower_z = max(pivot.z + 0.78, base_z + 0.45)
     travel, top_y = A.stack_tower(m, 0, tower_z, -1, "stack", height=1.55, plates=12, part="stack_tower")
     m.disc(V(hub_x + 0.04, pivot.y, pivot.z), (1, 0, 0), 0.075, 0.02, "mat_frame", "lever", 28, chamfer=0.003)
-    stack_cable(m, [V(hub_x + 0.04, pivot.y - 0.07, pivot.z), V(hub_x + 0.04, 0.12, pivot.z + 0.1), V(0.12, 0.10, tower_z - 0.2), V(0.0, 1.62, tower_z)])
+    A.cable(m, [V(hub_x + 0.04, pivot.y - 0.07, pivot.z), V(hub_x + 0.04, 0.12, pivot.z + 0.1), V(0.12, 0.10, tower_z - 0.2), V(0.0, 1.62, tower_z)])
     m.pivot("lever", pivot, (-1, 0, 0), 0, 150, node="lever")
     m.params.update(
         {
@@ -254,7 +250,7 @@ def _high_curl(mid, name, plate):
             tower = V(sx * 0.82, 0, -0.36)
             travel, _ = A.stack_tower(m, tower.x, tower.z, 1, f"stack_{tag}", height=1.55, plates=12, part=f"stack_tower_{tag}")
             m.params["stackTravel"] = travel
-            stack_cable(m, [post + V(0, 0.06, 0), V(sx * 0.72, 1.2, -0.10), V(tower.x, 1.6, tower.z)])
+            A.cable(m, [post + V(0, 0.06, 0), V(sx * 0.72, 1.2, -0.10), V(tower.x, 1.6, tower.z)])
     m.params.update({"seatTopY": HC_SEAT, "reach": HC_REACH, **({} if plate else {"stackLiftPerRad": LIFT})})
     return m
 
@@ -329,9 +325,7 @@ def _side_lever(mid, name, kind, plate):
         m.pivot(n, pivot, axis, 0, 135 if curl else 130, node=n)
         # Arm pad behind the lower upper arm.
         up_arm = -mx(SIDE_UPPER, sx)
-        back = V(0, -SIDE_UPPER.z, SIDE_UPPER.y) * -1
-        if back.z > 0:
-            back = -back
+        back = V(0, -SIDE_UPPER.z, SIDE_UPPER.y)
         pc = e + up_arm * 0.11 + back * 0.072
         m.pad(pc, (0.08, 0.05, 0.16), rot=frame_quat(up_arm, -back), radius=0.018, part=f"arm_pad_{tag}")
         m.surface(f"arm_pad_{tag}", e + up_arm * 0.11 + back * 0.047, -back, up_arm)
@@ -353,7 +347,7 @@ def _side_lever(mid, name, kind, plate):
     if not plate:
         # The two arms share one cam and stack: a cross tube joins them behind the seat, below its rear edge.
         travel, _ = A.stack_tower(m, 0, -0.78, 1, "stack", height=1.6, plates=12, part="stack_tower")
-        stack_cable(m, [V(0.46, SIDE_AXLE.y + 0.1, SIDE_AXLE.z), V(0.36, 1.25, -0.5), V(0, 1.65, -0.78)])
+        A.cable(m, [V(0.46, SIDE_AXLE.y + 0.1, SIDE_AXLE.z), V(0.36, 1.25, -0.5), V(0, 1.65, -0.78)])
         m.params.update({"stackTravel": travel, "stackLiftPerRad": LIFT})
     m.params.update({"seatTopY": SIDE_SEAT, "reach": reach, "backAngleDeg": back_deg})
     return m
@@ -444,7 +438,7 @@ def _overhead(mid, name, plate):
         m.tube(V(-hub_x, 0, 0) + OH_AXLE + OH_R0 * bar_r, V(hub_x, 0, 0) + OH_AXLE + OH_R0 * bar_r, 0.0145, "mat_chrome", "lever", 16)
         m.disc(V(hub_x + 0.04, OH_AXLE.y, OH_AXLE.z), (1, 0, 0), 0.075, 0.02, "mat_frame", "lever", 28, chamfer=0.003)
         travel, _ = A.stack_tower(m, 0, -0.80, 1, "stack", height=1.75, plates=13, part="stack_tower")
-        stack_cable(m, [V(post_x, OH_AXLE.y + 0.05, post_z), V(0.45, 1.85, -0.2), V(0, 1.82, -0.80)])
+        A.cable(m, [V(post_x, OH_AXLE.y + 0.05, post_z), V(0.45, 1.85, -0.2), V(0, 1.82, -0.80)])
         m.params.update({"stackTravel": travel, "stackLiftPerRad": LIFT})
     # Setup foot pedal, beside the left foot; the rep never uses it.
     m.beam((0.30, 0.042, 0.30), (0.30, 0.10, 0.58), 0.04, 0.03, up=(1, 0, 0))
@@ -540,7 +534,7 @@ def _seated_lateral(mid, name, plate):
             base = p2 - fwd * 0.03
             _horn(m, n, base + out * 0.0, -fwd, tag, length=0.20)
         else:
-            stack_cable(m, [post + V(0, 0.06, 0), V(sx * 0.10, 1.55, -0.55), V(0, 1.70, -0.72)])
+            A.cable(m, [post + V(0, 0.06, 0), V(sx * 0.10, 1.55, -0.55), V(0, 1.70, -0.72)])
     if not plate:
         travel, _ = A.stack_tower(m, 0, -0.72, 1, "stack", height=1.65, plates=12, part="stack_tower")
         m.params.update({"stackTravel": travel, "stackLiftPerRad": LIFT})
@@ -624,7 +618,7 @@ def _standing_lateral(mid, name, plate):
             base = hub + radial * 0.40 + V(0, 0, 0.01)
             _horn(m, n, base, (0, 0, 1), tag, length=0.15)
         else:
-            stack_cable(m, [V(s.x, s.y + 0.06, head_z + 0.04), V(sx * 0.05, 1.80, col_z - 0.1), V(0, 1.86, col_z)])
+            A.cable(m, [V(s.x, s.y + 0.06, head_z + 0.04), V(sx * 0.05, 1.80, col_z - 0.1), V(0, 1.86, col_z)])
     m.params.update({"footPlateY": SL_PLATE, "reach": SL_REACH, "restDeg": SL_REST})
     return m
 
@@ -687,7 +681,7 @@ def arm_multi_flight():
         m.tube(h0, h0 + V(0, 0, 0.03), 0.016, "mat_chrome", n, 14)
         grip(m, f"handle_{tag}", n, (h0 + h1) / 2 + V(0, 0, 0.015), (0, 0, 1), V(-sx, 0, 0), 0.38, "neutral", r=0.016)
         m.pivot(n, axle, axis, -180, 180, node=n)
-        stack_cable(m, [V(x, 1.99, col_z + 0.05), V(sx * 0.06, 2.02, col_z)])
+        A.cable(m, [V(x, 1.99, col_z + 0.05), V(sx * 0.06, 2.02, col_z)])
     # Deck in front of the column.
     m.box((0, MF_DECK / 2, 0.15), (0.80, MF_DECK, 0.80), "mat_frame", bevel=0.008, part="deck")
     m.box((0, MF_DECK + 0.0006, 0.15), (0.74, 0.003, 0.74), "mat_tread", bevel=0.0)
@@ -761,7 +755,7 @@ def _pullover(mid, name, plate):
     if not plate:
         m.disc(V(side_x + 0.05, PO_AXLE.y, PO_AXLE.z), (1, 0, 0), 0.08, 0.02, "mat_frame", "lever", 28, chamfer=0.003)
         travel, _ = A.stack_tower(m, 0, -0.85, 1, "stack", height=1.70, plates=14, part="stack_tower")
-        stack_cable(m, [V(post_x, PO_AXLE.y + 0.08, PO_AXLE.z), V(0.4, 1.75, -0.5), V(0, 1.75, -0.85)])
+        A.cable(m, [V(post_x, PO_AXLE.y + 0.08, PO_AXLE.z), V(0.4, 1.75, -0.5), V(0, 1.75, -0.85)])
         m.params.update({"stackTravel": travel, "stackLiftPerRad": LIFT})
         # Setup foot pedal ahead of the seat, beside the left foot.
         m.beam((0.32, 0.042, 0.72), (0.32, 0.10, 0.68), 0.04, 0.03, up=(1, 0, 0))
@@ -840,7 +834,7 @@ def arm_rotator_cuff():
         m.surface(f"arm_pad_{tag}", pad_c - V(sx * 0.025, 0, 0), (-sx, 0, 0), (0, 1, 0))
         m.beam(pad_c + V(sx * 0.025, 0, -0.02), V(sx * post_x, 0.83, -0.02), 0.03, 0.03)
         m.beam(V(sx * post_x, 0.83, -0.02), V(sx * post_x, 0.83, post_z), 0.03, 0.03)
-        stack_cable(m, [V(sx * post_x, 0.98, post_z), V(sx * 0.10, 1.55, -0.55), V(0, 1.60, -0.72)])
+        A.cable(m, [V(sx * post_x, 0.98, post_z), V(sx * 0.10, 1.55, -0.55), V(0, 1.60, -0.72)])
     travel, _ = A.stack_tower(m, 0, -0.72, 1, "stack", height=1.55, plates=10, part="stack_tower")
     m.params.update({"seatTopY": RC_SEAT, "reach": RC_REACH, "stackTravel": travel, "stackLiftPerRad": LIFT})
     return m

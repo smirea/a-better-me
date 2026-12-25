@@ -20,12 +20,12 @@ function stats(db: Db) {
   };
   // Two columns of the partial covering index, in its order: SQLite's own COUNT(DISTINCT) or GROUP BY needs a temp
   // B-tree, and each place's days arrive sorted, so a new day is one unlike the one before it.
-  for (const row of db.select("SELECT place_id AS id, day FROM food_entries WHERE place_id IS NOT NULL ORDER BY place_id, day")) {
+  for (const row of db.exec("SELECT place_id AS id, day FROM food_entries WHERE place_id IS NOT NULL ORDER BY place_id, day")) {
     const found = of(row.id);
     if (found.lastVisit !== row.day) found.visitCount += 1;
     found.lastVisit = String(row.day);
   }
-  for (const row of db.select(
+  for (const row of db.exec(
     "SELECT place_id AS id, COUNT(*) AS n FROM foods WHERE place_id IS NOT NULL AND archived = 0 GROUP BY place_id",
   )) {
     of(row.id).itemCount = Number(row.n);

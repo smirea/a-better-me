@@ -7,6 +7,7 @@ import { machineSpec, specParam, splitSquatStandMachine } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, capsulesInWorld, keepAbove, kneeOffFootLine, lockAngle, newCapsules, plantFootFlat, within, type Goal } from "../solver";
+import { torsoLean, pelvisTilt } from "./_dumbbells";
 
 /** Feet about hip width apart, the left in front and the right behind on the roller. */
 const FOOT_X = 0.1;
@@ -53,24 +54,12 @@ function onRollerNotThrough(body: Body, weight: number): Goal {
   };
 }
 
-/** How far the torso leans forward off vertical, in degrees. */
-function torsoLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
-
-/** How far the hip bones tip off level, in degrees: the pelvis's side-to-side axis against the floor. */
-function pelvisTilt(body: Body, frame: Frame): number {
-  const across = new Vector3(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return deg(Math.asin(Math.min(1, Math.abs(across.y))));
-}
-
 /** The front thigh's hip above its knee, in metres. Zero is parallel to the floor. */
-function frontThighAboveParallel(body: Body, frame: Frame): number {
+export function frontThighAboveParallel(body: Body, frame: Frame): number {
   return frame.pos[body.index.hip_L].y - frame.pos[body.index.knee_L].y;
 }
 
-const FRONT_SOLE = ["heel_L", "ballIn_L", "ballOut_L", "forefoot_L", "toe_L"];
+export const FRONT_SOLE = ["heel_L", "ballIn_L", "ballOut_L", "forefoot_L", "toe_L"];
 
 /**
  * The share of the weight the front foot carries standing still: where the centre of mass falls between the middle
@@ -87,17 +76,12 @@ function frontShare(body: Body, frame: Frame): number {
  * How far the rear knee sits to one side of its foot seen from the front, in metres. The rear foot points down and
  * back from the roller, so the line from its heel to its toes says nothing about where the knee should track.
  */
-function rearKneeOffFoot(body: Body, frame: Frame): number {
+export function rearKneeOffFoot(body: Body, frame: Frame): number {
   return frame.pos[body.index.knee_R].x - frame.pos[body.index.ankle_R].x;
 }
 
-const checks: FormCheck[] = [
-  {
-    id: "weight-forward",
-    label: "Most of the weight on the front foot",
-    cue: "Keep most of your weight shifted onto your front foot while you are primarily using your rear foot to assist with balance.",
-    evaluate: (context) => everyFrame(context, (frame) => -frontShare(context.body, frame) * 100, -66, "% (negative: share on the front foot)"),
-  },
+/** The stance's checks with or without weight in the hands. */
+export const splitStanceChecks: FormCheck[] = [
   {
     id: "front-sole",
     label: "Front foot stays planted",
@@ -147,6 +131,39 @@ const checks: FormCheck[] = [
     evaluate: (context) =>
       everyFrame(context, (frame) => Math.max(Math.abs(kneeOffFootLine(context.body, frame, "L")), Math.abs(rearKneeOffFoot(context.body, frame))) * 100, 4, " cm off the foot line"),
   },
+];
+
+export const softLockout: FormCheck = {
+  id: "soft-lockout",
+  label: "Front knee near straight at the top",
+  cue: "You can finish the ascent with a slight bend in your front knee rather than fully locking it out.",
+  evaluate: ({ angles, top }) => {
+    const knee = deg(angles[top]["knee_L.flex"]);
+    return { pass: knee <= 20, measured: `front knee bent ${knee.toFixed(0)}° at the top` };
+  },
+};
+
+/** Hips level, torso fairly upright, spine and neck quiet. */
+export const uprightTrunk = (body: Body) => [
+  within(({ frame }) => pelvisTilt(body, frame), 0, 4, 3),
+  within(({ frame }) => torsoLean(body, frame), -5, 18, 3),
+  lockAngle(body, "lumbar.flex", 0, 16),
+  lockAngle(body, "thoracic.flex", 0, 14),
+  lockAngle(body, "neck.flex", 0, 8),
+  lockAngle(body, "neck.twist", 0, 20),
+  lockAngle(body, "neck.bend", 0, 20),
+  lockAngle(body, "lumbar.twist", 0, 20),
+  lockAngle(body, "thoracic.twist", 0, 20),
+];
+
+const checks: FormCheck[] = [
+  {
+    id: "weight-forward",
+    label: "Most of the weight on the front foot",
+    cue: "Keep most of your weight shifted onto your front foot while you are primarily using your rear foot to assist with balance.",
+    evaluate: (context) => everyFrame(context, (frame) => -frontShare(context.body, frame) * 100, -66, "% (negative: share on the front foot)"),
+  },
+  ...splitStanceChecks,
   {
     id: "arms-by-sides",
     label: "Arms rest by the sides",
@@ -169,15 +186,7 @@ const checks: FormCheck[] = [
       return { pass: apart >= 14 && apart <= 32, measured: `feet ${apart.toFixed(0)} cm apart` };
     },
   },
-  {
-    id: "soft-lockout",
-    label: "Front knee near straight at the top",
-    cue: "You can finish the ascent with a slight bend in your front knee rather than fully locking it out.",
-    evaluate: ({ angles, top }) => {
-      const knee = deg(angles[top]["knee_L.flex"]);
-      return { pass: knee <= 20, measured: `front knee bent ${knee.toFixed(0)}° at the top` };
-    },
-  },
+  softLockout,
 ];
 
 export const spec = composeExercise({
@@ -244,15 +253,7 @@ export const spec = composeExercise({
         within(({ frame }) => frontShare(body, frame), 0.7, 1, 1000),
         // The kneecap may tap the floor; the knee itself stays on it, not in it.
         keepAbove(body, "knee_R", 0.064, 300),
-        within(({ frame }) => pelvisTilt(body, frame), 0, 4, 3),
-        within(({ frame }) => torsoLean(body, frame), -5, 18, 3),
-        lockAngle(body, "lumbar.flex", 0, 16),
-        lockAngle(body, "thoracic.flex", 0, 14),
-        lockAngle(body, "neck.flex", 0, 8),
-        lockAngle(body, "neck.twist", 0, 20),
-        lockAngle(body, "neck.bend", 0, 20),
-        lockAngle(body, "lumbar.twist", 0, 20),
-        lockAngle(body, "thoracic.twist", 0, 20),
+        ...uprightTrunk(body),
       ],
       effort: true,
       // The hips sink straight down between the feet rather than drifting toward one of them.

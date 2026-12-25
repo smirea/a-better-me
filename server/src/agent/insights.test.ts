@@ -253,7 +253,7 @@ describe("agent API insights", () => {
     expect((await ok("GET", "/food-log/2026-10-19")).planId).toBe("2026-10-01");
     expect((await ok("GET", "/nutrition-plans/on/2026-10-25")).target.energy).toBe(2006);
     expect((await call("GET", "/nutrition-plans/on/2026-09-30")).status).toBe(404);
-    expect((await ok("GET", `/food-entries?foodId=${oats.id.toUpperCase()}`)).total).toBe(1);
+    expect((await ok("GET", `/food-entries?foodId=${oats.id.toUpperCase()}`)).items).toHaveLength(1);
   });
 
   test("trend weight and expenditure come from the weigh-ins and the log, on the owner calendar", async () => {

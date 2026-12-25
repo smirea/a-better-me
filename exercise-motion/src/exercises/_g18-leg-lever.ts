@@ -3,7 +3,7 @@ import type { Body, Frame, Side } from "../body";
 import type { PivotSpec } from "../contracts";
 import type { FormCheck, LoadAttachment } from "../exercise";
 import { everyFrame } from "../checks";
-import { rad, type Vec3 } from "../math";
+import { deg, rad, type Vec3 } from "../math";
 
 export const sideName = (side: Side) => (side === "L" ? "Left" : "Right");
 
@@ -110,4 +110,31 @@ export function padStop<S extends object>(
   const normal = new Vector3(...next.origin).sub(new Vector3(...here.origin)).normalize();
   const o = new Vector3(...here.origin).addScaledVector(new Vector3(...here.normal), depth);
   return { origin: [o.x, o.y, o.z], normal: [normal.x, normal.y, normal.z] };
+}
+
+/** A leg curl keeps its ankle pulled up and still. */
+export function checkAnkleHeld(side: Side, cue: string): FormCheck {
+  return {
+    id: `ankle-held-${side}`,
+    label: `${sideName(side)} ankle pulled up and held`,
+    cue,
+    evaluate: (context) => {
+      const dorsi = context.angles.map((a) => deg(a[`ankle_${side}.dorsi`]));
+      const lo = Math.min(...dorsi);
+      const hi = Math.max(...dorsi);
+      return { pass: lo >= 8 && hi <= 22 && hi - lo <= 6, measured: `ankle dorsiflexed ${lo.toFixed(0)}° to ${hi.toFixed(0)}°` };
+    },
+  };
+}
+
+/** The legs not curling stay straight. */
+export function checkFreeKnees(free: Side[], cue: string): FormCheck[] {
+  return free.map(
+    (side): FormCheck => ({
+      id: `free-straight-${side}`,
+      label: `${sideName(side)} knee stays straight`,
+      cue,
+      evaluate: (context) => everyFrame(context, (_, a) => deg(a[`knee_${side}.flex`]), 5, "° of knee bend"),
+    }),
+  );
 }

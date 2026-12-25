@@ -1,5 +1,5 @@
 import { Quaternion, Vector3, type Matrix4 } from "three";
-import { anchorPoint, fk, makePose, sideSign, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, fk, makePose, sideSign, type Body, type Frame, type Side, otherSide } from "../body";
 import { pointOnPad, type PadSurface } from "../equipment";
 import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Tempo } from "../exercise";
 import { carried, type LiveProps } from "../grasp";
@@ -9,7 +9,7 @@ import { checkFlatBack, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, mirrored, pin, plantFootFlat, type Goal } from "../solver";
 import { ARMS as ARMS_45, restingLegOn45, SEAT_45_REQUIRED, SEATED_45, seatOn45 } from "./_g18-leg-press-45";
-import { otherSide, sideName, workingSides, type PressFeet } from "./_g18-press-common";
+import { sideName, workingSides, type PressFeet } from "./_g18-press-common";
 import { ARMS as ARMS_PIN, rig, seatedOn, seatOnPress, seatRequired } from "./_g18-seated-leg-press";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 

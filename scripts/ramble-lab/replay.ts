@@ -13,14 +13,14 @@ import { transcriptAt, type LabCase, type SttRun } from "./types";
  * pipeline would run them, through the server's `outlineRamble`. No final read: what the last read returns is what
  * gets logged.
  *
- *   bun scripts/ramble-lab/replay.ts --stt <dir of SttRun json | typed> --parsers gemini-3.5-flash:minimal,… \
+ *   bun scripts/ramble-lab/replay.ts --stt <dir of SttRun json | typed> --parsers gemini-3.6-flash:minimal,… \
  *     [--trigger final|partial] [--debounce 250] [--set lab|dev|all] [--only ids] [--wps 2.6] [--save out.json] [-v]
  */
 
 const { values } = parseArgs({
   options: {
     stt: { type: "string", default: "typed" },
-    parsers: { type: "string", default: "gemini-3.5-flash:minimal" },
+    parsers: { type: "string", default: "gemini-3.6-flash:minimal" },
     trigger: { type: "string", default: "partial" },
     debounce: { type: "string", default: "250" },
     inflight: { type: "string", default: "1" },
@@ -256,7 +256,7 @@ for (const text of values.parsers.split(",")) {
   );
   for (const r of results.filter((r) => r.misses.length))
     console.log(
-      `  ✗ ${r.case.id}: ${r.error ?? r.misses.join("; ")}${values.v ? `\n     heard: ${r.reads.at(-1)?.text}\n     got: ${JSON.stringify(r.final.items.map((i) => `${i.amount} ${i.unit} ${i.copy ?? i.name} ${i.meal} d${i.day ?? ""} ${i.time}${i.options ? " opts" : ""}`))}` : ""}`,
+      `  ✗ ${r.case.id}: ${r.error ?? r.misses.join("; ")}${values.v ? `\n     heard: ${r.reads.at(-1)?.text}\n     got: ${JSON.stringify(r.final.items.map((i) => `${i.amount ? `${i.amount.quantity} ${i.amount.unit}` : ""} ${i.changes.map((c) => `${c.name}×${c.part}`)} ${i.copy ?? i.name} ${i.meal} d${i.day ?? ""} ${i.time}${i.options ? " opts" : ""}`))}` : ""}`,
     );
   report.push({
     parser: text,

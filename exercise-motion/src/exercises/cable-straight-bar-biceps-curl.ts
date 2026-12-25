@@ -8,7 +8,10 @@ import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { checkControlledLowering, checkShouldersSet, checkWristsNeutral, holdShouldersSet, LIFT_FIRST } from "./_arms";
-import { armFromVertical, elbowBend, kneeBend, pelvisTilt, shinLean, soleContacts, spanOf, torsoLean } from "./_standing-cable";
+import { armFromVertical, kneeBend, pelvisTilt, shinLean, spanOf } from "./_standing-cable";
+import { torsoLean } from "./_dumbbells";
+import { soleContacts } from "./_smith";
+import { elbowBend } from "./_arm-lever";
 
 const LOAD_KG = 20;
 /** The low pulley's outlet in front of the heels: a small step back, so the cable runs mildly diagonal. */

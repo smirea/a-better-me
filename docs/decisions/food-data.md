@@ -69,12 +69,14 @@ A component with `optional` is a switch on the food's page and on the logged ent
 
 The phone works offline and an agent can write at the same moment, so one place settles what they did. `server/src/food/keeper.ts` runs inside the transaction of every write that touches these tables, from a device or an agent:
 
-- **It carries new versions into recipes** by the rule above. So does the phone, at once and offline. Both make the same rows under the same ids (`shared/food/carry.ts`, its twin `FoodCarry.swift`, and `carry-cases.json`), so usually nothing is left to do here. When two edits made apart changed two ingredients of one recipe, this is where they meet.
-- **It moves stragglers.** A merged food is archived with `merged_into`, and a version or package that still arrives for it goes to the food it became.
+- **It carries new versions into recipes** by the rule above. So does the phone, at once and offline. Both make the same rows under the same ids (`shared/food/carry.ts`, its twin `FoodCarry.swift`, and `carry-cases.json`), so usually nothing is left to do here. When two edits made apart changed two ingredients of one recipe, this is where they meet. A recipe that can't follow, since an amount in it is in a unit the new version lacks, keeps the old one, and follows as soon as a corrected version, size, or package lets it.
+- **It moves stragglers.** A merged food is archived with `merged_into`, and a version or package that still arrives for it goes to the food it became. The merged food itself stays as the merge left it, whatever a device writes to it. A recipe that arrives with a scoop of it keeps what that scoop weighed: where the unit weighs something else in the other food, the line becomes that weight.
 - **It writes down every change** to these tables: when, by whom, why, and the rows before and after, in a table only the server has. An agent can read a food's history and undo one change, unless the rows have changed since. What was logged from a merged food's package goes back with it: a scoop from that tub was its own food's scoop.
 - **It never refuses a device's log.** An agent's request is checked whole and refused whole, with what is wrong and what would be right.
 
-Only the server merges and splits, each in one transaction that is dropped unless every affected entry adds up to what it did before. A merge moves versions and packages and touches no entry. Sizes move too; one that weighs something else in the other food stays with the versions that came from its own (`contents.sizes`), so an old scoop keeps its weight even in a log that arrives later.
+**A request reads what it is about, not everything.** Naming, making, finding, or reading a food, or logging one, costs what that food touches; only `GET /food-health`, `GET /export`, and new meal section times go through every entry. The space pays for each row it reads and stops for the day at 250,000, and an agent works in it all day: a search that read every food and entry cost 20,000. What needs a little of every row is therefore kept in one row a part, `_food_lookup` (`server/src/food/lookup.ts`): the foods' names, the packages' names, what each recipe holds, what entries add in their changes, and each day's energy and protein for the expenditure. The keeper follows every write in its transaction. It is only a copy: a script that writes past the keeper empties the table, and it is made again when next asked for. <!-- Recorded by claude-code/claude-opus-5-6 (unknown effort) after a review measured the cost of each request. -->
+
+Only the server merges and splits, each in one transaction that is dropped unless every affected entry adds up to what it did before. A merge moves versions and packages and touches no entry. Sizes move too; one that weighs something else in the other food stays with the versions that came from its own (`contents.sizes`), so an old scoop keeps its weight even in a log that arrives later. A food's current version never has sizes of its own: when a merge or a split makes such a version current, they become the food's, or changing the food's sizes would do nothing. A recipe or favorite that goes on with the other food's numbers keeps its weight, written as grams or mL where the unit weighs something else there. No operation of an agent, undo included, may leave an entry, a food, a recipe, or a favorite that added up before without numbers; it is refused and says which one is in the way.
 
 ## Finding and making
 
@@ -86,6 +88,31 @@ Everything that brings a food in goes through one step: scan, label photo, searc
 4. **A plain food nobody has used yet** comes from the list of plain foods, with USDA's numbers. Search finds it by name and alias beside the foods that are rows, unless a plain food of that name is there already. A new food finds it by its name only, since an alias ("bread") can be several foods. Naming it by its id, in an entry, a component, or a new food, makes its row. Undoing that leaves the row, since another device may have made the same one.
 
 Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once. The plain foods, with the names people type for them and their usual sizes, are one list for the phone and the server, `shared/food/plain-foods.json` ([Nutrition](nutrition.md#food-data)).
+
+### What a scan, a label photo, and a branded search answer
+
+One shape, `FoundFood` (`server/src/food/found.ts`), and nothing is saved until the phone saves it or an agent posts it. By claude-code/claude-opus-5-6 (high).
+
+```
+{ food, version?, problem?, product?, parts: [{ id, food, version, estimated }] }
+```
+
+- **Every row is as it would be saved, with `saved`:** whether it is already there. The phone writes the ones that aren't through sync, now or offline a minute later, and `POST /foods` with only `package: { barcode }` does the same in one call. Ids follow the contract, so both together are one food.
+- **What isn't known is missing.** No `version` means there are no numbers to trust, and `problem` says why: none printed, or numbers that can't be of one food (6 kcal beside 18 g of fat, as Open Food Facts has for one bag of walnuts). Such a food is never saved by itself.
+- **The model only says which food it is,** from names: the plain food, the saved product of the same brand, a readable name, what a serving counts, what comes apart. It never sees or gives a nutrition number, and a plain food it names is only taken when the label agrees. Without a usable label it is taken as named.
+- **A label is compared as it was printed.** Each number may be off by its rounding step at the label's own serving, and the serving's weight by its own rounding. A zero is a little, not nothing and not anything. A nutrient Open Food Facts gives as 0 that US panels don't list was left empty, and is not compared.
+- **A known package whose photo disagrees changed.** A brand's own food gets a new version. A package of a plain food becomes a food of its own, and the others stay.
+- **Sizes come from the panel:** its serving ("1 bar", "2 Tbsp" as `serving` and one `tbsp`), one piece, and the `container`. In a four-pack whose serving is one container, `container` is one of the four and the whole is `package`, since "1 container" must never log all four.
+- **A part is one component with `optional`, and `parts` holds the food it is,** by the component's `id`. Only what lies in a packet or cup of its own is one: a kit's dressing, cheese, and croutons, a yogurt's topping. Never a sandwich's mayonnaise.
+  - Printed by itself, or in a column with and one without, it is a food of the brand's with those numbers. What the label leaves out of it is filled in from the closest plain food and listed in `contents.estimated`.
+  - Otherwise it is the closest plain food at an amount the model guesses, capped at what the whole food's numbers have room for.
+  - `estimated` is true when its amount or its calories, protein, fat, or carbs are a guess, so the screen can say so. The food's own total never is: with the part in, it is what the label prints.
+  - `optional` is `extra` when the panel says it leaves the part out, or its total has next to no room for it. Else `included`.
+  - A part no plain food is like, such as a ramen's seasoning, isn't listed.
+
+### Spoken and photographed amounts
+
+Ramble and the meal photo answer `amount: { quantity, unit }` in the units above: a measure, a singular word the phone looks for among the food's sizes ("scoop", or the food's own word, "egg"), or `piece` for a count without one ("2 bananas"). A word the food has no size for counts like a piece. It is null when none was said. Ramble's `changes: [{ name, part }]` are an entry's changes by the part's name: "without dressing" is `{ "name": "dressing", "part": 0 }`. The phone matches the name to an optional component, and drops one the food doesn't have.
 
 ## On screen
 

@@ -11,11 +11,7 @@ import { angleWithin, kneeOffFootLine, lockAngle, mirrored, within, type Goal } 
 import { holdShouldersSet } from "./_arms";
 import { feetFlatCheck, solesOnFloor } from "./_dumbbells";
 import { hipShoulderLean } from "./_squat";
-
-/** Hip joint above the knee joint, in metres: zero is a thigh parallel to the floor. */
-function thighAboveParallel(body: Body, frame: Frame, side: Side): number {
-  return frame.pos[body.index[`hip_${side}`]].y - frame.pos[body.index[`knee_${side}`]].y;
-}
+import { thighAboveParallel } from "./_smith";
 
 const STANCE_X = 0.2;
 const HEEL_Z = -0.04;

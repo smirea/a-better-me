@@ -88,7 +88,7 @@ describe("a phone's changes", () => {
       version("milk-v2", "milk", 60), patch("foods", "milk", { version_id: "milk-v2" }),
     );
     const dough = await current(server, "dough");
-    expect(dough.id).toBe(carriedId("dough-v1", ["flour-v2", "milk-v2"]));
+    expect(dough.id).toBe(carriedId("dough", "dough-v1", ["flour-v2", "milk-v2"]));
     expect((await server.phone("food_versions")).filter((row) => row.food_id === "dough").length).toBe(2);
   });
 
@@ -124,7 +124,21 @@ describe("a phone's changes", () => {
     );
     expect((await rowOf(server, "food_versions", "protein-v2")).food_id).toBe("whey");
     expect((await rowOf(server, "food_products", "00000000000017")).food_id).toBe("whey");
-    expect(await rowOf(server, "foods", "protein")).toMatchObject({ merged_into: "whey", archived: 1 });
+    // Nor does an edit that never saw the merge, or a recipe that comes after it, change what the merge settled.
+    const merged = await rowOf(server, "foods", "protein");
+    await push(
+      server,
+      patch("foods", "protein", { version_id: "protein-v2", merged_into: null, archived: 0, sizes: [] }),
+      food("shake", "shake-v1", { kind: "recipe" }),
+      put("food_versions", "shake-v1", {
+        food_id: "shake", contents: { per: { quantity: 1, unit: "serving" }, components: [{ id: "a", version: "protein-v1", amount: { quantity: 1, unit: "scoop" } }] },
+        created_at: AT, updated_at: AT,
+      }),
+    );
+    const { merged_into, archived, version_id, sizes } = merged;
+    expect(await rowOf(server, "foods", "protein")).toMatchObject({ merged_into: "whey", archived: 1, version_id, sizes });
+    expect([merged_into, archived]).toEqual(["whey", 1]);
+    expect((await server.ok("GET", "/foods/shake")).nutrients.k).toBeCloseTo(100, 9);
     expect(await kcal(server, "2026-12-02")).toBeCloseTo(90, 9);
   });
 
@@ -248,7 +262,7 @@ describe("an agent's changes", () => {
       entry("mixed", "2026-12-04", { version: "mix-v1", amount: grams(30) }),
       put("food_favorites", "favorite", { portion: { version: "rolled-v1", amount: { quantity: 1, unit: "scoop" } }, created_at: AT }),
     );
-    const totals = async () => (await server.ok("GET", "/food-log")).map((day: any) => [day.day, Math.round(day.totals.k * 1e6) / 1e6, day.unresolved]);
+    const totals = async () => (await server.ok("GET", "/food-log?from=2026-12-01")).map((day: any) => [day.day, Math.round(day.totals.k * 1e6) / 1e6, day.unresolved]);
     const entries = await server.phone("food_entries");
     const [days, foods] = [await totals(), await server.phone("foods")];
 
@@ -266,6 +280,66 @@ describe("an agent's changes", () => {
     const same = (rows: any[]) => rows.map((row) => ({ ...row, updated_at: null })).toSorted((a, b) => String(a.id).localeCompare(String(b.id)));
     expect(same(await server.phone("foods"))).toEqual(same(foods));
     expect(await totals()).toEqual(days);
+  });
+
+  test("a merge writes an amount as its weight where the unit weighs something else, and is refused where a recipe or favorite would be lost", async () => {
+    const server = await kitchen();
+    const cup = (weight: number) => [{ id: "cup", name: "cup", grams: weight }];
+    await push(
+      server,
+      food("flakes", "flakes-v1", { sizes: cup(200) }), version("flakes-v1", "flakes", 400),
+      food("flour", "flour-v1", { sizes: cup(100) }), version("flour-v1", "flour", 400),
+      food("cream", "cream-v1"),
+      put("food_versions", "cream-v1", { food_id: "cream", contents: { per: { quantity: 100, unit: "mL" }, nutrients: { k: 400 } }, created_at: AT, updated_at: AT }),
+      put("food_favorites", "cupful", { portion: { version: "flakes-v1", amount: { quantity: 1, unit: "cup" } }, created_at: AT }),
+    );
+    const cupful = async () => (await server.ok("GET", "/food-favorites"))[0].amounts.k;
+    // The bowl has 100 g of oats, and nothing says what cream weighs.
+    expect((await refused(server, "POST", "/foods/cream/merge", { from: ["oats"] })).status).toBe(422);
+    // Both cups are 240 mL, and one holds twice as much.
+    await server.ok("POST", "/foods/flour/merge", { from: ["flakes"] });
+    expect(await cupful()).toBeCloseTo(800, 9);
+  });
+
+  test("what is kept for finding food and for expenditure is never behind the food data", async () => {
+    const server = await kitchen();
+    const kept = async () => {
+      await server.ok("GET", "/foods?q=oats");
+      await server.ok("GET", "/foods/oats");
+      await server.ok("GET", "/food-entries?foodId=oats");
+      await server.ok("GET", "/expenditure");
+      return new Map(server.driver.exec("SELECT part, value FROM _food_lookup").map((row) => [row.part, JSON.parse(String(row.value))]));
+    };
+    await kept();
+    const bag = { food_id: "oats", name: "Bag", grams: 500, created_at: AT, updated_at: AT };
+    await push(server, food("flakes", "flakes-v1"), version("flakes-v1", "flakes", 380), put("food_products", "00000000000024", bag));
+    await push(server, entry("bag", "2026-12-05", { version: "oats-v1", product: "00000000000024", amount: { quantity: 0.1, unit: "container" } }));
+    await kept();
+    const changes: [string, string, object][] = [
+      ["PATCH", "/foods/oats", { version: { nutrients: { k: 400 } }, apply: "fix" }],
+      ["PATCH", "/foods/oats", { version: { nutrients: { k: 390 } }, apply: "from_now_on", since: "2026-12-02" }],
+      ["PUT", "/food-packages/00000000000024", { grams: 450, apply: "fix" }],
+      ["PATCH", "/food-entries/bag", { day: "2026-12-06", changes: [{ foodId: "flakes", amount: grams(10) }] }],
+      ["POST", "/foods/oats/split", { name: "Steel-Cut Oats", packages: ["00000000000024"] }],
+      ["POST", "/foods/oats/merge", { from: ["flakes"] }],
+    ];
+    for (const [method, path, body] of changes) {
+      await server.ok(method, path, body);
+      const found = await kept();
+      server.driver.exec("DELETE FROM _food_lookup");
+      expect([path, found]).toEqual([path, await kept()]);
+    }
+  });
+
+  test("the two foods of a split recipe each keep a version of their own", async () => {
+    const server = await kitchen();
+    await server.ok("PATCH", "/foods/oats", { version: { nutrients: { k: 400 } }, apply: "from_now_on" });
+    const carried = (await current(server, "bowl")).id;
+    const { food: made } = await server.ok("POST", "/foods/bowl/split", { name: "Other Bowl", versions: [carried] });
+    for (const id of ["bowl", made.id]) {
+      const { version_id } = await rowOf(server, "foods", id);
+      expect((await rowOf(server, "food_versions", version_id)).food_id).toBe(id);
+    }
   });
 
   test("a dish never merges with a plain food, nor a food with one made of it", async () => {
@@ -306,6 +380,11 @@ describe("an agent's changes", () => {
     const again = await refused(server, "POST", `/food-changes/${change.id}/undo`, {});
     expect(again.status).toBe(409);
     expect(again.body.changedBy).toBeGreaterThan(change.id);
+
+    // What was empty when it was made counts too.
+    const made = await server.ok("POST", "/foods", { kind: "product", name: "Oat Bar", version: { per: grams(100), nutrients: { k: 400 }, source: "label" } });
+    await server.ok("PATCH", `/foods/${made.food.id}`, { brand: "Acme" });
+    expect((await refused(server, "POST", `/food-changes/${made.change}/undo`, {})).status).toBe(409);
   });
 
   test("making a food twice makes it once, by its barcode at any length, its id, or its name", async () => {
@@ -531,7 +610,7 @@ describe("an agent that runs the log", () => {
     expect(recipe.nutrients.k).toBeCloseTo(toast.nutrients.k * 0.3 + butter.nutrients.k * 0.1, 6);
     await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [{ foodId: butter.id, amount: grams(5) }] });
     const found = (await server.ok("GET", "/foods?q=butter")).items.filter((one: any) => one.id === butter.id);
-    expect(found).toMatchObject([{ saved: true, timesEaten: 1 }]);
+    expect(found).toMatchObject([{ saved: true, lastEaten: "2026-12-10" }]);
     expect((await server.phone("foods")).length).toBe(3);
   });
 

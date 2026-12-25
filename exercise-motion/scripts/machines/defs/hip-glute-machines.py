@@ -12,6 +12,7 @@ import math
 from mathutils import Vector
 
 import assemblies as A
+from lever_machines import _horn
 from lib import Machine, frame_quat, quat_from_to
 
 SIDES = ((1, "L"), (-1, "R"))
@@ -45,17 +46,6 @@ def _grip(m, name, a, b, palm, node=None, grip="neutral", r=0.016, cap=True):
     if cap:
         m.disc(b + axis * 0.006, axis, r + 0.007, 0.012, "mat_rubber", node, 18)
     m.handle(name, (a + b) / 2, axis, palm, r, (b - a).length, grip, node=node)
-
-
-def _horn(m, node, base, out, tag, length=0.24, collar=0.0):
-    """Plate horn along `out`: a collar `collar` out along the sleeve to stop the plates, then a 50 mm sleeve;
-    `horn_<tag>`/`hornTip_<tag>` points."""
-    d = Vector(out).normalized()
-    b = Vector(base)
-    m.disc(b + d * (collar + 0.006), d, 0.05, 0.012, "mat_chrome", node, 24, chamfer=0.002)
-    m.tube(b + d * 0.012, b + d * length, 0.0245, "mat_chrome", node, 20, chamfer=0.003)
-    m.point(f"horn_{tag}", b + d * (collar + 0.014), node=node)
-    m.point(f"hornTip_{tag}", b + d * length, node=node)
 
 
 def _tread(m, center, size, node=None, part=None, skirt=0.05):

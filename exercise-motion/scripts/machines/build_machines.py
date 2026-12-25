@@ -60,11 +60,10 @@ def check(m):
 def main():
     only = args()
     os.makedirs(OUT_DIR, exist_ok=True)
-    existing = {}
+    entries = {}
     if only and os.path.exists(ANCHORS):
         with open(ANCHORS) as f:
-            existing = {e["id"]: e for e in json.load(f)}
-    entries = dict(existing)
+            entries = {e["id"]: e for e in json.load(f)}
     built = set()
     for build in definitions():
         lib.reset_scene()

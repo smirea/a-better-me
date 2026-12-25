@@ -1,0 +1,203 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { testServer } from "../testing";
+import { differences, type Label } from "./label";
+import { foodReader } from "./reader";
+
+/**
+ * How a barcode, a label, and a search end at the one food each is (`docs/decisions/food-data.md`, "Finding and
+ * making"), with Open Food Facts and Gemini stood in for by what they would say.
+ */
+
+type Nutrients = Record<string, number>;
+/** A US package on Open Food Facts, whose panel is per `grams`. */
+const offProduct = (code: string, name: string, brand: string, grams: number, panel: Nutrients) => ({
+  code,
+  product_name: name,
+  brands: brand,
+  serving_quantity: grams,
+  serving_quantity_unit: "g",
+  serving_size: `1 serving (${grams} g)`,
+  nutriments: Object.fromEntries(Object.entries(panel).map(([key, value]) => [`${key}_100g`, (value * 100) / grams])),
+});
+const OATS = { "energy-kcal": 150, fat: 3, carbohydrates: 27, fiber: 4, proteins: 5 };
+
+type Part = { number?: number; name: string; plain: string; grams: number; counted?: boolean };
+type World = {
+  products?: ReturnType<typeof offProduct>[];
+  /** What the model says each product is, by a word of its name: a plain food's name, or its own name and parts. */
+  is?: Record<string, { plain?: string; name?: string; brand?: string; serving?: { quantity: number; unit: string }; parts?: Part[] }>;
+  /** What the photos of a label show. */
+  photo?: Record<string, unknown>;
+};
+
+/** A server whose outside world is `world`, and the calls a phone and an agent make to it. */
+function serverIn(world: World) {
+  const { agent, config, phone, phoneWrites } = testServer();
+  const text = (answer: unknown) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
+  spyOn(globalThis, "fetch").mockImplementation((async (url: URL | string, init?: RequestInit) => {
+    const code = /product\/(\d+)/.exec(String(url))?.[1];
+    if (code) {
+      const product = world.products?.find((one) => one.code === code);
+      return Response.json({ status: product ? 1 : 0, product });
+    }
+    if (String(url).includes("openfoodfacts")) return Response.json({ hits: world.products ?? [] });
+    const request = JSON.parse(String(init!.body));
+    if (!request.systemInstruction) {
+      const schema = request.generationConfig.responseSchema.properties;
+      return text("nutrients" in schema ? world.photo : { ingredients: [], allergens: [] });
+    }
+    const asked: { number: number; name: string; brand?: string }[] = JSON.parse(request.contents[0].parts[0].text.split("Products:\n")[1]);
+    return text({
+      products: asked.map(({ number, name, brand }) => ({
+        number, name, brand, ...Object.entries(world.is ?? {}).find(([word]) => name.includes(word))?.[1],
+      })),
+    });
+  }) as unknown as typeof fetch);
+  const call = async (method: string, path: string, body?: unknown) => {
+    const response = await agent("key")(
+      new Request(`http://api.test/api${path}`, {
+        method, headers: { authorization: `Bearer ${config.ownerToken}` }, ...(body !== undefined && { body: JSON.stringify(body) }),
+      }),
+    );
+    return { status: response.status, body: (await response.json()) as any };
+  };
+  return {
+    call,
+    phone,
+    phoneWrites,
+    add: (barcode: string) => call("POST", "/foods", { package: { barcode } }),
+    look: (barcode: string) => call("GET", `/food-database/barcode/${barcode}`),
+    read: () => call("POST", "/food-database/label", { images: [{ image: btoa("photo"), mediaType: "image/jpeg" }] }),
+  };
+}
+
+afterEach(() => {
+  (globalThis.fetch as unknown as { mockRestore?: () => void }).mockRestore?.();
+});
+
+const QUAKER = offProduct("00030000010402", "Old Fashioned Oats", "Quaker", 40, OATS);
+const STORE = offProduct("00099482434618", "ORGANIC ROLLED OATS 18 OZ", "365", 40, OATS);
+const oats = { Oats: { plain: "Rolled oats, dry" }, OATS: { plain: "Rolled oats, dry" } };
+
+describe("a barcode", () => {
+  test("packages of several brands are packages of the one plain food their labels agree with", async () => {
+    const server = serverIn({ products: [QUAKER, STORE], is: oats });
+    const first = await server.add(QUAKER.code);
+    const second = await server.add(STORE.code);
+    expect([first.body.created, second.body.created]).toEqual([true, false]);
+    expect(second.body.food).toMatchObject({ id: first.body.food.id, name: "Rolled oats, dry", brand: null });
+    expect(second.body.food.packages.map((one: any) => one.barcode).toSorted()).toEqual([QUAKER.code, STORE.code]);
+  });
+
+  test("a package whose label differs from the plain food stays a food of its own, whatever the model says", async () => {
+    const sweet = offProduct("00030000010403", "Oats", "Quaker", 40, { ...OATS, "energy-kcal": 165, sugars: 9 });
+    const { body } = await serverIn({ products: [sweet], is: oats }).add(sweet.code);
+    expect(body.food).toMatchObject({ id: `gtin-${sweet.code}`, kind: "product", brand: "Quaker" });
+  });
+
+  test("a jar whose serving rounds to zero can't disagree with the plain food it is", async () => {
+    const jar = offProduct("00052100002095", "Ground Cinnamon", "McCormick", 0.6, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0 });
+    const { body } = await serverIn({ products: [jar], is: { Cinnamon: { plain: "Cinnamon" } } }).add(jar.code);
+    expect(body.food).toMatchObject({ name: "Cinnamon", kind: "plain" });
+  });
+
+  test("numbers that contradict each other are never saved", async () => {
+    // 28 g of nuts with 6 kcal, and 18 g of fat.
+    const wrong = offProduct("00011110000001", "Walnuts", "Kroger", 28, { "energy-kcal": 6, fat: 18, carbohydrates: 4, proteins: 4 });
+    const server = serverIn({ products: [wrong], is: { Walnuts: { plain: "Walnuts" } } });
+    expect((await server.add(wrong.code)).status).toBe(422);
+    expect(await server.phone("foods")).toEqual([]);
+    const { version, problem } = (await server.look(wrong.code)).body;
+    expect(version).toBeUndefined();
+    expect(problem).toBeString();
+  });
+
+  test("a food a phone saves from its answer and one an agent adds by the same barcode are one food", async () => {
+    const bar = offProduct("00722252100900", "Chocolate Chip Bar", "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
+    const server = serverIn({ products: [bar] });
+    const { food, version, product } = (await server.look(bar.code)).body;
+    const { body } = await server.add(bar.code);
+    expect(body.food).toMatchObject({ id: food.id, versionId: version.id });
+    expect(body.food.packages[0].barcode).toBe(product.id);
+    const again = (await server.look(bar.code)).body;
+    expect([again.food.saved, again.version.saved, again.product.saved]).toEqual([true, true, true]);
+  });
+});
+
+test("a branded search leaves out what the database has and lists each food once", async () => {
+  const bar = (code: string, name: string) => offProduct(code, name, "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
+  const [saved, once, twice] = [bar("00722252100900", "Chocolate Bar"), bar("00722252100917", "Peanut Bar"), bar("00722252100924", "PEANUT bar")] as const;
+  const server = serverIn({ products: [saved, once, twice] });
+  await server.add(saved.code);
+  const { body } = await server.call("GET", "/food-database/search?q=clif%20bar");
+  expect(body.map((one: any) => one.product.id)).toEqual([once.code]);
+});
+
+test("one container of a four-pack of yogurts weighs one yogurt", async () => {
+  const photo = {
+    name: "Flip Yogurt", brand: "Chobani", barcode: "818290019608", package: { grams: 512 },
+    serving: { quantity: 1, unit: "container", grams: 128 }, nutrients: { calories_kcal: 180, protein_g: 12, total_fat_g: 6, total_carbohydrate_g: 19 },
+  };
+  const { body } = await serverIn({ photo, is: { Yogurt: { serving: { quantity: 1, unit: "container" } } } }).read();
+  expect(body.product.grams).toBe(128);
+  expect(body.food.sizes).toMatchObject([{ id: "container", grams: 128 }, { id: "package", grams: 512 }]);
+});
+
+describe("a part that comes apart", () => {
+  const panel = { calories_kcal: 430, protein_g: 20, total_fat_g: 34, total_carbohydrate_g: 12 };
+  const salad = { name: "Cobb Salad", brand: "Harvest", serving: { quantity: 1, unit: "bowl", grams: 298 }, nutrients: panel };
+  const dressing = { number: 1, name: "dressing", plain: "Blue cheese dressing", grams: 30 };
+  const model = (part: Part) => ({ Salad: { parts: [part] } });
+  const only = ({ body }: { body: any }) => {
+    expect(body.parts).toHaveLength(1);
+    const line = body.version.contents.components[0];
+    expect(line).toMatchObject({ id: body.parts[0].id, version: body.parts[0].version.id });
+    return { line, part: body.parts[0] };
+  };
+
+  test("a dressing with a column of its own is what the two columns differ by, and the total counts it", async () => {
+    const without = { calories_kcal: 210, protein_g: 19, total_fat_g: 11, total_carbohydrate_g: 9 };
+    const { line, part } = only(await serverIn({ photo: { ...salad, parts: [{ name: "Dressing", without, withoutGrams: 255 }] }, is: model(dressing) }).read());
+    expect(line).toMatchObject({ amount: { quantity: 43, unit: "g" }, optional: "included" });
+    expect(part.version.contents.nutrients).toMatchObject({ k: 220, p: 1, f: 23, c: 3 });
+    expect(part.estimated).toBe(false);
+  });
+
+  test("a dressing the panel leaves out is extra, with the numbers its packet prints, whatever the model calls it", async () => {
+    const own = { calories_kcal: 130, protein_g: 0, total_fat_g: 13, total_carbohydrate_g: 2 };
+    const photo = { ...salad, parts: [{ name: "Lemon vinaigrette packet", grams: 28, own, counted: false }] };
+    for (const part of [dressing, { ...dressing, number: 0 }]) {
+      const { body } = await serverIn({ photo, is: model(part) }).read();
+      const at = body.version.contents.components.findIndex((one: any) => one.optional === "extra");
+      expect(body.version.contents.components[at].amount).toEqual({ quantity: 28, unit: "g" });
+      expect(body.parts[at].version.contents.nutrients).toMatchObject({ k: 130, f: 13, c: 2 });
+    }
+  });
+
+  test("a dressing with no numbers of its own is the closest plain food, estimated, and holds no more than the whole", async () => {
+    const light = { ...salad, nutrients: { calories_kcal: 200, protein_g: 12, total_fat_g: 10, total_carbohydrate_g: 15 } };
+    const { line, part } = only(await serverIn({ photo: light, is: model({ ...dressing, number: 0, grams: 40 }) }).read());
+    expect(part).toMatchObject({ estimated: true, food: { name: "Blue cheese dressing", kind: "plain" } });
+    const { nutrients, per } = part.version.contents;
+    expect((nutrients.f * line.amount.quantity) / per.quantity).toBeLessThan(11);
+  });
+});
+
+test("two labels agree when both could be printed of the same food, at whatever serving each is", () => {
+  const compare = (own: Label, label: Label) => {
+    const reader = foodReader({ byIds: () => [] } as never);
+    reader.versions.set("v", { id: "v", foodId: "f", ...own });
+    reader.foods.set("f", { id: "f", name: "F", sizes: [{ id: "cup", name: "cup", grams: 240 }] } as never);
+    const found = differences(reader, "v", label);
+    return typeof found !== "string" && !found.length;
+  };
+  const of = (quantity: number, unit: "g" | "mL", nutrients: Nutrients): Label => ({ per: { quantity, unit }, nutrients });
+  // A mineral rounded to zero is a little of it, not any amount.
+  expect(compare(of(240, "mL", { k: 30, "301": 0 }), of(240, "mL", { k: 30, "301": 20 }))).toBe(true);
+  expect(compare(of(240, "mL", { k: 30, "301": 0 }), of(240, "mL", { k: 30, "301": 1000 }))).toBe(false);
+  // A zero is measured at the label's own serving, also across grams and milliliters.
+  expect(compare(of(1000, "g", { f: 0 }), of(10, "mL", { f: 0.5 }))).toBe(false);
+  expect(compare(of(100, "g", { f: 0 }), of(240, "mL", { f: 1 }))).toBe(true);
+  // 54 kcal prints as 50, and 144 mg of sodium as 140.
+  expect(compare(of(1000, "g", { k: 540, "307": 1440 }), of(100, "g", { k: 50, "307": 140 }))).toBe(true);
+});

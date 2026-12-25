@@ -24,15 +24,9 @@ function recline(body: Body, frame: Frame) {
   return deg(Math.atan2(pelvis.z - neck.z, neck.y - pelvis.y));
 }
 
-/** Which way the chest faces, in degrees round from straight ahead, positive toward the lifter's left. */
-function chestTurn(body: Body, frame: Frame) {
-  const fwd = new Vector3(0, 0, 1).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(fwd.x, fwd.z));
-}
-
-/** Which way the pelvis faces, in degrees round from straight ahead, positive toward the lifter's left. */
-function pelvisTurn(body: Body, frame: Frame) {
-  const fwd = new Vector3(0, 0, 1).applyQuaternion(frame.rot[body.index.pelvis]);
+/** Which way the chest or the pelvis faces, in degrees round from straight ahead, positive toward the lifter's left. */
+function facing(body: Body, frame: Frame, joint: "thoracic" | "pelvis") {
+  const fwd = new Vector3(0, 0, 1).applyQuaternion(frame.rot[body.index[joint]]);
   return deg(Math.atan2(fwd.x, fwd.z));
 }
 
@@ -98,7 +92,7 @@ export function russianTwist(options: RussianTwistOptions) {
       ];
       // Each level of the spine untwisted, not two twisted against each other to the same sum.
       const centred: Goal[] = [within(({ angles }) => twistOf(angles), -2, 2, 200), angleWithin(body, "lumbar.twist", -2, 2, plate ? 150 : 200)];
-      const progress = (frame: Frame) => chestTurn(body, frame);
+      const progress = (frame: Frame) => facing(body, frame, "thoracic");
       const part = (hints: PoseHints, goals: Goal[], label: string, ease: WaypointSpec["ease"], hold: number): WaypointSpec => ({
         hints,
         goals,
@@ -258,7 +252,7 @@ export function russianTwist(options: RussianTwistOptions) {
           within(({ frame }) => frame.pos[body.index.ankle_L].distanceTo(frame.pos[body.index.ankle_R]), 0.09, 0.14, 200),
           within(({ frame }) => frame.pos[body.index.hip_L].y - frame.pos[body.index.hip_R].y, -0.004, 0.004, 200),
           // The pelvis faces straight ahead and the legs hold their place while the chest turns above them.
-          within(({ frame }) => pelvisTurn(body, frame), -3, 3, 200),
+          within(({ frame }) => facing(body, frame, "pelvis"), -3, 3, 200),
           ...SIDES.flatMap((side) => {
             const sign = side === "L" ? 1 : -1;
             return [

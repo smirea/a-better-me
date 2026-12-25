@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 import { clamp, type Vec3 } from "../math";
-import type { HandleTracker } from "./dual-adjustable-pulley";
+import { trackHandles, type HandleTracker } from "./dual-adjustable-pulley";
 import {
   defineMachine,
   FEET,
@@ -9,7 +9,6 @@ import {
   slideY,
   turnAbout,
   specParam,
-  stackLift,
   THIGHS,
   type MachineInstance,
 } from "./core";
@@ -84,27 +83,7 @@ export function swivelToward(machine: MachineInstance<DualCableState>, key: "L" 
 }
 
 function driven(id: StationId, options: Options): MachineInstance<DualCableState> {
-  const build = builds[id];
-  const { handles, restCable = 0.3, ...rest } = options;
-  if (!handles) return build(rest);
-  const probe = build(rest);
-  const travel = specParam(machineSpec(id), "stackTravel");
-  return build({
-    ...rest,
-    drive: (frame, extras, props) => {
-      const h = handles(frame, extras, props);
-      const out: Partial<DualCableState> = {};
-      for (const side of ["L", "R"] as const) {
-        const hand = h[side];
-        if (!hand) continue;
-        const swivel = swivelToward(probe, side, hand);
-        const outlet = probe.at({ [`swivel${side}`]: swivel }).pulleys![`pulley_${side}`];
-        out[`swivel${side}`] = swivel;
-        out[`stack${side}`] = stackLift(outlet, hand, restCable, travel);
-      }
-      return out;
-    },
-  });
+  return trackHandles(id, builds[id], options, swivelToward);
 }
 
 /** Two-cable lat pulldown: a stack and a swivel pulley per side over a lat-pulldown seat, a cable to each hand. */

@@ -1,15 +1,18 @@
 import { Vector3 } from "three";
-import { anchorPoint, clavicleRhythm, SIDES, type Body, type Frame } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import type { ExerciseSpec, FormCheck } from "../exercise";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
-import { deg, rad } from "../math";
+import { deg } from "../math";
 import { cableAttachment, cableEyeAt, cableRope, cableTether, propHandles, singleCableTowerMachine } from "../machines";
 import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
-import { handSpan, soleContacts, spanOf, torsoLean } from "./_standing-cable";
+import { handSpan, spanOf } from "./_standing-cable";
+import { torsoLean } from "./_dumbbells";
+import { soleContacts } from "./_smith";
+import { claviclesWithArms } from "./_pulldown";
 
 /**
  * The pulley's outlet in front of the heels: as far back as the lifter walks before the stack lifts. The rope puts
@@ -44,16 +47,6 @@ function armsOffCable(body: Body, frame: Frame, pulley: Vector3): number {
   const shoulder = frame.pos[body.index.shoulder_L].clone().add(frame.pos[body.index.shoulder_R]).multiplyScalar(0.5);
   const hands = anchorPoint(body, frame, "grip_L").add(anchorPoint(body, frame, "grip_R")).multiplyScalar(0.5);
   return deg(hands.clone().sub(shoulder).angleTo(pulley.clone().sub(hands)));
-}
-
-/** Scapulohumeral rhythm: the collarbones rise with the arms and drop as they sweep down. */
-function claviclesWithArms(weight: number): Goal {
-  return ({ angles: a, push }) => {
-    for (const side of SIDES) {
-      const want = rad(clavicleRhythm(deg(a[`shoulder_${side}.elev`])));
-      push(weight * (a[`clavicle_${side}.elev`] - want));
-    }
-  };
 }
 
 const hip = new Vector3();

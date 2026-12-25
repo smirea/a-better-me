@@ -462,15 +462,21 @@ export interface Shape {
   bound: number;
 }
 
+/** Where a part is, carried by its prop's `state` if it has one. */
+export function placePart(part: Part, state?: PropState) {
+  const quat = new Quaternion(...part.quat);
+  const pos = new Vector3(...part.pos);
+  if (state) {
+    const propQuat = new Quaternion(...state.quat);
+    pos.applyQuaternion(propQuat).add(new Vector3(...state.pos));
+    quat.premultiply(propQuat);
+  }
+  return { pos, quat };
+}
+
 export const compileParts = (parts: Part[], state?: PropState): Shape[] =>
   parts.map((part) => {
-    const quat = new Quaternion(...part.quat);
-    const pos = new Vector3(...part.pos);
-    if (state) {
-      const propQuat = new Quaternion(...state.quat);
-      pos.applyQuaternion(propQuat).add(new Vector3(...state.pos));
-      quat.premultiply(propQuat);
-    }
+    const { pos, quat } = placePart(part, state);
     const bound =
       part.shape === "box"
         ? Math.hypot(...part.size) / 2
@@ -484,7 +490,6 @@ export const compileParts = (parts: Part[], state?: PropState): Shape[] =>
 
 const p = new Vector3();
 
-/** Signed distance from a world point to a part's surface, negative inside. */
 /** Points spread over a shape's surface in world space, for testing it against another shape. */
 export function surfaceSamples(shape: Shape): Vector3[] {
   const [a, b, c] = shape.part.size;
@@ -513,6 +518,7 @@ export function surfaceSamples(shape: Shape): Vector3[] {
   return local.map((v) => v.applyQuaternion(turn).add(shape.pos));
 }
 
+/** Signed distance from a world point to a part's surface, negative inside. */
 export function signedDistance(shape: Shape, point: Vector3) {
   p.copy(point).sub(shape.pos).applyQuaternion(shape.inverse);
   const size = shape.part.size;

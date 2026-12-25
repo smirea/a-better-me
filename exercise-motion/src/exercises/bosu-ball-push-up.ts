@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Side } from "../body";
 import { everyFrame } from "../checks";
 import { footContact, palmContact, type FormCheck } from "../exercise";
 import { deg } from "../math";
@@ -8,6 +8,7 @@ import { composeExercise } from "../scene";
 import { checkControlledLowering } from "./_tempo";
 import { angleWithin, braceHandOnSurface, keepAbove, lockAngle, mirrored, within } from "../solver";
 import { bosuBalanceTrainerMachine, machineSpec, specParam } from "../machines";
+import { elbowFlareDeg, straightLine, bladesTogether } from "./_g02-push-up";
 
 /** The BOSU turned dome down: its flat platform's top is the height the hands press on. */
 const PLATFORM_Y = specParam(machineSpec("bosu-balance-trainer"), "height");
@@ -22,38 +23,6 @@ const HAND_Z = 0.25;
 const FOOT_X = 0.12;
 const FOOT_Z = -0.98;
 const FINGERS = new Vector3(0.18, 0, 0.984).normalize();
-
-/** Angle between the upper arm and the torso, viewed from above. 0° is tucked along the body, 90° is a T. */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
-  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const hip = frame.pos[body.index[`hip_${side}`]];
-  const ax = elbow.x - shoulder.x;
-  const az = elbow.z - shoulder.z;
-  const tx = hip.x - shoulder.x;
-  const tz = hip.z - shoulder.z;
-  const arm = Math.hypot(ax, az);
-  const torso = Math.hypot(tx, tz);
-  if (arm < 0.06 || torso < 0.05) return 0;
-  const cos = Math.min(1, Math.max(-1, (ax * tx + az * tz) / (arm * torso)));
-  return (Math.acos(cos) * 180) / Math.PI;
-}
-
-/** How far the hip sits off the shoulder-to-knee line, in the side view. */
-function hipOffLine(body: Body, frame: Frame): number {
-  let worst = 0;
-  for (const side of SIDES) {
-    const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-    const hip = frame.pos[body.index[`hip_${side}`]];
-    const knee = frame.pos[body.index[`knee_${side}`]];
-    const alongY = knee.y - shoulder.y;
-    const alongZ = knee.z - shoulder.z;
-    const len = Math.hypot(alongY, alongZ);
-    const cross = Math.abs(alongZ * (hip.y - shoulder.y) - alongY * (hip.z - shoulder.z));
-    worst = Math.max(worst, cross / len);
-  }
-  return worst;
-}
 
 const elbowsStraight: FormCheck = {
   id: "elbows-straight",
@@ -108,14 +77,6 @@ const legsStraight: FormCheck = {
   },
 };
 
-const straightLine: FormCheck = {
-  id: "straight-line",
-  label: "Body stays in a straight line",
-  cue: "Keep your body in a straight line from your head to your heels throughout.",
-  evaluate: (context) =>
-    everyFrame(context, (frame) => hipOffLine(context.body, frame) * 100, 5, " cm off the shoulder-knee line"),
-};
-
 const shouldersDown: FormCheck = {
   id: "shoulders-down",
   label: "Shoulders stay down",
@@ -124,21 +85,6 @@ const shouldersDown: FormCheck = {
     const left = everyFrame(context, (_, a) => deg(a["clavicle_L.elev"]), 16, "° of left shrug");
     const right = everyFrame(context, (_, a) => deg(a["clavicle_R.elev"]), 16, "° of right shrug");
     return { pass: left.pass && right.pass, measured: `${left.measured}; ${right.measured}` };
-  },
-};
-
-const bladesTogether: FormCheck = {
-  id: "blades-together",
-  label: "Shoulder blades retract at the bottom",
-  cue: "Let your shoulder blades draw together as you lower.",
-  evaluate: ({ angles, top, bottom }) => {
-    const change = (side: Side) => deg(angles[top][`clavicle_${side}.prot`] - angles[bottom][`clavicle_${side}.prot`]);
-    const left = change("L");
-    const right = change("R");
-    return {
-      pass: left >= 8 && right >= 8,
-      measured: `retraction increases ${left.toFixed(0)}° and ${right.toFixed(0)}° from the top to the bottom`,
-    };
   },
 };
 
@@ -244,9 +190,9 @@ export const spec = composeExercise({
         chestToPlatform,
         elbowFlare,
         legsStraight,
-        straightLine,
+        straightLine("Keep your body in a straight line from your head to your heels throughout."),
         shouldersDown,
-        bladesTogether,
+        bladesTogether("Let your shoulder blades draw together as you lower."),
         checkNeutralNeck("Keep your head in line with your spine."),
         checkFlatBack("Brace your abs and glutes so your hips neither sag nor pike.", 8),
       ],

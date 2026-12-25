@@ -46,6 +46,14 @@ struct SupplementPicture: View {
         }
     }
 
+    private func pictureRow(_ items: ArraySlice<(image: UUID?, name: String)>, cornerRadius: CGFloat) -> some View {
+        HStack(spacing: 1.5) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                SupplementPicture(image: item.image, name: item.name, cornerRadius: cornerRadius)
+            }
+        }
+    }
+
     private var collage: some View {
         let items = Array(memberImages.prefix(4))
         let cellRadius = max(2, cornerRadius * 0.45)
@@ -53,24 +61,8 @@ struct SupplementPicture: View {
             .overlay {
                 Theme.surfaceRaised.overlay {
                     VStack(spacing: 1.5) {
-                        if items.count <= 2 {
-                            HStack(spacing: 1.5) {
-                                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                                    SupplementPicture(image: item.image, name: item.name, cornerRadius: cellRadius)
-                                }
-                            }
-                        } else {
-                            HStack(spacing: 1.5) {
-                                ForEach(Array(items.prefix(2).enumerated()), id: \.offset) { _, item in
-                                    SupplementPicture(image: item.image, name: item.name, cornerRadius: cellRadius)
-                                }
-                            }
-                            HStack(spacing: 1.5) {
-                                ForEach(Array(items.dropFirst(2).enumerated()), id: \.offset) { _, item in
-                                    SupplementPicture(image: item.image, name: item.name, cornerRadius: cellRadius)
-                                }
-                            }
-                        }
+                        pictureRow(items.prefix(2), cornerRadius: cellRadius)
+                        if items.count > 2 { pictureRow(items.dropFirst(2), cornerRadius: cellRadius) }
                     }
                     .padding(1.5)
                 }

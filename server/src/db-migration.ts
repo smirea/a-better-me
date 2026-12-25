@@ -5,7 +5,7 @@ import type { ServerMigration } from "sync-engine/core";
  * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
  */
 export const ABM_SERVER_MIGRATION: ServerMigration = {
-  descriptor: "abm-server-v5",
+  descriptor: "abm-server-v6",
   apply(driver) {
     driver.exec("CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms (started_at DESC, id)");
     driver.exec("DROP TABLE IF EXISTS _garmin_state");
@@ -32,9 +32,11 @@ export const ABM_SERVER_MIGRATION: ServerMigration = {
     );
     driver.exec("DROP INDEX IF EXISTS idx_food_entries_linked");
     driver.exec("DROP INDEX IF EXISTS idx_recipes_place");
-    // What eats a version, and how often: the queries spell the expressions exactly like this (`food/reader.ts`).
+    // What eats a version, how often, and when last: the queries spell the expressions exactly like this
+    // (`food/reader.ts`). Only entries with a version are in it, so making it writes nothing for the ones without.
+    driver.exec("DROP INDEX IF EXISTS idx_food_entries_version");
     driver.exec(
-      "CREATE INDEX IF NOT EXISTS idx_food_entries_version ON food_entries (json_extract(portion, '$.version'), day)",
+      "CREATE INDEX idx_food_entries_version ON food_entries (json_extract(portion, '$.version'), day, minute, created_at) WHERE json_extract(portion, '$.version') IS NOT NULL",
     );
     driver.exec(
       "CREATE INDEX IF NOT EXISTS idx_food_entries_product ON food_entries (json_extract(portion, '$.product')) WHERE json_extract(portion, '$.product') IS NOT NULL",
@@ -43,9 +45,11 @@ export const ABM_SERVER_MIGRATION: ServerMigration = {
       "CREATE INDEX IF NOT EXISTS idx_food_entries_changed ON food_entries (id) WHERE json_extract(portion, '$.changes') IS NOT NULL",
     );
     driver.exec("CREATE INDEX IF NOT EXISTS idx_food_versions_food ON food_versions (food_id)");
-    driver.exec(
-      "CREATE INDEX IF NOT EXISTS idx_food_versions_made ON food_versions (id) WHERE json_extract(contents, '$.components') IS NOT NULL",
-    );
+    driver.exec("DROP INDEX IF EXISTS idx_food_versions_made");
+    // What finding a food takes of every row, in one row a part (`food/lookup.ts`). Emptied here, so it is made again
+    // after a deploy that didn't know it: change the descriptor above when a part changes its shape.
+    driver.exec("CREATE TABLE IF NOT EXISTS _food_lookup (part TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
+    driver.exec("DELETE FROM _food_lookup");
     driver.exec("CREATE INDEX IF NOT EXISTS idx_food_products_food ON food_products (food_id)");
     // Every change to the food tables, one `change` a request (`food/keeper.ts`). `before` and `after` hold the columns
     // that changed as they are stored: no `before` made the row, no `after` deleted it.

@@ -1,7 +1,7 @@
 import type { Row, Values } from "sync-engine/core";
 import type { z } from "zod";
 import type { FoodComponent, Portion } from "../../../shared/food/food";
-import { decode, type Change, type Db } from "../agent/db";
+import { decode, type Change, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { where, type Condition } from "../agent/route";
 import { ApiError } from "../http";
@@ -9,7 +9,7 @@ import { currentRecipes, replacing } from "./edit";
 import { attempt, type Impact } from "./impact";
 import type { FoodTable } from "./keeper";
 import { PLAIN } from "./find";
-import { entriesEating, foodReader } from "./reader";
+import { entriesEating, foodReader, versionsOf } from "./reader";
 import { repointed } from "./rows";
 
 type Logged = {
@@ -61,8 +61,8 @@ const logged = (row: Row): Logged => ({
 
 /** What changed, newest first, `before` paging on from an older answer's last id. */
 export function history(db: Db, asked: Asked): z.output<typeof M.FoodHistory>[] {
-  const ids = db.select(...changesAsked(asked));
-  const rows = db.select(HISTORY.rows, [JSON.stringify(ids.map((row) => row.change))]).map(logged);
+  const ids = db.exec(...changesAsked(asked));
+  const rows = db.exec(HISTORY.rows, [JSON.stringify(ids.map((row) => row.change))]).map(logged);
   const foodOf = foodsOf(db, rows);
   return [...Map.groupBy(rows, (row) => row.change).values()]
     .toSorted((a, b) => b[0]!.change - a[0]!.change)
@@ -100,12 +100,14 @@ function foodsOf(db: Db, rows: Logged[]) {
     names.get(foodId ?? versions.get(versionOf(table, id, row) ?? "") ?? "") ?? null;
 }
 
+const isEmpty = (value: unknown) => !value || (Array.isArray(value) && !value.length);
+
 /**
  * `POST /food-changes/{id}/undo`: puts back what one change changed. A food it made is archived, an entry or favorite
  * it made is deleted, and a version, a package, or a plain food of the list it saved stays, since rows may name them.
  */
 export function undo(db: Db, change: number, now: string): Impact {
-  const rows = db.select(HISTORY.rows, [JSON.stringify([change])]).map(logged);
+  const rows = db.exec(HISTORY.rows, [JSON.stringify([change])]).map(logged);
   if (!rows.length) throw new ApiError(404, `No change with id ${change}`);
   const live = new Map(rows.map((row) => [row, db.byIds(row.table, [row.id])[0]]));
   const writes = rows.flatMap((row): Change[] => {
@@ -113,33 +115,38 @@ export function undo(db: Db, change: number, now: string): Impact {
     const made = !before;
     if (made && (table === "food_versions" || table === "food_products" || PLAIN.has(id))) return [];
     const [expected, found] = [after && decode(table, after), live.get(row)];
+    // The history of a row it made leaves out what was empty, so there every other field still has to be.
+    const fields = found && (made ? Object.entries(found) : Object.entries(found).filter(([key]) => key in (expected ?? {})));
     const kept =
-      expected && found
-        ? Object.entries(expected).every(
-            ([key, value]) => key === "updatedAt" || JSON.stringify(value) === JSON.stringify(found[key as keyof typeof found]),
-          )
+      expected && fields
+        ? fields.every(([key, value]) => key === "updatedAt" || (key in expected ? JSON.stringify(value) === JSON.stringify(expected[key as keyof typeof expected]) : isEmpty(value)))
         : Boolean(expected) === Boolean(found);
     if (!kept) {
-      const later = db.select(HISTORY.since, [table, id, change]).map(logged)[0];
+      const later = db.exec(HISTORY.since, [table, id, change]).map(logged)[0];
       const by = later ? `change ${later.change} by ${later.author} on ${later.at}` : "something the history doesn't have";
       throw new ApiError(409, `${table} ${id} was changed since, by ${by}. Undo that first, or edit the food instead`, {
         ...(later && { changedBy: later.change }),
       });
     }
-    if (made) return table === "foods" ? [db.patch("foods", id, { archived: true, updatedAt: now })] : [db.delete(table, id)];
+    if (made) {
+      if (table !== "foods") return [db.delete(table, id)];
+      const { versionId } = found as RowOf<"foods">;
+      const goesBack = rows.some((one) => one.table === "food_versions" && one.id === versionId && one.before?.food_id);
+      return [db.patch("foods", id, { archived: true, ...(goesBack && { versionId: null }), updatedAt: now })];
+    }
     const { id: _, ...values } = before as Values;
+    if (values.place_id && !db.get("places", String(values.place_id)))
+      throw new ApiError(409, `This would put back the place ${values.place_id}, which was deleted. Make it again first: POST /places with that \`id\``);
     if (!after) return [{ table, id, op: "put", values }];
     return [{ table, id, op: "patch", values: { ...values, ...("updated_at" in values && { updated_at: now }) } }];
   });
   if (!writes.length)
     throw new ApiError(409, "This change only added versions, packages, or plain foods of the list, which are never deleted. Point a package at another food with PUT /food-packages/{barcode}");
 
-  const versionsOf = (foodIds: string[]) =>
-    db.all("food_versions", "food_id IN (SELECT value FROM json_each(?))", [JSON.stringify(foodIds)]).map((row) => row.id);
   const of = (table: FoodTable) => rows.flatMap((row) => (row.table === table ? row.id : []));
   return attempt(
     db,
-    { versions: [...of("food_versions"), ...versionsOf(of("foods"))], products: of("food_products"), entries: of("food_entries") },
+    { versions: [...of("food_versions"), ...versionsOf(db, of("foods")).map((row) => row.id)], products: of("food_products"), entries: of("food_entries") },
     () => {
       db.commit(...writes);
       const returned = rows.flatMap((row) => (row.table === "food_products" && row.before?.food_id && row.after ? row.id : []));
@@ -162,7 +169,7 @@ function followPackages(db: Db, packages: string[], change: number, now: string)
       return home && home.versionId && version && reader.foodOf(version)?.id !== home.id ? { version: home.versionId } : undefined;
     });
   };
-  const since = (table: FoodTable, id: string) => db.select(HISTORY.since, [table, id, change]).map(logged);
+  const since = (table: FoodTable, id: string) => db.exec(HISTORY.since, [table, id, change]).map(logged);
   /** Whether this portion got to its version since then. */
   const isNew = (table: "food_entries" | "food_favorites", id: string) => {
     const first = since(table, id).findLast((row) => row.after && "portion" in row.after);
@@ -176,7 +183,7 @@ function followPackages(db: Db, packages: string[], change: number, now: string)
       return next === portion || !isNew(table, id) ? [] : [db.patch(table, id, { portion: next })];
     });
   });
-  const recipes = currentRecipes(db).flatMap(({ food, version }) => {
+  const recipes = currentRecipes(db, packages).flatMap(({ food, version }) => {
     const lines = version.contents.components!.map(back);
     const same = lines.every((line, index) => line === version.contents.components![index]);
     return same || !since("food_versions", version.id).some((row) => !row.before) ? [] : replacing(db, food, version, lines, now);

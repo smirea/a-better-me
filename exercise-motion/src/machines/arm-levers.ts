@@ -1,5 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { specParam, turnAbout, type MachineSpec, type NodeState } from "./core";
+import { clamp, rad } from "../math";
+import { specParam, turnAbout, type MachineSpec, type NodeState, pivotRange, railTravel } from "./core";
 
 /**
  * A lever node turned `angleDeg` about its pivot's axis. Every arm machine's lever (`scripts/machines/defs/arm-machines.py`)
@@ -11,23 +11,12 @@ export function leverNode(spec: MachineSpec, pivot: string, angleDeg: number): N
   return turnAbout(p.axis, rad(angleDeg));
 }
 
-/** A pivot's limits in degrees. */
-export function leverRange(spec: MachineSpec, pivot: string): [number, number] {
-  const p = spec.anchors.pivots?.[pivot];
-  if (!p) throw new Error(`${spec.id}: no pivot "${pivot}"`);
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-}
-
 export const clampLever = (spec: MachineSpec, pivot: string, angleDeg: number) => {
-  const [lo, hi] = leverRange(spec, pivot);
+  const [lo, hi] = pivotRange(spec, pivot);
   return clamp(angleDeg, lo, hi);
 };
 
-export function seatTravel(spec: MachineSpec, offset: number, rail = "seat") {
-  const r = spec.anchors.rails?.[rail];
-  if (!r) throw new Error(`${spec.id}: no rail "${rail}"`);
-  return clamp(offset, r.minTravel, r.maxTravel);
-}
+export const seatTravel = (spec: MachineSpec, offset: number, rail = "seat") => railTravel(spec, rail, offset);
 
 /**
  * How far a selector stack has risen (m) once its levers have turned `awayDeg` in all from where the pins rest them:

@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkinPose } from "../viewer/figure";
 import { decodeLifter, type LifterAsset } from "../viewer/lifter-asset";
-import { equipmentGive, fleshGive, selfGive, type Body } from "./body";
+import { equipmentGive, fleshGive, selfGive, skinRegion, type Body } from "./body";
 import type { Kinematics, Sequence } from "./exercise";
-import { loadSceneGlbs, type PlacedPrimitive, type PrimitiveMesh } from "./glb-collision";
+import { loadSceneGlbs, primitiveBvh, type PlacedPrimitive } from "./glb-collision";
+import { cm } from "./math";
 import { newCrossings, TriBvh, type Crossings } from "./tri-bvh";
 import type { Issue } from "./validate";
 
@@ -18,24 +19,6 @@ import type { Issue } from "./validate";
  */
 
 const LIFTER_PATH = join(import.meta.dir, "..", "viewer", "assets", "lifter.bin");
-
-/** Which part of the body each rig joint's skin belongs to. Limbs carry their side. */
-const REGION_OF_JOINT: Record<string, string> = {
-  pelvis: "pelvis",
-  lumbar: "abdomen",
-  thoracic: "chest",
-  neck: "head",
-  clavicle: "girdle",
-  shoulder: "upperarm",
-  elbow: "forearm",
-  forearm: "forearm",
-  wrist: "hand",
-  hip: "thigh",
-  knee: "shank",
-  ankle: "foot",
-  toes: "foot",
-};
-
 
 /** Past its allowance, overlap this deep is a warning and this deep an error: about where it shows at a glance. */
 const WARN_EXCESS = 0.004;
@@ -97,11 +80,7 @@ function skinTopology(body: Body): SkinTopology {
     const at = regions.indexOf(name);
     return at >= 0 ? at : regions.push(name) - 1;
   };
-  const jointRegion = body.joints.map((joint) => {
-    const base = REGION_OF_JOINT[joint.side ? joint.name.slice(0, -2) : joint.name];
-    if (!base) throw new Error(`No skin region for joint ${joint.name}`);
-    return regionIndex(joint.side ? `${base}_${joint.side}` : base);
-  });
+  const jointRegion = body.joints.map((joint) => regionIndex(skinRegion(joint.name)));
   for (const finger of asset.fingers) jointRegion.push(regionIndex(`hand_${finger.side}`));
 
   const vertexCount = asset.positions.length / 3;
@@ -134,20 +113,11 @@ interface SceneMesh {
   flip: boolean;
 }
 
-const meshBvh = new WeakMap<PrimitiveMesh, TriBvh>();
-
 function sceneMesh(placed: PlacedPrimitive): SceneMesh {
-  let bvh = meshBvh.get(placed.prim);
-  if (!bvh) {
-    const indices = new Uint32Array(placed.prim.triCount * 3);
-    for (let i = 0; i < indices.length; i++) indices[i] = i;
-    bvh = new TriBvh(placed.prim.tris, indices);
-    meshBvh.set(placed.prim, bvh);
-  }
   const e = placed.invWorld.elements;
   return {
     placed,
-    bvh,
+    bvh: primitiveBvh(placed.prim),
     inv: Float64Array.of(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]),
     flip: placed.world.determinant() < 0,
   };
@@ -629,8 +599,6 @@ export async function skinFindings(
 /** A cable may press this far into the skin it runs across, and its last stretch belongs to the hand or cuff on it. */
 const CABLE_GIVE = 0.004;
 const CABLE_END = 0.12;
-
-const cm = (metres: number) => `${(metres * 100).toFixed(1)} cm`;
 
 /** The lifter's mesh against everything drawn with it: an issue for each overlap past what the surfaces give. */
 export async function validateSkinMotion(

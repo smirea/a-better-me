@@ -5,7 +5,7 @@ import {
   type RambleRequest,
 } from "../../server/src/food/ramble";
 
-/** A Gemini text parser under test: `model[:thinking]`, e.g. `gemini-3.5-flash:minimal`. */
+/** A Gemini text parser under test: `model[:thinking]`, e.g. `gemini-3.6-flash:minimal`. */
 export function parserSpec(text: string): RambleModel {
   const [model, thinking] = text.replace(/^gemini:/, "").split(":");
   return { model: model!, thinking: thinking as RambleModel["thinking"] };

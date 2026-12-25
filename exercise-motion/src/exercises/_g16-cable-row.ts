@@ -1,16 +1,17 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame, type PoseHints, type Side } from "../body";
+import { anchorPoint, SIDES, sideSign, type Body, type PoseHints, type Side } from "../body";
 import { everyFrame } from "../checks";
 import { pointOnPad } from "../equipment";
 import type { CheckContext, FormCheck, RuleWaiver } from "../exercise";
-import { carryProp, graspHandleAt, graspProp, gripCenter, holdGrasp, keepGraspSpan, type Grasp } from "../grasp";
+import { carryProp, graspProp, holdGrasp, keepGraspSpan, type Grasp } from "../grasp";
 import { deg, rad, type Vec3 } from "../math";
 import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, seatedCableRowMachine, type CableAttachment } from "../machines";
 import { handOnThigh, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, pin, plantFoot, plantFootFlat, within, type Goal } from "../solver";
 import { controlledReturn, flareDeg, PULL_PHASES, PULL_TEMPO } from "./_rows";
-import { squareTrunk } from "./_g16-pulldown-shared";
+import { squareTrunk, torsoLean, elbowAhead } from "./_g16-pulldown-shared";
+import { gripAt } from "./_g16-cable-pulldown";
 
 /**
  * Cable length, pulley to the attachment's eye, with the stack on its pin: just short of where the outstretched arms
@@ -27,19 +28,8 @@ const SEAT_Z = -0.6;
  */
 const SHIFT = 0.15;
 
-const up = new Vector3();
-/** How far the torso leans back of vertical, in degrees: negative leans forward. */
-function torsoLean(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.z, up.y));
-}
-
-/** How far an elbow sits in front of the shoulders' plane, in metres; negative is behind the torso. */
-const elbowAhead = (body: Body, frame: Frame, side: Side) =>
-  frame.pos[body.index[`elbow_${side}`]].z - frame.pos[body.index[`shoulder_${side}`]].z;
-
 /** How far a joint angle spans over the rep, in degrees. */
-function span(context: CheckContext, key: string) {
+export function span(context: CheckContext, key: string) {
   let lo = Infinity;
   let hi = -Infinity;
   for (const a of context.angles) {
@@ -274,15 +264,6 @@ export function cableRow(options: CableRowOptions) {
       };
     },
   });
-}
-
-function gripAt(body: Body, grasp: Grasp, at: number, live: NonNullable<Parameters<typeof holdGrasp>[2]>): Goal {
-  const centre = new Vector3();
-  return ({ frame, q, push }) => {
-    const { props, states } = live(frame, q);
-    const h = graspHandleAt(grasp, props, states);
-    push(300 * (gripCenter(body, frame, grasp.side, grasp.grip, grasp.handle.radius, centre).sub(h.pos).dot(h.axis) - at));
-  };
 }
 
 const across = new Vector3();

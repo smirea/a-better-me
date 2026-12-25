@@ -5,7 +5,7 @@ import WidgetKit
 struct CurrentAndRemainingWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.currentAndRemaining, provider: CurrentAndRemainingProvider()) { entry in
-            CurrentAndRemainingView(entry: entry).nutritionWidgetChrome()
+            CurrentAndRemainingView(entry: entry).widgetChrome(opening: .foodLog)
         }
         .configurationDisplayName("Current & Remaining")
         .description("Reference details of your nutrient totals and remaining budget.")
@@ -17,7 +17,7 @@ struct CurrentAndRemainingWidget: Widget {
 struct NutrientFocusWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: WidgetKind.nutrientFocus, intent: NutrientFocusConfiguration.self, provider: NutrientFocusProvider()) { entry in
-            NutrientFocusView(entry: entry).nutritionWidgetChrome()
+            NutrientFocusView(entry: entry).widgetChrome(opening: .foodLog)
         }
         .configurationDisplayName("Nutrient Focus")
         .description("Track your progress towards your macro or micronutrient targets.")
@@ -29,7 +29,7 @@ struct NutrientFocusWidget: Widget {
 struct NutrientCollectionWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: WidgetKind.nutrientCollection, intent: NutrientCollectionConfiguration.self, provider: NutrientCollectionProvider()) { entry in
-            NutrientCollectionView(entry: entry).nutritionWidgetChrome()
+            NutrientCollectionView(entry: entry).widgetChrome(opening: .foodLog)
         }
         .configurationDisplayName("Nutrient Collection")
         .description("Track multiple nutrients at once.")
@@ -94,7 +94,7 @@ private struct CurrentAndRemainingView: View {
                 }
             }
         } else {
-            NutritionNotice(state: entry.state)
+            WidgetNotice(state: entry.state)
         }
     }
 }
@@ -105,7 +105,7 @@ private struct CaloriesRing: View {
     let size: CGFloat
 
     var body: some View {
-        NutrientRing(progress: calories, lineWidth: 9) {
+        ProgressRing(progress: calories, lineWidth: 9) {
             VStack(spacing: 0) {
                 Text(calories.number(calories.remaining ?? calories.consumed))
                     .font(AppFont.number(size))
@@ -150,7 +150,7 @@ private struct NutrientFocusView: View {
                         .font(AppFont.headline(14))
                         .foregroundStyle(progress.nutrient.tint.color)
                         .widgetAccentable()
-                    NutrientRing(progress: progress, lineWidth: 9) {
+                    ProgressRing(progress: progress, lineWidth: 9) {
                         VStack(spacing: 0) {
                             Text(progress.number(progress.consumed))
                                 .font(AppFont.number(20))
@@ -172,7 +172,7 @@ private struct NutrientFocusView: View {
                 }
             }
         } else {
-            NutritionNotice(state: entry.state)
+            WidgetNotice(state: entry.state)
         }
     }
 }
@@ -209,7 +209,7 @@ private struct NutrientCollectionView: View {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(all, id: \.nutrient.id) { progress in
                         VStack(spacing: 4) {
-                            NutrientRing(progress: progress, lineWidth: 7) {
+                            ProgressRing(progress: progress, lineWidth: 7) {
                                 Text(progress.number(progress.consumed))
                                     .font(AppFont.number(15))
                                     .minimumScaleFactor(0.5)
@@ -231,7 +231,7 @@ private struct NutrientCollectionView: View {
                         GridRow {
                             ForEach(all.dropFirst(row * 2).prefix(2), id: \.nutrient.id) { progress in
                                 VStack(spacing: 2) {
-                                    NutrientRing(progress: progress, lineWidth: 6) {
+                                    ProgressRing(progress: progress, lineWidth: 6) {
                                         Text(progress.number(progress.consumed))
                                             .font(AppFont.number(12))
                                             .minimumScaleFactor(0.5)
@@ -245,7 +245,7 @@ private struct NutrientCollectionView: View {
                 }
             }
         } else {
-            NutritionNotice(state: entry.state)
+            WidgetNotice(state: entry.state)
         }
     }
 }
