@@ -1,17 +1,31 @@
 import type { ServerMigration } from "sync-engine/core";
 import { LOOKUP_FORMAT } from "./food/lookup";
 
+/** What food versions replaced (`docs/decisions/sync.md`, "Schema changes are additive"). */
+const REPLACED = {
+  tables: ["recipes", "food_log_notes", "food_short_names"],
+  columns: {
+    foods: ["source", "barcode", "nutrition", "store", "replaces", "ingredients"],
+    food_entries: ["food", "serving", "alterations", "linked_id"],
+    food_favorites: ["food", "serving", "alterations"],
+  },
+};
+
 /**
  * Server-only tables and hot-query indexes owned by A Better Me and gated by `space.migrate()`'s
  * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
  */
 export const ABM_SERVER_MIGRATION: ServerMigration = {
-  descriptor: `abm-server-v7-lookup-${LOOKUP_FORMAT}`,
+  descriptor: `abm-server-v8-lookup-${LOOKUP_FORMAT}`,
   apply(driver) {
     driver.exec("CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms (started_at DESC, id)");
-    driver.exec("DROP TABLE IF EXISTS _garmin_state");
-    driver.exec("DROP TABLE IF EXISTS garmin_days");
-    driver.exec("DROP TABLE IF EXISTS garmin_activities");
+    // SQLite drops no column an index names.
+    driver.exec("DROP INDEX IF EXISTS idx_food_entries_linked");
+    for (const table of REPLACED.tables) driver.exec(`DROP TABLE IF EXISTS ${table}`);
+    for (const [table, columns] of Object.entries(REPLACED.columns)) {
+      const present = new Set(driver.exec(`PRAGMA table_info(${table})`).map((column) => column.name));
+      for (const column of columns.filter((name) => present.has(name))) driver.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    }
     driver.exec(
       "CREATE TABLE IF NOT EXISTS _whoop_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     );
@@ -31,8 +45,6 @@ export const ABM_SERVER_MIGRATION: ServerMigration = {
     driver.exec(
       "CREATE INDEX IF NOT EXISTS idx_food_entries_place_day ON food_entries (place_id, day) WHERE place_id IS NOT NULL",
     );
-    driver.exec("DROP INDEX IF EXISTS idx_food_entries_linked");
-    driver.exec("DROP INDEX IF EXISTS idx_recipes_place");
     // What eats a version, how often, and when last: the queries spell the expressions exactly like this
     // (`food/reader.ts`). Only entries with a version are in it, so making it writes nothing for the ones without.
     driver.exec("DROP INDEX IF EXISTS idx_food_entries_version");

@@ -30,10 +30,3 @@ A row lists a picture's id and syncs like any other value. The picture's bytes n
 
 - **Removing a picture takes its id off the row.** There is no delete route. The phone drops its own files at once. Undo of a deleted supplement keeps the bytes this phone held and queues them again ([Sync](sync.md#ios)), which the server takes as a harmless repeat.
 - **A daily sweep collects the bytes.** After the backup, the `0 9 * * *` cron lists the bucket and reads the ids the dumped rows list: `supplements.images`, `foods.image`, `food_products.image`, and `places.image`. An entry shows its food's picture, and foods are never deleted, so the log lists none of its own. A picture no row lists is marked in `orphans.json` in the bucket, and deleted once it has stayed unlisted for two days, which covers an upload whose edit has not synced yet. A picture listed again loses its mark. A dump without one of those tables fails the sweep instead of reading as "nothing is listed".
-
-## The move
-
-- **Legacy `supplement_images` migration completed and removed.** All legacy base64 supplement images were migrated to R2 and the table was dropped in production, so the per-request migration hook was removed.
-- **The phone moved its own rows at the next launch.** `LegacySupplementImages` writes each stored picture to the cache, queues the ones the server never received, and drops the table with its pending writes, which name a table the schema no longer has.
-- **A build from before the move keeps showing the pictures it holds**, and a picture it adds is refused by the server and lost. The window is one app update.
-- Delete `LegacySupplementImages` and its test once the owner's phone runs a build with the move.

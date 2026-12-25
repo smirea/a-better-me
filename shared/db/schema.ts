@@ -48,7 +48,6 @@ export const PLACE_KINDS = [
 export const DAY_STATUSES = ["none", "complete", "partial", "fasted"] as const;
 export const SUPPLEMENT_TIMINGS = ["morning", "afternoon", "evening"] as const;
 export const SUPPLEMENT_DOSE_STATUSES = ["taken", "skipped", "planned"] as const;
-export const NOTE_COLORS = ["red", "blue", "green", "yellow", "purple"] as const;
 export const BODY_METRIC_KINDS = [
   "visual_body_fat",
   "steps",
@@ -239,13 +238,6 @@ export const foods = sqliteTable("foods", {
   link: text("link"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
-  source: text("source", { enum: ["custom", "usda", "open_food_facts"] }).notNull().default("custom"),
-  barcode: text("barcode"),
-  nutrition: json("nutrition").notNull().default({}),
-  store: text("store"),
-  replaces: text("replaces"),
-  ingredients: text("ingredients"),
 });
 
 /**
@@ -294,40 +286,6 @@ export const foodProducts = sqliteTable("food_products", {
   updatedAt: text("updated_at").notNull(),
 });
 
-/** Retired: recipes are foods. Read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
-export const recipes = sqliteTable("recipes", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  icon: text("icon"),
-  /**
-   * `[RecipeIngredient]`, in order: `{ id, food: FoodSnapshot, serving: Serving, section?, group? }`. `section` and
-   * `group` are ids in `ingredient_sections`; a missing or unknown one is the first section.
-   */
-  ingredients: json("ingredients").notNull().default([]),
-  /**
-   * `IngredientSections`: `{ sections, groups, grouped, chosen? }`, the owner's named sections and the automatic
-   * groups, each `[{ id, name, bySize? }]` in order, which of the two the recipe shows, and `chosen` once the owner
-   * picked it with the toggle. Null is one section, "Ingredients".
-   */
-  ingredientSections: json("ingredient_sections"),
-  /** How many servings the whole recipe makes. */
-  servings: real("servings").notNull().default(1),
-  /** The weight of everything the recipe makes, once cooked, which unlocks logging it by weight. */
-  cookedGrams: real("cooked_grams"),
-  /** `[String]`, the preparation steps. */
-  steps: json("steps").notNull().default([]),
-  prepMinutes: integer("prep_minutes"),
-  cookMinutes: integer("cook_minutes"),
-  /** The page it was imported from. */
-  link: text("link"),
-  notes: text("notes").notNull().default(""),
-  archived: bool("archived").notNull().default(false),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-  /** The place whose menu item this is. A place's items list on its page, not in the library's Recipes. */
-  placeId: text("place_id"),
-});
-
 /**
  * Somewhere food is bought or eaten away from home: a restaurant, a café, a food truck, a market stall. Its menu items
  * are the foods and recipes naming it, and its visits are the entries naming it.
@@ -370,11 +328,6 @@ export const foodEntries = sqliteTable("food_entries", {
   updatedAt: text("updated_at").notNull(),
   /** Where it was eaten. Any entry can name a place, a menu item's or not, and the place's visits are these entries. */
   placeId: text("place_id"),
-  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
-  food: json("food").notNull().default({}),
-  serving: json("serving").notNull().default({}),
-  alterations: json("alterations"),
-  linkedId: text("linked_id"),
 });
 
 /** A food saved to log again. Several may be of one food. */
@@ -383,10 +336,6 @@ const foodFavorites = sqliteTable("food_favorites", {
   /** As in `food_entries`, but the version only says which food: a favorite logs that food's current version. */
   portion: json("portion"),
   createdAt: text("created_at").notNull(),
-  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
-  food: json("food").notNull().default({}),
-  serving: json("serving").notNull().default({}),
-  alterations: json("alterations"),
 });
 
 /** What the owner said about a day. The id is the day; a day without a row is a plain logged day. */
@@ -395,16 +344,6 @@ const nutritionDays = sqliteTable("nutrition_days", {
   status: text("status", { enum: DAY_STATUSES }).notNull().default("none"),
   /** Sparse nutrients that replace the log's totals for this day, or null to use the log. */
   override: json("override"),
-});
-
-/** Retired: the app and the agent API dropped food log notes. Kept because the schema is additive; nothing reads it. */
-const foodLogNotes = sqliteTable("food_log_notes", {
-  id: text("id").primaryKey(),
-  day: text("day").notNull(),
-  minute: integer("minute").notNull().default(720),
-  title: text("title").notNull(),
-  body: text("body").notNull().default(""),
-  color: text("color", { enum: NOTE_COLORS }).notNull().default("blue"),
 });
 
 /**
@@ -465,19 +404,6 @@ const mealNames = sqliteTable("meal_names", {
   name: text("name").notNull(),
   createdAt: text("created_at").notNull(),
   version: integer("version").notNull().default(1),
-});
-
-/**
- * Retired by `foods.short_name`. Read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run.
- *
- * The on-device model's one- or two-word name for a food ("Rolled oats"), keyed by a digest of the food's name and
- * brand (`FoodShortName.rowID`), so every snapshot of a food with that name shares it, whatever its id. A logged
- * recipe's tile shows it on each ingredient line.
- */
-const foodShortNames = sqliteTable("food_short_names", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  createdAt: text("created_at").notNull(),
 });
 
 /**
@@ -775,16 +701,13 @@ export const SYNCED_TABLES = {
   foods,
   food_versions: foodVersions,
   food_products: foodProducts,
-  recipes,
   food_entries: foodEntries,
   food_favorites: foodFavorites,
   nutrition_days: nutritionDays,
-  food_log_notes: foodLogNotes,
   body_metrics: bodyMetrics,
   nutrition_plans: nutritionPlans,
   nutrient_goals: nutrientGoals,
   meal_names: mealNames,
-  food_short_names: foodShortNames,
   supplements,
   supplement_doses: supplementDoses,
   tags,
@@ -1046,7 +969,6 @@ export const rules = {
     url: z.url(),
   },
   nutrition_days: { id: day, status: z.enum(DAY_STATUSES), override: nutrientAmounts },
-  food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },
   body_metrics: {
     day,
     kind: z.enum(BODY_METRIC_KINDS),
@@ -1071,7 +993,6 @@ export const rules = {
     ceiling: amount,
   },
   meal_names: { name: z.string().min(1), version: atLeastOne },
-  food_short_names: { name: z.string().min(1) },
   supplements: {
     name: z.string().min(1),
     serving: supplementServing,

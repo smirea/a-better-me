@@ -13,12 +13,6 @@ import type { FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import { ApiError } from "../http";
 
-/** Columns food versions replaced. Only the one-time conversion on the `migrate-food-versions` branch reads them, and they go once it has run. */
-const RETIRED = {
-  foods: ["source", "barcode", "nutrition", "store", "replaces", "ingredients"],
-  food_entries: ["food", "serving", "alterations", "linkedId"],
-  food_favorites: ["food", "serving", "alterations"],
-} as const satisfies { [T in SyncedTable]?: readonly (keyof (typeof SYNCED_TABLES)[T]["$inferSelect"])[] };
 /** What the food tables' JSON columns hold, which their validators check. */
 type Typed = {
   foods: {
@@ -32,9 +26,8 @@ type Typed = {
   food_favorites: { portion: Portion | null };
 };
 type Stored<T extends SyncedTable> = (typeof SYNCED_TABLES)[T]["$inferSelect"];
-type RetiredOf<T> = T extends keyof typeof RETIRED ? (typeof RETIRED)[T][number] : never;
 export type RowOf<T extends SyncedTable> = T extends keyof Typed
-  ? Omit<Stored<T>, keyof Typed[T] | RetiredOf<T>> & Typed[T]
+  ? Omit<Stored<T>, keyof Typed[T]> & Typed[T]
   : Stored<T>;
 
 export type Change = { table: SyncedTable; id: string } & (
@@ -55,11 +48,7 @@ export function stableJson(value: unknown): string {
   );
 }
 
-const columnsOf = (table: SyncedTable) => {
-  const retired: readonly string[] = RETIRED[table as keyof typeof RETIRED] ?? [];
-  return Object.entries(getTableColumns(SYNCED_TABLES[table])).filter(([key]) => !retired.includes(key));
-};
-/** The names of the columns a row is read by, which leaves out the retired ones. */
+const columnsOf = (table: SyncedTable) => Object.entries(getTableColumns(SYNCED_TABLES[table]));
 export const columnNames = (table: SyncedTable) => columnsOf(table).map(([, column]) => column.name);
 
 /** The columns `row` has, as the API names and types them. */
