@@ -12,6 +12,15 @@ struct PlaceStoreTests {
         store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "place-store-\(UUID().uuidString)/a.sqlite"))
     }
 
+    /// What `z.url()` in `shared/db/schema.ts` says to each.
+    @Test(arguments: [
+        ("example.com:99999/menu", false), ("menu.2024", false), ("exa%20mple.com", false), ("256.1.1.1", false),
+        ("maps.app.goo.gl/abc", true), ("example.com:8080/menu page", true), ("müller.de/karte", true), ("127.0.0.1:3000/x", true),
+    ])
+    func aLinkIsOneTheServerTakes(_ link: String, isTaken: Bool) {
+        #expect((PlaceDraft.link(link) != nil) == isTaken)
+    }
+
     @Test func aMenuItemIsEatenAtItsPlaceAndFixingItFixesEveryVisit() async throws {
         let place = Place(name: "Taquería")
         store.savePlace(place)
