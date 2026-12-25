@@ -49,7 +49,7 @@ Calculating is cheap: totalling all logged days on a Mac took 5.3 ms with recipe
    - The question says how many days move, counted through recipes: Liquid Egg Whites was never logged alone in the 2026-12-01 backup, but was in eight Morning Pancakes.
    - A menu item starts on "Fix past entries", anything else on "New version".
 5. **A new version of an ingredient gives each current recipe using it a new version,** in the app and the agent API alike. Today at most three recipes share one.
-6. **An amount means what was typed.** After a fix, 200 g stays 200 g, and one scoop stays one scoop at its corrected size.
+6. **An amount means what was typed.** After a fix, 200 g stays 200 g, and one scoop stays one scoop at its corrected size. An entry points at a serving size by its id, so renaming "taco" to "piece" keeps two of them. A size a fix removes is hidden like a deleted food, and entries that used it still read it.
 7. **Deleting hides.** A logged food's versions stay.
 8. **Everything enters through one find-or-create step:** scan, label photo, search, Ramble, import, agent API. Barcodes are padded to one length first (129 stored ones have 12 digits, 83 have 13) and are the package's id, so two devices make one row. A store's own label keeps its short item code with the store, since stores reuse those codes. Catalog foods have fixed ids.
 
