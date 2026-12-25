@@ -61,6 +61,9 @@ struct FoodAgainTests {
         var foods = book([whey])
         foods.add(foods: [Food](), versions: [merged])
         #expect(foods.now(FoodPortion(version: "merged", amount: FoodAmount(2, "scoop")))?.amount == FoodAmount(60, .g))
+        foods.add(honey)
+        let shake = FoodPortion(version: honey.version.id, amount: FoodAmount(200, .g), changes: [.amount(id: "whey", FoodAmount(2, "scoop"), version: "merged")])
+        #expect(foods.now(shake)?.portion.changes == [.amount(id: "whey", FoodAmount(60, .g), version: whey.version.id)])
 
         var salad = food("Salad", [.energy: 80], sizes: [FoodSize("bowl", grams: 300), FoodSize("side", grams: 120)])
         salad.food.sizes[1].isHidden = true

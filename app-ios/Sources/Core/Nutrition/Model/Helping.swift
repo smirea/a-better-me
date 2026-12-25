@@ -48,6 +48,8 @@ struct Helping: Sendable {
     func edited(_ now: Helping) -> Helping {
         var book = book
         book.add(now.book)
+        // A package edited into a food of its own.
+        if now.food.id != food.id { return (try? book.helping(FoodPortion(version: now.version.id, product: portion.product, amount: amount))) ?? now }
         return (now.version.id == version.id ? try? book.helping(portion) : book.now(portion)) ?? now
     }
 
@@ -103,13 +105,15 @@ extension FoodBook {
             switch change {
             case let .part(id, part):
                 return components[id].flatMap { $0.usual == part ? nil : change }
-            case let .amount(id, amount, of, product):
-                // One that can't be measured any more, its package gone, goes alone and not with the rest.
+            // One that can't be measured any more, its package gone, goes alone and not with the rest.
+            case let .amount(id, amount, version?, product):
+                let was = FoodPortion(version: version, product: product.flatMap { products[$0] }?.id, amount: amount)
+                guard (try? held(was)) != nil, let eaten = now(was)?.portion else { return nil }
+                return .amount(id: id, eaten.amount, version: eaten.version, product: eaten.product)
+            case let .amount(id, amount, nil, product):
                 let product = product.flatMap { products[$0] }?.id
-                let line = of == nil ? components[id]?.portion : nil
-                guard let eaten = of.flatMap({ self.food(ofVersion: $0)?.versionID }) ?? line?.version,
-                      measures(amount.unit, of: eaten, product: product ?? line?.product) else { return nil }
-                return .amount(id: id, amount, version: of == nil ? nil : eaten, product: product)
+                guard let line = components[id]?.portion, measures(amount.unit, of: line.version, product: product ?? line.product) else { return nil }
+                return .amount(id: id, amount, product: product)
             }
         }
         if let unit = unit(of: portion, as: next, food) {

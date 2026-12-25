@@ -5,7 +5,7 @@ import Foundation
 enum NumberText {
     static func parse(_ text: String) -> Double? {
         let trimmed = text.trimmingCharacters(in: .whitespaces).replacing(",", with: ".")
-        return trimmed.isEmpty ? nil : Double(trimmed)
+        return Double(trimmed).flatMap { $0.isFinite ? $0 : nil }
     }
 
     /// An editable number: up to two decimals, no grouping, and a point whatever the locale, since the keypads type

@@ -72,7 +72,7 @@ struct FoodLibrary: Sendable {
         // Bare columns beside MAX() come from the row holding the max, so each version brings its latest portion. Logging
         // or editing an entry sets updated_at, so a copy onto a future day ranks by when it was copied, not by its day.
         let latest = try Row.fetchAll(db, sql: """
-            SELECT portion, json_extract(portion, '$.version') AS version, MAX(\(StoredFood.written)) AS latest
+            SELECT portion, json_extract(portion, '$.version') AS version, MAX(\(FoodEntry.written)) AS latest
             FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY latest DESC
             """)
         var order: [(food: Food, written: Date?)] = []
@@ -247,9 +247,6 @@ final class FoodSearch {
 /// The one stored food a scan is about: as it is now, and what was last eaten of it. Reading the whole library for it took
 /// longer with every logged day.
 private struct StoredFood {
-    /// Orders entries by when they were last written, so a copy onto a future day ranks by when it was copied.
-    static let written = "updated_at || day || printf('%04d', minute) || created_at || id"
-
     private let food: Food
     private let last: FoodPortion?
     private let book: FoodBook
@@ -264,7 +261,7 @@ private struct StoredFood {
             WITH RECURSIVE same(id) AS (VALUES (?) UNION SELECT foods.id FROM foods JOIN same ON foods.merged_into = same.id)
             SELECT portion FROM food_entries
             WHERE json_extract(portion, '$.version') IN (SELECT food_versions.id FROM food_versions JOIN same ON food_id = same.id)
-            ORDER BY \(Self.written) DESC LIMIT 1
+            ORDER BY \(FoodEntry.written) DESC LIMIT 1
             """, arguments: [food.id]).flatMap { row -> FoodPortion? in try? row.json("portion") }
         book = try FoodBook.of([FoodPortion(version: version, amount: FoodAmount(servings: 1))] + [last].compactMap(\.self), in: db)
         self.food = food

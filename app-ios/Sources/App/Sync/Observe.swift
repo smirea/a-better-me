@@ -19,6 +19,9 @@ struct Observe<Value: Sendable & Equatable>: DynamicProperty {
 
     var wrappedValue: Value { MainActor.assumeIsolated { tracker.value } ?? query.placeholder }
 
+    /// `$templates`: whether the first read is in, so an `async` list is not called empty before it.
+    var projectedValue: Bool { MainActor.assumeIsolated { tracker.value } != nil }
+
     func update() {
         MainActor.assumeIsolated { tracker.start(query, in: store, async: async) }
     }
