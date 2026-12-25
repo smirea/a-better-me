@@ -97,6 +97,15 @@ struct FoodDraftTests {
         #expect(draft.measures.map { [$0.quantity, $0.name, $0.size] } == [["1", "spoon", "20"]])
         #expect(draft.duplicate().name == "Yogurt (Copy)")
     }
+
+    @Test("Duplicating a food leaves its barcode on the original, so a scan finds one food")
+    func duplicateDropsTheBarcode() {
+        var draft = FoodDraft()
+        draft.name = "Yogurt"
+        draft.barcode = "012345678905"
+        #expect(draft.duplicate().barcode.isEmpty)
+        #expect(draft.barcode == "012345678905")
+    }
 }
 
 struct FoodDraftReadingTests {
