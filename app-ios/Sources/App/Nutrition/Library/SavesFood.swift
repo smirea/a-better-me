@@ -3,8 +3,8 @@ import SwiftUI
 /// What an editor made on its way to the store.
 struct FoodSave {
     enum Change {
-        /// `add` takes it into the logger: Create & Add.
-        case new(FoundFood, add: ((LoggerPick) -> Void)?)
+        /// With the food its photos say it is. `add` takes it into the logger: Create & Add.
+        case new(FoundFood, found: FoundFood? = nil, add: ((LoggerPick) -> Void)?)
         /// With what a database and then a photo say the food is (`LocalStore.save`).
         case edit(FoodEdit, found: [FoundFood] = [])
     }
@@ -74,9 +74,10 @@ private struct FoodSaving: ViewModifier {
             // A new picture's bytes are queued before the row names it (docs/decisions/images.md).
             if let picture = save.picture { try PictureFiles.shared.add(picture) }
             switch save.change {
-            case let .new(made, add):
+            case let .new(made, found, add):
                 // The food as stored: one that is already here by its name keeps its id.
-                let food = try await store.create(made).value
+                let food = try await store.create(made, keeping: found).value
+                if food.product != nil, !food.food.hasName(of: made.food) { toasts.show("Saved as a package of \(food.food.displayName)") }
                 if let add { add(try await store.pick(food)) }
                 saved(food)
             case let .edit(edit, found):

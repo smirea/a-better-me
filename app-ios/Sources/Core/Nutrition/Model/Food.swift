@@ -67,6 +67,8 @@ struct Food: Stamped {
 
     var shownBrand: String? { kind == .plain || brand?.isEmpty != false ? nil : brand }
 
+    func hasName(of other: Food) -> Bool { [name, brand ?? ""].map { $0.lowercased() } == [other.name, other.brand ?? ""].map { $0.lowercased() } }
+
     static let quickAddName = "Quick Add"
 
     /// A quick add's name as typed, trimmed, or "Quick Add" when left blank.

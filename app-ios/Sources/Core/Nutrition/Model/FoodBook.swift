@@ -97,6 +97,14 @@ struct FoundFood: Hashable, Sendable {
         self.product = product
     }
 
+    /// The same as a food of its own, which no package is.
+    var withoutPackage: FoundFood {
+        var (food, version) = (food, version)
+        food.id = UUID().uuidString.lowercased()
+        (version.id, version.foodID) = ("\(food.id)-v1", food.id)
+        return FoundFood(food, version, parts: parts)
+    }
+
     /// Typed numbers: a food of its own, one serving of which is what was typed.
     static func quickAdd(_ amounts: NutrientAmounts, name: String? = nil) -> FoundFood {
         let food = Food(.quickAdd, name: Food.quickAddName(name))

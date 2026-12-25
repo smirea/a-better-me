@@ -99,18 +99,24 @@ extension FoodBook {
     func impact(of edit: FoodEdit, on entries: [FoodEntry], again: [FoodPortion] = []) -> FoodImpact {
         /// Everything as the edit leaves it.
         func saved(_ scope: FoodEdit.Scope) -> FoodBook? {
-            guard let (food, version) = applying(edit, scope) else { return nil }
             var after = self
+            // One that becomes a food of its own takes only what its package holds to what was logged.
+            if let own = ownFood(of: edit) {
+                after.add(foods: [own.food], versions: [own.version], products: [own.product].compactMap(\.self))
+                return after
+            }
+            guard let (food, version) = applying(edit, scope) else { return nil }
             after.add(
                 foods: edit.parts.map(\.food).filter { foods[$0.id] == nil } + [food], versions: edit.parts.map(\.version).filter { versions[$0.id] == nil } + [version],
                 products: [packed(by: edit)].compactMap(\.self)
             )
             return after
         }
-        guard ownFood(of: edit) == nil, let id = edit.version ?? foods[edit.food]?.versionID, let old = versions[id],
+        guard let id = edit.version ?? foods[edit.food]?.versionID, let old = versions[id],
               let after = saved(.fix), let food = after.foods[edit.food], let version = after.versions[id] else { return FoodImpact() }
         var canFix = true
-        let eating = holding(Set(versions.values.filter { $0.foodID == food.id }.map(\.id) + [version.id]))
+        // What a package holds is also in what was logged of it as another food.
+        let eating = packed(by: edit) == nil ? holding(Set(versions.values.filter { $0.foodID == food.id }.map(\.id) + [version.id])) : Set(versions.keys)
         // A part brings the nutrients the food never said, and leaves every number it has as it was.
         let keepsNumbers = version.contents.nutrients != nil && version.contents.nutrients == old.contents.nutrients && version.contents.per == old.contents.per
         func moves(_ portion: FoodPortion, in after: FoodBook) -> Bool? {

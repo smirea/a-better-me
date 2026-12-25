@@ -22,7 +22,7 @@ struct FoodEditor: View {
     @State private var baseline: FoodDraft
     private let opened: FoodDraft
     private let draftKey: String?
-    /// What the photos say of the food edited, when they agree with it.
+    /// The food there is that the photos say this is.
     @State private var agreeing: FoundFood?
     @State private var photos: FoodPhotoReader
     @State private var showErrors = false
@@ -106,9 +106,9 @@ struct FoodEditor: View {
                 guard case var .read(label) = photos.state else { return }
                 // Only a scan is after the food itself. Elsewhere it is one to create, at a place or to add.
                 if editing == nil, !opened.barcode.isEmpty, draft == baseline, let known = label.known { return join(known) }
-                agreeing = label.known.flatMap { $0.food.id == editing?.food.id ? $0 : nil }
-                // The food keeps its own name and numbers then, and saving gives the package its label.
-                if agreeing != nil { label.product = nil }
+                agreeing = label.known.flatMap { editing == nil || $0.food.id == editing?.food.id ? $0 : nil }
+                // A food that is edited keeps its own name and numbers then, and saving gives the package its label.
+                if editing != nil, agreeing != nil { label.product = nil }
                 if package != nil || agreeing != nil { label.food.sizes = opened.packed(label.food.sizes, in: label.product) }
                 var read = baseline.reading(label)
                 read.keepSizes(of: opened)
@@ -287,7 +287,7 @@ struct FoodEditor: View {
         if picture == nil, valid.image != nil { valid.image = opened.image }
         saving = FoodSave(
             editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: [found, agreeing].compactMap(\.self)) }
-                ?? .new(valid.newFood(), add: adding ? onCreateAndAdd : nil),
+                ?? .new(valid.newFood(), found: agreeing, add: adding ? onCreateAndAdd : nil),
             picture: picture.map { NewPicture(id: $0.id, jpeg: $0.jpeg) }
         )
     }

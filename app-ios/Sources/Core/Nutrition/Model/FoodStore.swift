@@ -102,16 +102,20 @@ extension LocalStore {
     /// Saves a food the owner made. One with its package, its id, or its name, brand, and place, is that food, which has
     /// these numbers from now on; a recipe is always its own. A package of a food that isn't its alone becomes its own food
     /// when its numbers are others (`FoodBook.ownFood`), and else changes nothing but the package, since a label says less
-    /// than the food does. Resolves to the food as stored.
+    /// than the food does. A menu has a dish of its own, whoever's package it comes in. `found` is the food its photos say it
+    /// is, which it stays unless another barcode or name was typed. Resolves to the food as stored.
     @discardableResult
-    func create(_ made: FoundFood) -> Task<FoundFood, any Error> {
-        write { try Self.create(made, in: $0) }
+    func create(_ made: FoundFood, keeping found: FoundFood? = nil) -> Task<FoundFood, any Error> {
+        write { try Self.create(made, keeping: found, in: $0) }
     }
 
-    nonisolated static func create(_ made: FoundFood, in db: Database) throws -> FoundFood {
-        let stored = try made.product.flatMap { try FoodProduct.fetchOne(db, key: $0.id) }
-        guard let known = try stored.flatMap({ try Food.current($0.foodID, in: db) }) ?? known(made.food, in: db),
-              let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
+    nonisolated static func create(_ made: FoundFood, keeping found: FoundFood? = nil, in db: Database) throws -> FoundFood {
+        if let found, made.food.placeID == nil, found.product?.id == made.product?.id, made.product != nil || made.food.hasName(of: found.food) {
+            try keep(found, in: db)
+        }
+        let (stored, food) = try known(made, in: db)
+        if let place = made.food.placeID, let food, food.placeID != place { return try create(made.withoutPackage, in: db) }
+        guard let known = food, let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
             try keep(made, in: db)
             return made
         }
@@ -136,9 +140,9 @@ extension LocalStore {
             food.icon = made.food.icon ?? food.icon
             food.image = made.food.image ?? food.image
             food.isArchived = false
+            if version.contents != made.version.contents { version.source = made.version.source }
             version.contents = made.version.contents
             version.ingredients = made.version.ingredients ?? version.ingredients
-            version.source = made.version.source
         }
         if isShared, book.ownFood(of: edit) == nil {
             var food = known
@@ -153,6 +157,12 @@ extension LocalStore {
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
         product?.foodID = saved.food.id
         return FoundFood(saved.food, saved.version, product: product)
+    }
+
+    /// The package as it is stored, and the food this is: the package's, or the one with its id or name.
+    private nonisolated static func known(_ made: FoundFood, in db: Database) throws -> (package: FoodProduct?, food: Food?) {
+        let package = try made.product.flatMap { try FoodProduct.fetchOne(db, key: $0.id) }
+        return (package, try package.flatMap { try Food.current($0.foodID, in: db) } ?? known(made.food, in: db))
     }
 
     private nonisolated static func known(_ made: Food, in db: Database) throws -> Food? {
