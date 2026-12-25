@@ -8,7 +8,16 @@ struct IngredientSection: Codable, Hashable, Identifiable, Sendable {
     var bySize: Bool?
 }
 
-/// `recipes.ingredient_sections`: two layouts over the one ordered ingredient list, so the group toggle never loses
+/// What a layout places: a recipe's ingredient as edited, or a line of a logged food.
+protocol SectionedLine: Identifiable {
+    var section: UUID? { get }
+    var group: UUID? { get }
+    var grams: Double? { get }
+    /// Not one of the food's own, so it has no place in the layout.
+    var isAdded: Bool { get }
+}
+
+/// `foods.ingredient_sections`: two layouts over the one ordered ingredient list, so the group toggle never loses
 /// either. `sections` are the owner's (at least one, the first "Ingredients" until renamed) and each ingredient's
 /// `section` points into them; `groups` are the automatic ones and each ingredient's `group` points into them. A
 /// missing or unknown id is the first of the layout shown.
@@ -28,7 +37,7 @@ struct IngredientSections: Codable, Hashable, Sendable {
     var shown: [IngredientSection] { grouped && !groups.isEmpty ? groups : sections }
 
     /// The shown section an ingredient is in.
-    func sectionID(of ingredient: RecipeIngredient) -> UUID {
+    func sectionID(of ingredient: some SectionedLine) -> UUID {
         let shown = shown
         let id = grouped && !groups.isEmpty ? ingredient.group : ingredient.section
         if let id, shown.contains(where: { $0.id == id }) { return id }
@@ -36,26 +45,25 @@ struct IngredientSections: Codable, Hashable, Sendable {
     }
 
     /// Whether the ingredient has a group of its own, which the grouper only assigns once.
-    func isGrouped(_ ingredient: RecipeIngredient) -> Bool {
+    func isGrouped(_ ingredient: some SectionedLine) -> Bool {
         ingredient.group.map { id in groups.contains { $0.id == id } } ?? false
     }
 
-    struct Part: Equatable, Sendable {
+    struct Part<Line: SectionedLine> {
         let section: IngredientSection
-        var ingredients: [RecipeIngredient]
+        var ingredients: [Line]
     }
 
     /// Every shown section with its ingredients, empty ones included, in the recipe's order; a `bySize` section by
-    /// weight, heaviest first, with the unweighable last.
-    func parts(_ ingredients: [RecipeIngredient]) -> [Part] {
-        var members: [UUID: [RecipeIngredient]] = [:]
-        for ingredient in ingredients { members[sectionID(of: ingredient), default: []].append(ingredient) }
+    /// weight, heaviest first, with the unweighable last. An added line joins the last section.
+    func parts<Line: SectionedLine>(_ ingredients: [Line]) -> [Part<Line>] {
+        var members: [UUID: [Line]] = [:]
+        for ingredient in ingredients { members[ingredient.isAdded ? shown[shown.count - 1].id : sectionID(of: ingredient), default: []].append(ingredient) }
         return shown.map { section in
             var list = members[section.id] ?? []
             if section.bySize == true {
-                let grams = Dictionary(list.map { ($0.id, $0.food.nutrition.grams($0.serving) ?? -1) }, uniquingKeysWith: { first, _ in first })
                 list = list.enumerated().sorted { a, b in
-                    let (ga, gb) = (grams[a.element.id]!, grams[b.element.id]!)
+                    let (ga, gb) = (a.element.grams ?? -1, b.element.grams ?? -1)
                     return ga != gb ? ga > gb : a.offset < b.offset
                 }.map(\.element)
             }
@@ -63,18 +71,12 @@ struct IngredientSections: Codable, Hashable, Sendable {
         }
     }
 
-    /// Read-only lines, such as an altered recipe's, under the sections their recipe ingredient is in, in its order.
-    /// A line whose id the recipe lacks (an added one) joins the last section; empty sections are left out.
-    func arrange<Line: Identifiable>(_ lines: [Line], by ingredients: [RecipeIngredient]) -> [(section: IngredientSection, lines: [Line])] where Line.ID == UUID {
-        var byID = Dictionary(lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var result = parts(ingredients).map { part in
-            (section: part.section, lines: part.ingredients.compactMap { byID.removeValue(forKey: $0.id) })
-        }
-        let rest = lines.filter { byID[$0.id] != nil }
-        if !rest.isEmpty { result[result.count - 1].lines += rest }
-        return result.filter { !$0.lines.isEmpty }
-    }
+    /// `parts` for reading, without the empty sections.
+    func filled<Line: SectionedLine>(_ lines: [Line]) -> [Part<Line>] { parts(lines).filter { !$0.ingredients.isEmpty } }
 }
+
+extension IngredientSections.Part: Equatable where Line: Equatable {}
+extension IngredientSections.Part: Sendable where Line: Sendable {}
 
 extension IngredientSections {
     /// The name a new section gets until the owner names it.

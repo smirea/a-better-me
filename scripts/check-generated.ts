@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { generate } from "sync-engine/schema";
 import { DATASET, generatorHash, OUT as USDA_FOODS } from "../app-ios/scripts/usda-foods";
 import { ASSETS_DIR, buildAssets } from "../server/src/assets";
-import { foodNutrition, nutrientAmounts, schema } from "../shared/db/schema";
+import { foodContents, nutrientAmounts, schema } from "../shared/db/schema";
 import { trackedVersion } from "./assets";
 import { MUSCLE_MODEL_SOURCE, muscleModelSource, SWIFT_SCHEMA } from "./generate";
 
@@ -33,9 +33,10 @@ const meta = Object.fromEntries(
     (row) => [row.key, row.value],
   ),
 );
-const rows = usda.query("SELECT name, nutrition FROM foods").all() as {
+const rows = usda.query("SELECT name, nutrients, sizes FROM foods").all() as {
   name: string;
-  nutrition: string;
+  nutrients: string;
+  sizes: string;
 }[];
 if (
   meta.version !== DATASET.version ||
@@ -46,7 +47,12 @@ if (
   problems.push("usda-foods.sqlite is stale. Run bun app-ios/scripts/usda-foods.ts.");
 }
 const undecodable = rows.filter(
-  (row) => !foodNutrition.safeParse(JSON.parse(row.nutrition)).success,
+  (row) =>
+    !foodContents.safeParse({
+      per: { quantity: 100, unit: "g" },
+      nutrients: JSON.parse(row.nutrients),
+      sizes: JSON.parse(row.sizes),
+    }).success,
 );
 if (undecodable.length > 0) {
   problems.push(

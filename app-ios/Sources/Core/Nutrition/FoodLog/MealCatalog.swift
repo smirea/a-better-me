@@ -7,7 +7,8 @@ import os
 /// looks its meal up.
 struct MealIndex: Equatable, Sendable {
     struct SavedRecipe: Equatable, Sendable {
-        let id: UUID
+        /// The food's id.
+        let id: String
         let name: String
     }
 
@@ -33,16 +34,17 @@ struct MealIndex: Equatable, Sendable {
 
     nonisolated static let read: @Sendable (Database) throws -> MealIndex = { db in
         let sections = try MealSection.current(db)
-        let key = FoodSearchResult.keySQL("food")
         var meals: [String: [String]] = [:]
         var recipeEntries: [String: Int] = [:]
-        for row in try Row.fetchAll(db, sql: "SELECT day, minute, section, json_extract(food, '$.source') AS source, \(key) AS key FROM food_entries WHERE place_id IS NULL") {
-            let source: String? = row["source"]
-            let key: String = row["key"]
-            if source == FoodSource.quickAdd.rawValue { continue }
-            if source == FoodSource.recipe.rawValue { recipeEntries[key, default: 0] += 1 }
+        for row in try Row.fetchAll(db, sql: """
+            SELECT e.day, e.minute, e.section, f.kind, f.id AS food FROM food_entries e
+            JOIN food_versions v ON v.id = json_extract(e.portion, '$.version') JOIN foods f ON f.id = v.food_id
+            WHERE e.place_id IS NULL AND f.kind <> 'quick_add'
+            """) {
+            let food: String = row["food"]
+            if row["kind"] == Food.Kind.recipe.rawValue { recipeEntries[food, default: 0] += 1 }
             let day: String = row["day"]
-            meals["\(day)/\(sections.section(of: row["section"], minute: row["minute"]).id)", default: []].append(key)
+            meals["\(day)/\(sections.section(of: row["section"], minute: row["minute"]).id)", default: []].append(food)
         }
 
         var index = MealIndex()
@@ -50,26 +52,25 @@ struct MealIndex: Equatable, Sendable {
             if let meal = MealComponents(keys: keys) { index.counts[meal.hash, default: 0] += 1 }
         }
 
-        let ingredient = FoodSearchResult.keySQL("json_extract(j.value, '$.food')")
         var ingredients: [String: (name: String, keys: [String])] = [:]
         var order: [String] = []
-        let recipeRows = try Row.fetchAll(db, sql: """
-            SELECT r.id, r.name, json_extract(j.value, '$.food.source') AS source, \(ingredient) AS key
-            FROM recipes r, json_each(r.ingredients) j WHERE r.archived = 0 ORDER BY r.updated_at
-            """)
-        for row in recipeRows {
+        for row in try Row.fetchAll(db, sql: """
+            SELECT r.id, r.name, f.id AS food FROM foods r
+            JOIN food_versions v ON v.id = r.version_id JOIN json_each(v.contents, '$.components') line
+            JOIN food_versions part ON part.id = json_extract(line.value, '$.version') JOIN foods f ON f.id = part.food_id
+            WHERE r.kind = 'recipe' AND r.archived = 0 AND f.kind <> 'quick_add' ORDER BY r.updated_at
+            """) {
             let id: String = row["id"]
             if ingredients[id] == nil { order.append(id) }
-            let source: String? = row["source"]
-            ingredients[id, default: (row["name"], [])].keys += source == FoodSource.quickAdd.rawValue ? [] : [row["key"]]
+            ingredients[id, default: (row["name"], [])].keys.append(row["food"])
         }
         // Ordered by `updated_at`, so of two recipes made of the same foods the one edited last names the meal.
         for id in order {
-            guard let recipe = ingredients[id], let meal = MealComponents(keys: recipe.keys), let uuid = UUID(uuidString: id) else { continue }
-            index.recipes[meal.hash] = SavedRecipe(id: uuid, name: recipe.name)
+            guard let recipe = ingredients[id], let meal = MealComponents(keys: recipe.keys) else { continue }
+            index.recipes[meal.hash] = SavedRecipe(id: id, name: recipe.name)
         }
         for (hash, recipe) in index.recipes {
-            index.counts[hash, default: 0] += recipeEntries[recipe.id.uuidString.lowercased(), default: 0]
+            index.counts[hash, default: 0] += recipeEntries[recipe.id, default: 0]
         }
 
         for row in try Row.fetchAll(db, sql: "SELECT id, name, version FROM meal_names") {
@@ -85,7 +86,7 @@ extension MealIndex {
     func needsName(_ hash: String) -> Bool { names[hash] == nil || stale.contains(hash) }
 }
 
-/// Names a meal from its foods and their servings, one "name, amount" line each.
+/// Names a meal from its foods and their amounts, one "name, amount" line each.
 protocol MealNameModel: Sendable {
     /// False while the device can't run it: not eligible, Apple Intelligence off, or the model still downloading.
     var isAvailable: Bool { get }
@@ -129,11 +130,11 @@ final class MealCatalog {
         )
     }
 
-    /// Asks for a name for a meal shown without one: `entries` are its foods as logged, whose servings the model reads.
-    func suggest(_ meal: MealComponents, from entries: [FoodEntry]) {
+    /// Asks for a name for a meal shown without one: `entries` are its foods as logged, whose amounts the model reads.
+    func suggest(_ meal: MealComponents, from entries: [LoggedFood]) {
         guard model.isAvailable, !asked.contains(meal.hash), index.needsName(meal.hash) else { return }
-        wanted[meal.hash] = entries.filter { $0.food.source != .quickAdd }.map {
-            "\($0.food.displayName), \(NutritionFormat.serving($0.serving, of: $0.food))"
+        wanted[meal.hash] = entries.filter { $0.food.kind != .quickAdd }.map {
+            "\($0.food.displayName), \(NutritionFormat.amount($0.helping, weighed: true))"
         }
         if loaded { askWanted() }
     }

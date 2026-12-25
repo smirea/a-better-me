@@ -140,7 +140,7 @@ struct NutritionSettings: Codable, Hashable, Sendable {
     var summaryNutrients = NutrientID.macros
     var hideAdditionalNutrients = false
     var searchBranded = true
-    /// Measure names pinned to the front of the serving picker, at most two weights and two volumes.
+    /// The `SizeUnit`s pinned to the front of the amount's weights and volumes, at most two of each.
     var favoriteMeasures = ["g", "oz", "mL", "cup"]
     var timeline = Timeline()
     /// The meal sections in time order. The Sections display groups the timeline by them, and every entry stores the one it
@@ -154,14 +154,14 @@ struct NutritionSettings: Codable, Hashable, Sendable {
     var hiddenNutrients: Set<NutrientID> = []
     /// The tape measurements the Dashboard and editors offer; scale weight and visual body fat always show.
     var visibleBodyMetrics: Set<BodyMetricKind> = []
-    /// Foods swiped out of an hour's Picks (`HourPicks`), by `FoodSearchResult.key`.
+    /// Foods swiped out of an hour's Picks (`HourPicks`), by food id.
     var hiddenPicks: [Int: Set<String>] = [:]
     /// Foods swiped out of a section's Picks, by section id.
     var hiddenSectionPicks: [String: Set<String>] = [:]
-    /// Foods swiped out of the logger's history (Latest and From History), by `FoodSearchResult.key`, with when. Logging
+    /// Foods swiped out of the logger's history (Latest and From History), by food id, with when. Logging
     /// one again after that brings it back, as in MacroFactor.
     var hiddenHistory: [String: Date] = [:]
-    /// The automatic group each food goes to in any recipe, by `FoodSearchResult.key`: the one the owner last moved it
+    /// The automatic group each food goes to in any recipe, by food id: the one the owner last moved it
     /// into (owner, 2026-11-30: "Remember default sections for each item in general").
     var ingredientGroups: [String: String] = [:]
     var supplements = Supplements()

@@ -3,7 +3,7 @@ import GRDB
 import os
 
 /// Where a result comes from, in the order the logger lists them: the hour's Picks above an empty search, MacroFactor's
-/// From History, then the owner's own foods, then Common (USDA) and Branded (Open Food Facts).
+/// From History, then the owner's own foods, then Common (USDA) and Branded (Open Food Facts and menus).
 enum FoodSearchGroup: Int, Comparable, Sendable {
     case picks, history, favorites, custom, recipes, common, branded
 
@@ -12,57 +12,20 @@ enum FoodSearchGroup: Int, Comparable, Sendable {
 
 struct FoodSearchResult: Identifiable, Hashable, Sendable {
     let group: FoodSearchGroup
-    /// The food at the serving a tap adds: the last one logged for history, the saved one for a favorite, otherwise
-    /// the food's default measure.
-    let portion: FoodPortion
-    /// A USDA or Open Food Facts food not yet in `foods`. `FoodSearch.cache` saves it when the owner logs it, so it
+    /// The food at the amount a tap adds: as last eaten, else one of its first size.
+    let helping: Helping
+    /// A food from the USDA or the server that is not stored yet, which logging it stores (`LocalStore.keep`), so it
     /// joins the history and shows offline.
-    let food: Food?
-    /// One food appears once across groups: its id, or its name and brand when its snapshot has none.
-    let key: String
-    /// A favorite saved from an altered recipe: its changes, which logging it carries (`LoggerPick.alterations`).
-    var alterations: [IngredientAlteration]?
+    var found: FoundFood?
 
+    /// One food appears once across groups.
+    var key: String { helping.food.id }
     var id: String { "\(group.rawValue)/\(key)" }
-
-    fileprivate init(_ group: FoodSearchGroup, _ portion: FoodPortion, food: Food? = nil, key: String? = nil) {
-        self.group = group
-        self.portion = portion
-        self.food = food
-        self.key = key ?? Self.key(portion.food)
-    }
-
-    /// A favorite as saved. One saved from an altered recipe keeps its snapshot, since its recipe as stored now lacks the
-    /// changes, and is listed apart from that recipe, which it would otherwise hide.
-    fileprivate init(favorite: FoodFavorite, current: CurrentFoods) {
-        guard let alterations = favorite.alterations else {
-            self = current.resolve(FoodSearchResult(.favorites, favorite.portion))
-            return
-        }
-        self.init(.favorites, favorite.portion, key: "\(Self.key(favorite.food))#\(favorite.id.uuidString)")
-        self.alterations = alterations
-    }
-
-    static func key(_ food: FoodSnapshot) -> String { food.foodID ?? "\(food.name)|\(food.brand ?? "")" }
-
-    /// `key` in SQL, for the snapshot JSON at `snapshot`.
-    static func keySQL(_ snapshot: String) -> String {
-        "COALESCE(json_extract(\(snapshot), '$.foodID'), json_extract(\(snapshot), '$.name') || '|' || COALESCE(json_extract(\(snapshot), '$.brand'), ''))"
-    }
 }
 
-extension CurrentFoods {
-    /// The result with its food as stored now. A stored food needs no caching, so it drops the copy to cache.
-    func resolve(_ result: FoodSearchResult) -> FoodSearchResult {
-        let portion = resolve(result.portion)
-        return portion == result.portion ? result : FoodSearchResult(result.group, portion)
-    }
-}
-
-/// The owner's side of a search, read once when the logger opens: one history row per food (its latest serving, most
-/// recently logged first, and the days it was logged lately, in all and per meal section), each hour's and section's
-/// Picks, favorites, custom foods, recipes, and the Open Food Facts foods already cached, which keep branded results
-/// working offline. It also keeps the owner's meal sections and display, which the logger reads with it.
+/// The owner's side of a search, read once when the logger opens: everything stored, one history row per food (as last
+/// eaten, most recently logged first, with the days it was logged lately, in all and per meal section), each hour's and
+/// section's Picks, and favorites. It also keeps the owner's meal sections and display, which the logger reads with it.
 struct FoodLibrary: Sendable {
     /// How far back a history food's logged days count toward its search rank, the same window as Ramble's usual foods.
     static let usualDays = 60
@@ -77,7 +40,7 @@ struct FoodLibrary: Sendable {
 
         init(_ result: FoodSearchResult, days: Int = 0, sectionDays: [String: Int] = [:]) {
             self.result = result
-            text = FoodText(result.portion.food.name, brand: result.portion.food.brand)
+            text = FoodText(result.helping.food.name, brand: result.helping.food.brand)
             self.days = days
             self.sectionDays = sectionDays
         }
@@ -86,82 +49,96 @@ struct FoodLibrary: Sendable {
     fileprivate var items: [FoodSearchGroup: [Item]] = [:]
     fileprivate var picks: [Int: [FoodSearchResult]] = [:]
     fileprivate var sectionPicks: [String: [FoodSearchResult]] = [:]
-    /// The stored foods, which stand in for the history's snapshots and the catalog's and Open Food Facts' copies: a
-    /// correction or an edit, and a cached USDA food's icon.
-    private(set) var current = CurrentFoods([])
+    /// Everything stored, which stands in for the USDA's and the server's copies of a food.
+    private(set) var book = FoodBook()
+    /// Each logged food as it was last eaten (`FoodBook.now`), by food id.
+    private var latest: [String: Helping] = [:]
     private(set) var sections = MealSection.defaults
     private(set) var display = NutritionSettings.Timeline.Display.time
 
     static func read(_ db: Database, today: CalendarDay) throws -> FoodLibrary {
         let settings = try AppSettings.fetchOne(db, key: AppSettings.key(AppSettings.rowID))?.nutrition ?? NutritionSettings()
-        let sections = settings.mealSections
-        let usualStart = today.adding(days: -(usualDays - 1))
-        let foods = try Food.filter(Column("archived") == false).fetchAll(db)
-        let recipes = try Recipe.filter(Column("archived") == false).fetchAll(db)
-        let current = CurrentFoods(foods, recipes: recipes)
-        var sectionDays: [String: [String: Set<CalendarDay>]] = [:]
-        for row in try Row.fetchAll(db, sql: """
-            SELECT \(foodKey) AS key, day, minute, section FROM food_entries
-            WHERE day BETWEEN ? AND ? AND json_extract(food, '$.source') <> 'quick_add'
-            """, arguments: [usualStart.description, today.description]) {
-            let section = sections.section(of: row["section"] as String?, minute: row["minute"]).id
-            sectionDays[current.key(row["key"]), default: [:]][section, default: []].insert(try row.day("day"))
-        }
-        // Bare columns beside MAX() come from the row holding the max, so each food brings its latest serving. Logging
-        // or editing an entry sets updated_at, so a copy onto a future day ranks by when it was copied, not by its day.
-        // An altered recipe's snapshot holds its alterations' nutrition, which logging it again would carry without
-        // them, so only recipes logged as made bring theirs. A food and its correction are one row, at the later one's
-        // latest serving, so the search lists the correction once.
-        var listed = Set<String>()
-        let history = try Row.fetchAll(db, sql: """
-            SELECT food, serving, MAX(updated_at || day || printf('%04d', minute) || created_at || id) AS latest
-            FROM food_entries
-            WHERE json_extract(food, '$.source') <> 'quick_add' AND alterations IS NULL
-            GROUP BY \(foodKey)
-            ORDER BY latest DESC
-            """).compactMap { row -> Item? in
-            let logged = FoodPortion(try row.json("food"), serving: try row.json("serving") as Serving)
-            let result = FoodSearchResult(.history, current.resolve(logged))
-            // `latest` leads with the entry's updated_at, a fixed-width instant; a second MAX() would break the bare columns.
-            let latest: String = row["latest"]
-            let hidden = settings.hiddenHistory[result.key] ?? settings.hiddenHistory[FoodSearchResult.key(logged.food)]
-            if let hidden, let written = Instant.parse(String(latest.prefix(24))), written <= hidden { return nil }
-            guard listed.insert(result.key).inserted else { return nil }
-            let days = sectionDays[result.key] ?? [:]
-            return Item(result, days: days.values.reduce(into: Set<CalendarDay>()) { $0.formUnion($1) }.count, sectionDays: days.mapValues(\.count))
-        }
-        let recent = try Row.fetchAll(db, sql: """
-            SELECT food, serving, day, minute, section, updated_at || created_at || id AS written FROM food_entries
-            WHERE day BETWEEN ? AND ? AND json_extract(food, '$.source') <> 'quick_add' AND alterations IS NULL
-            """, arguments: [today.adding(days: -(HourPicks.days - 1)).description, today.description]).map { row in
-            HourPicks.Entry(
-                portion: current.resolve(FoodPortion(try row.json("food"), serving: try row.json("serving") as Serving)), day: try row.day("day"),
-                minute: row["minute"], section: row["section"], written: row["written"]
-            )
-        }
+        let book = try FoodBook.all(db)
         var library = FoodLibrary()
-        library.current = current
-        library.sections = sections
+        library.book = book
+        library.sections = settings.mealSections
         library.display = settings.timeline.display
-        library.picks = HourPicks.picks(recent, today: today, by: { $0.minute / 60 }, hidden: settings.hiddenPicks)
-            .mapValues { $0.map { FoodSearchResult(.picks, $0) } }
-        library.sectionPicks = HourPicks.picks(recent, today: today, by: { sections.section(of: $0.section, minute: $0.minute).id }, hidden: settings.hiddenSectionPicks)
-            .mapValues { $0.map { FoodSearchResult(.picks, $0) } }
-        library.items[.history] = history
-        library.items[.favorites] = try FoodFavorite.fetchAll(db).sorted { $0.createdAt < $1.createdAt }
-            .map { Item(FoodSearchResult(favorite: $0, current: current)) }
-        library.items[.custom] = foods.filter { $0.source == .custom }.map { Item(FoodSearchResult(.custom, FoodPortion($0.snapshot))) }
-        library.items[.recipes] = recipes.map { Item(FoodSearchResult(.recipes, FoodPortion($0.snapshot))) }
-        library.items[.branded] = foods.filter { $0.source == .openFoodFacts && current.key($0.id) == $0.id }
-            .map { Item(FoodSearchResult(.branded, FoodPortion($0.snapshot))) }
+
+        /// The food a version is of, when it is one to offer again.
+        func offered(_ version: String) -> Food? {
+            guard let food = book.food(ofVersion: version), food.kind != .quickAdd, !food.isArchived else { return nil }
+            return food
+        }
+        // Bare columns beside MAX() come from the row holding the max, so each version brings its latest portion. Logging
+        // or editing an entry sets updated_at, so a copy onto a future day ranks by when it was copied, not by its day.
+        let latest = try Row.fetchAll(db, sql: """
+            SELECT portion, json_extract(portion, '$.version') AS version,
+                MAX(updated_at || day || printf('%04d', minute) || created_at || id) AS latest
+            FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY latest DESC
+            """)
+        var order: [(food: Food, written: Date?)] = []
+        for row in latest {
+            guard let food = offered(row["version"]), library.latest[food.id] == nil,
+                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion, measured: false) else { continue }
+            library.latest[food.id] = helping
+            // `latest` leads with the entry's updated_at, a fixed-width instant.
+            order.append((food, Instant.parse(String((row["latest"] as String).prefix(24)))))
+        }
+
+        let recent = try Row.fetchAll(db, sql: """
+            SELECT portion, day, minute, section, updated_at || created_at || id AS written FROM food_entries
+            WHERE portion IS NOT NULL AND day BETWEEN ? AND ?
+            """, arguments: [today.adding(days: -(usualDays - 1)).description, today.description]).compactMap { row -> HourPicks.Entry? in
+            guard let portion: FoodPortion = try? row.json("portion"), let food = offered(portion.version) else { return nil }
+            return HourPicks.Entry(portion: portion, food: food.id, day: try row.day("day"), minute: row["minute"], section: row["section"], written: row["written"])
+        }
+        let sections = settings.mealSections
+        func section(_ entry: HourPicks.Entry) -> String { sections.section(of: entry.section, minute: entry.minute).id }
+        func results(_ picks: [FoodPortion]) -> [FoodSearchResult] {
+            picks.compactMap { book.now($0, measured: false).map { FoodSearchResult(group: .picks, helping: $0) } }
+        }
+        library.picks = HourPicks.picks(recent, today: today, by: { $0.minute / 60 }, hidden: settings.hiddenPicks).mapValues(results)
+        library.sectionPicks = HourPicks.picks(recent, today: today, by: section, hidden: settings.hiddenSectionPicks).mapValues(results)
+
+        var days: [String: [String: Set<CalendarDay>]] = [:]
+        for entry in recent { days[entry.food, default: [:]][section(entry), default: []].insert(entry.day) }
+        library.items[.history] = order.compactMap { food, written in
+            if let hidden = settings.hiddenHistory[food.id], let written, written <= hidden { return nil }
+            let bySection = days[food.id] ?? [:]
+            let all = bySection.values.reduce(into: Set<CalendarDay>()) { $0.formUnion($1) }
+            return Item(FoodSearchResult(group: .history, helping: library.latest[food.id]!), days: all.count, sectionDays: bySection.mapValues(\.count))
+        }
+        library.items[.favorites] = try book.favorites(FoodFavorite.readable(db).sorted { $0.createdAt < $1.createdAt })
+            .map { Item(FoodSearchResult(group: .favorites, helping: $0.helping)) }
+        for food in book.foods.values.sorted(by: { ($0.name, $0.id) < ($1.name, $1.id) }) {
+            guard let helping = library.helping(of: food.id), offered(helping.portion.version)?.id == food.id else { continue }
+            // The USDA's own rows come up in Common, from the catalog.
+            let group: FoodSearchGroup = switch helping.version.source {
+            case .usda: .common
+            case .openFoodFacts: .branded
+            default: food.kind == .recipe ? .recipes : .custom
+            }
+            if group != .common { library.items[group, default: []].append(Item(FoodSearchResult(group: group, helping: helping))) }
+        }
         return library
     }
 
-    private static let foodKey = FoodSearchResult.keySQL("food")
+    /// A stored food as it was last eaten, else as one of its first size.
+    func helping(of food: String) -> Helping? { latest[food] ?? (try? book.helping(of: food)) }
+
+    /// A food a search or a scan found, as the one it is here when it is stored.
+    func result(_ group: FoodSearchGroup, _ found: FoundFood) -> FoodSearchResult? {
+        if var food = book.foods[found.food.id] {
+            while let into = food.mergedInto.flatMap({ book.foods[$0] }), into.id != food.id { food = into }
+            guard !food.isArchived else { return found.helping().map { FoodSearchResult(group: group, helping: $0, found: found) } }
+            return helping(of: food.id).map { FoodSearchResult(group: group, helping: $0) }
+        }
+        return found.helping().map { FoodSearchResult(group: group, helping: $0, found: found) }
+    }
 }
 
-/// The logger's search: the owner's history, favorites, foods, and recipes, the bundled USDA foods, and, online,
-/// Open Food Facts through our server. Results come grouped (`FoodSearchGroup`), best match first within a group, each
+/// The logger's search: the owner's history, favorites, foods, and recipes, the bundled USDA foods, and, online, the
+/// branded foods our server finds. Results come grouped (`FoodSearchGroup`), best match first within a group, each
 /// food once. Everything but branded search and new barcodes works offline.
 @MainActor
 final class FoodSearch {
@@ -212,13 +189,13 @@ final class FoodSearch {
     /// What `local` reads, as a value a background task can search without the main actor.
     var index: FoodIndex { FoodIndex(library: library, catalog: catalog) }
 
-    /// `local`, then Open Food Facts' branded foods when `branded` is on and the server answers. Offline, or when the
-    /// server fails, it is `local` alone, without an error: the logger keeps working.
+    /// `local`, then the server's branded foods when `branded` is on and it answers. Offline, or when the server fails, it
+    /// is `local` alone, without an error: the logger keeps working.
     func search(_ query: String, branded includeBranded: Bool = true, section: String? = nil) async throws -> [FoodSearchResult] {
         var results = try local(query, section: section)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard includeBranded, trimmed.count >= 2 else { return results }
-        let remote: [Food]
+        let remote: [FoundFood]
         do {
             remote = try await branded.search(trimmed, limit: Self.limit)
         } catch {
@@ -226,60 +203,51 @@ final class FoodSearch {
             return results
         }
         var shown = Set(results.map(\.key))
-        let cached = results.count { $0.group == .branded }
-        let found = try index.generic(remote.prefix(max(0, Self.limit - cached)).map { food in
-            library.current.resolve(FoodSearchResult(.branded, FoodPortion(food.snapshot), food: food))
-        })
-        for result in found where shown.insert(result.key).inserted {
+        let stored = results.count { $0.group == .branded }
+        for result in remote.prefix(max(0, Self.limit - stored)).compactMap({ library.result(.branded, $0) }) where shown.insert(result.key).inserted {
             results.append(result)
         }
-        return FoodIndex.grouped(results)
+        return results
     }
 
-    /// The food with this barcode: a custom or cached food first, so a known barcode works offline, then Open Food
-    /// Facts, whose answer is cached under `off-<barcode>`. Either gives way to the owner's correction of it, and a jar
-    /// of a common spice to the USDA spice (`GenericSpices`), which is cached at once instead, even when Open Food
-    /// Facts has no nutrition for the jar. Nil when neither knows it or the product has no energy; throws when the
-    /// server is unreachable.
-    func lookup(barcode: String) async throws -> Food? {
-        let (known, current) = try await store.read { db in
-            // A cached Open Food Facts row without energy is one the server sent before scans could carry no energy;
-            // asking again lets a spice jar become its spice and anything else read as unknown.
-            let known = try Food.filter(Column("barcode") == barcode && Column("archived") == false).fetchAll(db)
-                .filter { $0.source == .custom || $0.nutrition.nutrients[.energy] != nil }
-                .min { ($0.source == .custom ? 0 : 1, $0.createdAt) < ($1.source == .custom ? 0 : 1, $1.createdAt) }
-            return (known, try CurrentFoods.read(db))
-        }
-        let food: Food
-        if let known {
-            food = current.food(known.id) ?? known
-        } else {
-            guard let found = try await branded.food(barcode: barcode) else { return nil }
-            food = found
-        }
-        if let id = GenericSpices.fdcID(of: food.snapshot), let spice = try catalog.foods([id])[id] {
-            if current.food(spice.id) == nil { store.saveFood(spice) }
-            return current.food(spice.id) ?? spice
-        }
-        if known != nil { return food }
-        guard food.nutrition.nutrients[.energy] != nil else { return nil }
-        store.saveFood(food)
-        return current.food(food.id) ?? food
+    /// The food this package is: a stored one works offline, and any other is looked up on the server. Nil when nobody
+    /// knows it; throws when the server is unreachable. Picking it stores what is new.
+    func lookup(_ barcode: ScannedBarcode) async throws -> LoggerPick? {
+        guard let id = barcode.productID() else { return nil }
+        try await refresh()
+        if let (food, _) = library.book.food(ofProduct: id), let pick = pick(food, package: id, barcode) { return pick }
+        guard let found = try await branded.food(barcode: id) else { return nil }
+        return pick(found, barcode)
     }
 
-    /// The owner's foods with this store item code, newest first: one per store that reuses the code. Never online,
-    /// since Open Food Facts knows no store's own codes. A food saved before codes were shortened holds the whole
-    /// label (`210843007991`), so any barcode containing the code is read the way a scan is.
-    func foods(storeItem code: String) async throws -> [Food] {
-        try await store.read { db in
-            try Food.filter(Column("barcode").like("%\(code)%") && Column("archived") == false).order(Column("updated_at").desc).fetchAll(db)
-                .filter { $0.barcode == code || $0.barcode.flatMap(ScannedBarcode.init)?.code == code }
-        }
+    /// The foods with a store's own item code, one per store that uses it. Never online, since no database knows them.
+    func foods(storeItem barcode: ScannedBarcode) async throws -> [LoggerPick] {
+        try await refresh()
+        return library.book.products.values.filter { $0.id.hasSuffix("-\(barcode.code)") }.sorted { ($0.store ?? "", $0.id) < ($1.store ?? "", $1.id) }
+            .compactMap { product in library.book.foods[product.foodID].flatMap { pick($0, package: product.id, barcode) } }
     }
 
-    /// Caches a USDA or Open Food Facts result before it is logged; a no-op for the owner's own foods.
-    func cache(_ result: FoodSearchResult) {
-        if let food = result.food { store.saveFood(food) }
+    /// A stored food from this package, as last eaten.
+    private func pick(_ food: Food, package: String, _ barcode: ScannedBarcode) -> LoggerPick? {
+        guard let last = library.helping(of: food.id), let version = library.book.version(of: food) else { return nil }
+        var portion = last.portion
+        portion.product = package
+        guard let helping = (try? library.book.helping(portion)) ?? (try? library.book.helping(of: food.id, product: package)) else { return nil }
+        // Scanning a deleted food brings it back.
+        return LoggerPick(barcode.helping(helping), found: food.isArchived ? FoundFood(food, version) : nil)
+    }
+
+    private func pick(_ found: FoundFood, _ barcode: ScannedBarcode) -> LoggerPick? {
+        // A new package of a food that is here is that food, as it is here.
+        var found = found
+        var book = FoodBook()
+        if let stored = library.result(.branded, found), stored.found == nil {
+            found = FoundFood(stored.helping.food, stored.helping.version, product: found.product)
+            book = library.book.only([stored.helping.portion])
+        }
+        found.product?.foodID = found.food.id
+        book.add(found)
+        return (try? book.helping(of: found.food.id, product: found.product?.id)).map { LoggerPick(barcode.helping($0), found: found) }
     }
 }
 
@@ -309,26 +277,10 @@ struct FoodIndex: Sendable {
         }
         let matches = catalog.search(terms, limit: Self.limit + shown.count)
         let foods = try catalog.foods(matches.map(\.entry.fdcID))
-        add(Array(matches.compactMap { match in
-            foods[match.entry.fdcID].map { library.current.resolve(FoodSearchResult(.common, FoodPortion($0.snapshot), food: $0)) }
-        }.filter { !shown.contains($0.key) }.prefix(Self.limit)))
-        add(try generic(Self.rank(library.items[.branded] ?? [], terms)))
-        return Self.grouped(results)
-    }
-
-    /// Branded jars of a common spice as the USDA spice (`GenericSpices`), in Common; the rest as they are.
-    func generic(_ results: [FoodSearchResult]) throws -> [FoodSearchResult] {
-        let ids = results.map { GenericSpices.fdcID(of: $0.portion.food) }
-        let foods = try catalog.foods(ids.compactMap(\.self))
-        return zip(results, ids).map { result, id in
-            guard let food = id.flatMap({ foods[$0] }) else { return result }
-            return library.current.resolve(FoodSearchResult(.common, FoodPortion(food.snapshot), food: food))
-        }
-    }
-
-    /// The results in group order, keeping each group's own order: a spice found among the branded joins Common.
-    static func grouped(_ results: [FoodSearchResult]) -> [FoodSearchResult] {
-        results.enumerated().sorted { ($0.element.group, $0.offset) < ($1.element.group, $1.offset) }.map(\.element)
+        add(Array(matches.compactMap { match in foods[match.entry.fdcID].flatMap { library.result(.common, $0) } }
+            .filter { !shown.contains($0.key) }.prefix(Self.limit)))
+        add(Self.rank(library.items[.branded] ?? [], terms))
+        return results
     }
 
     /// The matches for a food name Ramble heard: the logged foods that hold every spoken word, most recently logged first,
@@ -361,7 +313,7 @@ struct FoodIndex: Sendable {
         var terms = FoodText.terms(name).filter { !Self.fillers.contains($0) && uses($0) }
         while terms.contains(where: { !Self.preparations.contains($0) }) {
             let results = try local(terms.joined(separator: " "))
-            if let hit = results.first(where: { $0.portion.food.name.caseInsensitiveCompare(name) == .orderedSame }) ?? results.first {
+            if let hit = results.first(where: { $0.helping.food.name.caseInsensitiveCompare(name) == .orderedSame }) ?? results.first {
                 return hit
             }
             guard let index = terms.lastIndex(where: { Self.preparations.contains($0) }), terms.count > 1 else { return nil }

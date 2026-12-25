@@ -3,7 +3,7 @@ import Testing
 @testable import Core
 
 /// The bundled SR Legacy file itself: what the owner sees first for the foods logged most, and the nutrients and
-/// servings a USDA row decodes to.
+/// sizes a USDA row decodes to.
 struct USDACatalogTests {
     let catalog = USDACatalog.bundled
 
@@ -23,21 +23,19 @@ struct USDACatalogTests {
         #expect(top("salmon", 1) == ["Fish, salmon, Atlantic, farmed, cooked, dry heat"])
     }
 
-    @Test func aRowDecodesToRegistryNutrientsAndHouseholdMeasures() throws {
+    @Test func aRowIsTheFoodPerHundredGramsWithItsHouseholdSizesInGrams() throws {
         let banana = try #require(try catalog.foods([173944])[173944])
-        #expect(banana.id == "usda-173944")
-        #expect(banana.name == "Bananas, raw")
-        let nutrients = banana.nutrition.nutrients
+        #expect(banana.food.id == "usda-173944")
+        #expect(banana.version.id == "usda-173944-v1")
+        #expect(banana.food.name == "Bananas, raw")
+        #expect(banana.version.contents.per == FoodAmount(100, .g))
+        let nutrients = try #require(banana.version.contents.nutrients)
         #expect([nutrients[.energy], nutrients[.protein], nutrients[.fat], nutrients[.carbs], nutrients[.fiber]] == [89, 1.09, 0.33, 22.84, 2.6])
         #expect([nutrients["306"], nutrients["401"], nutrients["255"], nutrients["901"], nutrients["902"]] == [358, 8.7, 74.91, 0.027, 0.046])
         #expect(nutrients.allSatisfy { NutrientRegistry.nutrient($0.key) != nil })
-        #expect(banana.nutrition.baseGrams == 100)
-        #expect(banana.nutrition.measures.prefix(2) == [
-            Measure(name: "medium (7\" to 7-7/8\" long)", quantity: 1, servings: 1.18),
-            Measure(name: "cup, mashed", quantity: 1, servings: 2.25),
-        ])
-        let medium = FoodPortion(banana.snapshot)
-        #expect(medium.amounts[.energy] == 89 * 1.18)
-        #expect(medium.serving.servings * banana.nutrition.baseGrams! == 118)
+        let first = try #require(banana.helping())
+        #expect(first.grams == 118)
+        #expect(first.unitName.hasPrefix("medium"))
+        #expect(abs((first.amounts[.energy] ?? 0) - 89 * 1.18) < 1e-9)
     }
 }

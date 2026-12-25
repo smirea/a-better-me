@@ -27,8 +27,7 @@ struct NutritionMigrationTests {
         #expect(settings.nutrition == NutritionSettings())
         #expect(try store.readBlocking { try WorkoutTemplate.fetchAll($0) }.map(\.name) == ["Upper"])
 
-        store.log([FoodPortion(.quickAdd([.energy: 300]))], on: calendarDay("2026-10-26"), minute: 9 * 60)
-        try await store.write { _ in }.value
-        #expect(try store.readBlocking(FoodEntry.on(calendarDay("2026-10-26")).fetch).count == 1)
+        store.log(.quickAdd([.energy: 300]), on: calendarDay("2026-10-26"), minute: 9 * 60)
+        #expect(try await store.logged(on: calendarDay("2026-10-26")).count == 1)
     }
 }

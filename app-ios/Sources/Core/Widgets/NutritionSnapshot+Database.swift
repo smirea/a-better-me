@@ -9,7 +9,7 @@ extension NutritionSnapshot {
         let plans = try NutritionPlan.all.fetch(db)
         let goals = try NutrientGoal.all.fetch(db)
         let latestWeightKg = try BodyWeight.latest.fetch(db)?.weightKg
-        let entries = Dictionary(grouping: try FoodEntry.between(today, last).fetch(db), by: \.day)
+        let entries = Dictionary(grouping: try LoggedFood.between(today, last).fetch(db), by: \.day)
         let rows = Dictionary(uniqueKeysWithValues: try NutritionDay.between(today, last).fetch(db).map { ($0.id, $0) })
 
         let nutrients = NutrientRegistry.all.filter { settings.nutrition.shows($0.id) }

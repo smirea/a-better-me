@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the owner changed on a row: an option they picked, a serving they typed, or the row removed. It holds while
+/// What the owner changed on a row: an option they picked, an amount they typed, or the row removed. It holds while
 /// the model keeps the row's name, so a re-read of the ramble never undoes a tap. A removal also ends when the speaker
 /// says the food again (`RambleCapture`).
 struct RambleChoice: Hashable, Sendable {
@@ -8,12 +8,12 @@ struct RambleChoice: Hashable, Sendable {
     var name: String
     /// `FoodSearchResult.key` of the picked option.
     var option: String?
-    var serving: Serving?
+    var amount: FoodAmount?
     var removed = false
     /// For a removal, the transcript word after the removed row's words.
     var through: Int?
-    /// For a copy, the servings the owner set on the foods it keeps, and the ones they removed, by `FoodEntry.key`.
-    var keptServings: [String: Serving] = [:]
+    /// For a copy, the amounts the owner set on the foods it keeps, and the ones they removed, by `FoodEntry.key`.
+    var keptAmounts: [String: FoodAmount] = [:]
     var keptRemoved: Set<String> = []
 }
 
@@ -52,15 +52,15 @@ struct RambleRow: Identifiable, Hashable, Sendable {
         var amounts = NutrientAmounts()
 
         /// The foods kept as logged, which the copy itself logs; the other children are rows of their own.
-        var kept: [(entry: FoodEntry, pick: LoggerPick)] {
+        var kept: [(entry: LoggedFood, pick: LoggerPick)] {
             children.compactMap { if case let .kept(entry, pick) = $0 { (entry, pick) } else { nil } }
         }
     }
 
     /// One food of a copied meal.
     enum Child: Hashable, Sendable {
-        /// An entry as logged, at the owner's serving if they changed it.
-        case kept(FoodEntry, LoggerPick)
+        /// An entry as logged, at the owner's amount if they changed it.
+        case kept(LoggedFood, LoggerPick)
         /// The food row, by `id`, that changes the entry ("only half the potatoes"), or joins the meal when `entry` is nil.
         case row(Int, entry: String?)
 
@@ -68,7 +68,7 @@ struct RambleRow: Identifiable, Hashable, Sendable {
         /// that changes it is one line that animates the change.
         var slot: String {
             switch self {
-            case let .kept(entry, _): entry.key
+            case let .kept(logged, _): logged.entry.key
             case let .row(id, entry): entry ?? "row \(id)"
             }
         }
@@ -176,12 +176,12 @@ extension [RambleRow] {
                 switch child {
                 case let .kept(entry, pick):
                     var kept = row
-                    kept.content = .food(.init(pick: pick, key: FoodSearchResult.key(entry.food), options: [], showsOptions: false))
+                    kept.content = .food(.init(pick: pick, key: entry.food.id, options: [], showsOptions: false))
                     kept.minute = row.minute ?? entry.minute
                     kept.parent = row.id
-                    kept.kept = entry.key
+                    kept.kept = entry.entry.key
                     // A copy holds at most `RambleContext.entriesPerMeal` foods, so 64 keys per copy never meet.
-                    kept.key = -(row.key * 64 + (copy.meal.entries.firstIndex { $0.id == entry.key } ?? 0) + 1)
+                    kept.key = -(row.key * 64 + (copy.meal.entries.firstIndex { $0.id == entry.entry.key } ?? 0) + 1)
                     lines.append(RambleListLine(id: id, row: kept))
                 case let .row(childID, _):
                     if let child = byID[childID] { lines.append(RambleListLine(id: id, row: child)) }
@@ -252,16 +252,19 @@ struct RambleResolver: Sendable {
                 return RambleRow(id: id, item: item, day: day, minute: minute ?? fallback.minute, content: .unmatched)
             }
             let except = Set(item.except).union(choice?.keptRemoved ?? [])
-            let kept = (context.mealEntries[mealID] ?? []).filter { !except.contains($0.key) }.map { entry in
-                var pick = index.library.current.pick(entry)
-                if let serving = choice?.keptServings[entry.key] { pick.portion.serving = serving }
-                return RambleRow.Child.kept(entry, pick)
+            let kept = (context.mealEntries[mealID] ?? []).filter { !except.contains($0.entry.key) }.map { logged in
+                var helping = again(logged)
+                if let amount = choice?.keptAmounts[logged.entry.key] { helping = helping.at(amount) ?? helping }
+                return RambleRow.Child.kept(logged, LoggerPick(helping))
             }
             return RambleRow(id: id, item: item, day: day, minute: minute, content: .copy(.init(meal: meal, children: kept)))
         case .food:
             return RambleRow(id: id, item: item, day: day, minute: minute ?? fallback.minute, content: try food(item, previous: previous, choice: choice, search: search))
         }
     }
+
+    /// What was logged, as its food is now, with all that was different about it: "the same as yesterday".
+    private func again(_ logged: LoggedFood) -> Helping { index.library.book.now(logged.entry.portion) ?? logged.helping }
 
     private func food(_ item: RambleItem, previous: RambleRow?, choice: RambleChoice?, search: Bool) throws -> RambleRow.Content {
         // Searching the same name again finds nothing again; going back to `.searching` on every read made the row flicker.
@@ -271,39 +274,33 @@ struct RambleResolver: Sendable {
         let earlier: RambleRow.Food? = if case let .food(food) = previous?.content { food } else { nil }
         let refEntry = item.ref.flatMap { context.entries[$0] }
         // The owner's pick outranks a ref the model added later; the row already holds that food, so it stays.
-        if let refEntry, let option = choice?.option, option != FoodSearchResult.key(refEntry.food), let earlier, earlier.key == option {
+        if let refEntry, let option = choice?.option, option != refEntry.food.id, let earlier, earlier.key == option {
             var pick = earlier.pick
-            pick.portion.serving = choice?.serving
-                ?? RambleServing.serving(amount: item.amount, unit: item.unit, food: item.name, of: pick.portion.food.nutrition, history: pick.portion.serving)
+            pick.helping = choice?.amount.flatMap(pick.helping.at) ?? RambleAmount.heard(item, in: pick.helping)
             return .food(.init(pick: pick, key: earlier.key, options: earlier.options, searched: earlier.searched, showsOptions: item.options))
         }
-        if let entry = refEntry, choice?.option.map({ $0 == FoodSearchResult.key(entry.food) }) ?? true {
-            var pick = index.library.current.pick(entry)
-            let logged = pick.portion
-            if item.amount > 0 {
-                pick.portion.serving = RambleServing.serving(amount: item.amount, unit: item.unit, food: item.name, of: logged.food.nutrition, history: logged.serving)
-            } else {
-                pick.portion.serving.quantity *= item.scale
-            }
-            if let serving = choice?.serving { pick.portion.serving = serving }
-            return .food(.init(pick: pick, key: FoodSearchResult.key(entry.food), options: [], showsOptions: false))
+        if let entry = refEntry, choice?.option.map({ $0 == entry.food.id }) ?? true {
+            var helping = again(entry)
+            helping = item.amount > 0 ? RambleAmount.heard(item, in: helping) : helping.at(helping.amount.scaled(by: item.scale)) ?? helping
+            helping = choice?.amount.flatMap(helping.at) ?? helping
+            return .food(.init(pick: LoggerPick(helping), key: entry.food.id, options: [], showsOptions: false))
         }
         let options: [FoodSearchResult]
         let spoken: FoodSearchResult?
         if let earlier, earlier.searched == item.name, !earlier.options.isEmpty {
             options = earlier.options
             spoken = nil
-        } else if let earlier, let shown = earlier.options.first(where: { $0.portion.food.displayName.caseInsensitiveCompare(item.name) == .orderedSame }) {
+        } else if let earlier, let shown = earlier.options.first(where: { $0.helping.food.displayName.caseInsensitiveCompare(item.name) == .orderedSame }) {
             // The speaker picked one of the options on screen ("let's go with the pepperoni"); the list stays put. A counted
             // can the named product cannot size is no pick: "San Marzano" grew into an unbranded product's own name.
             options = earlier.options
-            spoken = RambleServing.counts(item.unit) && !RambleServing.sizes(item.unit, of: shown.portion.food.nutrition) ? nil : shown
+            spoken = RambleAmount.counts(item.unit) && !RambleAmount.sizes(item.unit, of: shown.helping) ? nil : shown
         } else {
             // A row renamed by a correction ("coke" to "diet coke") keeps its food, at the new amount, until the search for
             // its new name lands. Rows are positions, so after a removal another food sits here; it shares no word.
             guard search else {
                 guard var food = earlier, let before = previous?.item.name, Self.related(before, item.name) else { return .searching }
-                food.pick.portion.serving = RambleServing.serving(amount: item.amount, unit: item.unit, food: item.name, of: food.pick.portion.food.nutrition, history: food.pick.portion.serving)
+                food.pick.helping = RambleAmount.heard(item, in: food.pick.helping)
                 return .food(food)
             }
             let local = try index.spoken(item.name)
@@ -319,18 +316,17 @@ struct RambleResolver: Sendable {
         // The search matches by prefix, so "peas" also finds "Pears, raw"; an option holding every word said comes first
         // (the online search for "365 nonfat milk" lists other brands' nonfat milk too), then one sharing a word.
         let terms = FoodText.terms(item.name)
-        let holding = options.filter { FoodText($0.portion.food.name, brand: $0.portion.food.brand).holds(terms) }
+        let holding = options.filter { FoodText($0.helping.food.name, brand: $0.helping.food.brand).holds(terms) }
         // "1 can of San Marzano tomatoes" takes a product that knows its can over one that would log 100 g, unless the
         // owner logged one of them.
-        let sized = holding.contains { $0.group == .history } ? nil : holding.first { RambleServing.sizes(item.unit, of: $0.portion.food.nutrition) }
-        let best = sized ?? holding.first ?? options.first { Self.related(item.name, $0.portion.food.displayName) } ?? options.first
+        let sized = holding.contains { $0.group == .history } ? nil : holding.first { RambleAmount.sizes(item.unit, of: $0.helping) }
+        let best = sized ?? holding.first ?? options.first { Self.related(item.name, $0.helping.food.displayName) } ?? options.first
         guard let result = chosen ?? spoken ?? kept ?? best else { return .unmatched }
-        var portion = result.portion
-        let history = result.group == .history ? result.portion.serving : nil
-        portion.serving = RambleServing.serving(amount: item.amount, unit: item.unit, food: item.name, of: result.portion.food.nutrition, history: history)
-        // A measure belongs to the food it was set on; another food in the row's place keeps its own serving.
-        if let serving = choice?.serving, choice?.option == result.key { portion.serving = serving }
-        return .food(.init(pick: LoggerPick(portion, uncached: result.food, alterations: result.alterations), key: result.key, options: options, searched: item.name, showsOptions: item.options))
+        var pick = LoggerPick(result)
+        pick.helping = RambleAmount.heard(item, in: pick.helping)
+        // An amount belongs to the food it was set on; another food in the row's place keeps its own.
+        if choice?.option == result.key { pick.helping = choice?.amount.flatMap(pick.helping.at) ?? pick.helping }
+        return .food(.init(pick: pick, key: result.key, options: options, searched: item.name, showsOptions: item.options))
     }
 }
 
@@ -375,134 +371,92 @@ extension RambleResolver {
                 rows[next].parent = head.id
                 next += 1
             }
-            let kept = Dictionary(copy.kept.map { ($0.entry.key, RambleRow.Child.kept($0.entry, $0.pick)) }, uniquingKeysWith: { $1 })
+            let kept = Dictionary(copy.kept.map { ($0.entry.entry.key, RambleRow.Child.kept($0.entry, $0.pick)) }, uniquingKeysWith: { $1 })
             copy.children = copy.meal.entries.compactMap { entry in slots[entry.id].map { .row($0, entry: entry.id) } ?? kept[entry.id] }
                 + added.map { .row($0, entry: nil) }
-            let portions = copy.kept.map(\.pick.portion) + rows[(index + 1)..<next].flatMap(\.planned).map(\.pick.portion)
-            copy.amounts = portions.reduce(into: NutrientAmounts()) { $0 = $0 + $1.amounts }
+            copy.amounts = (copy.kept.map(\.pick) + rows[(index + 1)..<next].flatMap(\.planned).map(\.pick)).map(\.helping.amounts).total
             rows[index].content = .copy(copy)
         }
         return rows
     }
 }
 
-/// The serving a spoken amount and unit mean for a food (docs/decisions/nutrition.md, Ramble logging).
-enum RambleServing {
-    private static let grams: [String: (measure: String, factor: Double)] = [
-        "g": ("g", 1), "gram": ("g", 1), "kg": ("kg", 1), "kilogram": ("kg", 1), "kilo": ("kg", 1), "oz": ("oz", 1), "ounce": ("oz", 1), "lb": ("lb", 1), "pound": ("lb", 1),
+/// The amount a spoken number and unit mean for a food (docs/decisions/nutrition.md, Ramble logging).
+enum RambleAmount {
+    private static let weights: [String: SizeUnit] = [
+        "g": .g, "gram": .g, "kg": .kg, "kilogram": .kg, "kilo": .kg, "oz": .oz, "ounce": .oz, "lb": .lb, "pound": .lb,
     ]
-    /// Milliliters per unit, and the words a food's own measure may start with.
-    private static let volumes: [String: (milliliters: Double, words: [String])] = [
-        "ml": (1, ["ml", "milliliter"]),
-        "l": (1000, ["l", "liter", "litre"]),
-        "fl oz": (SizeUnit.flOz.size, ["fl oz"]),
-        "cup": (SizeUnit.cup.size, ["cup"]),
-        "tbsp": (NamedUnit.Unit.tbsp.size, ["tbsp", "tablespoon"]),
-        "tsp": (NamedUnit.Unit.tsp.size, ["tsp", "teaspoon"]),
+    /// The unit, and how many of it one spoken one is.
+    private static let volumes: [String: (unit: SizeUnit, count: Double)] = [
+        "ml": (.mL, 1), "milliliter": (.mL, 1), "l": (.mL, 1000), "liter": (.mL, 1000), "litre": (.mL, 1000), "fl oz": (.flOz, 1),
+        "cup": (.cup, 1), "tbsp": (.tbsp, 1), "tablespoon": (.tbsp, 1), "tsp": (.tsp, 1), "teaspoon": (.tsp, 1),
     ]
-
-    /// What a row's serving menu offers: half, one and a half, or twice the serving, the food's own servings, and 100 g.
-    static func choices(_ current: Serving, of nutrition: FoodNutrition) -> [Serving] {
-        var all = [0.5, 1, 1.5, 2].map { Serving(measure: current.measure, quantity: current.quantity * $0) }
-        all += nutrition.measures.map { Serving(measure: $0, quantity: $0.quantity) }
-        if let gram = nutrition.allMeasures.first(where: { $0.name == SizeUnit.g.rawValue }) { all.append(Serving(measure: gram, quantity: 100)) }
-        var seen = Set<String>()
-        return all.filter { seen.insert(NutritionFormat.serving($0)).inserted }
-    }
-
-    /// Words for a container, which a product's "package" measure (its label's net quantity) sizes.
+    /// Words for a container, which a package's net weight sizes.
     private static let containers: Set<String> = ["can", "jar", "bottle", "package", "pack", "box", "bag", "carton", "tub", "container", "pouch", "packet"]
 
-    /// `amount` of `unit` of the food the speaker called `food`.
-    static func serving(amount: Double, unit: String, food: String, of nutrition: FoodNutrition, history: Serving?) -> Serving {
-        let fallback = history ?? defaultServing(nutrition, count: 1)
-        guard amount > 0 else { return fallback }
-        let unit = unit.trimmingCharacters(in: .whitespaces).lowercased()
-        let all = nutrition.allMeasures
-        // "2 eggs" can come back with "eggs" as its unit, which is a count of the food, not a measure.
-        if unit.isEmpty || Set(FoodText.terms(food)).isSuperset(of: FoodText.terms(unit)) { return counted(nutrition, food: food, count: amount) }
-        if let weight = grams[unit] {
-            if let measure = all.first(where: { $0.name == weight.measure }) { return Serving(measure: measure, quantity: amount * weight.factor) }
-            // Water's density stands in for a food measured only by volume (milk per 100 mL): 200 g is 200 mL, where the
-            // latest serving it fell back to was a whole carton.
-            guard let milliliter = all.first(where: { $0.name == SizeUnit.mL.rawValue }), let perUnit = SizeUnit(rawValue: weight.measure)?.size else { return fallback }
-            return Serving(measure: milliliter, quantity: (amount * weight.factor * perUnit).rounded())
+    /// What a row's amount menu offers: half, one and a half, or twice what it is, one of each of the food's sizes, and
+    /// 100 g.
+    static func choices(_ current: Helping) -> [Helping] {
+        let amounts = [0.5, 1, 1.5, 2].map(current.amount.scaled) + current.units().sizes.map { FoodAmount(1, $0.id) } + [FoodAmount(100, .g)]
+        var seen = Set<String>()
+        return amounts.compactMap(current.at).filter { seen.insert(NutritionFormat.amount($0)).inserted }
+    }
+
+    /// `current` at the amount the item says, or as it is when it says none.
+    static func heard(_ item: RambleItem, in current: Helping) -> Helping {
+        guard item.amount > 0 else { return current }
+        let unit = self.unit(item.unit)
+        // "2 eggs" can come back with "eggs" as its unit, which is a count of the food, not a size.
+        if unit.isEmpty || Set(FoodText.terms(item.name)).isSuperset(of: FoodText.terms(unit)) { return counted(item, in: current) }
+        if let weight = weights[unit] {
+            if let weighed = current.at(FoodAmount(item.amount, weight)) { return weighed }
+            // Water's density stands in for a food measured only by volume (milk per 100 mL): 200 g is 200 mL.
+            return current.at(FoodAmount((item.amount * weight.size).rounded(), .mL)) ?? current
         }
         if let volume = volumes[unit] {
-            // A serving's quantity counts the measure's own unit; the measure's quantity is only its reference size.
-            if let measure = named(all, volume.words) { return Serving(measure: measure, quantity: amount) }
-            let milliliters = amount * volume.milliliters
-            // The spoken unit, sized from a volume the food has: "2 tbsp" of oats, where "0.12 cup" read as if the
-            // correction to 2 tablespoons never landed.
-            if let (known, size) = volumeMeasure(all) {
-                let spoken = Measure(name: ["ml": "mL", "l": "L"][unit] ?? unit, quantity: 1, servings: known.servings / known.quantity * volume.milliliters / size)
-                return Serving(measure: spoken, quantity: amount)
-            }
-            // Water's density stands in for a food that is only weighed (chia seeds per 100 g): 2 tbsp is 30 g, where
-            // two of its 100 g servings would be 200 g.
-            if let gram = all.first(where: { $0.name == SizeUnit.g.rawValue }) { return Serving(measure: gram, quantity: milliliters.rounded()) }
-            return defaultServing(nutrition, count: amount)
+            let count = item.amount * volume.count
+            if let poured = current.at(FoodAmount(count, volume.unit)) { return poured }
+            // Dried oregano only knows its spoons as leaves or ground.
+            if let own = current.units().all.first(where: { FoodVolume($0.id)?.unit == volume.unit }), let spooned = current.at(FoodAmount(count, own.id)) { return spooned }
+            // And water's for a food that is only weighed (chia seeds per 100 g): 2 tbsp is 30 g, where two of its 100 g
+            // would be 200 g.
+            return current.at(FoodAmount((count * volume.unit.size).rounded(), .g)) ?? first(item, in: current)
         }
-        let word = singular(unit)
-        if let measure = all.first(where: { $0.name.lowercased().hasPrefix(word) }) ?? all.first(where: { $0.name.lowercased().contains(word) }) {
-            return Serving(measure: measure, quantity: amount)
-        }
-        // "1 can" of a product that lists no can: its package, shown in the speaker's word.
-        if let package = self.package(word, of: nutrition) { return Serving(measure: package, quantity: amount) }
-        return defaultServing(nutrition, count: amount)
+        if let size = size(unit, of: current) { return current.at(FoodAmount(item.amount, size)) ?? current }
+        return first(item, in: current)
     }
 
     /// Whether `unit` counts containers ("can", "jars").
-    static func counts(_ unit: String) -> Bool { containers.contains(singular(unit.trimmingCharacters(in: .whitespaces).lowercased())) }
+    static func counts(_ unit: String) -> Bool { containers.contains(self.unit(unit)) }
 
     /// Whether `unit` is a container the food knows the size of, so a spoken "1 can" can be logged as one.
-    static func sizes(_ unit: String, of nutrition: FoodNutrition) -> Bool {
-        let word = singular(unit.trimmingCharacters(in: .whitespaces).lowercased())
-        return counts(word) && (nutrition.allMeasures.contains { $0.name.lowercased().hasPrefix(word) } || package(word, of: nutrition) != nil)
+    static func sizes(_ unit: String, of helping: Helping) -> Bool { counts(unit) && size(self.unit(unit), of: helping) != nil }
+
+    /// The food's size a spoken word names, a container being its package.
+    private static func size(_ word: String, of helping: Helping) -> String? {
+        let sizes = helping.units().sizes
+        let named = sizes.first { $0.name.lowercased().hasPrefix(word) } ?? sizes.first { $0.name.lowercased().contains(word) }
+        return named?.id ?? (containers.contains(word) && helping.measures(FoodAmount.containerUnit) ? FoodAmount.containerUnit : nil)
     }
 
-    private static func package(_ word: String, of nutrition: FoodNutrition) -> Measure? {
-        guard containers.contains(word), let package = nutrition.measures.first(where: { $0.name == "package" }) else { return nil }
-        return Measure(name: word, quantity: 1, servings: package.servings / package.quantity)
+    private static func unit(_ spoken: String) -> String {
+        let unit = spoken.trimmingCharacters(in: .whitespaces).lowercased()
+        return unit.hasSuffix("s") && unit.count > 3 ? String(unit.dropLast()) : unit
     }
 
-    private static func singular(_ unit: String) -> String {
-        unit.hasSuffix("s") && unit.count > 3 ? String(unit.dropLast()) : unit
+    /// A count of the food itself ("2 shallots", "2 apricots"): a size named for it, else a whole one, else the first. The
+    /// first alone made "2 apricots" 2 "cup, halves".
+    private static func counted(_ item: RambleItem, in current: Helping) -> Helping {
+        let said = Set(FoodText.terms(item.name))
+        let sizes = current.units().sizes
+        let word = { (size: FoodUnit) in FoodText.terms(size.name).first ?? "" }
+        let size = sizes.first { said.contains(word($0)) } ?? sizes.first { ["medium", "large", "small", "whole"].contains(word($0)) }
+        return size.flatMap { current.at(FoodAmount(item.amount, $0.id)) } ?? first(item, in: current)
     }
 
-    /// A count of the food itself ("2 shallots", "2 apricots"): a measure named for it, else a whole one of a size, else
-    /// the default. The default alone made "2 apricots" 2 "cup, halves".
-    private static func counted(_ nutrition: FoodNutrition, food: String, count: Double) -> Serving {
-        let said = Set(FoodText.terms(food))
-        let first = { (measure: Measure) in FoodText.terms(measure.name).first ?? "" }
-        let measure = nutrition.measures.first { said.contains(first($0)) }
-            ?? nutrition.measures.first { ["medium", "large", "small", "whole"].contains(first($0)) }
-        guard let measure else { return defaultServing(nutrition, count: count) }
-        return Serving(measure: measure, quantity: count)
-    }
-
-    /// A volume measure of the food and its milliliters per unit of its quantity.
-    private static func volumeMeasure(_ measures: [Measure]) -> (Measure, Double)? {
-        if let measure = measures.first(where: { $0.name == SizeUnit.mL.rawValue }) { return (measure, 1) }
-        for volume in volumes.values.sorted(by: { $0.milliliters > $1.milliliters }) {
-            if let measure = named(measures, volume.words) { return (measure, volume.milliliters) }
-        }
-        return nil
-    }
-
-    private static func defaultServing(_ nutrition: FoodNutrition, count: Double) -> Serving {
-        let measure = nutrition.measures[0]
-        return Serving(measure: measure, quantity: measure.quantity * count)
-    }
-
-    /// The first measure named exactly one of `words`, or starting with one before a comma, a space, or a parenthesis
-    /// ("cup, sliced", "tbsp (14 g)").
-    private static func named(_ measures: [Measure], _ words: [String]) -> Measure? {
-        measures.first { measure in
-            let name = measure.name.lowercased()
-            return words.contains { word in
-                name == word || name == word + "s" || [",", " ", "("].contains { name.hasPrefix(word + $0) || name.hasPrefix(word + "s" + $0) }
-            }
-        }
+    /// That many of the food's first size, else of what its numbers are for.
+    private static func first(_ item: RambleItem, in current: Helping) -> Helping {
+        let one = current.units().sizes.first.map { FoodAmount(1, $0.id) } ?? current.version.contents.per
+        return current.at(one.scaled(by: item.amount)) ?? current
     }
 }

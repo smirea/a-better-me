@@ -37,10 +37,7 @@ struct QuickAddDraft: Hashable, Sendable {
         return amounts
     }
 
-    var portion: FoodPortion? {
-        guard let amounts else { return nil }
-        return FoodPortion(.quickAdd(amounts, name: name))
-    }
+    var food: FoundFood? { amounts.map { .quickAdd($0, name: name) } }
 
     /// An empty field is zero; anything else must parse.
     private static func number(_ text: String) -> Double? {

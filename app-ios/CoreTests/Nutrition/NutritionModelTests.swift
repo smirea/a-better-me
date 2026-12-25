@@ -14,17 +14,6 @@ struct NutritionModelTests {
         #expect(calendarDay("2026-09-30") < calendarDay("2026-10-01"))
     }
 
-    @Test func aServingScalesTheBaseNutrientsByItsServings() {
-        let container = FoodPortion(yogurt)
-        #expect(container.serving.servings == 1.5)
-        #expect(container.amounts == [.energy: 180, .protein: 15, .fat: 6, .carbs: 18, .fiber: 3])
-
-        let grams = yogurt.nutrition.allMeasures.first { $0.name == "g" }!
-        let half = FoodPortion(yogurt, serving: Serving(measure: grams, quantity: 50))
-        #expect(half.amounts[.energy] == 60)
-        #expect(yogurt.nutrition.allMeasures.map(\.name) == ["container", "g", "kg", "oz", "lb"])
-    }
-
     @Test func aNutrientTableListsEveryNutrientOnce() {
         let listed = NutrientListRow.all.compactMap { row -> NutrientID? in
             if case let .nutrient(nutrient, _, _) = row { nutrient.id } else { nil }
@@ -48,12 +37,12 @@ struct NutritionModelTests {
     }
 
     @Test func netCarbsAreDerivedUnlessReported() {
-        #expect(yogurt.nutrition.nutrients.amount(of: .netCarbs) == 10)
+        #expect(yogurt.version.contents.nutrients!.amount(of: .netCarbs) == 10)
         #expect(([.carbs: 12, .fiber: 2, .netCarbs: 7] as NutrientAmounts).amount(of: .netCarbs) == 7)
         #expect(([.fiber: 2] as NutrientAmounts).amount(of: .netCarbs) == nil)
         let mixed = ([.carbs: 12, .fiber: 2, .netCarbs: 7] as NutrientAmounts) + [.carbs: 20, .fiber: 5]
         #expect(mixed.amount(of: .netCarbs) == 22)
-        #expect((yogurt.nutrition.nutrients + yogurt.nutrition.nutrients)[.netCarbs] == nil)
+        #expect((yogurt.version.contents.nutrients! + yogurt.version.contents.nutrients!)[.netCarbs] == nil)
     }
 
     @Test func derivedNetCarbsLeaveOutSugarAlcoholsAndAllulose() {
@@ -71,24 +60,9 @@ struct NutritionModelTests {
         #expect(sweetened.macroShare(.carbs) == 0.5)
     }
 
-    @Test func aRecipeIsItsIngredientsDividedIntoItsServings() {
-        var recipe = Recipe(name: "Bowl", servings: 4)
-        recipe.cookedGrams = 800
-        let grams = yogurt.nutrition.allMeasures.first { $0.name == "g" }!
-        recipe.ingredients = [
-            RecipeIngredient(FoodPortion(yogurt, serving: Serving(measure: grams, quantity: 200))),
-            RecipeIngredient(FoodPortion(.quickAdd([.energy: 160, .protein: 4]))),
-        ]
-        let nutrition = recipe.nutrition
-        #expect(nutrition.nutrients == [.energy: 100, .protein: 6, .fat: 2, .carbs: 6, .fiber: 1])
-        #expect(nutrition.baseGrams == 200)
-        #expect(recipe.snapshot.source == .recipe)
-        #expect(recipe.snapshot.foodID == recipe.key)
-    }
-
     @Test func aDayCountsAsLoggedFastedOrSkipped() {
         let day = calendarDay("2026-10-26")
-        let entry = FoodEntry(FoodPortion(yogurt), day: day, minute: 8 * 60)
+        let entry = LoggedFood(yogurt, day: day, minute: 8 * 60)
         var marked = NutritionDay(id: day)
 
         #expect(DayIntake(entries: [entry], day: nil).energy == 180)
@@ -138,9 +112,14 @@ struct NutritionModelTests {
 
     /// The same text is the fixture `shared/db/schema.test.ts` runs the server's validators over.
     @Test func dataColumnsEncodeAsTheServerValidatorsExpect() throws {
-        let portion = FoodPortion(yogurt)
-        #expect(try RowJSON.text(portion.food) == #"{"foodID":"usda-171304","name":"Yogurt","nutrition":{"baseGrams":100,"measures":[{"name":"container","quantity":1,"servings":1.5}],"nutrients":{"291":2,"c":12,"f":4,"k":120,"p":10}},"source":"usda"}"#)
-        #expect(try RowJSON.text(portion.serving) == #"{"measure":{"name":"container","quantity":1,"servings":1.5},"quantity":1}"#)
+        #expect(try RowJSON.text(yogurt.version.contents) == #"{"nutrients":{"291":2,"c":12,"f":4,"k":120,"p":10},"per":{"quantity":100,"unit":"g"}}"#)
+        #expect(try RowJSON.text(yogurt.food.sizes) == #"[{"grams":150,"id":"container","name":"container"}]"#)
+        let salad = FoodContents(per: FoodAmount(servings: 2), components: [FoodComponent(id: "dressing", yogurt.portion(30, "g"), optional: .included)], grams: 400)
+        #expect(try RowJSON.text(salad) == #"{"components":[{"amount":{"quantity":30,"unit":"g"},"id":"dressing","optional":"included","version":"usda-171304-v1"}],"grams":400,"per":{"quantity":2,"unit":"serving"}}"#)
+        let eaten = FoodPortion(version: "salad-v1", product: "00017077001328", amount: FoodAmount(servings: 1), changes: [
+            .part(id: "dressing", 0), .amount(id: "bacon", FoodAmount(15, .g), version: "bacon-v1"),
+        ])
+        #expect(try RowJSON.text(eaten) == #"{"amount":{"quantity":1,"unit":"serving"},"changes":[{"id":"dressing","part":0},{"amount":{"quantity":15,"unit":"g"},"id":"bacon","version":"bacon-v1"}],"product":"00017077001328","version":"salad-v1"}"#)
         #expect(try RowJSON.text(WeekTargets(every: DayTarget(energy: 2000, protein: 150, fat: 70, carbs: 200))).hasPrefix(#"[{"carbs":200,"energy":2000,"fat":70,"protein":150},"#))
         let goal = NutritionGoal(kind: .gain, ratePercentPerWeek: 0.25, startedOn: calendarDay("2026-10-26"))
         #expect(try RowJSON.text(goal) == #"{"kind":"gain","ratePercentPerWeek":0.25,"startedOn":"2026-10-26"}"#)

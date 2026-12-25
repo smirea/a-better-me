@@ -28,11 +28,9 @@ enum SettingsRules {
         return "\(twelve) \(hour < 12 ? "AM" : "PM")"
     }
 
-    /// Matched by name against a food's own measures too, so volumes include the tbsp and tsp USDA servings that
-    /// `SizeUnit` cannot convert.
     static let weightMeasures = ["g", "kg", "oz", "lb"]
     static let volumeMeasures = ["mL", "cup", "tbsp", "tsp", "fl oz"]
-    /// MacroFactor pins at most two weights and two volumes to the front of the serving picker.
+    /// MacroFactor pins at most two weights and two volumes to the front of the amount's units.
     static let favoritesPerCategory = 2
 
     /// Toggles `measure` in `favorites`. Adding a third of a category drops that category's oldest pick, so the order

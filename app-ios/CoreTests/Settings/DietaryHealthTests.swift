@@ -36,10 +36,10 @@ private func instant(_ text: String) -> Date { try! Date(text, strategy: .iso860
 
 private let entryID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
 
-private func breakfast(on day: CalendarDay, quantity: Double = 1) -> FoodEntry {
-    var entry = FoodEntry(FoodPortion(yogurt, serving: Serving(measure: yogurt.nutrition.measures[0], quantity: quantity)), day: day, minute: 8 * 60 + 15)
-    entry.id = entryID
-    return entry
+private func breakfast(on day: CalendarDay, quantity: Double = 1) -> LoggedFood {
+    var logged = LoggedFood(yogurt, yogurt.portion(quantity), day: day, minute: 8 * 60 + 15)
+    logged.entry.id = entryID
+    return logged
 }
 
 @MainActor
@@ -48,8 +48,8 @@ struct DietaryHealthTests {
     let key = "00000000-0000-0000-0000-0000000000a1"
 
     @Test func aDayIsEachEntrysMappedNutrientsAtItsMinute() {
-        var lunch = FoodEntry(FoodPortion(.quickAdd([.energy: 420, .protein: 30, .alcohol: 14, .fat: 0], name: "Lunch out")), day: monday, minute: 13 * 60)
-        lunch.id = UUID(uuidString: "00000000-0000-0000-0000-0000000000B2")!
+        var lunch = LoggedFood(.quickAdd([.energy: 420, .protein: 30, .alcohol: 14, .fat: 0], name: "Lunch out"), day: monday, minute: 13 * 60)
+        lunch.entry.id = UUID(uuidString: "00000000-0000-0000-0000-0000000000B2")!
         let samples = DietaryHealth.samples(on: monday, entries: [breakfast(on: monday), lunch], override: nil, calendar: utc)
 
         let eight = instant("2026-10-26T08:15:00Z")
@@ -80,7 +80,7 @@ struct DietaryHealthTests {
 
     @Test func syncingWritesADayOnceAndFollowsEditsAndDeletes() async throws {
         let health = FakeDietaryStore()
-        func sync(_ entries: [FoodEntry]) async throws {
+        func sync(_ entries: [LoggedFood]) async throws {
             try await DietaryHealth.sync(monday, entries: entries, override: nil, today: monday, calendar: utc, in: health)
         }
 
@@ -122,7 +122,7 @@ struct DietaryHealthTests {
         let sync = NutritionHealth(target: health, defaults: defaults, calendar: utc)
         sync.start(store: store)
 
-        store.log([FoodPortion(.quickAdd([.energy: 500, .protein: 40]))], on: today, minute: 9 * 60)
+        store.log(.quickAdd([.energy: 500, .protein: 40]), on: today, minute: 9 * 60)
         try await store.write { _ in }.value
         await sync.idle()
         #expect(health.summary == [])
@@ -132,32 +132,37 @@ struct DietaryHealthTests {
         #expect(health.held.map(\.sample.amount).sorted() == [40, 500])
         #expect(defaults.bool(forKey: NutritionHealth.enabledKey))
 
-        let id = try store.readBlocking(FoodEntry.on(today).fetch)[0].id
-        store.edit(FoodEntry.self, id: id) { $0.serving.quantity = 2 }
+        let id = try await store.logged(on: today)[0].id
+        store.edit(FoodEntry.self, id: id) { $0.portion.amount.quantity = 2 }
         try await eventually { health.held.map(\.sample.amount).sorted() == [80, 1000] }
 
         store.deleteEntries([id])
         try await eventually { health.held.isEmpty }
     }
 
-    @Test func anEditSyncedInWithAnOlderTimestampStillChangesTheDaysDigest() async throws {
+    @Test func onlyTheDaysAnEditMovesAreWrittenAgain() async throws {
         let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "digest-\(UUID().uuidString)/a.sqlite"))
-        store.log([FoodPortion(.quickAdd([.energy: 300]))], on: monday, minute: 8 * 60)
-        store.log([FoodPortion(.quickAdd([.energy: 500]))], on: monday, minute: 12 * 60)
-        try await store.write { _ in }.value
-        let before = try store.readBlocking(NutritionHealth.dayDigests)
+        let tuesday = monday.adding(days: 1)
+        store.log(yogurt, on: monday, minute: 8 * 60)
+        store.log(.quickAdd([.energy: 500]), on: tuesday, minute: 12 * 60)
+        func digests() async throws -> [CalendarDay: Int] {
+            try await store.settled()
+            return try store.readBlocking(NutritionHealth.dayDigests)
+        }
+        let before = try await digests()
+        #expect(before.keys.sorted() == [monday, tuesday])
 
+        // A corrected food moves the days that ate it, whose entries nobody touched.
+        store.save(FoodEdit(yogurt.food.id) { $1.contents.nutrients?[.energy] = 130 }, .fix)
+        let corrected = try await digests()
+        #expect(corrected[monday] != before[monday])
+        #expect(corrected[tuesday] == before[tuesday])
+
+        // An edit synced in with an older timestamp counts too.
         try await store.write { db in
-            try db.execute(sql: """
-                UPDATE food_entries SET serving = json_set(serving, '$.quantity', 2), updated_at = '2000-01-01T00:00:00.000Z'
-                WHERE minute = 480
-                """)
+            try db.execute(sql: "UPDATE food_entries SET portion = json_set(portion, '$.amount.quantity', 2), updated_at = '2000-01-01T00:00:00.000Z' WHERE minute = 720")
         }.value
-        let after = try store.readBlocking(NutritionHealth.dayDigests)
-
-        #expect(before.keys.sorted() == ["2026-10-26"])
-        #expect(after.keys.sorted() == ["2026-10-26"])
-        #expect(before["2026-10-26"] != after["2026-10-26"])
+        #expect(try await digests()[tuesday] != before[tuesday])
     }
 
     @Test func turningTheSettingBackOnRewritesAnOldDayChangedWhileItWasOff() async throws {

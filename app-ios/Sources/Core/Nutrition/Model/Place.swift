@@ -23,8 +23,8 @@ enum PlaceKind: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-/// A row of the synced `places` table: somewhere food is bought or eaten away from home. Its menu items are the custom
-/// foods and recipes naming it (`Food.placeID`, `Recipe.placeID`), and its visits are the entries naming it.
+/// A row of the synced `places` table: somewhere food is bought or eaten away from home. Its menu items are the foods
+/// naming it (`Food.placeID`), and its visits are the entries naming it.
 struct Place: Stamped {
     static let table = "places"
 

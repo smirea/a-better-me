@@ -1,6 +1,6 @@
 import Foundation
 
-/// Every number, serving, hour, and day nutrition prints, so a value reads the same on every screen.
+/// Every number, amount, hour, and day nutrition prints, so a value reads the same on every screen.
 enum NutritionFormat {
     /// A nutrient amount: one decimal under 10, whole from there (`niceText`). "0.5", "6.7", "16", "120".
     static func amount(_ value: Double) -> String {
@@ -38,26 +38,32 @@ enum NutritionFormat {
         }.joined(separator: ", ")
     }
 
-    /// "1.25 cup", "100 g", or with the food's weight when it knows its grams, "1 large (136 g)".
-    static func serving(_ serving: Serving, of food: FoodSnapshot? = nil) -> String {
-        let text = "\(NumberText.plain(serving.quantity)) \(serving.measure.name)"
-        guard let food, !SizeUnit.allCases.contains(where: { $0.rawValue == serving.measure.name }),
-              let grams = food.nutrition.grams(serving) else { return text }
+    /// "1.25 cup", "100 g", or with the weight when it is known and not what was typed, "1 large (136 g)".
+    static func amount(_ helping: Helping, weighed: Bool = false) -> String {
+        let text = "\(NumberText.plain(helping.amount.quantity)) \(helping.unitName)"
+        guard weighed, SizeUnit(rawValue: helping.amount.unit)?.isVolume != false, let grams = helping.grams else { return text }
         return "\(text) (\(amount(grams)) g)"
     }
 
-    /// A recipe tile's ingredient amount, "50 g" or "1 scoop": one decimal under 10, and the measure's name without
-    /// its qualifier, so "2 tbsp, ground" and "1 container (170 g)" read "2 tbsp" and "1 container".
-    static func shortServing(_ serving: Serving) -> String {
-        let name = serving.measure.name
-        let cut = [name.firstIndex(of: ","), name.range(of: " (")?.lowerBound].compactMap { $0 }.min() ?? name.endIndex
-        return "\(serving.quantity.niceText) \(name[..<cut])"
+    /// The unit under the amount keypad, "large • 136 g": the unit and, unless it is a weight, its weight.
+    static func detail(_ helping: Helping) -> String {
+        guard SizeUnit(rawValue: helping.amount.unit)?.isVolume != false, let grams = helping.grams else { return helping.unitName }
+        return "\(helping.unitName) • \(amount(grams)) g"
     }
 
-    /// A listed row's serving. A recipe adds its weight, "1 serving (365 g)", since its serving is whatever share of
-    /// the pot its yield makes, and one that makes a single serving is the whole pot.
-    static func listed(_ serving: Serving, of food: FoodSnapshot) -> String {
-        self.serving(serving, of: food.source == .recipe ? food : nil)
+    /// A tile's ingredient amount, "50 g" or "1 scoop": one decimal under 10, and the unit without its qualifier, so
+    /// "2 tbsp, ground" and "1 medium (7\" long)" read "2 tbsp" and "1 medium".
+    static func shortAmount(_ helping: Helping) -> String { shortAmount(helping.amount.quantity, helping.unitName) }
+
+    static func shortAmount(_ quantity: Double, _ unit: String) -> String {
+        let cut = [unit.firstIndex(of: ","), unit.range(of: " (")?.lowerBound].compactMap(\.self).min() ?? unit.endIndex
+        return "\(quantity.niceText) \(unit[..<cut])"
+    }
+
+    /// A listed row's amount. A recipe adds its weight, "1 serving (365 g)", since its serving is whatever share of the
+    /// pot its yield makes, and one that makes a single serving is the whole pot.
+    static func listed(_ helping: Helping) -> String {
+        amount(helping, weighed: helping.food.kind == .recipe)
     }
 
     static func hour(_ hour: Int) -> String {

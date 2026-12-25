@@ -6,7 +6,11 @@ struct FoodLabel: Codable, Hashable, Sendable {
     var brand: String?
     var store: String?
     var ingredients: String?
-    var nutrition: FoodNutrition?
+    /// What the numbers are for, in grams or mL when the label says, and the numbers.
+    var per: FoodAmount?
+    var nutrients: NutrientAmounts?
+    /// How it comes: the serving's cookie or scoop, the container.
+    var sizes: [FoodSize]?
 }
 
 /// Reads a food from package photos, all of them in one model call.
@@ -65,18 +69,10 @@ extension FoodDraft {
         if let brand = label.brand { read.brand = brand }
         if let store = label.store { read.store = store }
         if let ingredients = label.ingredients { read.ingredients = ingredients }
-        if let nutrition = label.nutrition {
-            var food = Food(name: read.name, nutrition: nutrition)
-            food.icon = icon
-            let parsed = FoodDraft(food)
-            read.basis = parsed.basis
-            read.servingWeight = parsed.servingWeight
-            read.servingWeightUnit = parsed.servingWeightUnit
-            read.servingQuantity = parsed.servingQuantity
-            read.servingName = parsed.servingName
-            read.measures = parsed.measures
+        if let per = label.per, let nutrients = label.nutrients {
+            read.read(per: per, nutrients: nutrients, sizes: label.sizes ?? [])
             read.energyUnit = .kcal
-            read.nutrients = parsed.nutrients
+            read.source = .label
         }
         return read
     }
@@ -90,13 +86,15 @@ extension FoodDraft {
         if brand == baseline.brand { brand = read.brand }
         if store == baseline.store { store = read.store }
         if ingredients == baseline.ingredients { ingredients = read.ingredients }
+        source = read.source
         if servingFields == baseline.servingFields {
             basis = read.basis
             servingWeight = read.servingWeight
             servingWeightUnit = read.servingWeightUnit
             servingQuantity = read.servingQuantity
             servingName = read.servingName
-            measures = read.measures
+            servingSize = read.servingSize
+            sizes = read.sizes
         }
         if nutrients[.energy] == baseline.nutrients[.energy], energyUnit == baseline.energyUnit {
             nutrients[.energy] = read.nutrients[.energy]
@@ -109,6 +107,6 @@ extension FoodDraft {
 
     private var servingFields: [String] {
         [basis.rawValue, servingWeight, servingWeightUnit.rawValue, servingQuantity, servingName]
-            + measures.flatMap { [$0.id.uuidString, $0.quantity, $0.name, $0.size] }
+            + sizes.flatMap { [$0.id.uuidString, $0.name, $0.weight] }
     }
 }

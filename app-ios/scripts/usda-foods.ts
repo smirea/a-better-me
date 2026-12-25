@@ -3,8 +3,8 @@
  * Regenerates the bundled USDA generic foods, `Sources/CoreResources/Nutrition/usda-foods.sqlite`:
  * `bun app-ios/scripts/usda-foods.ts`. It downloads the pinned FoodData Central release once into `.cache/usda/`,
  * checks its sha256, and writes a read-only SQLite file the app's `FoodSearch` opens. Each row holds a food's name, a
- * ranking prior, and its `FoodNutrition` JSON exactly as Swift decodes it, so a search reads names into memory and
- * decodes nutrition only for the rows it shows. `usda-foods.test.ts` fails when the file is older than this script.
+ * ranking prior, its nutrients per 100 g, and its sizes as `foods.sizes` holds them (`docs/decisions/food-data.md`), so a
+ * search reads names into memory and decodes the rest only for the rows it shows. `usda-foods.test.ts` fails when the file is older than this script.
  */
 import { $ } from 'bun';
 import { Database } from 'bun:sqlite';
@@ -131,11 +131,11 @@ const ALTERNATES = [
  * Whole-item weights SR Legacy lacks, so "2 shallots" counts shallots, not its only measure, 2 tbsp chopped. Shallots
  * are America's Test Kitchen's sizes (small 14 g, medium 28 g, large 42 g); FNDDS and Foundation Foods list none.
  */
-const ADDED_PORTIONS: Record<string, Measure[]> = {
+const ADDED_PORTIONS: Record<string, Portion[]> = {
 	'Shallots, raw': [
-		{ name: 'medium', quantity: 1, servings: 0.28 },
-		{ name: 'small', quantity: 1, servings: 0.14 },
-		{ name: 'large', quantity: 1, servings: 0.42 },
+		{ name: 'medium', grams: 28 },
+		{ name: 'small', grams: 14 },
+		{ name: 'large', grams: 42 },
 	],
 };
 const STAPLE_PRIOR = 8;
@@ -169,12 +169,11 @@ const SUMS: Record<string, string[][]> = {
 /** The registry stores water in mL; USDA in grams, which is the same amount. */
 const UNITS: Record<string, string> = { KCAL: 'kcal', G: 'g', MG: 'mg', UG: 'mcg' };
 const WATER = '255';
-/** Weights the app derives from the base serving's grams (`FoodNutrition.allMeasures`). */
-const DERIVED_MEASURES = new Set(['g', 'oz', 'lb']);
-/** The default serving, in order: MacroFactor's "1 medium" banana, then a large, then the label's serving. */
-const DEFAULT_MEASURES = [/^medium\b/, /^large\b/, /\bserving\b/];
+/** The size offered first: MacroFactor's "1 medium" banana, then a large, then the label's serving. */
+const DEFAULT_SIZES = [/^medium\b/, /^large\b/, /^serving$/];
 
-type Measure = { name: string; quantity: number; servings: number };
+type Portion = { name: string; grams: number };
+type Size = { id: string; name: string; grams: number };
 type Row = Record<string, string>;
 
 /** FoodData Central's CSVs quote every field and escape a quote by doubling it. */
@@ -226,22 +225,84 @@ async function download(): Promise<string> {
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
-function measures(portions: Row[], added: Measure[] = []): Measure[] {
-	const seen = new Set(added.map(measure => measure.name));
-	const all: Measure[] = [...added];
-	for (const portion of portions.toSorted((a, b) => Number(a.seq_num) - Number(b.seq_num))) {
-		const name = (portion.modifier || portion.portion_description || '').trim();
-		const grams = Number(portion.gram_weight);
-		if (!name || !(grams > 0) || DERIVED_MEASURES.has(name.toLowerCase()) || seen.has(name)) continue;
-		seen.add(name);
-		all.push({ name, quantity: Number(portion.amount) || 1, servings: grams / 100 });
+const SPOONS: Record<string, number> = { tsp: 1, tbsp: 3, cup: 48 };
+/** In teaspoons too, and offered as a cup. */
+const POURED: Record<string, number> = { 'fl oz': 6, ml: 1 / 4.92892159375 };
+const SPOON = /^(tsp|teaspoon|tbsp|tablespoon|cup)s?\b/;
+/** Weights are calculated, so a portion that is only a weight ("oz, boneless", "3 oz") is no size. */
+const WEIGHT = /^(g|gram|kg|oz|ounce|lb|pound)s?\b/;
+const HOW_BIG = /\b(extra large|extra small|small|medium|large|jumbo|miniature|mini|thin|thick)\b/;
+const FILLERS = new Set(['and', 'or', 'of', 'in', 'the', 'a', 'not', 'with', 'without', 'approx', 'about', 'nlea', 'serving', 'yield', 'yields']);
+const PLURALS: Record<string, string> = { leaves: 'leaf', loaves: 'loaf', halves: 'half', berries: 'berry', cherries: 'cherry' };
+const singular = (word: string) => PLURALS[word] ?? (/[^su]s$/.test(word) ? word.slice(0, -1) : word);
+
+/**
+ * USDA's portion as one or two plain words: "medium (7" to 7-7/8" long)" is a medium, "slice, thin" a thin slice, and
+ * "piece, cooked, excluding refuse" a piece. A spoon or cup keeps what was done to the food in it ("cup, chopped"),
+ * which decides what it weighs. Nothing for a weight, or for what a pound of raw meat yields.
+ */
+function readable(portion: string): { spoon?: string; name: string } | undefined {
+	if (/\byields?,? from [\d/ ]+ ?lb/i.test(portion) || /to make/i.test(portion)) return undefined;
+	const text = portion
+		.toLowerCase()
+		.replace(/\([^)]*\)?/g, ' ')
+		.replace(/[\d/.-]*\d[\d/.-]*("| ?fl oz| ?oz| ?dia)?/g, ' ')
+		.replace(/[^a-z, ]/g, ' ')
+		.replace(/ or .*/, '')
+		.trim();
+	const poured = /^(fl oz|ml)\b/.exec(text)?.[1];
+	if (poured) return { spoon: poured, name: '' };
+	if (!text || WEIGHT.test(text)) return undefined;
+	const words = (part: string) => part.split(/[ ,]+/).filter(word => word && !FILLERS.has(word));
+	const spoon = SPOON.exec(text);
+	if (spoon) {
+		const unit = { teaspoon: 'tsp', tablespoon: 'tbsp' }[spoon[1]!] ?? spoon[1]!;
+		return { spoon: unit, name: words(text.slice(spoon[0].length)).slice(0, 2).join(' ') };
 	}
-	for (const pattern of DEFAULT_MEASURES) {
-		const index = all.findIndex(measure => pattern.test(measure.name));
-		if (index > 0) all.unshift(...all.splice(index, 1));
+	const big = HOW_BIG.exec(text)?.[1];
+	const [head = ''] = text.replace(HOW_BIG, ' ').split(/,| with | without | excluding /);
+	const name = [big, ...words(head).slice(0, 2).map(singular)].filter(Boolean).join(' ');
+	return { name: name || 'serving' };
+}
+
+/**
+ * The sizes a food is offered in, the usual one first. Spoons and cups of one state ("chopped") become the one listed
+ * first, weighed by the largest, whose rounding matters least: the app calculates the others from it.
+ */
+function sizes(portions: Row[], added: Portion[] = []): Size[] {
+	const all = new Map<string, Size>();
+	const states = new Map<string, { size: Size; unit: string; weighed: number }>();
+	const listed = portions
+		.toSorted((a, b) => Number(a.seq_num) - Number(b.seq_num))
+		.map(row => ({ name: row.modifier || row.portion_description || '', grams: Number(row.gram_weight) / (Number(row.amount) || 1) }));
+	for (const { name: portion, grams } of [...added, ...listed]) {
+		const read = grams > 0 ? readable(portion) : undefined;
+		if (!read) continue;
+		if (!read.spoon) {
+			const id = read.name.replaceAll(' ', '-');
+			if (!all.has(id)) all.set(id, { id, name: read.name, grams: round(grams) });
+			continue;
+		}
+		const unit = read.spoon in POURED ? 'cup' : read.spoon;
+		const teaspoons = POURED[read.spoon] ?? SPOONS[unit]!;
+		const known = states.get(read.name);
+		if (!known) {
+			const id = [unit, ...read.name.split(' ').filter(Boolean)].join('-');
+			const size = { id, name: [unit, read.name].filter(Boolean).join(', '), grams: round((grams / teaspoons) * SPOONS[unit]!) };
+			states.set(read.name, { size, unit, weighed: teaspoons });
+			all.set(id, size);
+		} else if (teaspoons > known.weighed) {
+			known.size.grams = round((grams / teaspoons) * SPOONS[known.unit]!);
+			known.weighed = teaspoons;
+		}
+	}
+	const found = [...all.values()];
+	for (const pattern of DEFAULT_SIZES) {
+		const index = found.findIndex(size => pattern.test(size.name));
+		if (index > 0) found.unshift(...found.splice(index, 1));
 		if (index >= 0) break;
 	}
-	return all.length ? all : [{ name: 'g', quantity: 100, servings: 1 }];
+	return found;
 }
 
 async function generate() {
@@ -304,12 +365,8 @@ async function generate() {
 				(STAPLES.includes(name) ? STAPLE_PRIOR : ALTERNATES.includes(name) ? ALTERNATE_PRIOR : 0) +
 				(CATEGORY_PRIOR[categoryName.get(food.food_category_id!)!] ?? 0) +
 				(BRAND.test(name) ? BRAND_PRIOR : 0);
-			const json = JSON.stringify({
-				nutrients: nutrition,
-				baseGrams: 100,
-				measures: measures(portionsByFood.get(food.fdc_id!) ?? [], ADDED_PORTIONS[name]),
-			});
-			return [Number(food.fdc_id), name, prior, json] as const;
+			const portions = sizes(portionsByFood.get(food.fdc_id!) ?? [], ADDED_PORTIONS[name]);
+			return [Number(food.fdc_id), name, prior, JSON.stringify(nutrition), JSON.stringify(portions)] as const;
 		});
 	if (missing.size) throw new Error(`Hand-picked foods missing from ${DATASET.name}: ${[...missing].join('; ')}`);
 
@@ -319,10 +376,10 @@ async function generate() {
 	db.run('PRAGMA journal_mode = DELETE');
 	db.run('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID');
 	db.run(
-		'CREATE TABLE foods (fdc_id INTEGER PRIMARY KEY, name TEXT NOT NULL, prior REAL NOT NULL, nutrition TEXT NOT NULL)',
+		'CREATE TABLE foods (fdc_id INTEGER PRIMARY KEY, name TEXT NOT NULL, prior REAL NOT NULL, nutrients TEXT NOT NULL, sizes TEXT NOT NULL)',
 	);
 	const meta = db.prepare('INSERT INTO meta VALUES (?, ?)');
-	const insert = db.prepare('INSERT INTO foods VALUES (?, ?, ?, ?)');
+	const insert = db.prepare('INSERT INTO foods VALUES (?, ?, ?, ?, ?)');
 	db.transaction(() => {
 		for (const [key, value] of Object.entries({
 			dataset: DATASET.name,
