@@ -69,7 +69,12 @@ struct SupplementEditor: View {
             }
             .onChange(of: photos.state) {
                 guard case let .read(label) = photos.state else { return }
-                let read = baseline.reading(label)
+                var read = baseline.reading(label)
+                // As in the food editor: the owner knows it by its name already.
+                if editing != nil {
+                    read.name = baseline.name
+                    if !baseline.brand.isEmpty { read.brand = baseline.brand }
+                }
                 draft.merge(read, over: baseline)
                 baseline = read
             }

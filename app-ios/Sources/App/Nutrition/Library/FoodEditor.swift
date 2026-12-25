@@ -110,6 +110,11 @@ struct FoodEditor: View {
                 if agreeing != nil { label.product = nil }
                 var read = baseline.reading(label)
                 read.keepSizes(of: opened)
+                // A label corrects what a food holds, not what the owner knows it by; its icon follows the name.
+                if editing != nil {
+                    read.name = baseline.name
+                    if !baseline.brand.isEmpty { read.brand = baseline.brand }
+                }
                 draft.merge(read, over: baseline)
                 baseline = read
                 expandFilledSections()
