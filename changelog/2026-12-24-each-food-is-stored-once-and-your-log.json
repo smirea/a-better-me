@@ -1,0 +1,4 @@
+{
+	"title": "Each food is stored once, and your log points at it instead of keeping copies",
+	"description": "Fixing a food's numbers fixes the days it was eaten, and changing a recipe asks whether past days change too."
+}
