@@ -199,7 +199,7 @@ struct FoodEditor: View {
 
     /// What can be left out of it, such as a salad's dressing. Its own numbers count them already.
     private func parts(_ issues: [FoodDraft.Field: String]) -> some View {
-        ThemedSection("Parts", info: "What you sometimes leave out, such as the dressing of a salad. The numbers above already count them.") {
+        ThemedSection("Parts", info: "What you sometimes leave out, such as the dressing of a salad. The numbers above already count them, except an extra.") {
             ForEach(draft.parts) { part in
                 VStack(alignment: .leading, spacing: 4) {
                     IngredientRow(ingredient: $draft.parts.element(part), focus: $focus, field: .part(part.id))
@@ -226,7 +226,7 @@ struct FoodEditor: View {
         let rows = ForEach(section.nutrients) { nutrient in
             NutrientInputRow(
                 nutrient: nutrient, text: nutrientText(nutrient.id), energyUnit: $draft.energyUnit,
-                blank: summed[nutrient.id].map { NumberText.text(nutrient.id == .energy ? $0 / draft.energyUnit.toKcal(1) : $0) }
+                blank: summed[nutrient.id].map { NutritionFormat.amount(nutrient.id == .energy ? $0 / draft.energyUnit.toKcal(1) : $0, of: nutrient.id) }
                     ?? (NutrientID.macros.contains(nutrient.id) ? "recommended" : "optional"),
                 // A breakdown's rows sit one level under their macro, so only what nests deeper (sugars added) indents.
                 depth: section == .macros ? 0 : max(0, NutrientTableSection.depth(of: nutrient.id) - 1), focus: $focus

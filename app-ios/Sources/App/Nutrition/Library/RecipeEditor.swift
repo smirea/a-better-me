@@ -300,7 +300,7 @@ struct IngredientRow<Field: Hashable>: View {
     @Binding var ingredient: RecipeDraft.Ingredient
     let focus: FocusState<Field?>.Binding
     let field: Field
-    /// Marks one that can be left out, where the others can't.
+    /// Marks one that can be left out, where the others can't. An extra, which is only in it when asked for, always is.
     var marksOptional = false
     @Environment(\.summaryNutrients) private var columns
 
@@ -323,8 +323,8 @@ struct IngredientRow<Field: Hashable>: View {
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                         .fixedSize()
-                    if marksOptional, ingredient.optional != nil {
-                        Text("optional").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    if let mark = ingredient.optional == .extra ? "extra" : marksOptional && ingredient.optional != nil ? "optional" : nil {
+                        Text(mark).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).lineLimit(1).minimumScaleFactor(0.6)
                     }
                     Spacer(minLength: 0)
                     unitMenu(helping)

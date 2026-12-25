@@ -69,7 +69,7 @@ private struct LoggerContent: View {
                     .id(session.time.day)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            // Above the stack, so the Library's own navigation bar (title, sort, create, filter) sits under the tabs;
+            // Above the stack, so the Library's own row (segments, sort, create) sits under the tabs;
             // a pushed detail or the meal covers them, as in MacroFactor.
             if path.isEmpty, !rambling {
                 Picker("Logger tab", selection: $session.tab) {
