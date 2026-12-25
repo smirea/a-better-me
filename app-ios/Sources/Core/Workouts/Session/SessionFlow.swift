@@ -10,19 +10,6 @@ struct SetEntry: Hashable {
     var durationSeconds: Int?
     var distanceMeters: Double?
 
-    init(weightKg: Double? = nil, reps: Int? = nil, partialReps: Int? = nil, rir: Int? = nil, durationSeconds: Int? = nil, distanceMeters: Double? = nil) {
-        self.weightKg = weightKg
-        self.reps = reps
-        self.partialReps = partialReps
-        self.rir = rir
-        self.durationSeconds = durationSeconds
-        self.distanceMeters = distanceMeters
-    }
-
-    init(_ log: SetLog) {
-        self.init(weightKg: log.weightKg, reps: log.reps, partialReps: log.partialReps, rir: log.rir, durationSeconds: log.durationSeconds, distanceMeters: log.distanceMeters)
-    }
-
     var isEmpty: Bool { weightKg == nil && reps == nil && durationSeconds == nil && distanceMeters == nil }
 
     func log(at date: Date) -> SetLog {
@@ -44,6 +31,12 @@ struct SetEntry: Hashable {
             durationSeconds: previous?.durationSeconds ?? target?.durationSeconds,
             distanceMeters: previous?.distanceMeters
         )
+    }
+}
+
+extension SetEntry {
+    init(_ log: SetLog) {
+        self.init(weightKg: log.weightKg, reps: log.reps, partialReps: log.partialReps, rir: log.rir, durationSeconds: log.durationSeconds, distanceMeters: log.distanceMeters)
     }
 }
 

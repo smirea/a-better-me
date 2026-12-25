@@ -344,7 +344,6 @@ struct PlateCalculatorOptionTests {
         #expect(plan.legend == "55 25 + 45 bar")
         #expect(plan.miss(unit: "lb") == nil)
         #expect(plan.loaded.map { ($0.weight, $0.isBumper) }.map { "\($0.0) \($0.1)" } == ["55.0 true", "25.0 false"])
-        #expect(plan.loaded.map(\.isBumper) == [true, false])
     }
 
     @Test func noBumperPlatesInTheGymAddsNothing() throws {

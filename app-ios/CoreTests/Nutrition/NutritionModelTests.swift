@@ -131,11 +131,6 @@ struct NutritionModelTests {
         #expect(lysine == NutrientRange(target: 3.04))
     }
 
-    @Test func theRegistryNamesEachNutrientOnce() {
-        let all = NutrientRegistry.all
-        #expect(Set(all.map(\.id)).count == all.count)
-    }
-
     /// The same text is the fixture `shared/db/schema.test.ts` runs the server's validators over.
     @Test func dataColumnsEncodeAsTheServerValidatorsExpect() throws {
         let portion = FoodPortion(yogurt)

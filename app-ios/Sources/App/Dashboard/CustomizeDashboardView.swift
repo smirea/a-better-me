@@ -114,13 +114,13 @@ struct CustomizeDashboardView: View {
             .onMove { binding(\.muscles).wrappedValue.move(fromOffsets: $0, toOffset: $1) }
         case .exercises:
             ForEach(binding(\.exercises)) { $card in
-                CardRow(title: catalogName(card.exerciseID), icon: .exercise) {
+                CardRow(title: catalog.name(card.exerciseID), icon: .exercise) {
                     Menu {
                         Picker("Exercise Display", selection: $card.metric) {
                             ForEach(ExerciseChartMetric.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                     } label: { MetricMenuLabel(title: card.metric.title) }
-                        .accessibilityLabel("\(catalogName(card.exerciseID)) metric")
+                        .accessibilityLabel("\(catalog.name(card.exerciseID)) metric")
                 }
             }
             .onMove { binding(\.exercises).wrappedValue.move(fromOffsets: $0, toOffset: $1) }
@@ -128,8 +128,6 @@ struct CustomizeDashboardView: View {
     }
 
     @Environment(ExerciseCatalog.self) private var catalog
-
-    private func catalogName(_ id: ExerciseID) -> String { catalog.exercise(id)?.name ?? Exercise.unknownName }
 }
 
 extension MuscleCard: Identifiable {
@@ -156,18 +154,7 @@ extension DashboardSection: Identifiable {
         }
     }
 
-    var addTitle: String {
-        switch self {
-        case .strategy: "Strategy"
-        case .insights: "Insights"
-        case .habits: "Habits"
-        case .pings: "Pings"
-        case .nutrition: "Nutrition"
-        case .bodyMetrics: "Body Metrics"
-        case .muscles: "Muscle Groups"
-        case .exercises: "Exercises"
-        }
-    }
+    var addTitle: String { self == .insights ? "Insights" : title }
 }
 
 extension InsightCard {

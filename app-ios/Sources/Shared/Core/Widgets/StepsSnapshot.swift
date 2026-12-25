@@ -2,23 +2,12 @@ import Foundation
 
 /// The step history the app last saw, Health's days with the imported ones filling gaps, and the goal from settings.
 /// The step widgets read Health themselves for the recent days, and fall back on this when Health is locked.
-struct StepsSnapshot: Codable, Equatable, Sendable {
+struct StepsSnapshot: AppGroupFile, Equatable, Sendable {
     let goal: Int
     /// Steps per day, keyed `YYYY-MM-DD` on the owner's calendar.
     let days: [String: Double]
 
     static var url: URL? { AppGroup.url("Widgets/steps.json") }
-
-    static func load() -> StepsSnapshot? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(StepsSnapshot.self, from: data)
-    }
-
-    func save() throws {
-        guard let url = Self.url else { throw CocoaError(.fileNoSuchFile) }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: url, options: .atomic)
-    }
 
     /// Takes the larger count for each day: every source undercounts a day still in progress, so the larger is the
     /// fresher, and Health's live read never drops a day the snapshot got from an import.

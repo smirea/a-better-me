@@ -125,12 +125,9 @@ struct AlterEntry: View {
 
     @ViewBuilder
     private func change(_ row: AlterDraft.Row) -> some View {
-        switch (row.alteration.change, row.original) {
-        case (.added, _):
+        if row.alteration.change == .added {
             Text("Added").font(AppFont.rowDetail).foregroundStyle(Theme.ratingGreen)
                 .padding(.leading, 38)
-        default:
-            EmptyView()
         }
     }
 }

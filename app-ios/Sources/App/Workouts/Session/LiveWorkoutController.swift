@@ -342,7 +342,7 @@ final class LiveWorkoutController {
         let pausedAt = live.pausedAt
         let current = SessionFlow.currentRow(in: blocks, current: live.currentExercise)
         let rows = blocks.allRows
-        let status = LiveWorkoutStatus(
+        return LiveWorkoutStatus(
             sessionID: session.id,
             name: session.name,
             pauseAdjustedStart: session.startedAt.addingTimeInterval(TimeInterval(session.pausedSeconds)),
@@ -354,7 +354,6 @@ final class LiveWorkoutController {
             totalSets: rows.count,
             unit: unit
         )
-        return status
     }
 
     private func loading(for item: BlockExercise, catalog: ExerciseCatalog, gym: GymProfile?) -> Loading? {

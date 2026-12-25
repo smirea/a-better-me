@@ -24,22 +24,6 @@ struct ApiToken: SyncedRecord {
         return (token, ApiToken(id: UUID(), name: name, tokenHash: hash, hint: String(token.prefix(10)), createdAt: .now))
     }
 
-    init(id: UUID, name: String, tokenHash: String, hint: String, createdAt: Date) {
-        self.id = id
-        self.name = name
-        self.tokenHash = tokenHash
-        self.hint = hint
-        self.createdAt = createdAt
-    }
-
-    init(row: Row) throws {
-        id = try row.uuid("id")
-        name = row["name"]
-        tokenHash = row["token_hash"]
-        hint = row["hint"] ?? ""
-        createdAt = try row.instant("created_at")
-    }
-
     func encode(to container: inout PersistenceContainer) throws {
         container["id"] = key
         container["name"] = name
@@ -50,6 +34,14 @@ struct ApiToken: SyncedRecord {
 }
 
 extension ApiToken {
+    init(row: Row) throws {
+        id = try row.uuid("id")
+        name = row["name"]
+        tokenHash = row["token_hash"]
+        hint = row["hint"] ?? ""
+        createdAt = try row.instant("created_at")
+    }
+
     static let all = DatabaseQuery([ApiToken]()) { db in
         try ApiToken.fetchAll(db).sorted { $0.createdAt > $1.createdAt }
     }

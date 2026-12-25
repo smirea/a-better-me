@@ -134,10 +134,7 @@ struct StrategyWizardModel {
     /// or from the current collaborative week moved to the new goal's budget. Edit Program never seeds, so its week
     /// stays as it was.
     private mutating func seedCollaborative() {
-        guard mode == .newGoal || mode == .newProgram, coaching.style == .collaborative, let basis else { return }
-        var even = CoachingProgram()
-        even.style = .collaborative
-        let week = StrategyRules.coachedWeek(even, goal: savedGoal, basis: basis)
+        guard mode == .newGoal || mode == .newProgram, coaching.style == .collaborative, let week = evenWeek else { return }
         if let current, current.coaching.style == .collaborative {
             collaborative = CollaborativeWeek(current.targets)
             collaborative.rescale(toAverage: week.averageKcal)
@@ -157,14 +154,14 @@ struct StrategyWizardModel {
         maintenanceOverride = kcal
         guard mode == .editProgram, coaching.style == .collaborative, let current else { return seedCollaborative() }
         collaborative = CollaborativeWeek(current.targets)
-        if kcal != nil, let budget = collaborativeBudget { collaborative.rescale(toAverage: budget) }
+        if kcal != nil, let budget = evenWeek?.averageKcal { collaborative.rescale(toAverage: budget) }
     }
 
-    /// The average of an even coached week at the goal and the maintenance, the budget a collaborative week moves to.
-    private var collaborativeBudget: Double? {
+    /// An even coached week at the goal and the maintenance, whose average is the budget a collaborative week moves to.
+    private var evenWeek: NutritionEngine.WeeklyPlan? {
         var even = CoachingProgram()
         even.style = .collaborative
-        return basis.map { StrategyRules.coachedWeek(even, goal: savedGoal, basis: $0).averageKcal }
+        return basis.map { StrategyRules.coachedWeek(even, goal: savedGoal, basis: $0) }
     }
 
     mutating func toggleHighDay(_ weekday: Int) {

@@ -30,6 +30,7 @@ private let today = calendarDay("2026-10-28")
 @MainActor
 struct RambleResolverTests {
     let store: LocalStore
+    private let yogurt = FoodSnapshot(source: .custom, name: "Greek Yogurt", nutrition: FoodNutrition(nutrients: [.energy: 100], measures: [Measure(name: "container", quantity: 1, servings: 1)]))
 
     init() throws {
         store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "ramble-\(UUID().uuidString)/a.sqlite"))
@@ -215,7 +216,6 @@ struct RambleResolverTests {
     }
 
     @Test func theOwnersPickHoldsWhenALaterReadAddsARefToAnotherFood() async throws {
-        let yogurt = FoodSnapshot(source: .custom, name: "Greek Yogurt", nutrition: FoodNutrition(nutrients: [.energy: 100], measures: [Measure(name: "container", quantity: 1, servings: 1)]))
         let entry = FoodEntry(FoodPortion(yogurt), day: today.adding(days: -1), minute: 8 * 60)
         let resolver = try await resolver(context: RambleContext(entries: [entry], today: today))
         let first = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: [], choices: [:])
@@ -286,7 +286,6 @@ struct RambleResolverTests {
     }
 
     @Test func aCopyLogsTheMealsEntriesExceptTheOnesLeftOutAtTheirPlacement() async throws {
-        let yogurt = FoodSnapshot(source: .custom, name: "Greek Yogurt", nutrition: FoodNutrition(nutrients: [.energy: 100], measures: [Measure(name: "container", quantity: 1, servings: 1)]))
         let banana = FoodSnapshot(source: .custom, name: "Banana", nutrition: FoodNutrition(nutrients: [.energy: 105], measures: [Measure(name: "medium", quantity: 1, servings: 1)]))
         let yesterday = today.adding(days: -1)
         let entries = [
@@ -471,7 +470,6 @@ struct RambleResolverTests {
     }
 
     @Test func aRemovedCopyDoesNotHideADifferentMealSaidInItsPlace() async throws {
-        let yogurt = FoodSnapshot(source: .custom, name: "Greek Yogurt", nutrition: FoodNutrition(nutrients: [.energy: 100], measures: [Measure(name: "container", quantity: 1, servings: 1)]))
         let yesterday = today.adding(days: -1)
         let entries = [FoodEntry(FoodPortion(yogurt), day: yesterday, minute: 8 * 60), FoodEntry(FoodPortion(yogurt), day: yesterday, minute: 12 * 60)]
         let resolver = try await resolver(context: RambleContext(entries: entries, today: today))

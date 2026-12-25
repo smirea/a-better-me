@@ -9,6 +9,24 @@ enum AppGroup {
     }
 }
 
+/// A value the app and its widgets share as a JSON file in the app group.
+protocol AppGroupFile: Codable {
+    static var url: URL? { get }
+}
+
+extension AppGroupFile {
+    static func load() -> Self? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func save() throws {
+        guard let url = Self.url else { throw CocoaError(.fileNoSuchFile) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+}
+
 /// Widget kinds, shared so the app reloads exactly the widgets a write changes.
 enum WidgetKind {
     static let currentAndRemaining = "nutrition.currentAndRemaining"

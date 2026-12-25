@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Core
 
-private func target(_ energy: Double, _ protein: Double, _ fat: Double, _ carbs: Double) -> DayTarget {
+func target(_ energy: Double, _ protein: Double, _ fat: Double, _ carbs: Double) -> DayTarget {
     DayTarget(energy: energy, protein: protein, fat: fat, carbs: carbs)
 }
 

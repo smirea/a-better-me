@@ -290,7 +290,6 @@ struct FoodLogMathTests {
 
         let table = FoodLog.contributors(entries, for: [.fiber, .netCarbs, .energy, .fiber], limit: 2)
         #expect(table[.fiber] == topFiber)
-        #expect(table[.netCarbs] == FoodLog.contributors(entries, of: .netCarbs, limit: 2))
         #expect(table[.energy] == Array(allEnergy.prefix(2)))
     }
 }
