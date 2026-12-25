@@ -44,7 +44,7 @@ struct FoodText: Sendable {
             let word = stem(name[index..<end].folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
             if terms.contains(word) {
                 ranges.append(index..<end)
-            } else if let term = terms.filter({ word.hasPrefix($0) }).max(by: { $0.count < $1.count }) {
+            } else if let term = terms.filter({ starts(word, with: $0) }).max(by: { $0.count < $1.count }) {
                 ranges.append(index..<(name.index(index, offsetBy: term.count, limitedBy: end) ?? end))
             }
             index = end
@@ -62,12 +62,22 @@ struct FoodText: Sendable {
     static func stem(_ word: String) -> String {
         guard word.count > 3 else { return word }
         if word.count > 4, word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
-        if word.hasSuffix("ie") { return String(word.dropLast(2)) + "y" }
+        if word.count > 4, word.hasSuffix("ie") { return String(word.dropLast(2)) + "y" }
         var word = word
         if word.hasSuffix("s"), !word.hasSuffix("ss") { word.removeLast() }
         if word.count > 4, word.hasSuffix("oe") { word.removeLast() }
         if word.count > 3, ["che", "she", "xe", "sse"].contains(where: word.hasSuffix) { word.removeLast() }
         return word
+    }
+
+    /// Whether `term` is `word` as far as it has been typed. A stem swaps "ie" for "y", so "cooki" and "frie" are on the way
+    /// to the stems "cooky" and "fry", and "candie", which became "candy", is on the way to "candied". "Fry" itself is
+    /// whole: "fries" are no fried egg.
+    private static func starts(_ word: String, with term: String) -> Bool {
+        if word.hasPrefix(term) { return true }
+        if term.count > 3, term.last == "y" { return word.hasPrefix(term.dropLast() + "ie") }
+        let typed = term.hasSuffix("ie") ? term.dropLast() : term[...]
+        return typed.last == "i" && word.last == "y" && word.dropLast() == typed.dropLast()
     }
 
     /// Whether every term is one of a name's words, not just the start of one: a spoken name is said whole, so "oat" is
@@ -90,7 +100,7 @@ struct FoodText: Sendable {
         for term in terms {
             if name.words.contains(term) {
                 exact += 1
-            } else if !name.words.contains(where: { $0.hasPrefix(term) }) {
+            } else if !name.words.contains(where: { starts($0, with: term) }) {
                 return nil
             }
         }
@@ -109,7 +119,7 @@ struct FoodText: Sendable {
 
     private static func coverage(_ terms: [String], _ part: [String]) -> Double {
         guard !part.isEmpty else { return 0 }
-        let covered = part.reduce(0.0) { sum, word in sum + (terms.contains(word) ? 1 : terms.contains(where: word.hasPrefix) ? 0.5 : 0) }
+        let covered = part.reduce(0.0) { sum, word in sum + (terms.contains(word) ? 1 : terms.contains(where: { starts(word, with: $0) }) ? 0.5 : 0) }
         return covered / Double(part.count)
     }
 }
