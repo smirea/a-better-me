@@ -1,7 +1,7 @@
 import type { Row, Values } from "sync-engine/core";
 import type { z } from "zod";
 import type { FoodComponent, Portion } from "../../../shared/food/food";
-import { decode, type Change, type Db } from "../agent/db";
+import { decode, type Change, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { where, type Condition } from "../agent/route";
 import { ApiError } from "../http";
@@ -100,6 +100,8 @@ function foodsOf(db: Db, rows: Logged[]) {
     names.get(foodId ?? versions.get(versionOf(table, id, row) ?? "") ?? "") ?? null;
 }
 
+const isEmpty = (value: unknown) => !value || (Array.isArray(value) && !value.length);
+
 /**
  * `POST /food-changes/{id}/undo`: puts back what one change changed. A food it made is archived, an entry or favorite
  * it made is deleted, and a version, a package, or a plain food of the list it saved stays, since rows may name them.
@@ -113,11 +115,11 @@ export function undo(db: Db, change: number, now: string): Impact {
     const made = !before;
     if (made && (table === "food_versions" || table === "food_products" || PLAIN.has(id))) return [];
     const [expected, found] = [after && decode(table, after), live.get(row)];
+    // The history of a row it made leaves out what was empty, so there every other field still has to be.
+    const fields = found && (made ? Object.entries(found) : Object.entries(found).filter(([key]) => key in (expected ?? {})));
     const kept =
-      expected && found
-        ? Object.entries(expected).every(
-            ([key, value]) => key === "updatedAt" || JSON.stringify(value) === JSON.stringify(found[key as keyof typeof found]),
-          )
+      expected && fields
+        ? fields.every(([key, value]) => key === "updatedAt" || (key in expected ? JSON.stringify(value) === JSON.stringify(expected[key as keyof typeof expected]) : isEmpty(value)))
         : Boolean(expected) === Boolean(found);
     if (!kept) {
       const later = db.select(HISTORY.since, [table, id, change]).map(logged)[0];
@@ -126,8 +128,15 @@ export function undo(db: Db, change: number, now: string): Impact {
         ...(later && { changedBy: later.change }),
       });
     }
-    if (made) return table === "foods" ? [db.patch("foods", id, { archived: true, updatedAt: now })] : [db.delete(table, id)];
+    if (made) {
+      if (table !== "foods") return [db.delete(table, id)];
+      const { versionId } = found as RowOf<"foods">;
+      const goesBack = rows.some((one) => one.table === "food_versions" && one.id === versionId && one.before?.food_id);
+      return [db.patch("foods", id, { archived: true, ...(goesBack && { versionId: null }), updatedAt: now })];
+    }
     const { id: _, ...values } = before as Values;
+    if (values.place_id && !db.get("places", String(values.place_id)))
+      throw new ApiError(409, `This would put back the place ${values.place_id}, which was deleted. Make it again first: POST /places with that \`id\``);
     if (!after) return [{ table, id, op: "put", values }];
     return [{ table, id, op: "patch", values: { ...values, ...("updated_at" in values && { updated_at: now }) } }];
   });

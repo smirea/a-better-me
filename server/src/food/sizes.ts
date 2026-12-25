@@ -14,16 +14,28 @@ function densityDiffers(size: FoodSize, from: FoodSize[], to: FoodSize[]) {
 }
 
 /**
- * `contents` for a version that moves from a food with the sizes `from` to one with `to`: it keeps to itself the ones
- * that aren't there or weigh something else, so an amount in an old scoop still means what it did.
+ * The sizes a version is measured in: its own before its food's. They become the food's when it is the current one, which
+ * has none of its own, or changing the food's would do nothing.
+ */
+export const sizesIn = ({ sizes: own = [] }: Pick<VersionRow, "sizes">, food: FoodSize[]): FoodSize[] =>
+  own.length ? [...own, ...food.filter((size) => !own.some((one) => one.id === size.id))] : food;
+
+/**
+ * `contents` for a version whose food had the sizes `from` and has `to`: it keeps to itself the ones that aren't there or
+ * weigh something else, so an amount in an old scoop still means what it did.
  */
 export function ownSizes<C extends Pick<VersionRow, "sizes">>(contents: C, from: FoodSize[], to: FoodSize[]): C {
-  const own = from.filter((size) => {
-    if (contents.sizes?.some((one) => one.id === size.id)) return false;
+  const { sizes: old = [], ...rest } = contents;
+  const all = sizesIn(contents, from);
+  const own = all.filter((size) => {
+    const spoon = volume(size.id);
+    // Of a spoon or cup only its density counts, and the first one says it for all.
+    if (spoon) return size.grams && !close(density(all, spoon.state), density(to, spoon.state));
     const there = to.find((one) => one.id === size.id);
-    return !there || !sameWeight(there, size) || densityDiffers(size, from, to);
+    return !there || !sameWeight(there, size);
   });
-  return own.length ? { ...contents, sizes: [...(contents.sizes ?? []), ...own] } : contents;
+  if (own.length === old.length && own.every((size, index) => size === old[index])) return contents;
+  return { ...rest, ...(own.length && { sizes: own }) } as C;
 }
 
 /** `to` with the sizes of a food merged into it that mean nothing else there, hidden when it already has that weight. */
@@ -37,7 +49,7 @@ export function joinedSizes(from: FoodSize[], to: FoodSize[]): FoodSize[] {
   return joined;
 }
 
-export type SizeInput = Omit<FoodSize, "id" | "hidden"> & { id?: string };
+type SizeInput = Omit<FoodSize, "id" | "hidden"> & { id?: string };
 
 /**
  * The food's sizes once `asked` is its visible list. One left out is hidden, not removed, since past amounts name it.

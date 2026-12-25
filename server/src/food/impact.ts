@@ -1,12 +1,13 @@
 import type { z } from "zod";
 import { carry } from "../../../shared/food/carry";
-import { add, type Nutrients } from "../../../shared/food/nutrients";
+import type { Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
 import { entriesEating, foodReader, holding, kitchen, type Read } from "./reader";
 
 export type Impact = z.output<typeof M.FoodImpact>;
+export const NO_IMPACT: Impact = { entryCount: 0, dayCount: 0, days: [], foods: [], stuck: [] };
 type Numbers = Impact["foods"][number]["before"];
 
 const LISTED_DAYS = 50;
@@ -46,7 +47,8 @@ type Touched = {
 /**
  * Makes a change that may move what was logged, and says what it moves: every entry it could reach is added up before
  * and after. `days` is all of them, of which the impact lists the newest. It runs in the request's transaction, so
- * whoever throws on what it says undoes the change. One after which an entry can't be added up any more is always refused.
+ * whoever throws on what it says undoes the change. One after which an entry, a food, a recipe, or a favorite can't be
+ * added up any more is always refused.
  */
 export function attempt(db: Db, touched: Touched, change: () => void): { impact: Impact; days: Impact["days"] } {
   const versions = holding(db, touched.versions, touched.products);
@@ -59,6 +61,9 @@ export function attempt(db: Db, touched: Touched, change: () => void): { impact:
   const foodIds = [...new Set(db.byIds("food_versions", versions).map((row) => row.foodId))];
   const foodsBefore = currentNumbers(db, foodIds);
   const stuckBefore = new Set(stuckFoods(db).map((food) => food.id));
+  const usable = loggable(db, foodIds);
+  const favorites = db.all("food_favorites").map((row) => row.id);
+  const usableBefore = new Map(usable(favorites).map((one) => [one.id, one.error]));
 
   change();
   const ids = new Set([...before.keys(), ...(touched.entries ?? [])]);
@@ -69,8 +74,8 @@ export function attempt(db: Db, touched: Touched, change: () => void): { impact:
     days.set(day, {
       day,
       entryCount: sum.entryCount + 1,
-      before: add(sum.before, change?.before ?? {}),
-      after: add(sum.after, change?.after ?? {}),
+      before: plus(sum.before, change?.before),
+      after: plus(sum.after, change?.after),
     });
   };
   let entryCount = 0;
@@ -109,7 +114,33 @@ export function attempt(db: Db, touched: Touched, change: () => void): { impact:
       `${broken.length} logged ${broken.length === 1 ? "entry" : "entries"} could no longer be added up. On ${broken[0]!.day}: ${broken[0]!.error}`,
       { unresolved: broken.slice(0, LISTED_DAYS), impact },
     );
+  const lost = usable(favorites).find((one) => one.error !== undefined && usableBefore.has(one.id) && usableBefore.get(one.id) === undefined);
+  if (lost) throw new ApiError(422, `This would leave ${lost.name} impossible to add up: ${lost.error}`, { impact });
   return { impact, days: newest };
+}
+
+/** Finds what can be logged as it is: these foods and recipes, and favorites. Each `error` says why one can't be added up. */
+const loggable = (db: Db, foodIds: string[]) => (favoriteIds: string[]) => {
+  const reader = foodReader(db);
+  const foods = db.byIds("foods", foodIds).filter((food) => food.versionId && !food.archived && !food.mergedInto);
+  reader.load(foods.map((food) => food.versionId!));
+  const favorites = db.byIds("food_favorites", favoriteIds);
+  reader.loadPortions(favorites.map((row) => row.portion));
+  return [
+    ...foods.map((food) => ({ id: food.id, name: food.name, error: reader.problem(food.versionId!) })),
+    ...favorites.map(({ id, portion }) => ({
+      id,
+      name: `the favorite of ${(portion && reader.foodOf(portion.version)?.name) ?? "an unknown food"}`,
+      error: reader.read(portion && reader.current(portion)).error,
+    })),
+  ];
+};
+
+/** Each nutrient by itself: these are only the ones that moved, so net carbs can't be worked out from the others. */
+function plus(sum: Nutrients, more: Nutrients = {}): Nutrients {
+  const next = { ...sum };
+  for (const [id, value] of Object.entries(more)) next[id] = (next[id] ?? 0) + value;
+  return next;
 }
 
 type Eaten = { day: string; read: Read };

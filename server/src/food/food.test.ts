@@ -282,6 +282,25 @@ describe("an agent's changes", () => {
     expect(await totals()).toEqual(days);
   });
 
+  test("a merge writes an amount as its weight where the unit weighs something else, and is refused where a recipe or favorite would be lost", async () => {
+    const server = await kitchen();
+    const cup = (weight: number) => [{ id: "cup", name: "cup", grams: weight }];
+    await push(
+      server,
+      food("flakes", "flakes-v1", { sizes: cup(200) }), version("flakes-v1", "flakes", 400),
+      food("flour", "flour-v1", { sizes: cup(100) }), version("flour-v1", "flour", 400),
+      food("cream", "cream-v1"),
+      put("food_versions", "cream-v1", { food_id: "cream", contents: { per: { quantity: 100, unit: "mL" }, nutrients: { k: 400 } }, created_at: AT, updated_at: AT }),
+      put("food_favorites", "cupful", { portion: { version: "flakes-v1", amount: { quantity: 1, unit: "cup" } }, created_at: AT }),
+    );
+    const cupful = async () => (await server.ok("GET", "/food-favorites"))[0].amounts.k;
+    // The bowl has 100 g of oats, and nothing says what cream weighs.
+    expect((await refused(server, "POST", "/foods/cream/merge", { from: ["oats"] })).status).toBe(422);
+    // Both cups are 240 mL, and one holds twice as much.
+    await server.ok("POST", "/foods/flour/merge", { from: ["flakes"] });
+    expect(await cupful()).toBeCloseTo(800, 9);
+  });
+
   test("the two foods of a split recipe each keep a version of their own", async () => {
     const server = await kitchen();
     await server.ok("PATCH", "/foods/oats", { version: { nutrients: { k: 400 } }, apply: "from_now_on" });
@@ -331,6 +350,11 @@ describe("an agent's changes", () => {
     const again = await refused(server, "POST", `/food-changes/${change.id}/undo`, {});
     expect(again.status).toBe(409);
     expect(again.body.changedBy).toBeGreaterThan(change.id);
+
+    // What was empty when it was made counts too.
+    const made = await server.ok("POST", "/foods", { kind: "product", name: "Oat Bar", version: { per: grams(100), nutrients: { k: 400 }, source: "label" } });
+    await server.ok("PATCH", `/foods/${made.food.id}`, { brand: "Acme" });
+    expect((await refused(server, "POST", `/food-changes/${made.change}/undo`, {})).status).toBe(409);
   });
 
   test("making a food twice makes it once, by its barcode at any length, its id, or its name", async () => {

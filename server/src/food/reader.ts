@@ -76,14 +76,15 @@ export function foodReader(tables: Tables) {
       return state ? ["tsp", "tbsp", "cup"].map((spoon) => `${spoon}-${state}`) : [];
     });
     const all = [...own, "container", ...(per?.unit === "serving" ? ["serving"] : []), ...MEASURES, ...states];
-    return [...new Set(all)].filter((unit) => {
-      try {
-        math.resolve({ version, product, amount: { quantity: 1, unit } });
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    return [...new Set(all)].filter((unit) => resolves({ version, product, amount: { quantity: 1, unit } }));
+  }
+  function resolves(portion: Portion) {
+    try {
+      math.resolve(portion);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** The units a version takes, with what its sizes weigh, for a person or an agent to pick from. */
@@ -102,15 +103,15 @@ export function foodReader(tables: Tables) {
     const amounts = [
       portion,
       ...(portion.changes ?? []).flatMap((change) => {
-        const line = lines.find((one) => one.id === change.id);
-        const version = ("version" in change && change.version) || line?.version;
-        return "amount" in change && change.amount.quantity && version ? [{ ...change, version }] : [];
+        if (!("amount" in change) || !change.amount.quantity) return [];
+        const line = change.version ? undefined : lines.find((one) => one.id === change.id);
+        const version = change.version ?? line?.version;
+        return version ? [{ version, product: change.product ?? line?.product, amount: change.amount }] : [];
       }),
     ];
     for (const { version, product, amount } of amounts) {
-      if (!foodOf(version)) continue;
-      const known = units(version, product);
-      if (!known.length || known.includes(amount.unit)) continue;
+      if (!foodOf(version) || resolves({ version, product, amount: { quantity: 1, unit: amount.unit } })) continue;
+      if (!units(version, product).length) continue;
       return `${foodOf(version)!.name} can't be measured in "${amount.unit}". It takes ${shown(version, product)}`;
     }
     return [...foods.values()].reduce((text, food) => text.replaceAll(food.id, food.name), error.message);
@@ -128,6 +129,20 @@ export function foodReader(tables: Tables) {
     }
   }
 
+  /** The portion at its food's current version, which is what a favorite logs. */
+  function current(portion: Portion): Portion {
+    loadPortions([portion]);
+    const version = foodOf(portion.version)?.versionId;
+    return version ? { ...portion, version } : portion;
+  }
+
+  /** Why a version can't be logged, or undefined when it can, with every extra it offers. */
+  function problem(version: string): string | undefined {
+    const all = numbers(version);
+    if ("error" in all) return all.error;
+    return versions.get(version)?.components?.map((line) => read(line).error).find((error) => error !== undefined);
+  }
+
   /** A version's numbers per 100 g, 100 mL, or serving, which is how two foods compare. */
   function numbers(version: string): { per: VersionRow["per"]; nutrients: Nutrients } | { error: string } {
     load([version]);
@@ -142,7 +157,7 @@ export function foodReader(tables: Tables) {
     }
   }
 
-  return { math, source, versions, foods, products, load, loadFoods, loadPortions, foodOf, units, shown, read, numbers };
+  return { math, source, versions, foods, products, load, loadPortions, foodOf, units, shown, read, current, problem, numbers };
 }
 export type FoodReader = ReturnType<typeof foodReader>;
 
@@ -155,12 +170,15 @@ export const SCANNED = "json_extract(portion, '$.product') IN (SELECT value FROM
 /** Every food made of others with everything `carry` needs to bring it up to date. */
 export function kitchen(tables: Tables) {
   const reader = foodReader(tables);
+  const loadFoods = (ids: string[]) => {
+    for (const row of tables.byIds("foods", ids)) reader.foods.set(row.id, row);
+  };
   reader.load(tables.all("food_versions", MADE).map((row) => row.id));
   // What a food is at now, or turned out to be, may be a row nothing is made of yet.
   for (let known = -1; known !== reader.foods.size + reader.versions.size; ) {
     known = reader.foods.size + reader.versions.size;
     reader.load([...reader.foods.values()].flatMap((food) => food.versionId ?? []));
-    reader.loadFoods([...reader.foods.values()].flatMap((food) => food.mergedInto ?? []));
+    loadFoods([...reader.foods.values()].flatMap((food) => (food.mergedInto && !reader.foods.has(food.mergedInto) ? food.mergedInto : [])));
   }
   return reader;
 }
