@@ -9,3 +9,11 @@ test("a release takes no record the server can't use: a food it doesn't know, a 
   const wrong = [{ ...other, plain: "usda-1" }, { ...other, parts: [{ name: "salt", closest: "usda-1", grams: 1, counted: true }] }, nuts, { ...other, nutrients: { ...nuts.nutrients, k: 6 } }, { ...other, about: "nuts" }];
   for (const one of wrong) expect(() => packed(nuts, one)).toThrow();
 });
+
+test("a search shows both of two that differ in a serving of either", () => {
+  const dip = (barcode: string, quantity: number, k: number) => JSON.stringify({ barcodes: [barcode], name: "Guacamole", brand: "Acme", per: { quantity, unit: "g" }, nutrients: { k }, serving: { quantity, unit: "g" }, source: "usda" });
+  /** The product each is shown as, when not itself. */
+  const shownAs = (...lines: string[]) => pack(lines).unscanned.split("\n").filter(Boolean).map((line) => line.split("\t")[1]);
+  expect(shownAs(dip("00011110000001", 30, 30), dip("00011110000002", 90, 135))).toEqual(["", ""]);
+  expect(shownAs(dip("00011110000001", 30, 30), dip("00011110000002", 90, 95))).toEqual(["", "00011110000001"]);
+});

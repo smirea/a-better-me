@@ -236,6 +236,14 @@ test("every package of a product counts the same as the numbers it has, not as a
   const apart = (...some: InternalProduct[]) => buildProducts(some, curate()).finalRecords.length;
   const dip = (barcode: string, k: number, quantity: number) => pkg(barcode, { name: "Guacamole", nutrients100: { k }, serving: { quantity, unit: "g" } });
   expect([apart(dip("00011110000116", 100, 30), dip("00011110000117", 150, 90)), apart(dip("00011110000116", 100, 30), dip("00011110000117", 105, 90))]).toEqual([2, 1]);
+  const tea = (barcode: string, k: number, quantity: number) => pkg(barcode, { name: "Iced Tea", perUnit: "mL", nutrients100: { k, p: 0, f: 0, c: k / 4 }, serving: { quantity, unit: "mL" } });
+  expect(apart(tea("00011110000130", 8, 240), tea("00011110000131", 12, 500))).toBe(2);
+  // One that doesn't say its sodium doesn't make one of two that differ in it, and is neither.
+  const soup = (barcode: string, sodium: Record<string, number>) => pkg(barcode, { name: "Vegetable Soup", nutrients100: { k: 40, p: 1, f: 1, c: 7, ...sodium }, serving: { quantity: 240, unit: "g" } });
+  const [salty, plain, silent] = [soup("00011110000132", { "307": 350 }), soup("00011110000133", { "307": 40 }), { ...soup("00011110000134", {}), date: "2026-09-01", scans: 9 }] as [InternalProduct, InternalProduct, InternalProduct];
+  expect([apart({ ...salty }, { ...plain }, { ...silent }), apart({ ...salty }, { ...silent })]).toEqual([3, 1]);
+  const linkedTo = curate([salty.barcodes[0]!, { same: silent.barcodes[0] }], [plain.barcodes[0]!, { same: silent.barcodes[0] }]);
+  expect(buildProducts([salty, plain, silent], linkedTo).curationCounts.sameContradictions).toBe(1);
   const juice = (barcode: string, plainCand: string) => pkg(barcode, { name: "Tomato Juice", plainCand, nutrients100: PLAIN.get(plainCand)!.nutrients, serving: { quantity: 243, unit: "g" } });
   expect(buildProducts([juice("00011110000118", "usda-170458"), juice("00011110000119", "usda-170545")], curate()).finalRecords.map(({ plain }) => plain).toSorted()).toEqual(["usda-170458", "usda-170545"]);
   // Nor is it a plain food that only some of them are: that one has 598 kcal, and counts the same as 640, but not as 690.
@@ -243,6 +251,9 @@ test("every package of a product counts the same as the numbers it has, not as a
   const plainOf = (...kcal: number[]) => buildProducts(kcal.map((k, at) => butter(at, k)), curate()).finalRecords.map(({ barcodes, plain, like }) => ({ packages: barcodes.length, plain, like }));
   expect(plainOf(640, 620)).toEqual([{ packages: 2, plain: "usda-172470", like: undefined }]);
   expect(plainOf(640, 620, 690)).toEqual([{ packages: 2, plain: "usda-172470", like: undefined }, { packages: 1, plain: undefined, like: "usda-172470" }]);
+  // What was joined with one whatever it says goes where that one goes.
+  const alias = curate([butter(2, 690).barcodes[0]!, { same: `!${butter(1, 690).barcodes[0]}` }]);
+  expect(buildProducts([butter(0, 640), butter(1, 690), butter(2, 690)], alias).finalRecords.map(({ barcodes, plain }) => [barcodes.length, plain])).toEqual([[2, undefined], [1, "usda-172470"]]);
 });
 
 test("a barcode that is another product now isn't what it was, also when nothing but its name is known", () => {

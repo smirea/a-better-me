@@ -38,8 +38,8 @@ const subBrandKeys = (name: string) =>
     return rest ? [brandSearchKey(first.slice(0, at + 1).join(" "), rest)] : [];
   });
 /** Same-brand reformulation envelope: collapses old vs current label of the exact same branded product in search (scanning each barcode still uses its own label). */
-function sameBrandedProduct(a: Product, b: Product): boolean {
-  const amt = Math.min(amountOf(a), amountOf(b));
+const sameBrandedProduct = (a: Product, b: Product) => [amountOf(a), amountOf(b)].every((amount) => sameBrandedAt(amount, a, b));
+function sameBrandedAt(amt: number, a: Product, b: Product): boolean {
   const names = `${a.name} ${b.name}`;
   const la = labelInGrams({ per: a.per, nutrients: a.nutrients! }, names);
   const lb = labelInGrams({ per: b.per, nutrients: b.nutrients! }, names);
@@ -114,7 +114,7 @@ export function pack(lines: Iterable<string>): { names: string; unscanned: strin
     if (!plain) {
       const key = like ?? nameKey(name, null);
       const alike = kept.get(key) ?? [];
-      same = alike.find((one) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(product)));
+      same = alike.find((one) => [product, one].every((either) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(either))));
       if (!same && brand) {
         const bk = brandSearchKey(brand, name);
         const sub = subBrandKeys(name);

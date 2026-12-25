@@ -282,16 +282,21 @@ const variantsDiffer = (a: string, b: string) => {
   return [...va].some((w) => !vb.has(w)) || [...vb].some((w) => !va.has(w));
 };
 
-/** How much a package's numbers tell about what counts: its calories before all, and all of it is 7. */
-const told = ({ nutrients100: { k, p, f, c } }: InternalProduct) => (k === undefined ? 0 : 4) + [p, f, c].filter((amount) => amount !== undefined).length;
+/** How many of the numbers that are compared a package tells, besides its calories. */
+const told = ({ nutrients100 }: InternalProduct) => ["p", "f", "c", "606", "269", "291", "307"].filter((id) => nutrients100[id] !== undefined).length;
+const tellsCalories = ({ nutrients100 }: InternalProduct) => nutrients100.k !== undefined;
+/** What a product tells once a package joins it: its own numbers, and those only the package has. */
+const withAlso = (product: InternalProduct, one: InternalProduct): InternalProduct => ({ ...product, nutrients100: { ...one.nutrients100, ...product.nutrients100 } });
+/** What a product tells that a package doesn't. */
+const beyond = (one: InternalProduct, product: InternalProduct): InternalProduct =>
+  ({ ...product, nutrients100: Object.fromEntries(Object.entries(product.nutrients100).filter(([id]) => one.nutrients100[id] === undefined)) });
 
 function canCollapse(a: InternalProduct, b: InternalProduct, fromReader = false): boolean {
-  if (!fromReader && Math.min(told(a), told(b)) < 4 && variantsDiffer(a.name, b.name)) return false;
+  if (!fromReader && !(tellsCalories(a) && tellsCalories(b)) && variantsDiffer(a.name, b.name)) return false;
   const la = productLabel(a), lb = productLabel(b);
-  const sa = a.serving?.quantity ?? 0, sb = b.serving?.quantity ?? 0;
-  const validS = [sa, sb].filter((x) => x >= 15 && x <= 360);
-  // A serving of either has to count the same, since either can be the one that is logged.
-  const servings = validS.length ? validS : [Math.max(sa, sb) || 100], names = `${a.name} ${b.name}`;
+  // A serving of either has to count the same, since either can be the one that is logged. A spoonful tells too little.
+  const all = [a, b].flatMap(({ serving }) => serving?.quantity ?? []), whole = all.filter((amount) => amount >= 15);
+  const servings = whole.length ? whole : [Math.max(...all, 0) || 100], names = `${a.name} ${b.name}`;
   const [one, other] = la.per.unit === lb.per.unit ? [la, lb] : [labelInGrams(la, names), labelInGrams(lb, names)];
   return servings.every((amount) => countsTheSame(one, other, amount));
 }
@@ -306,7 +311,7 @@ function containersOf({ containers, barcodes: [barcode], serving }: InternalProd
 const byNumbers = (preferred?: InternalProduct) => (a: InternalProduct, b: InternalProduct) => {
   const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
   const servRank = (x: InternalProduct) => Math.min(x.serving?.quantity ?? 0, 15);
-  return Number(told(b) >= 4) - Number(told(a) >= 4) || Number(b === preferred) - Number(a === preferred) || told(b) - told(a) ||
+  return Number(tellsCalories(b)) - Number(tellsCalories(a)) || Number(b === preferred) - Number(a === preferred) || told(b) - told(a) ||
     servRank(b) - servRank(a) || freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) ||
     Number(b.source === "usda") - Number(a.source === "usda") || b.scans - a.scans || a.barcodes[0]!.localeCompare(b.barcodes[0]!);
 };
@@ -571,60 +576,68 @@ export function applyCuration(
   // 2. `same` groups. A package can be the same as one that is itself the same as a third, so the links are followed to the
   // end, and the order of the rows doesn't matter.
   const removed = new Set<InternalProduct>();
-  const linked = new Map<string, NonNullable<CurationEntry["same"]>>();
-  for (const c of curation) {
-    if (!c.same) continue;
-    const rec = byBc.get(c.barcode), target = byBc.get(c.same.target);
-    if (!target || target.droppedReason || rec?.droppedReason || rec === target) continue;
-    if (rec || ADOPT_DROPS.has(droppedBarcodes.get(c.barcode) ?? "")) linked.set(c.barcode, c.same);
-  }
-  const collect = () => {
-    const groups = new Map<string, { members: InternalProduct[]; prefer: boolean; hubs: string[] }>();
-    for (const [barcode, { prefer }] of linked) {
-      const path = [barcode];
-      for (let next = linked.get(barcode); next && !path.includes(next.target); next = linked.get(next.target)) path.push(next.target);
+  type Links = Map<InternalProduct, NonNullable<CurationEntry["same"]>>;
+  const linksOf = (force: boolean): Links =>
+    new Map(curation.flatMap(({ barcode, same }) => {
+      const rec = byBc.get(barcode), target = byBc.get(same?.target ?? "");
+      return same && same.force === force && rec && target && rec !== target && !rec.droppedReason && !target.droppedReason ? [[rec, same]] : [];
+    }));
+  const groupsOf = (links: Links) => {
+    const groups = new Map<InternalProduct, InternalProduct[]>();
+    const to = (rec: InternalProduct) => byBc.get(links.get(rec)?.target ?? "");
+    for (const rec of links.keys()) {
+      const path = [rec];
+      let next = to(rec);
+      for (; next && !path.includes(next); next = to(next)) path.push(next);
       // Two that name each other are one group, of the lower barcode.
-      const end = linked.has(path.at(-1)!) ? path.slice(path.indexOf(linked.get(path.at(-1)!)!.target)).sort()[0]! : path.at(-1)!;
-      if (end === barcode) continue;
-      const group = groups.get(end) ?? groups.set(end, { members: [], prefer: false, hubs: [] }).get(end)!;
-      const rec = byBc.get(barcode);
-      if (rec) group.members.push(rec); else group.hubs.push(barcode);
-      if (rec && prefer) group.prefer = true;
+      const end = next ? path.slice(path.indexOf(next)).toSorted((a, b) => a.barcodes[0]!.localeCompare(b.barcodes[0]!))[0]! : path.at(-1)!;
+      if (end !== rec) (groups.get(end) ?? groups.set(end, []).get(end)!).push(rec);
     }
-    return groups;
+    return { groups, to };
   };
-  const isForced = (rec: InternalProduct) => linked.get(rec.barcodes[0]!)!.force;
-  let groups = collect();
-  // Each has to count the same as the target, and as the one of them whose numbers the product takes. One that doesn't
-  // leaves with what was linked to it, which can change whose numbers those are, so then all is looked at again.
-  for (let apart; ; groups = collect()) {
-    apart = [...groups].flatMap(([end, { members, prefer }]) => {
-      const target = byBc.get(end)!, near = members.filter((x) => isForced(x) || canCollapse(target, x, true));
-      const [first] = [target, ...near].sort(byNumbers(prefer ? target : undefined));
-      const odd = new Set(members.filter((x) => !isForced(x) && !(near.includes(x) && canCollapse(first!, x, true))).map((x) => x.barcodes[0]!));
-      const leavesWithAnother = (barcode: string): boolean => barcode !== end && (odd.has(barcode) || leavesWithAnother(linked.get(barcode)!.target));
-      return [...odd].filter((barcode) => !leavesWithAnother(linked.get(barcode)!.target));
-    });
-    if (!apart.length) break;
-    for (const barcode of apart) {
-      counts.sameContradictions++;
-      console.warn(`[curation] SAME CONTRADICTION ${barcode} (${byBc.get(barcode)!.name}) vs ${linked.get(barcode)!.target}`);
-      linked.delete(barcode);
-    }
-  }
-  for (const [barcode, { force }] of linked) if (byBc.has(barcode)) { inc(force ? "same:force" : "same"); if (force) byBc.get(barcode)!.labels = []; }
-  for (const [end, { members, prefer, hubs }] of groups) {
-    const target = byBc.get(end)!;
-    let merged = target;
-    if (members.length) {
-      merged = mergeGroup([target, ...members], undefined, prefer ? target : undefined);
-      for (const one of [target, ...members]) removed.add(one);
-      records.push(merged);
-    }
-    if (hubs.length) Object.assign(merged, { containers: containersOf(merged), barcodes: [...new Set([...merged.barcodes, ...hubs])].sort() });
-    counts.adoptedDroppedHubs += hubs.length;
+  const merge = (list: InternalProduct[], preferred?: InternalProduct) => {
+    for (const one of list) removed.add(one);
+    const merged = mergeGroup(list, undefined, preferred);
     for (const bc of merged.barcodes) byBc.set(bc, merged);
+    records.push(merged);
+    return merged;
+  };
+  // An old package without a record of its own is one more barcode of what it is linked to.
+  for (const { barcode, same } of curation) {
+    const target = byBc.get(same?.target ?? "");
+    if (!target || target.droppedReason || byBc.has(barcode) || !ADOPT_DROPS.has(droppedBarcodes.get(barcode) ?? "")) continue;
+    Object.assign(target, { containers: containersOf(target), barcodes: [...target.barcodes, barcode].sort() });
+    byBc.set(barcode, target);
+    counts.adoptedDroppedHubs++;
   }
+  // Those that are the target whatever they say are one package with it from here on, and it speaks for them.
+  const forced = linksOf(true);
+  for (const [target, members] of groupsOf(forced).groups) delete merge([target, ...members], target).labels;
+  if (forced.size) counts.applied["same:force"] = forced.size;
+  // The others have to count the same as the target, and as what those whose numbers the product takes tell together. One
+  // that doesn't leaves with what was linked to it, which can change whose numbers those are, so then all is looked at again.
+  const links = linksOf(false);
+  for (;;) {
+    const { groups, to } = groupsOf(links);
+    const preferred = (target: InternalProduct, members: InternalProduct[]) => (members.some((one) => links.get(one)!.prefer) ? target : undefined);
+    const apart = [...groups].flatMap(([target, members]) => {
+      const odd = new Set(members.filter((one) => !canCollapse(target, one, true)));
+      const [first, ...others] = [target, ...members].filter((one) => !odd.has(one)).sort(byNumbers(preferred(target, members)));
+      let tells = first!;
+      for (const one of others) if (one === target || canCollapse(tells, one, true)) tells = withAlso(tells, one); else odd.add(one);
+      const leavesWithAnother = (one: InternalProduct): boolean => one !== target && (odd.has(one) || leavesWithAnother(to(one)!));
+      return [...odd].filter((one) => !leavesWithAnother(to(one)!));
+    });
+    for (const one of apart) {
+      counts.sameContradictions++;
+      console.warn(`[curation] SAME CONTRADICTION ${one.barcodes[0]} (${one.name}) vs ${links.get(one)!.target}`);
+      links.delete(one);
+    }
+    if (apart.length) continue;
+    for (const [target, members] of groups) merge([target, ...members], preferred(target, members));
+    break;
+  }
+  if (links.size) counts.applied.same = links.size;
 
   // 3. Name, short, brand, parts, plain
   for (const c of curation) {
@@ -684,15 +697,15 @@ export function buildProducts(
       // The ones that tell the most make the products, and the others only join them.
       const order = byNumbers();
       group.sort((a, b) => order(a.item, b.item));
-      const buckets: { items: InternalProduct[]; forms: Set<string>; seen: number }[] = [];
+      const buckets: { items: InternalProduct[]; tells: InternalProduct; forms: Set<string>; seen: number }[] = [];
       for (const entry of group) {
-        const tells = told(entry.item), seen = tells ? entry.item.scans + 1 : 0;
-        const fits = buckets.filter((b) => !formsConflict(b.forms, entry.forms) && b.items.every((item, at) => (at && told(item) === 7) || canJoin(item, entry.item)));
-        // Which of several one is that leaves out what they differ in, only a product that is nearly all of what's seen can say.
-        const usual = fits.reduce((sum, b) => sum + b.seen, 0) * 0.8;
-        const hit = tells === 7 || fits.length < 2 ? fits[0] : fits.find((b) => b.seen > usual);
-        if (hit) { hit.items.push(entry.item); for (const w of entry.forms) hit.forms.add(w); hit.seen += seen; collapsedByName++; }
-        else buckets.push({ items: [entry.item], forms: new Set(entry.forms), seen });
+        const { item, forms } = entry, seen = Object.keys(item.nutrients100).length ? item.scans + 1 : 0;
+        const fits = buckets.filter((b) => !formsConflict(b.forms, forms) && canJoin(b.tells, item));
+        // Where those differ in what this one leaves out, only a product that is nearly all of what's seen can say which it is.
+        const [first, ...others] = fits, usual = fits.reduce((sum, b) => sum + b.seen, 0) * 0.8;
+        const hit = others.every((b) => canCollapse(beyond(item, first!.tells), beyond(item, b.tells), true)) ? first : fits.find((b) => b.seen > usual);
+        if (hit) { hit.items.push(item); hit.tells = withAlso(hit.tells, item); for (const w of forms) hit.forms.add(w); hit.seen += seen; collapsedByName++; }
+        else buckets.push({ items: [item], tells: item, forms: new Set(forms), seen });
       }
       for (const b of buckets) collapsed.push(mergeGroup(b.items, canonicalBrand));
     }
