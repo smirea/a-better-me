@@ -184,25 +184,29 @@ struct FoodUnit: Hashable, Identifiable, Sendable {
     let name: String
 }
 
-/// What the amount's picker offers: the food's own sizes, then the weights and volumes it can be measured in with the
-/// owner's favorites leading.
+/// What the amount's picker offers: the food's own sizes, and the weights and volumes it can be measured in, the owner's
+/// favorites apart.
 struct UnitChoices: Hashable, Sendable {
-    var sizes: [FoodUnit]
-    var measures: [FoodUnit]
+    var sizes: [FoodUnit] = []
+    var favorites: [FoodUnit] = []
+    var measures: [FoodUnit] = []
 
-    var all: [FoodUnit] { sizes + measures }
+    var all: [FoodUnit] { sizes + favorites + measures }
+    /// The keypad's one line of chips. The favorites keep their place from food to food, and nobody scrolls past every
+    /// other weight and volume to reach a scoop.
+    var chips: [[FoodUnit]] { [favorites, sizes, measures].filter { !$0.isEmpty } }
 }
 
 extension FoodBook {
     func units(of version: String, product: String? = nil, favorites: [String] = []) -> UnitChoices {
-        guard let row = versions[version], let food = foods[row.foodID] else { return UnitChoices(sizes: [], measures: []) }
+        guard let row = versions[version], let food = foods[row.foodID] else { return UnitChoices() }
         let known = row.contents.sizes + food.sizes
         var sizes = known.filter { !$0.isHidden }.map(\.id)
         if product != nil { sizes.append(FoodAmount.containerUnit) }
         if row.contents.per.unit == FoodAmount.servingUnit { sizes.append(FoodAmount.servingUnit) }
 
         let shared = SizeUnit.allCases.map(\.rawValue)
-        var measures = favorites.filter(shared.contains) + shared
+        var measures = shared
         // Without a plain spoon of it, only the ones that say how it was packed weigh something.
         if Self.density(known) == nil {
             for state in known.compactMap({ size in FoodVolume(size.id).flatMap { $0.state.isEmpty || size.grams == nil ? nil : $0.state } }) {
@@ -214,7 +218,7 @@ extension FoodBook {
             units.filter { seen.insert($0).inserted && self.measures($0, of: version, product: product) }
                 .map { FoodUnit(id: $0, name: unitName($0, of: version)) }
         }
-        return UnitChoices(sizes: offered(sizes), measures: offered(measures))
+        return UnitChoices(sizes: offered(sizes), favorites: offered(favorites.filter(shared.contains)), measures: offered(measures))
     }
 
     func unitName(_ unit: String, of version: String) -> String {

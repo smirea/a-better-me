@@ -239,7 +239,7 @@ export const foods = sqliteTable("foods", {
   link: text("link"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-  /** Retired by food versions, read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
+  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
   source: text("source", { enum: ["custom", "usda", "open_food_facts"] }).notNull().default("custom"),
   barcode: text("barcode"),
   nutrition: json("nutrition").notNull().default({}),
@@ -294,7 +294,7 @@ export const foodProducts = sqliteTable("food_products", {
   updatedAt: text("updated_at").notNull(),
 });
 
-/** Retired: recipes are foods. Read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
+/** Retired: recipes are foods. Read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
 export const recipes = sqliteTable("recipes", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -370,7 +370,7 @@ export const foodEntries = sqliteTable("food_entries", {
   updatedAt: text("updated_at").notNull(),
   /** Where it was eaten. Any entry can name a place, a menu item's or not, and the place's visits are these entries. */
   placeId: text("place_id"),
-  /** Retired by food versions, read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
+  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
   food: json("food").notNull().default({}),
   serving: json("serving").notNull().default({}),
   alterations: json("alterations"),
@@ -383,7 +383,7 @@ const foodFavorites = sqliteTable("food_favorites", {
   /** As in `food_entries`, but the version only says which food: a favorite logs that food's current version. */
   portion: json("portion"),
   createdAt: text("created_at").notNull(),
-  /** Retired by food versions, read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
+  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
   food: json("food").notNull().default({}),
   serving: json("serving").notNull().default({}),
   alterations: json("alterations"),
@@ -468,7 +468,7 @@ const mealNames = sqliteTable("meal_names", {
 });
 
 /**
- * Retired by `foods.short_name`. Read only by `scripts/migrate-food-versions.ts`, and dropped once it has run.
+ * Retired by `foods.short_name`. Read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run.
  *
  * The on-device model's one- or two-word name for a food ("Rolled oats"), keyed by a digest of the food's name and
  * brand (`FoodShortName.rowID`), so every snapshot of a food with that name shares it, whatever its id. A logged

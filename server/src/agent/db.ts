@@ -13,7 +13,7 @@ import type { FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import { ApiError } from "../http";
 
-/** Columns food versions replaced. Only `scripts/migrate-food-versions.ts` reads them, and they go once it has run. */
+/** Columns food versions replaced. Only the one-time conversion on the `migrate-food-versions` branch reads them, and they go once it has run. */
 const RETIRED = {
   foods: ["source", "barcode", "nutrition", "store", "replaces", "ingredients"],
   food_entries: ["food", "serving", "alterations", "linkedId"],

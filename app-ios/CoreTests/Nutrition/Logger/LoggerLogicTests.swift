@@ -46,18 +46,17 @@ struct QuantityTextTests {
 
 struct UnitChoicesTests {
     func units(_ food: FoundFood, _ favorites: [String]) -> [String] {
-        let choices = food.helping()!.units(favorites: favorites)
-        return choices.sizes.map(\.name) + ["|"] + choices.measures.map(\.name)
+        food.helping()!.units(favorites: favorites).chips.map { $0.map(\.name) }.joined(separator: ["|"]).map(\.self)
     }
 
-    @Test func theFoodsOwnSizesComeFirstThenTheWeightsAndTheVolumesItCanBeMeasuredIn() {
-        #expect(units(banana, ["oz", "mL", "cup"]) == ["medium", "large", "|", "oz", "g", "kg", "lb"])
+    @Test func theKeypadOffersTheFavoritesThenTheFoodsOwnSizesThenEveryOtherMeasureItTakes() {
+        #expect(units(banana, ["oz", "mL", "cup"]) == ["oz", "|", "medium", "large", "|", "g", "kg", "lb"])
         let oil = food("Olive oil", [.energy: 884], sizes: [FoodSize("tbsp", grams: 13.5)])
-        #expect(units(oil, ["tsp"]) == ["tbsp", "|", "tsp", "g", "kg", "oz", "lb", "mL", "fl oz", "cup"])
+        #expect(units(oil, ["tsp"]) == ["tsp", "|", "tbsp", "|", "g", "kg", "oz", "lb", "mL", "fl oz", "cup"])
         let drink = food("Drink", per: FoodAmount(100, .mL), [.energy: 40])
-        #expect(units(drink, []) == ["|", "mL", "fl oz", "tsp", "tbsp", "cup"])
+        #expect(units(drink, []) == ["mL", "fl oz", "tsp", "tbsp", "cup"])
         let meal = food("Pad thai", kind: .dish, per: FoodAmount(servings: 1), [.energy: 900])
-        #expect(units(meal, ["g"]) == ["serving", "|"])
+        #expect(units(meal, ["g"]) == ["serving"])
     }
 
     @Test func anAmountReadsWithItsWeight() throws {

@@ -274,7 +274,7 @@ struct QuantityKeypad: View {
     }
 
     private func pad(_ helping: Helping?) -> some View {
-        let choices = amount.base.units(favorites: settings.nutrition.favoriteMeasures)
+        let chips = amount.base.units(favorites: settings.nutrition.favoriteMeasures).chips
         return VStack(spacing: 10) {
             HStack {
                 Text(quantity.text.isEmpty ? " " : quantity.text)
@@ -291,11 +291,10 @@ struct QuantityKeypad: View {
             .overlay { RoundedRectangle(cornerRadius: Theme.smallCornerRadius).strokeBorder(Theme.textSecondary.opacity(0.6)) }
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    ForEach(choices.measures) { chip($0) }
-                    if !choices.measures.isEmpty, !choices.sizes.isEmpty {
-                        Divider().frame(height: 24).overlay(Theme.separator)
+                    ForEach(chips, id: \.self) { group in
+                        if group != chips.first { Divider().frame(height: 24).overlay(Theme.separator) }
+                        ForEach(group) { chip($0) }
                     }
-                    ForEach(choices.sizes) { chip($0) }
                 }
             }
             .scrollIndicators(.hidden)
