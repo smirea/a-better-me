@@ -183,7 +183,7 @@ export function foodReader(tables: Tables) {
    * The portion as a new log of the same thing would be: what a favorite logs, and `lastPortion`. It and what was added
    * to it are at their foods' current versions, from packages of those foods. Where the word for an amount means
    * something else there, it is the weight that was meant. What was added and can't be measured any more goes alone, and
-   * `lost` says why. `FoodBook.now` is the same in Swift.
+   * `lost` says why. `FoodBook.again` is the same in Swift, and `again-cases.json` is run by both.
    */
   function now(portion: Portion): { portion: Portion; error?: string; lost?: string } {
     loadNow([portion]);
@@ -199,9 +199,9 @@ export function foodReader(tables: Tables) {
       if ("part" in change) return line && change.part !== (line.optional === "extra" ? 0 : 1) ? [change] : [];
       if (!change.version) {
         if (!line) return [];
-        const product = change.product ?? line.product;
-        const { amount } = now({ version: line.version, product, amount: change.amount }).portion;
-        return resolves({ ...line, product, amount }) ? [{ ...change, amount }] : [];
+        const eaten = now({ version: line.version, product: change.product ?? line.product, amount: change.amount }).portion;
+        const product = change.product && eaten.product;
+        return resolves({ ...line, product: product ?? line.product, amount: eaten.amount }) ? [{ id: change.id, product, amount: eaten.amount }] : [];
       }
       const was = { version: change.version, product: change.product, amount: change.amount };
       const { portion: next, error } = now(was);
@@ -217,13 +217,14 @@ export function foodReader(tables: Tables) {
     };
 
     const package_ = products.get(product ?? "");
-    const isOther = (unit === "container" && product !== portion.product) || versions.get(portion.version)?.sizes?.some((size) => size.id === unit);
-    const word = amountNow(portion.amount, versions.get(portion.version), food, package_);
+    const old = versions.get(portion.version)!;
+    const isOther = (unit === "container" && product !== portion.product) || old.foodId !== food.id || old.sizes?.some((size) => size.id === unit);
+    const word = amountNow(portion.amount, old, food, package_);
     const isGone = word === portion.amount && !(unit === "container" && weighs(package_)) && food.sizes.some((size) => size.id === unit && size.hidden);
     if (!isOther && !isGone && as(word)) return { portion: { ...next, amount: word }, lost };
     const was = read(portion);
     if (was.error !== undefined) return { portion: next, error: was.error };
-    const amount = sameAmount(portion, was, (one) => (isGone && one.unit === unit ? undefined : as(one)), isPoured(versions.get(version), package_));
+    const amount = sameAmount({ amount: word }, was, (one) => (isGone && one.unit === unit ? undefined : as(one)), isPoured(versions.get(version), package_));
     if (amount) return { portion: { ...next, amount }, lost };
     return { portion: next, error: read({ ...next, amount: word }).error ?? `${food.name} is another weight by the ${unit} now, and can't be measured by weight` };
   }

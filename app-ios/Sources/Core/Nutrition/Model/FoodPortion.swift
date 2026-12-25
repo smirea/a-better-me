@@ -44,9 +44,11 @@ enum FoodChange: Hashable, Identifiable, Sendable {
         if case let .amount(_, _, _, product) = self { product } else { nil }
     }
 
-    var isPart: Bool {
-        if case .part = self { true } else { false }
+    var part: Double? {
+        if case let .part(_, part) = self { part } else { nil }
     }
+
+    var isPart: Bool { part != nil }
 }
 
 extension FoodChange: Codable {

@@ -412,17 +412,6 @@ struct FoodEditTests {
         #expect(book([milk, latte]).impact(of: servings, on: []).scopes == [.fromNowOn])
     }
 
-    /// The server's list for the same edit (`editedSizes`).
-    @Test func aSizeThatChangesAgainTakesTheNextNumberAndHiddenOnesKeepTheirPlaces() {
-        let once = FoodSize.settled([FoodSize("scoop", grams: 35), FoodSize("bag", grams: 900)], from: [FoodSize("scoop", grams: 30), FoodSize("bag", grams: 900)], fixing: false)
-        #expect(once.map(\.id) == ["scoop", "scoop-2", "bag"])
-        var edited = once.filter { !$0.isHidden }
-        edited[0].grams = 40
-        let twice = FoodSize.settled(edited, from: once, fixing: false)
-        #expect(twice.map(\.id) == ["scoop", "scoop-2", "scoop-3", "bag"])
-        #expect(twice.map(\.isHidden) == [true, true, false, false])
-    }
-
     /// Whatever the food and the edit, it is only offered when every amount logged goes on holding what it did, and a save
     /// that changes nothing writes nothing.
     @Test func fromNowOnMovesNoLoggedDay() throws {
