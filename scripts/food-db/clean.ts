@@ -1,6 +1,6 @@
 import { contradiction } from "../../server/src/food/label";
 import type { Serving } from "../../server/src/food/sizes";
-import { stem, stems, words } from "../../server/src/food/words";
+import { stem, words } from "../../server/src/food/words";
 import { scaled, type Nutrients } from "../../shared/food/nutrients";
 import { tidy } from "./lib";
 
@@ -301,9 +301,9 @@ const US_STORE_SLUGS: [RegExp, string][] = [
   [/\b(?:kirkland(?:\s+(?:signature|fresh|organic))?|costco)\b/i, "costco"],
   [/\b(?:member['’]?s\s+mark|sam['’]?s\s+club)\b/i, "sams-club"],
   [/\b(?:walmart|marketside|great\s+value|prima\s+della)\b/i, "walmart"],
-  [/\bwegmans\b/i, "wegmans"], [/\b(?:h-?e-?b|central\s+market)\b/i, "heb"], [/\bpublix\b/i, "publix"],
+  [/\bwegmans\b/i, "wegmans"], [/\b(?:h-?e-?b|central\s+market)\b/i, "h-e-b"], [/\bpublix\b/i, "publix"],
   [/\bsprouts(?:\s+farmers\s+market)?\b/i, "sprouts"],
-  [/\b(?:whole\s+foods|365\s+(?:everyday\s+value|by\s+whole\s+foods))\b/i, "whole-foods"],
+  [/\b(?:whole\s+foods|365\s+(?:everyday\s+value|by\s+whole\s+foods))\b/i, "whole-foods-market"],
   [/\b(?:target|good\s*&\s*gather|market\s+pantry|favorite\s+day)\b/i, "target"],
   [/\b(?:kroger|simple\s+truth|private\s+selection)\b/i, "kroger"],
   [/\bfood\s+lion\b/i, "food-lion"], [/\bmeijer\b/i, "meijer"], [/\bwinco\b/i, "winco"], [/\bworld\s+market\b/i, "world-market"],
@@ -423,45 +423,60 @@ export function chooseBestName(offName: string, offGeneric: string, usdaDesc: st
   return oW >= 3 && oW <= 10 ? oC : uC;
 }
 
-/** Matches `counts()` in `server/src/food/identify.ts`. */
-export function countsServing(printed: string | undefined, { quantity, unit }: Serving): boolean {
-  if (!printed || !(quantity > 0)) return false;
-  const said = new Set(stems(printed));
-  const spelled: Record<string, string[]> = { tbsp: ["tablespoon", "tbs", "tb"], tsp: ["teaspoon"] };
-  return words(unit).every((w) => [stem(w), ...(spelled[w] ?? [])].some((one) => said.has(one)));
-}
+export const brandCollapseKey = (brand: string | null | undefined) => words(brand ?? "").join("");
 
-const GENERIC_UNITS = new Set("serving servings portion portions ea each unit item g gm grm gram grams kg mg oz onz ounce ounces fl fluid fl oz oza ml mlt milliliter milliliters cl dl l liter liters lb lbs pound pounds wt net of".split(" "));
-const SKIP_MODS = new Set("about approx approximately level heaping rounded packed medium large small mini whole half raw cooked dry prepared frozen pan fried baked grilled roasted sliced shredded chopped".split(" "));
-const UNIT_NORM: Record<string, string> = {
-  tablespoon: "tbsp", tablespoons: "tbsp", tbsp: "tbsp", tbs: "tbsp", tb: "tbsp",
-  teaspoon: "tsp", teaspoons: "tsp", tsp: "tsp", pcs: "piece", pc: "piece", pce: "piece",
-  patties: "patty", berries: "berry", strawberries: "strawberry", candies: "candy", gummies: "gummy", boxes: "box", pouches: "pouch", sandwiches: "sandwich",
+const BAD_LEAD_UNITS = new Set("serving servings serv serve portion portions porci porcion racion ea each unit unt unidad unidade item g gm grm gr gram grams kg mg oz onz oza ox ounce ounces fl fluid floz foz ml mlt milliliter milliliters cl dl l liter liters lb lbs pound pounds pt pint pints qt quart quarts gal gallon gallons inch in sec second seconds wt net per of".split(" "));
+const CUT_PREP = new Set("of with in per from for about approx prepared as dry cooked uncooked unprepared drained plus".split(" "));
+const UNIT_MAP: Record<string, string> = {
+  tablespoon: "tbsp", tablespoons: "tbsp", tbsp: "tbsp", tbs: "tbsp", tb: "tbsp", thsp: "tbsp", tbl: "tbsp", tbp: "tbsp", table: "tbsp", cucharada: "tbsp", cda: "tbsp", cuillere: "tbsp", essloffel: "tbsp",
+  teaspoon: "tsp", teaspoons: "tsp", tsp: "tsp", cucharadita: "tsp", cdta: "tsp", teeloffel: "tsp",
+  pcs: "piece", pc: "piece", pce: "piece", plece: "piece", peice: "piece", pes: "piece", morceau: "piece", morceaux: "piece", pieza: "piece", stuck: "piece", pezzo: "piece",
+  lata: "can", boite: "can", canette: "can", dose: "can", barre: "bar", barra: "bar", barrita: "bar", riegel: "bar",
+  tasse: "cup", taza: "cup", verre: "glass", vaso: "glass", glas: "glass", bol: "bowl", tazon: "bowl",
+  tranche: "slice", tranch: "slice", rebanada: "slice", scheibe: "slice", fetta: "slice", sllce: "slice",
+  bouteille: "bottle", botella: "bottle", flasche: "bottle", bottiglia: "bottle", bolsa: "bag", sac: "bag", beutel: "bag", busta: "bag",
+  pkg: "package", paquet: "packet", paquete: "packet", sachet: "packet", stickpack: "packet", cntr: "container", cont: "container", contalner: "container",
+  galleta: "cookie", galletas: "cookie", keks: "cookie", cookle: "cookie", tortita: "pancake", panecillo: "roll", brotchen: "roll", oeuf: "egg", huevo: "egg", cuadrado: "square",
+  pattie: "patty", patties: "patty", doughnut: "donut", filet: "fillet", pierogy: "pierogi", bowi: "bowl", sandwhich: "sandwich", sooop: "scoop", plzza: "pizza", wafel: "waffle", mallow: "marshmallow", hotdog: "hot dog", teabag: "tea bag",
+  berries: "berry", strawberries: "strawberry", candies: "candy", gummies: "gummy", boxes: "box", pouches: "pouch", sandwiches: "sandwich", fries: "fry", loaves: "loaf",
 };
+const CONTAINER_UNITS = new Set("cup tbsp tsp can bottle bag box jar pouch packet package container carton tub tray bowl glass scoop pack slice piece stick envelope tin pot shot tube pod skillet kit".split(" "));
+const ENGLISH_UNITS = new Set([
+  ...CONTAINER_UNITS, "hot dog", "tea bag",
+  ..."bar cookie pizza sandwich cracker chip link roll cake bun tortilla muffin meal egg bagel patty pie olive pretzel donut pop waffle biscuit cupcake wrap square pastry burrito meatball crisp burger brownie fillet bite loaf cube cone wafer shrimp ball flatbread frank sausage crust potato croissant pancake pita salad strip shell gummy pepper apple pudding date sheet danish nugget tamale taco spear pickle shake breadstick steak block truffle dumpling scone skewer cherry ravioli mint cane slider calzone naan gel twist tablet quiche parfait lollipop puff taquito straw bundle ring empanada drop macaron nut sub wedge spoon tostada fry tart tender rope matzo pierogi potsticker pocket ear enchilada biscotti stromboli wing turnover quesadilla bunny baguette heart marshmallow macaroon chop cutlet mushroom bomb crepe entree carrot drumstick creamer fritter arepa chimichanga cheesecake fig eclair orange brioche cluster mochi breast knot wrapper onion samosa noodle pinwheel clove crouton cap log pump pupusa finger beet meringue sprout sundae cobbler rib curl blondie oat almond kernel popper chunk treat dinner hunk omelet bao kabob apricot prune bean mandarin churro stroopwafel frittata bear peanut tomato disc chew popsicle crab scallop blintz whoopie kiwi flauta stalk toast floret roti strudel spray cornbread focaccia wiener berry strawberry candy".split(" "),
+]);
 
 export function parseServingCount(printed: string | undefined): Serving | undefined {
   if (!printed) return undefined;
   const head = printed.split("(")[0]!.replace(/^(?:about|approx\.?|approximately)\s+/i, "").trim();
-  const m = /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s+([a-zA-Z][a-zA-Z\s-]*)/.exec(head);
+  const m = /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s+([^\d,;()]+)/.exec(head);
   if (!m) return undefined;
   const rawQty = m[1]!.trim();
   const mix = /^(\d+)\s+(\d+)\/(\d+)$/.exec(rawQty), frac = /^(\d+)\/(\d+)$/.exec(rawQty);
   const qty = mix ? Number(mix[1]) + Number(mix[2]) / Number(mix[3]) : frac ? Number(frac[1]) / Number(frac[2]) : Number(rawQty);
   if (!Number.isFinite(qty) || qty <= 0 || qty > 500) return undefined;
-  const toks = m[2]!.toLowerCase().replaceAll("-", " ").split(/\s+/).filter(Boolean);
-  if (!toks.length || GENERIC_UNITS.has(toks[0]!) || (toks[1] && GENERIC_UNITS.has(`${toks[0]} ${toks[1]}`))) return undefined;
-  const word = toks.find((t) => !SKIP_MODS.has(t)) ?? toks[0]!;
-  if (GENERIC_UNITS.has(word)) return undefined;
-  const norm = UNIT_NORM[word] ?? (word.endsWith("s") && !word.endsWith("ss") && word.length > 3 ? stem(word) : word);
-  if (!norm || norm.length < 2 || GENERIC_UNITS.has(norm)) return undefined;
-  const cand: Serving = { quantity: tidy(qty), unit: norm };
-  return countsServing(printed, cand) ? cand : undefined;
+  const rawToks = words(m[2]!);
+  if (!rawToks.length || BAD_LEAD_UNITS.has(rawToks[0]!) || (rawToks[1] && BAD_LEAD_UNITS.has(`${rawToks[0]} ${rawToks[1]}`))) return undefined;
+  const cut = rawToks.findIndex((t) => CUT_PREP.has(t));
+  const toks = cut >= 0 ? rawToks.slice(0, cut) : rawToks;
+  const normTok = (t: string) => {
+    const s = stem(t);
+    for (const c of [UNIT_MAP[t], UNIT_MAP[s], t, s]) if (c && ENGLISH_UNITS.has(c)) return c;
+    return undefined;
+  };
+  for (let i = 0; i < toks.length - 1; i++) {
+    const pair = `${toks[i]} ${toks[i + 1]}`;
+    if (pair === "tea bag" || pair === "hot dog") return { quantity: tidy(qty), unit: pair };
+  }
+  for (const t of toks) { const u = normTok(t); if (u && CONTAINER_UNITS.has(u)) return { quantity: tidy(qty), unit: u }; }
+  for (let i = toks.length - 1; i >= 0; i--) { const u = normTok(toks[i]!); if (u) return { quantity: tidy(qty), unit: u }; }
+  return undefined;
 }
 
 export const printedNum = (v: number) =>
   v === 0 ? 0 : Number(v.toPrecision(v >= 100 ? Math.trunc(v).toString().length : v >= 1 ? 3 : 2));
 
-const OCR_NOISE_RE = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|org|net|gov|co\.uk)\b|\b1?-?8(?:00|44|55|66|77|88)[-\s.]?\d{3}[-\s.]?\d{4}\b|\bnutrition\s+facts\b|\bservings?\s+per\s+container\b|\b(?:%\s*)?daily\s+value\b|\bcalories\s+from\s+fat\b|\btotal\s+fat\s+\d|\bsaturated\s+fat\s+\d|\bcholesterol\s+\d|\bsodium\s+\d+\s*mg\b|\btotal\s+carbohydrate\b|\b\d+%\s+\d+%|\b(?:distributed|manufactured|packed|imported)\s+(?:by|for)\b|\bquestions\s+(?:or|&)\s+comments\b|\bsatisfaction\s+guaranteed\b|\bvisit\s+us\s+at\b|\bcertified\s+nsf\b|\bhow2recycle\b|\bnet\s+wt\.?\b|\bcopyright\b|\btrademark\b|\bkeep\s+refrigerated\b|\*\s*\*|[€£|{}~^_\\]|={2,}|\*{3,})/i;
+const OCR_NOISE_RE = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|org|net|gov|co\.uk)\b|\b1?-?8(?:00|44|55|66|77|88)[-\s.]?\d{3}[-\s.]?\d{4}\b|\bnutrition\s+facts\b|\bservings?\s+per\s+container\b|\b(?:%\s*)?daily\s+value\b|\bcalories\s+from\s+fat\b|\btotal\s+fat\s+\d|\bsaturated\s+fat\s+\d|\bcholesterol\s+\d|\bsodium\s+\d+\s*mg\b|\btotal\s+carbohydrate\b|\b\d+%\s+\d+%|\b(?:distributed|manufactured|packed|imported)\s+(?:by|for)\b|\bquestions\s+(?:or|&)\s+comments\b|\bsatisfaction\s+guaranteed\b|\bvisit\s+us\s+at\b|\bcertified\s+nsf\b|\bhow2recycle\b|\bnet\s+wt\.?\b|\bcopyright\b|\btrademark\b|\bkeep\s+refrigerated\b|\*\s*\*|&(?:gt|lt);|>{3,}|[€£|{}~^_\\]|={2,}|\*{3,})/i;
 const NON_EN_ING_RE = /^(?:ingr[eé]dients|zutaten|ingredientes|ingredienti)\s*:/i;
 
 export function isCleanIngredients(raw: string | undefined | null): string | undefined {
