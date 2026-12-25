@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { carry } from "../../../shared/food/carry";
-import { netCarbs, sugarAlcohols, type Nutrients } from "../../../shared/food/nutrients";
+import { allShown, netCarbs, sugarAlcohols, type Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
@@ -11,6 +11,7 @@ export const NO_IMPACT: Impact = { entryCount: 0, dayCount: 0, days: [], foods: 
 type Numbers = Impact["foods"][number]["before"];
 
 const LISTED_DAYS = 50;
+const MACROS = ["k", "p", "f", "c"];
 
 /** Equal but for the last bits a sum in another order leaves. */
 const same = (a = 0, b = 0) => Math.abs(a - b) <= 1e-6 * Math.max(1e-3, Math.abs(a), Math.abs(b));
@@ -27,6 +28,13 @@ function moved(was: Nutrients, is: Nutrients) {
   const ids = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((id) => !same(before[id], after[id]));
   const only = (from: Nutrients) => Object.fromEntries(ids.map((id) => [id, from[id] ?? 0]));
   return ids.length ? { before: only(before), after: only(after) } : undefined;
+}
+
+/** A day as an answer lists it: its energy and macros, or what else moved when none of those did. */
+function listedDay({ before, after, ...day }: Impact["days"][number]) {
+  const ids = MACROS.filter((id) => id in before || id in after);
+  const only = (from: Nutrients) => allShown(ids.length ? Object.fromEntries(ids.map((id) => [id, from[id] ?? 0])) : from);
+  return { ...day, before: only(before), after: only(after) };
 }
 
 /** Which of these foods made of others, or of all, keep an old version of something. */
@@ -107,7 +115,7 @@ export function attempt(db: Db, touched: Touched, change: () => void): { impact:
   const impact: Impact = {
     entryCount,
     dayCount: newest.length,
-    days: newest.slice(0, LISTED_DAYS),
+    days: newest.slice(0, LISTED_DAYS).map(listedDay),
     foods: [...is.numbers].flatMap(([id, { name, numbers }]) => {
       const changed = numbersMoved(was.numbers.get(id)?.numbers, numbers);
       return changed ? [{ id, name, ...changed }] : [];
@@ -166,7 +174,7 @@ function numbersMoved(before: Now | undefined, after: Now): { before: Numbers; a
   }
   if (before.per.unit !== after.per.unit) return { before, after };
   const change = moved(before.nutrients, after.nutrients);
-  return change && { before: { per: before.per, nutrients: change.before }, after: { per: after.per, nutrients: change.after } };
+  return change && { before: { per: before.per, nutrients: allShown(change.before) }, after: { per: after.per, nutrients: allShown(change.after) } };
 }
 
 /** Refuses a change to foods that moves any logged entry, for the ones that only sort them. */

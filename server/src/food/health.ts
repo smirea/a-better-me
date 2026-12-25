@@ -1,14 +1,13 @@
 import type { z } from "zod";
 import { MEASURES, volume, type FoodSize, type Portion } from "../../../shared/food/food";
-import type { Nutrients } from "../../../shared/food/nutrients";
 import { brokenRule, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { nameKey } from "./find";
-import { differences, listed } from "./label";
+import { alike, apart, differences, listed } from "./label";
 import { loggable, stuckFoods } from "./impact";
 import type { FoodTable } from "./keeper";
-import { added, foodReader, type FoodReader } from "./reader";
-import { sizesIn } from "./sizes";
+import { foodReader, type FoodReader } from "./reader";
+import { sizesIn, weight } from "./sizes";
 import { stems } from "./words";
 
 type Issue = z.output<typeof M.FoodIssue>;
@@ -107,21 +106,16 @@ function guessedSizes(entries: RowOf<"food_entries">[], reader: FoodReader): Iss
   };
   for (const { id, portion } of entries) {
     if (!portion) continue;
-    const lines = reader.versions.get(portion.version)?.components ?? [];
-    const measured = (portion.changes ?? []).flatMap((change) => {
-      const line = "amount" in change && !change.version ? lines.find((one) => one.id === change.id) : undefined;
-      return line && "amount" in change ? [{ version: line.version, amount: change.amount }] : [];
-    });
-    for (const guess of new Set([portion, ...added(portion), ...measured].flatMap((one) => [...guessesOf(one), ...guessesIn(one.version)]))) guess.rows.push(id);
+    for (const guess of new Set(reader.amounts(portion).flatMap((one) => [...guessesOf(one), ...guessesIn(one.version)]))) guess.rows.push(id);
   }
   return [...guesses.values()]
     .filter(({ rows }) => rows.length)
     .toSorted((a, b) => b.rows.length - a.rows.length)
-    .map(({ food, size: { id, grams, milliliters }, rows }) => ({
+    .map(({ food, size, rows }) => ({
       kind: "estimated_size_used",
-      message: `${food.name}: ${plural(rows.length, "entry uses", "entries use")} a guess that 1 ${id} is ${grams ? `${grams} g` : `${milliliters} mL`}. A PATCH of its \`sizes\` with \`dryRun\` says what another weight moves`,
+      message: `${food.name}: ${plural(rows.length, "entry uses", "entries use")} a guess that 1 ${size.id} is ${weight(size)}. A PATCH of its \`sizes\` with \`dryRun\` says what another weight moves`,
       foods: [named(food)],
-      size: id,
+      size: size.id,
       entryIds: rows.slice(0, LISTED),
       entryCount: rows.length,
     }));
@@ -131,14 +125,14 @@ function guessedSizes(entries: RowOf<"food_entries">[], reader: FoodReader): Iss
 function duplicates(foods: Food[], reader: FoodReader): Issue[] {
   const issues: Issue[] = [];
   const told = new Set<string>();
-  const tell = (all: Food[], message: string) => {
+  const tell = (all: Food[], message: string, differ = "") => {
     const key = all.map((food) => food.id).toSorted().join(" ");
     if (told.has(key)) return;
     told.add(key);
-    issues.push({ kind: "duplicate", message: `${message}. Merge them with POST /foods/${all[0]!.id}/merge if they are one food`, foods: all.map(named) });
+    issues.push({ kind: "duplicate", message: `${message}${differ ? `, and their numbers disagree: ${differ}. If one is wrong, correct it with PATCH /foods/{id}, then merge them` : ""}. ${differ ? "Else rename one" : `Merge them with POST /foods/${all[0]!.id}/merge if they are one food`}`, foods: all.map(named) });
   };
   for (const all of Map.groupBy(foods, (food) => `${nameKey(food.name, food.brand)}|${food.kind === "dish"}|${food.kind === "recipe"}|${food.placeId ?? ""}`).values())
-    if (all.length > 1) tell(all, `${all.length} foods are called ${all[0]!.name}`);
+    if (all.length > 1) tell(all, `${all.length} foods are called ${all[0]!.name}`, all.slice(1).flatMap((food) => apart(reader, food, all[0]!) ?? []).join("; "));
   const plain = foods.filter((food) => food.kind === "plain").map((food) => ({ food, name: new Set(stems(food.name)), numbers: food.versionId ? reader.numbers(food.versionId) : undefined }));
   plain.forEach((a, index) => {
     for (const b of plain.slice(index + 1)) {
@@ -152,12 +146,6 @@ function duplicates(foods: Food[], reader: FoodReader): Issue[] {
   });
   return issues;
 }
-/** Within 5% or half a gram (5 kcal) on energy, protein, fat, and carbs. */
-const alike = (a: Nutrients, b: Nutrients) =>
-  ["k", "p", "f", "c"].every((id) => {
-    const [x, y] = [a[id] ?? 0, b[id] ?? 0];
-    return Math.abs(x - y) <= Math.max(id === "k" ? 5 : 0.5, 0.05 * Math.max(x, y));
-  });
 
 function labels(packages: RowOf<"food_products">[], reader: FoodReader): Issue[] {
   return packages.flatMap((row): Issue[] => {

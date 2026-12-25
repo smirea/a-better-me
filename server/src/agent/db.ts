@@ -94,7 +94,8 @@ export function brokenRule<T extends SyncedTable>(table: T, row: Partial<RowOf<T
     const issue = values[key] == null ? undefined : rule.safeParse(values[key]).error?.issues[0];
     if (issue) return `${[key, ...issue.path].join(".")}: ${issue.message}`;
   }
-  return undefined;
+  const { kind, brand } = values;
+  return table === "foods" && kind === "plain" && brand ? `brand: a plain food is any brand's. Leave ${brand} out, or make it a \`product\`` : undefined;
 }
 
 /** Reads of the synced tables, decoded. */

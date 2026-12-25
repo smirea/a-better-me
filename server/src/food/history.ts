@@ -1,7 +1,7 @@
 import type { Row, Values } from "sync-engine/core";
 import type { z } from "zod";
 import type { FoodComponent, Portion } from "../../../shared/food/food";
-import { decode, type Change, type Db, type RowOf } from "../agent/db";
+import { decode, stableJson, type Change, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { where, type Condition } from "../agent/route";
 import { ApiError } from "../http";
@@ -100,6 +100,12 @@ function foodsOf(db: Db, rows: Logged[]) {
     names.get(foodId ?? versions.get(versionOf(table, id, row) ?? "") ?? "") ?? null;
 }
 
+/** Whether a later change of a row left it as it was before this one. A food it made is archived for that. */
+function putsBack({ table, before }: Logged, later: Logged) {
+  if (!before) return table === "foods" ? Boolean(later.after?.archived) : !later.after;
+  return Boolean(later.after) && Object.entries(before).every(([key, value]) => key === "updated_at" || (key in later.after! && stableJson(later.after![key]) === stableJson(value)));
+}
+
 const isEmpty = (value: unknown) => !value || (Array.isArray(value) && !value.length);
 
 /**
@@ -122,7 +128,11 @@ export function undo(db: Db, change: number, now: string): Impact {
         ? fields.every(([key, value]) => key === "updatedAt" || (key in expected ? JSON.stringify(value) === JSON.stringify(expected[key as keyof typeof expected]) : isEmpty(value)))
         : Boolean(expected) === Boolean(found);
     if (!kept) {
-      const later = db.exec(HISTORY.since, [table, id, change]).map(logged)[0];
+      const since = db.exec(HISTORY.since, [table, id, change]).map(logged);
+      // Newest first, and an undo that was undone itself no longer counts.
+      const undoing = since.find((one, index) => putsBack(row, one) && !since.slice(0, index).some((later) => putsBack(one, later)));
+      if (undoing) throw new ApiError(409, `Change ${change} was undone already, by change ${undoing.change} by ${undoing.author} on ${undoing.at}`, { changedBy: undoing.change });
+      const later = since[0];
       const by = later ? `change ${later.change} by ${later.author} on ${later.at}` : "something the history doesn't have";
       throw new ApiError(409, `${table} ${id} was changed since, by ${by}. Undo that first, or edit the food instead`, {
         ...(later && { changedBy: later.change }),

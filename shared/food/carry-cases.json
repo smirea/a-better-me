@@ -91,6 +91,18 @@
       "stuck": ["latte"]
     },
     {
+      "name": "a scoop that weighs something else from now on is that scoop in recipes too, with or without a new version, and a deleted one stays",
+      "foods": {
+        "whey": { "version": "whey-1", "sizes": { "scoop": -30, "scoop-2": -32, "scoop-3": 34 } }, "oats": { "version": "oats-2", "sizes": { "cup-packed": -90, "scoop": -40, "scoop-2": 50 } },
+        "shake": "shake-1", "bowl": "bowl-1"
+      },
+      "versions": {
+        "whey-1": { "unit": "g" }, "oats-1": { "unit": "g" }, "oats-2": { "unit": "g" }, "protein-1": { "food": "whey", "unit": "g", "sizes": { "scoop": 25 } },
+        "shake-1": { "made": { "a": "2 scoop whey-1", "b": "1 scoop oats-1", "c": "1 scoop protein-1" } }, "bowl-1": { "made": { "a": "1 cup-packed oats-2" } }
+      },
+      "carried": { "shake": { "a": "2 scoop-3 whey-1", "b": "1 scoop-2 oats-2", "c": "25 g whey-1" } }
+    },
+    {
       "name": "a food pointed at another food's version has none to go to",
       "foods": { "egg": "milk-2", "milk": "milk-2", "pancake": "pancake-1" },
       "versions": { "egg-1": {}, "milk-1": {}, "milk-2": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },

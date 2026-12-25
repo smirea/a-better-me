@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FOOD_KINDS } from "../../../shared/db/schema";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
-import { askedAgain, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, weighs, type PlainFood } from "../food/find";
+import { askedAgain, comesBack, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, type PlainFood } from "../food/find";
 import { saveFound, scan } from "../food/found";
 import type { GeminiHost } from "../food/gemini";
 import { foodHealth } from "../food/health";
@@ -12,6 +12,7 @@ import { foodNames, homeOf, lookup, type FoodNames } from "../food/lookup";
 import { foodReader, recipesWith, type FoodReader } from "../food/reader";
 import { editedSizes } from "../food/sizes";
 import { stems } from "../food/words";
+import { allShown, shown } from "../../../shared/food/nutrients";
 import { ApiError } from "../http";
 import type { Db, RowOf } from "./db";
 import { addDays, dayStart } from "./engine";
@@ -22,7 +23,7 @@ type Food = RowOf<"foods">;
 
 const MACROS = ["k", "p", "f", "c"];
 const macros = (nutrients: Record<string, number>) =>
-  Object.fromEntries(MACROS.flatMap((id) => (nutrients[id] === undefined ? [] : [[id, nutrients[id]]])));
+  Object.fromEntries(MACROS.flatMap((id) => (nutrients[id] === undefined ? [] : [[id, shown(nutrients[id])]])));
 /** The portions of these entries by entry id, with what `askedAgain` needs of them loaded. */
 function portionsOf(db: Db, reader: FoodReader, entryIds: string[]) {
   const rows = db.byIds("food_entries", entryIds);
@@ -30,11 +31,12 @@ function portionsOf(db: Db, reader: FoodReader, entryIds: string[]) {
   return new Map(rows.map((row) => [row.id, row.portion!]));
 }
 
-/** A food's current numbers per 100 g, 100 mL, or serving. */
+/** A food's current numbers per 100 g, 100 mL, or serving, and what they rest on. */
 function numbersOf(reader: FoodReader, food: Food) {
   const version = reader.at(food);
   const found = version ? reader.numbers(version) : { error: "It has no current version" };
-  return "error" in found ? { per: null, nutrients: null, error: found.error } : found;
+  const from = { source: (version && reader.versions.get(version)!.source) || null, estimated: Boolean(version && reader.isGuessed(version)) };
+  return "error" in found ? { ...from, per: null, nutrients: null, error: found.error } : { ...from, ...found, nutrients: allShown(found.nutrients) };
 }
 
 const identity = (food: Food) => ({
@@ -73,8 +75,9 @@ export function foodSummaries(db: Db, foods: Food[], eaten = lastEaten(db, foods
 
 const packaged = ({ id, ...row }: RowOf<"food_products">): z.output<typeof M.FoodPackage> => ({ barcode: id, ...row });
 
-/** One food whole: what `GET /foods/{id}` and every change to it answer. */
-function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
+/** One food whole. A change to it answers only its current version, and `corrected` when that was another. */
+const changed = (db: Db, id: string, corrected?: string) => foodDetail(db, db.find("foods", id, "food"), (row) => row.current || row.id === corrected);
+function foodDetail(db: Db, food: Food, lists?: (version: { id: string; current: boolean }) => boolean): z.output<typeof M.Food> {
   const versions = db
     .all("food_versions", "food_id = ? ORDER BY created_at DESC, id", [food.id])
     .toSorted((a, b) => Number(b.id === food.versionId) - Number(a.id === food.versionId));
@@ -84,8 +87,10 @@ function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
   const last = eaten.get(food.id);
   const portion = last && portionsOf(db, reader, [last.entryId]).get(last.entryId);
   const packages = db.all("food_products", "food_id = ? ORDER BY name, id", [food.id]);
+  reader.load([], packages.map((row) => row.id));
   const versionId = reader.at(food);
   const units = versionId ? reader.units(versionId) : [];
+  const packed = versionId && !units.includes("container") && packages.some((row) => reader.units(versionId, row.id).includes("container"));
   const names = foodNames(db);
   const recipes = new Set(recipesWith(db, versions.map((row) => row.id)).map((one) => one.foodId));
   const listOf = (all: FoodNames[]) => all.map(({ id, name }) => ({ id, name })).toSorted((a, b) => a.name.localeCompare(b.name));
@@ -94,7 +99,7 @@ function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
     ...identity(food),
     ...numbersOf(reader, food),
     sizes: [...sizes.filter((size) => !size.hidden), ...sizes.filter((size) => size.hidden)],
-    units: units.length && !units.includes("container") && packages.some(weighs) ? [...units, "container"] : units,
+    units: packed ? [...units, "container"] : units,
     timesEaten: [...times.values()].reduce((sum, one) => sum + one, 0),
     lastEaten: last?.day ?? null,
     lastPortion: portion ? askedAgain(reader, portion) : null,
@@ -105,7 +110,7 @@ function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
     prepMinutes,
     cookMinutes,
     link,
-    versions: versions.map((row) => {
+    versions: versions.filter(({ id }) => !lists || lists({ id, current: id === versionId })).map((row) => {
       const { contents, id, foodId: _, ...source } = row;
       const read = contents.per ? reader.read({ version: id, amount: contents.per }) : { error: "It has no contents yet" };
       return {
@@ -120,12 +125,12 @@ function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
             ...line,
             foodId: reader.foodOf(line.version)?.id ?? null,
             name: reader.foodOf(line.version)?.name ?? "Unknown",
-            ...(part.error === undefined ? { grams: part.grams, nutrients: part.nutrients } : { nutrients: null, error: part.error }),
+            ...(part.error === undefined ? { grams: part.grams && shown(part.grams), nutrients: allShown(part.nutrients) } : { nutrients: null, error: part.error }),
           };
         }),
         grams: contents.grams ?? null,
         sizes: contents.sizes ?? [],
-        ...(read.error === undefined ? { nutrients: read.nutrients } : { nutrients: null, error: read.error }),
+        ...(read.error === undefined ? { nutrients: allShown(read.nutrients) } : { nutrients: null, error: read.error }),
         ...source,
         timesEaten: times.get(id) ?? 0,
         lastEaten: eaten.get(id)?.day ?? null,
@@ -143,7 +148,7 @@ function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
 function listed({ id, name, shortName, sizes, nutrients }: PlainFood): z.output<typeof M.FoodSummary> {
   return {
     id, kind: "plain", name, shortName: shortName ?? null, brand: null, icon: null, placeId: null, saved: false, archived: false, mergedInto: null,
-    versionId: `${id}-v1`, per: { quantity: 100, unit: "g" }, nutrients: macros(nutrients), sizes,
+    versionId: `${id}-v1`, source: "usda", estimated: false, per: { quantity: 100, unit: "g" }, nutrients: macros(nutrients), sizes,
     lastEaten: null, lastPortion: null,
   };
 }
@@ -155,10 +160,6 @@ function compare(db: Db, food: Food, label: RowOf<"food_products">["label"] | un
   const found = version ? differences(reader, version, label) : null;
   return typeof found === "string" ? null : found;
 }
-
-/** Asking for an archived food is using it, as logging it in the app is. */
-const comesBack = (db: Db, { id, archived }: Pick<Food, "id" | "archived">, now: string) =>
-  archived && db.commit(db.patch("foods", id, { archived: false, updatedAt: now }));
 
 /** `POST /foods` with only a barcode: the food it is, saved as a scan would save it. */
 async function createScanned(db: Db, barcode: string, dryRun: boolean, host: GeminiHost, now: string): Promise<z.output<typeof M.FoodFound>> {
@@ -174,7 +175,7 @@ async function createScanned(db: Db, barcode: string, dryRun: boolean, host: Gem
       dryRun,
       differences: compare(db, found.food, found.product?.label),
       change: dryRun ? null : db.change(),
-      food: foodDetail(db, db.find("foods", found.food.id, "food")),
+      food: changed(db, found.food.id),
     };
   }, !dryRun);
 }
@@ -201,7 +202,7 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
       dryRun,
       change: dryRun ? null : db.change(),
       differences: created ? null : compare(db, food, label),
-      food: foodDetail(db, food),
+      food: changed(db, food.id),
     };
   };
   const product = (food: Food, own: typeof label): RowOf<"food_products"> => ({
@@ -229,7 +230,7 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
   if (fields.placeId && !db.get("places", fields.placeId)) throw new ApiError(422, `No place with id ${fields.placeId}`);
   const foodId = id ?? M.newId();
   const first = firstVersion(db, foodId, version, now);
-  const food = newFood({ ...fields, id: foodId, kind, name, sizes: editedSizes([], sizes, false).sizes, versionId: first.id }, now);
+  const food = newFood({ ...fields, id: foodId, kind, name, sizes: editedSizes([], sizes, false), versionId: first.id }, now);
   db.commit(db.put("foods", food), db.put("food_versions", first), ...(barcode ? [db.put("food_products", product(food, null))] : []));
   checkVersion(db, first.id, food);
   // Its recipe may have been brought up to a newer version of what it is made of.
@@ -337,7 +338,7 @@ export const foodsRoutes = (host: GeminiHost): Route[] => [
     atomic: true,
     run({ db, params, body, now }) {
       const impact = editFood(db, params.id!, body, now);
-      return { ...answered(db, body, impact), food: foodDetail(db, db.find("foods", params.id!, "food")) };
+      return { ...answered(db, body, impact), food: changed(db, params.id!, body.versionId) };
     },
   }),
   route({
@@ -345,13 +346,13 @@ export const foodsRoutes = (host: GeminiHost): Route[] => [
     path: "/foods/{id}/merge",
     tag: "Foods",
     summary: "Merge foods that turned out to be this one",
-    description: `Their versions, packages, and sizes move here and they are archived. No entry is touched, and the merge is refused if any would add up differently. New logs, favorites, and recipes use this food's current version. ${outcome} That also sends back what was logged from their packages since.`,
+    description: `Their versions, packages, and sizes move here and they are archived. No entry is touched. The merge is refused if any would add up differently, or if the foods' energy or macros disagree by more than 5% and label rounding. New logs, favorites, and recipes use this food's current version. ${outcome} That also sends back what was logged from their packages since.`,
     body: M.FoodMerge,
     response: M.FoodEdited,
     atomic: true,
     run({ db, params, body, now }) {
       const impact = mergeFoods(db, params.id!, body, now);
-      return { ...answered(db, body, impact), food: foodDetail(db, db.find("foods", params.id!, "food")) };
+      return { ...answered(db, body, impact), food: changed(db, params.id!) };
     },
   }),
   route({
@@ -359,7 +360,7 @@ export const foodsRoutes = (host: GeminiHost): Route[] => [
     path: "/foods/{id}/split",
     tag: "Foods",
     summary: "Split versions or packages off a food into a new one",
-    description: `What was eaten of them goes along and adds up as before. The new food starts with this one's numbers and sizes: correct them from now on with PATCH. ${outcome}`,
+    description: `What was eaten of them goes along and adds up as before. The new food starts with this one's numbers and sizes: correct them from now on with PATCH. A food that was merged in here by mistake comes back as itself, under its old id, when its version is split off. ${outcome}`,
     body: M.FoodSplit,
     response: M.FoodSplitResult,
     atomic: true,
@@ -367,8 +368,8 @@ export const foodsRoutes = (host: GeminiHost): Route[] => [
       const { impact, madeId } = splitFood(db, params.id!, body, now);
       return {
         ...answered(db, body, impact),
-        food: foodDetail(db, db.find("foods", madeId, "food")),
-        source: foodDetail(db, db.find("foods", params.id!, "food")),
+        food: changed(db, madeId),
+        source: changed(db, params.id!),
       };
     },
   }),
@@ -397,14 +398,14 @@ export const foodsRoutes = (host: GeminiHost): Route[] => [
     path: "/food-packages/{barcode}",
     tag: "Foods",
     summary: "Add a package to a food, move it to another, or correct what it holds",
-    description: `Only the fields sent change. Its \`label\` has to agree with the food. Entries keep the version they ate, so moving a package moves no day: to take its entries along, split the food. ${outcome}`,
+    description: `Only the fields sent change. Its \`label\` has to agree with the food. When another weight, or what was logged from it being another food, would move logged days, it answers 409 until you say \`apply\`: \`fix\` (that was wrong, and those days follow) or, for another food, \`from_now_on\` (they stay). To take entries along without moving them, split the food. ${outcome}`,
     body: M.FoodPackagePut,
     response: M.FoodPackageSaved,
     atomic: true,
     run({ db, params, body, now }) {
       const { impact, id } = savePackage(db, params.barcode!, body, now);
       const row = db.find("food_products", id, "package");
-      return { ...answered(db, body, impact), package: packaged(row), food: foodDetail(db, db.find("foods", row.foodId, "food")) };
+      return { ...answered(db, body, impact), package: packaged(row), food: changed(db, row.foodId) };
     },
   }),
   route({

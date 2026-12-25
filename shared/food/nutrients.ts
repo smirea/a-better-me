@@ -4,6 +4,10 @@ export type Nutrients = Record<string, number>;
 export const scaled = (amounts: Nutrients, factor: number): Nutrients =>
   Object.fromEntries(Object.entries(amounts).map(([id, value]) => [id, value * factor]));
 
+/** An amount as an answer shows it, never as it is calculated or compared: 26.34, not 26.342200000000002, and 0.00213. */
+export const shown = (value: number) => (Math.abs(value) < 1 ? Number(value.toPrecision(3)) : Math.round(value * 100) / 100);
+export const allShown = (amounts: Nutrients): Nutrients => Object.fromEntries(Object.entries(amounts).map(([id, value]) => [id, shown(value)]));
+
 const SUGAR_ALCOHOLS = ["er", "xy", "ma", "so"];
 
 /** The total when it is known, else the single sugar alcohols that are, summed. */

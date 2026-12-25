@@ -33,7 +33,10 @@ private struct Cases: Decodable {
         let sizes: [String: Double]?
     }
 
-    static func sizes(_ weights: [String: Double]) -> [FoodSize] { weights.map { FoodSize(id: $0.key, $0.key, grams: $0.value) } }
+    /// `scoop-2` is another scoop, and one less than nothing is the hidden one it took the place of.
+    static func sizes(_ weights: [String: Double]) -> [FoodSize] {
+        weights.map { FoodSize(id: $0.key, $0.key.replacing(#/-\d+$/#, with: ""), grams: abs($0.value), isHidden: $0.value < 0) }
+    }
 
     /// `egg-1`, or `extra about 2 scoop egg-1`.
     static func component(_ id: String, _ said: String) -> FoodComponent {

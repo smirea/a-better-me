@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { foodMath, FoodError, volume, type Amount, type FoodSource, type Portion, type ProductRow, type Resolved, type VersionRow } from "./food";
+import { foodMath, FoodError, volume, type Amount, type FoodRow, type FoodSource, type Portion, type ProductRow, type Resolved, type VersionRow } from "./food";
 
 /** What `carry` needs of every food: its current version, and where it went. */
 export type CurrentFood = { id: string; versionId?: string | null; mergedInto?: string | null; archived?: boolean };
@@ -8,7 +8,7 @@ export type CurrentFood = { id: string; versionId?: string | null; mergedInto?: 
 export type Carried = { version: VersionRow; replaces: string };
 
 /**
- * The new versions that bring every food made of others up to its ingredients' current versions, innermost first.
+ * The new versions that bring every food made of others up to its ingredients' current versions and sizes, innermost first.
  * Always new ones: a phone that is offline may have eaten the old one already. `stuck` are the foods it leaves as they
  * are, because they contain themselves or the new version can't be added up (an amount in a unit its ingredient no
  * longer has). The phone runs the same when a food changes (`Core/Nutrition/Model/FoodCarry`), so both must make the
@@ -39,9 +39,13 @@ export function carry(foods: Iterable<CurrentFood>, source: FoodSource): { carri
     const components = old?.components?.map((line) => {
       const was = version(line.version);
       const next = was && current(was.foodId, [...path, id]);
-      if (!next || next === line.version) return line;
+      if (!next) return line;
+      const product = line.product ? source.product(line.product) : undefined;
+      const word = amountNow(line.amount, was, source.food(version(next)?.foodId ?? was.foodId), product);
+      if (word !== line.amount) return { ...line, version: next, amount: word };
+      if (next === line.version) return line;
       // Sizes of its own came with it from a food merged into this one, whose units may weigh something else.
-      const amount = was.sizes ? sameAmount(line, attempt(() => math.resolve(line)), (amount) => attempt(() => math.resolve({ ...line, version: next, amount })), isPoured(version(next), line.product ? source.product(line.product) : undefined)) : line.amount;
+      const amount = was.sizes ? sameAmount(line, attempt(() => math.resolve(line)), (amount) => attempt(() => math.resolve({ ...line, version: next, amount })), isPoured(version(next), product)) : line.amount;
       if (!amount) stuck.add(id);
       return amount ? { ...line, version: next, amount } : line;
     });
@@ -74,6 +78,19 @@ function attempt<T>(read: () => T): T | undefined {
     if (error instanceof FoodError) return undefined;
     throw error;
   }
+}
+
+/**
+ * The amount in the size its word means now: the visible one of the same name, once a scoop became another weight from now
+ * on. The very same amount when the word still means what it did: also a deleted size, one of the version's `own`, and a
+ * package's container. `FoodBook.amountNow` is the phone's.
+ */
+export function amountNow(amount: Amount, own: Pick<VersionRow, "sizes"> | undefined, food: Pick<FoodRow, "sizes"> | undefined, product?: Pick<ProductRow, "grams" | "milliliters">): Amount {
+  const { unit } = amount;
+  if (own?.sizes?.some((size) => size.id === unit) || (unit === "container" && (product?.grams || product?.milliliters))) return amount;
+  const hidden = food?.sizes.find((size) => size.id === unit && size.hidden);
+  const instead = hidden && food!.sizes.find((size) => !size.hidden && size.name === hidden.name);
+  return instead ? { ...amount, unit: instead.id } : amount;
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(a, b);
