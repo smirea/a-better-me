@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { foodMath, FoodError, type Amount, type FoodSource, type Portion, type Resolved, type VersionRow } from "./food";
+import { foodMath, FoodError, volume, type Amount, type FoodSource, type Portion, type ProductRow, type Resolved, type VersionRow } from "./food";
 
 /** What `carry` needs of every food: its current version, and where it went. */
 export type CurrentFood = { id: string; versionId?: string | null; mergedInto?: string | null; archived?: boolean };
@@ -39,7 +39,7 @@ export function carry(foods: Iterable<CurrentFood>, source: FoodSource): { carri
       const next = was && current(was.foodId, [...path, id]);
       if (!next || next === line.version) return line;
       // Sizes of its own came with it from a food merged into this one, whose units may weigh something else.
-      const amount = was.sizes ? sameAmount(line, attempt(() => math.resolve(line)), (amount) => attempt(() => math.resolve({ ...line, version: next, amount }))) : line.amount;
+      const amount = was.sizes ? sameAmount(line, attempt(() => math.resolve(line)), (amount) => attempt(() => math.resolve({ ...line, version: next, amount })), isPoured(version(next), line.product ? source.product(line.product) : undefined)) : line.amount;
       if (!amount) stuck.add(id);
       return amount ? { ...line, version: next, amount } : line;
     });
@@ -78,16 +78,21 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(a, b);
 
 /**
  * The amount of a portion once it goes on with a version whose units may weigh something else: as it is where that is
- * what it `was`, else that weight. Undefined when the version, asked with `read`, can't be measured so.
+ * what it `was`, else that weight, or its volume when it goes on as something `poured`. Undefined when the version, asked
+ * with `read`, can't be measured so. `FoodBook.weight(of:as:)` is the phone's.
  */
-export function sameAmount({ amount }: Pick<Portion, "amount">, was: Resolved | undefined, read: (amount: Amount) => Resolved | undefined): Amount | undefined {
+export function sameAmount({ amount }: Pick<Portion, "amount">, was: Resolved | undefined, read: (amount: Amount) => Resolved | undefined, poured: boolean): Amount | undefined {
   if (!was) return undefined;
   const keys = (["grams", "milliliters"] as const).filter((key) => was[key] !== undefined);
   const now = read(amount);
   const both = keys.filter((key) => now?.[key] !== undefined);
   if (now && both.every((key) => near(was[key]!, now[key]!)) && (both.length || !keys.length)) return amount;
-  return keys.map((key) => ({ quantity: was[key]!, unit: key === "grams" ? "g" : "mL" })).find(read);
+  return (poured ? keys.toReversed() : keys).map((key) => ({ quantity: was[key]!, unit: key === "grams" ? "g" : "mL" })).find(read);
 }
+
+/** Whether its label measures it in mL: its numbers are for a volume, or the package says only that of itself. */
+export const isPoured = (version: Pick<VersionRow, "per"> | undefined, product?: Pick<ProductRow, "grams" | "milliliters">): boolean =>
+  Boolean((version && volume(version.per.unit)) || (product?.milliliters && !product.grams));
 
 /** A lowercase UUID from the SHA-256 of `carry|<food>|<replaced>|<component versions in order>`. */
 export const carriedId = (foodId: string, replaced: string, components: string[]) => derivedId("carry", foodId, replaced, ...components);
