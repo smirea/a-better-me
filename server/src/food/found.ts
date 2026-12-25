@@ -295,12 +295,13 @@ function partsOf(
     })
     .filter(({ weight, nutrients }) => weight > 0 && nutrients)
     .filter(({ line }, index, all) => all.findIndex((one) => one.line === line) === index);
-  // The model may call one dressing two things, so what is there is what the photo shows by that name, or else what is most like it.
+  // The model may call one dressing two things, so what is there is what the photo shows by that name, or else what is most
+  // like it, when anything is.
   const isNamed = ({ id }: { id: string }) => shown.some(({ line }) => line === id);
   for (const { id, gram } of [...there.filter(isNamed), ...there.filter((one) => !isNamed(one))]) {
     const far = (one: (typeof shown)[number]) => (one.line === id ? -1 : apart(scaled(one.nutrients!, 1 / one.weight), gram));
     const [nearest] = shown.toSorted((a, b) => far(a) - far(b));
-    if (nearest) shown.splice(shown.indexOf(nearest), 1);
+    if (nearest && far(nearest) < ALIKE) shown.splice(shown.indexOf(nearest), 1);
   }
   for (const { name, line, prints, plain, weight, counted, guess, more, nutrients } of shown) {
     let optional: "included" | "extra" = (prints?.counted ?? counted) ? "included" : "extra";
@@ -335,9 +336,11 @@ function partsOf(
   return { parts, components };
 }
 
-/** How unlike two foods are, by the protein, fat, and carbs in a gram, and by its calories in grams of fat. */
+/** How unlike two foods are, by the protein, fat, and carbs in a gram, and by its calories in grams of fat, as far as both say. */
 const apart = (a: Nutrients, b: Nutrients) =>
-  Object.entries({ p: 1, f: 1, c: 1, k: 1 / 9 }).reduce((sum, [id, one]) => sum + one * Math.abs((a[id] ?? 0) - (b[id] ?? 0)), 0);
+  Object.entries({ p: 1, f: 1, c: 1, k: 1 / 9 }).reduce((sum, [id, one]) => sum + (a[id] === undefined || b[id] === undefined ? 0 : one * Math.abs(a[id] - b[id])), 0);
+/** One dressing under two names is mostly less than this apart, and what else is in a kit mostly more: croutons, nuts, cheese. */
+const ALIKE = 0.35;
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const tidy = (value: number) => Number(value.toPrecision(4));
 const unsaved = <Row extends { saved: boolean }>(row: Row | undefined): Omit<Row, "saved">[] => {

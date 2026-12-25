@@ -264,10 +264,10 @@ export function lastEaten(db: Db, foodIds: Iterable<string>): LastEaten {
   return last;
 }
 
-/** What was eaten, as a request to log it again now, or null when its food can't be eaten like that any more. */
+/** What was eaten, as a request to log it again now, or null when all of it can't be eaten like that any more. */
 export function askedAgain(reader: FoodReader, last: Portion): z.output<typeof M.FoodPortionInput> | null {
-  const { portion, error } = reader.now(last);
-  if (error !== undefined) return null;
+  const { portion, error, lost } = reader.now(last);
+  if ((error ?? lost) !== undefined) return null;
   const named = ({ version, product }: { version: string; product?: string }) => {
     const food = reader.foodOf(version)!;
     if (reader.at(food) !== version) return { version, ...(product && { barcode: product }) };

@@ -320,6 +320,22 @@ test("a measured dressing the next photo calls something else stays one part, wh
   }
 });
 
+test("a packet that is like nothing the food has is added, also when the photo doesn't show what it has", async () => {
+  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 180, fat: 15.5, carbohydrates: 8, proteins: 3.6 });
+  const croutons = { name: "croutons", plain: "Croutons", grams: 5 };
+  const world: World = { products: [kit], is: { Salad: { parts: [croutons] } } };
+  const server = serverIn(world);
+  await server.add(kit.code);
+  world.is = { Salad: { parts: [{ name: "dressing", plain: "Caesar dressing", grams: 15 }] } };
+  world.photo = {
+    name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803", serving: { quantity: 1, unit: "bowl", grams: 100 },
+    nutrients: { calories_kcal: 180, protein_g: 4, total_fat_g: 15, total_carbohydrate_g: 8 },
+  };
+  const { known, version } = (await server.read()).body;
+  expect(known).toBe(true);
+  expect(version.contents.components.map((line: any) => line.id)).toEqual(["croutons", "dressing"]);
+});
+
 describe("a part that comes apart", () => {
   const panel = { calories_kcal: 430, protein_g: 20, total_fat_g: 34, total_carbohydrate_g: 12 };
   const salad = { name: "Cobb Salad", brand: "Harvest", serving: { quantity: 1, unit: "bowl", grams: 298 }, nutrients: panel };

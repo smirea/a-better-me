@@ -9,7 +9,8 @@
     { "id": "shake", "versionId": "shake-1", "sizes": [] },
     { "id": "stew", "versionId": "stew-2", "sizes": [] },
     { "id": "soup", "versionId": "soup-2", "sizes": [{ "id": "bowl", "name": "bowl", "grams": 400 }] },
-    { "id": "rice", "versionId": "honey-2", "sizes": [] }
+    { "id": "rice", "versionId": "honey-2", "sizes": [] },
+    { "id": "smoothie", "versionId": "smoothie-2", "sizes": [] }
   ],
   "versions": [
     { "id": "whey-1", "foodId": "whey", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 400 } },
@@ -25,7 +26,9 @@
     { "id": "stew-2", "foodId": "stew", "per": { "quantity": 1, "unit": "serving" }, "grams": 500, "components": [{ "id": "honey", "version": "honey-2", "amount": { "quantity": 100, "unit": "g" } }] },
     { "id": "soup-1", "foodId": "soup", "per": { "quantity": 1, "unit": "serving" }, "nutrients": { "k": 200 } },
     { "id": "soup-2", "foodId": "soup", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 50 } },
-    { "id": "rice-1", "foodId": "rice", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 130 } }
+    { "id": "rice-1", "foodId": "rice", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 130 } },
+    { "id": "smoothie-1", "foodId": "smoothie", "per": { "quantity": 1, "unit": "serving" }, "components": [{ "id": "powder", "version": "protein-1", "amount": { "quantity": 1, "unit": "scoop" } }, { "id": "honey", "version": "honey-1", "product": "00000000000031", "amount": { "quantity": 10, "unit": "g" } }] },
+    { "id": "smoothie-2", "foodId": "smoothie", "per": { "quantity": 1, "unit": "serving" }, "components": [{ "id": "powder", "version": "whey-2", "amount": { "quantity": 1, "unit": "scoop-2" } }, { "id": "honey", "version": "honey-2", "product": "00000000000079", "amount": { "quantity": 10, "unit": "g" } }] }
   ],
   "products": [
     { "id": "00000000000017", "foodId": "yogurt", "grams": 160 },
@@ -58,6 +61,8 @@
     { "name": "a component measured in a deleted size is what it weighed", "portion": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "whey", "amount": { "quantity": 1, "unit": "bar" } }] }, "now": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "whey", "amount": { "quantity": 60, "unit": "g" } }] } },
     { "name": "a component measured from its own package keeps the container", "portion": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "yogurt", "amount": { "quantity": 2, "unit": "container" } }] }, "now": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "yogurt", "amount": { "quantity": 2, "unit": "container" } }] } },
     { "name": "a component measured from a package that is another food's now is what it weighed", "portion": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "yogurt", "product": "00000000000031", "amount": { "quantity": 2, "unit": "container" } }] }, "now": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "yogurt", "amount": { "quantity": 680, "unit": "g" } }] } },
+    { "name": "a component measured in a scoop from before its food was merged is what it weighed", "portion": { "version": "smoothie-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "powder", "amount": { "quantity": 2, "unit": "scoop" } }] }, "now": { "version": "smoothie-2", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "powder", "amount": { "quantity": 50, "unit": "g" } }] } },
+    { "name": "a component measured from a package the food is no longer made with is what it weighed", "portion": { "version": "smoothie-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "honey", "amount": { "quantity": 1, "unit": "container" } }] }, "now": { "version": "smoothie-2", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "honey", "amount": { "quantity": 340, "unit": "g" } }] } },
     { "name": "a component measured in what it can't be goes alone", "portion": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "whey", "amount": { "quantity": 1, "unit": "bowl" } }, { "id": "yogurt", "part": 0 }] }, "now": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "yogurt", "part": 0 }] } },
     { "name": "a component the food lost goes", "portion": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "gone", "amount": { "quantity": 10, "unit": "g" } }] }, "now": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" } } },
     { "name": "what was added is at its current version, in the new scoop", "portion": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "mine", "version": "whey-1", "amount": { "quantity": 2, "unit": "scoop" } }] }, "now": { "version": "shake-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "mine", "version": "whey-2", "amount": { "quantity": 2, "unit": "scoop-2" } }] } },

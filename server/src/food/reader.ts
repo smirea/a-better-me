@@ -7,6 +7,7 @@ import { weight } from "./sizes";
 
 /** What a portion holds, or why it can't be said. */
 export type Read = (Resolved & { error?: undefined }) | { error: string };
+const known = (read: Read): Resolved | undefined => (read.error === undefined ? read : undefined);
 
 type Source = RowOf<"food_versions">["source"];
 const flat = ({ id, foodId, source, contents }: RowOf<"food_versions">): VersionRow & { source?: Source } => ({ id, foodId, source, ...contents });
@@ -182,8 +183,8 @@ export function foodReader(tables: Tables) {
   /**
    * The portion as a new log of the same thing would be: what a favorite logs, and `lastPortion`. It and what was added
    * to it are at their foods' current versions, from packages of those foods. Where the word for an amount means
-   * something else there, it is the weight that was meant. What was added and can't be measured any more goes alone, and
-   * `lost` says why. `FoodBook.again` is the same in Swift, and `again-cases.json` is run by both.
+   * something else there, it is the weight that was meant. What was added or measured and can't be any more goes alone,
+   * and `lost` says why. `FoodBook.again` is the same in Swift, and `again-cases.json` is run by both.
    */
   function now(portion: Portion): { portion: Portion; error?: string; lost?: string } {
     loadNow([portion]);
@@ -191,33 +192,35 @@ export function foodReader(tables: Tables) {
     const version = food && at(food);
     if (!version) return { portion, error: food ? `${food.name} has no current version` : `No food version ${portion.version}` };
     const { unit } = portion.amount;
-    const product = portion.product && home(products.get(portion.product)?.foodId)?.id === food.id ? portion.product : undefined;
-    const lines = versions.get(version)!.components ?? [];
+    const packageOf = (id: string | undefined, food: string | undefined) => (id && home(products.get(id)?.foodId)?.id === home(food)?.id ? id : undefined);
+    const product = packageOf(portion.product, food.id);
+    const [old, { components: lines = [] }] = [versions.get(portion.version)!, versions.get(version)!];
     let lost: string | undefined;
     const changes = (portion.changes ?? []).flatMap((change): FoodChange[] => {
       const line = lines.find((one) => one.id === change.id);
       if ("part" in change) return line && change.part !== (line.optional === "extra" ? 0 : 1) ? [change] : [];
-      if (!change.version) {
-        if (!line) return [];
-        const eaten = now({ version: line.version, product: change.product ?? line.product, amount: change.amount }).portion;
-        const product = change.product && eaten.product;
-        return resolves({ ...line, product: product ?? line.product, amount: eaten.amount }) ? [{ id: change.id, product, amount: eaten.amount }] : [];
-      }
-      const was = { version: change.version, product: change.product, amount: change.amount };
-      const { portion: next, error } = now(was);
+      if (!change.version && !line) return [];
+      // What it is made with was measured as its line was then, and not as it is now.
+      const then = change.version ? { version: change.version, product: undefined } : (old.components?.find((one) => one.id === change.id) ?? line!);
+      const was = { version: then.version, product: change.product ?? then.product, amount: change.amount };
+      const { portion: eaten, error } = now(was);
       // One whose food has no version now is what was eaten.
-      const broken = next === was ? read(was).error : error;
-      lost ??= broken;
-      return broken !== undefined ? [] : [{ id: change.id, version: next.version, product: next.product, amount: next.amount }];
+      const broken = eaten === was ? read(was).error : error;
+      if (broken !== undefined) {
+        lost ??= broken;
+        return [];
+      }
+      if (change.version) return [{ id: change.id, version: eaten.version, product: eaten.product, amount: eaten.amount }];
+      const package_ = packageOf(change.product && eaten.product, foodOf(line!.version)?.id);
+      const same = { version: line!.version, product: package_ ?? line!.product };
+      const amount = sameAmount(eaten, known(read(eaten)), (one) => known(read({ ...same, amount: one })), isPoured(versions.get(same.version), products.get(same.product ?? "")));
+      if (!amount) lost ??= `${food.name} is made with something else as its "${change.id}" now, which can't be measured by weight`;
+      return amount ? [{ id: change.id, product: package_, amount }] : [];
     });
     const next: Portion = { ...portion, version, product, changes: changes.length ? changes : undefined };
-    const as = (amount: Amount) => {
-      const found = read({ ...next, amount });
-      return found.error === undefined ? found : undefined;
-    };
+    const as = (amount: Amount) => known(read({ ...next, amount }));
 
     const package_ = products.get(product ?? "");
-    const old = versions.get(portion.version)!;
     const isOther = (unit === "container" && product !== portion.product) || old.foodId !== food.id || old.sizes?.some((size) => size.id === unit);
     const word = amountNow(portion.amount, old, food, package_);
     const isGone = word === portion.amount && !(unit === "container" && weighs(package_)) && food.sizes.some((size) => size.id === unit && size.hidden);

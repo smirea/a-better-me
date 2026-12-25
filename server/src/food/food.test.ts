@@ -837,6 +837,15 @@ describe("an agent that runs the log", () => {
     expect(entries[0].amounts.k).toBeCloseTo(200 + 60, 9);
   });
 
+  test("a meal is offered whole or not at all: what was added to it has to be loggable too", async () => {
+    const server = await kitchen();
+    await push(server, food("soup", "soup-v1"), version("soup-v1", "soup", 50));
+    const portion = { version: "oats-v1", amount: grams(50), changes: [{ id: "soup", version: "soup-v1", amount: { quantity: 1, unit: "bowl" } }] };
+    await push(server, entry("late", "2026-12-10", portion));
+    expect((await server.ok("GET", "/foods/oats")).lastPortion).toBeNull();
+    expect((await server.ok("GET", "/foods?q=oats")).items[0].lastPortion).toBeNull();
+  });
+
   test("a favorite and the portion last eaten are the same thing now, of the entry written last", async () => {
     const server = await kitchen();
     await push(server, food("cream", "cream-v1"), version("cream-v1", "cream", 250));
