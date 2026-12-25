@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Regenerates the bundled USDA generic foods, `Sources/CoreResources/Nutrition/usda-foods.sqlite`:
- * `bun app-ios/scripts/usda-foods.ts`. It downloads the pinned FoodData Central release once into `.data/food-db/sources/`,
- * checks its sha256, and writes a read-only SQLite file the app's `FoodSearch` opens. Each row holds a food's name, a
+ * `bun app-ios/scripts/usda-foods.ts`. It gets the pinned FoodData Central files once into `.data/food-db/sources/`,
+ * checks their sha256, and writes a read-only SQLite file the app's `FoodSearch` opens. Each row holds a food's name, a
  * ranking prior, its nutrients per 100 g, and its sizes as `foods.sizes` holds them (`docs/decisions/food-data.md`), so a
  * search reads names into memory and decodes the rest only for the rows it shows. The foods in
  * `shared/food/plain-foods.json` take their names and sizes from there and keep USDA's description beside them. A row
@@ -13,6 +13,7 @@ import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { bucket } from '../../scripts/assets';
 import { SOURCES_DIR, streamCmd, streamCsvRows } from '../../scripts/food-db/lib';
 
 export const DATASET = {
@@ -185,19 +186,29 @@ async function readCsv(zip: string, path: string): Promise<Row[]> {
 	return rows;
 }
 
-/** Into the main checkout, for every worktree: USDA has replaced one of these by a broken file, so the good one is kept. */
+/**
+ * One of USDA's files, in the main checkout for every worktree. USDA has since replaced one by a broken file, so the first to
+ * get one keeps it in the private bucket too, and everyone after reads that copy.
+ */
 async function download(source: { file: string; url: string; sha256: string }): Promise<string> {
-	mkdirSync(SOURCES_DIR, { recursive: true });
 	const zip = join(SOURCES_DIR, source.file);
-	if (!existsSync(zip)) {
-		console.log(`Downloading ${source.url}`);
-		const response = await fetch(source.url);
-		if (!response.ok) throw new Error(`${source.url} answered ${response.status}`);
-		await Bun.write(`${zip}.part`, response);
-		renameSync(`${zip}.part`, zip);
+	const check = (bytes: Uint8Array, from: string) => {
+		const sha256 = createHash('sha256').update(bytes).digest('hex');
+		if (sha256 !== source.sha256) throw new Error(`${from} has sha256 ${sha256}, expected ${source.sha256}`);
+	};
+	if (existsSync(zip)) {
+		check(readFileSync(zip), zip);
+		return zip;
 	}
-	const sha256 = createHash('sha256').update(readFileSync(zip)).digest('hex');
-	if (sha256 !== source.sha256) throw new Error(`${zip} has sha256 ${sha256}, expected ${source.sha256}`);
+	const copy = (await bucket()).file(`usda/${source.file}`);
+	const kept = await copy.exists();
+	console.log(`Downloading ${kept ? 'our copy of ' : ''}${source.url}`);
+	const bytes = await (kept ? copy : await fetch(source.url)).bytes();
+	check(bytes, source.url);
+	if (!kept) await copy.write(bytes);
+	mkdirSync(SOURCES_DIR, { recursive: true });
+	await Bun.write(`${zip}.part`, bytes);
+	renameSync(`${zip}.part`, zip);
 	return zip;
 }
 
