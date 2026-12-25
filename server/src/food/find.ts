@@ -7,7 +7,7 @@ import type * as M from "../agent/models";
 import { ApiError } from "../http";
 import type { FoodNames } from "./lookup";
 import { foodReader, versionsOf, type FoodReader } from "./reader";
-import { freeSlug, stems, words } from "./words";
+import { freeSlug, slug, stems, words } from "./words";
 
 type Food = RowOf<"foods">;
 /** Which food a request means, one of them given. */
@@ -24,6 +24,20 @@ export function packageId(text: string): string {
     422,
     `"${text}" is not a barcode: 6 to 14 digits, or a store's own code as \`<store>-<item code>\`, such as \`trader-joes-51234\``,
   );
+}
+
+/** Barcodes starting with 2, and short codes, are a store's own, which another store gives another item. */
+export const inStore = (id: string) => !/^\d+$/.test(id) || /^(02|002|0{6,}2|0{8})/.test(id);
+
+/**
+ * The package a label names, whose barcode may be a store's own: that holds the item's code and this package's price or
+ * weight (`2 IIIII PPPPP C`), as `ScannedBarcode` reads it, and says nothing without the store.
+ */
+export function printedPackage(text: string, store: string | undefined): string | undefined {
+  const id = packageId(text);
+  if (!inStore(id) || !/^\d+$/.test(id)) return id;
+  const item = id.startsWith("002") ? id.slice(2, 8) : id.startsWith("02") ? id.slice(1, 8) : id.replace(/^0+/, "");
+  return store && `${slug(store)}-${item}`;
 }
 
 export type PlainFood = { id: string; name: string; shortName?: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
@@ -79,7 +93,7 @@ export function editable(db: Db, id: string, now: string): Food {
 export function packageRow(db: Db, barcode: string): RowOf<"food_products"> {
   const id = packageId(barcode);
   const row = db.get("food_products", id);
-  if (!row) throw new ApiError(404, `No package ${id}. Find or make its food with POST /foods and \`package\``);
+  if (!row) throw new ApiError(404, `No package ${id} yet. POST /foods with only \`package: { "barcode": "${barcode}" }\` looks it up and saves the food it is`);
   return row;
 }
 

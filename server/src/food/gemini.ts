@@ -9,11 +9,12 @@ const GeminiAnswer = z.object({
       z.object({
         content: z
           .object({
-            parts: z.array(
-              z.object({ text: z.string().optional(), thought: z.boolean().optional() }),
-            ),
+            parts: z
+              .array(z.object({ text: z.string().optional(), thought: z.boolean().optional() }))
+              .optional(),
           })
           .optional(),
+        finishReason: z.string().optional(),
       }),
     )
     .optional(),
@@ -57,10 +58,10 @@ export async function generateJson<T>(
     throw new ApiError(422, `Gemini declined the request: ${answer.promptFeedback.blockReason}`);
   }
   const text = answer.candidates?.[0]?.content?.parts
-    .filter((part) => !part.thought)
+    ?.filter((part) => !part.thought)
     .map((part) => part.text ?? "")
     .join("");
-  if (!text) throw new ApiError(502, "Gemini returned no answer");
+  if (!text) throw new ApiError(502, `Gemini returned no answer: ${answer.candidates?.[0]?.finishReason ?? "no candidate"}`);
   let json: unknown;
   try {
     json = JSON.parse(text);

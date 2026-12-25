@@ -2,11 +2,12 @@ import { z } from "zod";
 import { FOOD_KINDS } from "../../../shared/db/schema";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
 import { askedAgain, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, weighs, type PlainFood } from "../food/find";
+import { saveFound, scan } from "../food/found";
 import { foodHealth } from "../food/health";
 import { history, undo } from "../food/history";
-import { differences } from "../food/label";
+import { differences, printsSame } from "../food/label";
 import type { Impact } from "../food/impact";
-import { foodNames, lookup, type FoodNames } from "../food/lookup";
+import { foodNames, homeOf, lookup, type FoodNames } from "../food/lookup";
 import { foodReader, recipesWith, type FoodReader } from "../food/reader";
 import { editedSizes } from "../food/sizes";
 import { stems } from "../food/words";
@@ -148,6 +149,31 @@ function listed({ id, name, shortName, sizes, nutrients }: PlainFood): z.output<
   };
 }
 
+/** Asking for an archived food is using it, as logging it in the app is. */
+const comesBack = (db: Db, { id, archived }: Pick<Food, "id" | "archived">, now: string) =>
+  archived && db.commit(db.patch("foods", id, { archived: false, updatedAt: now }));
+
+/** `POST /foods` with only a barcode: the food it is, saved as a scan would save it. */
+async function createScanned(db: Db, barcode: string, dryRun: boolean, keys: { geminiApiKey: string | null }, now: string): Promise<z.output<typeof M.FoodFound>> {
+  const found = await scan(db, barcode, keys, now);
+  if (!found.version)
+    throw new ApiError(422, `Open Food Facts has ${found.food.name}, but not what is in it. ${found.problem}. Send \`kind\`, \`name\`, and \`version\` with the numbers its label prints`);
+  return db.transaction(() => {
+    saveFound(db, found);
+    comesBack(db, found.food, now);
+    const label = found.product?.label;
+    const compared = label && found.food.versionId ? differences(foodReader(db), found.food.versionId, label) : null;
+    return {
+      created: !found.food.saved,
+      foundBy: found.product?.saved ? "barcode" : found.food.saved ? "label" : null,
+      dryRun,
+      differences: typeof compared === "string" ? null : compared,
+      change: dryRun ? null : db.change(),
+      food: foodDetail(db, db.find("foods", found.food.id, "food")),
+    };
+  }, !dryRun);
+}
+
 /** `POST /foods`: the food this is, made when there is none. */
 function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string): z.output<typeof M.FoodFound> {
   const { dryRun, reason: _, sizes, version, package: scanned, id: asked, kind, name, ...fields } = body;
@@ -181,19 +207,18 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
   });
 
   if (found) {
-    // Asking for it is using it, as logging it in the app is.
-    if (found.archived) db.commit(db.patch("foods", found.id, { archived: false, updatedAt: now }));
+    comesBack(db, found, now);
     if (barcode && !known) {
       checkLabel(db, found, label);
       // Kept only when it isn't word for word what the food says already.
-      const same = label && found.versionId && isExact(db, found.versionId, label);
+      const same = label && found.versionId && printsSame(foodReader(db), found.versionId, label);
       db.commit(db.put("food_products", product(found, same ? null : label)));
     }
     return answer(db.find("foods", found.id, "food"), false);
   }
   if (!kind || !name || !version) {
     const missing = Object.entries({ kind, name, version }).flatMap(([key, value]) => (value ? [] : [`\`${key}\``]));
-    throw new ApiError(422, `${asked ? `There is no food ${asked} yet` : "There is no such food yet"}. A new one also needs ${missing.join(", ")}`);
+    throw new ApiError(422, `${asked ? `There is no food ${asked} yet` : "There is no such food yet"}. A new one also needs ${missing.join(", ")}${barcode ? ", or send only `package` with its `barcode` to have it looked up" : ""}`);
   }
   if (fields.placeId && !db.get("places", fields.placeId)) throw new ApiError(422, `No place with id ${fields.placeId}`);
   const foodId = id ?? M.newId();
@@ -212,19 +237,11 @@ function plainNamed(asked: Pick<Food, "kind" | "name"> & Partial<Pick<Food, "bra
   return [...PLAIN.values()].find((food) => nameKey(food.name, null) === key);
 }
 
-const isExact = (db: Db, version: string, label: NonNullable<RowOf<"food_products">["label"]>) => {
-  const read = foodReader(db).read({ version, amount: label.per });
-  return (
-    read.error === undefined &&
-    Object.entries(label.nutrients).every(([id, value]) => Math.abs((read.nutrients[id] ?? 0) - value) <= 1e-6 * Math.max(1, value))
-  );
-};
-
 const outcome = "`dryRun` answers the same without keeping anything. `change` is what `POST /food-changes/{id}/undo` takes back.";
 
 const answered = (db: Db, { dryRun }: { dryRun: boolean }, impact: Impact) => ({ dryRun, impact, change: dryRun ? null : db.change() });
 
-export const foodsRoutes: Route[] = [
+export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
   route({
     method: "GET",
     path: "/foods",
@@ -293,11 +310,15 @@ export const foodsRoutes: Route[] = [
     path: "/foods",
     tag: "Foods",
     summary: "Find a food or make it, with its numbers, sizes, and package",
-    description: `Finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise, but for an archived one coming back: PATCH it. The \`id\` of a plain food alone saves it, though logging it does that too. ${outcome}`,
+    description: `With only \`package: { "barcode" }\`, looks the package up and saves what it is: a package of the plain food its label agrees with, or a product of its own. Otherwise finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise, but for an archived one coming back: PATCH it. The \`id\` of a plain food alone saves it, though logging it does that too. ${outcome}`,
     body: M.FoodCreate,
     response: M.FoodFound,
-    atomic: true,
-    run: ({ db, body, now }) => findOrCreate(db, body, now),
+    run({ db, body, now }) {
+      const { id, kind, name, version, package: scanned, dryRun } = body;
+      const lookUp = scanned && Object.keys(scanned).length === 1 && !id && !kind && !name && !version;
+      // Not `atomic`, since a lookup has to be answered before anything can be written.
+      return lookUp ? createScanned(db, scanned.barcode, dryRun, keys, now) : db.transaction(() => findOrCreate(db, body, now), !dryRun);
+    },
   }),
   route({
     method: "PATCH",
@@ -433,12 +454,11 @@ export const foodsRoutes: Route[] = [
 /** What else each food is called: its aliases in the plain list, its packages, and the foods merged into it. */
 function otherNames(db: Db) {
   const foods = lookup(db, "foods");
-  const home = (id: string, seen: string[] = []): string => {
-    const next = foods[id]?.mergedInto;
-    return next && !seen.includes(id) ? home(next, [...seen, id]) : id;
-  };
   const names = new Map<string, string[]>();
-  const say = (id: string, ...more: string[]) => names.set(home(id), [...(names.get(home(id)) ?? []), ...more]);
+  const say = (of: string, ...more: string[]) => {
+    const id = homeOf(foods, of);
+    names.set(id, [...(names.get(id) ?? []), ...more]);
+  };
   for (const { foodId, name } of Object.values(lookup(db, "packages"))) say(foodId, name);
   for (const [id, { name, brand, mergedInto }] of Object.entries(foods)) {
     if (mergedInto) say(id, `${name} ${brand ?? ""}`);

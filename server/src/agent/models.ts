@@ -18,6 +18,7 @@ import {
   WEIGHT_UNITS,
   foodAmount,
   foodChange,
+  foodContents,
   foodPer,
   foodPortion,
   foodSize,
@@ -1002,15 +1003,58 @@ export const FoodCreate = z
     sizes: z.array(FoodSizeInput).default([]),
     version: FoodVersionInput.optional().meta({ description: "What is known about it. A new food needs one." }),
     package: z.strictObject({ barcode, ...z.object(packageFields).partial().shape }).optional().meta({
-      description: "The package its numbers are from.",
+      description: "The package its numbers are from. Alone, with only its barcode, it is looked up.",
     }),
     dryRun,
     reason,
   })
-  .meta({ id: "FoodCreate", description: "A food that isn't there yet needs a `kind`, a `name`, and a `version`, unless its `id` is of the plain list." });
+  .meta({ id: "FoodCreate", description: "A food that isn't there yet needs a `kind`, a `name`, and a `version`, unless its `id` is of the plain list or its `package` is a barcode to look up." });
 const change = z.int().nullable().meta({
   description: "The id of this change in the history: `POST /food-changes/{id}/undo` takes it back. Null when nothing was saved.",
 });
+const FoodRow = z.object({
+  id: z.string(),
+  kind: z.enum(FOOD_KINDS),
+  ...foodFields,
+  shortName: z.string().nullable(),
+  image: z.string().nullable(),
+  versionId: z.string().nullable(),
+  mergedInto: z.string().nullable(),
+  sizes: z.array(FoodSize),
+  archived: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+const FoodVersionRow = z.object({
+  id: z.string(),
+  foodId: z.string(),
+  contents: foodContents,
+  ingredients: z.string().nullable(),
+  source: z.enum(FOOD_VERSION_SOURCES),
+  sourceUrl: z.string().nullable(),
+  sourceNote: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+const saved = {
+  saved: z.boolean().meta({ description: "Whether the row is there already, just like this. Save the ones that aren't, under their ids." }),
+};
+export const FoundFood = z
+  .object({
+    food: FoodRow.extend(saved),
+    version: FoodVersionRow.extend(saved).optional().meta({ description: "The food's current numbers. Missing when nobody has printed them, and `problem` says why." }),
+    problem: z.string().optional(),
+    product: FoodPackage.omit({ barcode: true }).extend({ id: z.string(), ...saved }).optional(),
+    parts: z.array(z.object({
+      id: z.string(),
+      food: FoodRow.extend(saved),
+      version: FoodVersionRow.extend(saved),
+      estimated: z.boolean().meta({ description: "The label doesn't print its weight, or not its numbers." }),
+    })).meta({
+      description: "What can be left out or added, such as a salad kit's dressing: the food that the `optional` component with this `id` in `version.contents` is, and how much.",
+    }),
+  })
+  .meta({ id: "FoundFood", description: "The one food something is, as the rows of `foods`, `food_versions`, and `food_products`." });
 const Difference = z.object({ nutrient: z.string(), label: z.number(), food: z.number() });
 const differences = z.array(Difference).meta({
   description: "The nutrients on which the label and the food disagree by more than label rounding explains, at the label's amount.",
@@ -1020,7 +1064,9 @@ export const FoodFound = z
     created: z.boolean().meta({
       description: "False when it was there. Then, and for a food of the plain list, nothing sent but a new package was saved.",
     }),
-    foundBy: z.enum(["barcode", "id", "name"]).nullable(),
+    foundBy: z.enum(["barcode", "id", "name", "label"]).nullable().meta({
+      description: "`label`: a barcode looked up turned out to be this food, and its label agrees.",
+    }),
     dryRun: z.boolean(),
     differences: differences.nullable().meta({
       description: "Where the numbers sent disagree with the food found. Empty when they agree, null for a new food or when they can't be compared.",

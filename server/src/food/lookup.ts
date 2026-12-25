@@ -109,3 +109,9 @@ export function forgetDays(tables: Tables, days: Iterable<string>) {
 }
 
 export const foodNames = (tables: Tables): FoodNames[] => Object.entries(lookup(tables, "foods")).map(([id, food]) => ({ id, ...food }));
+
+/** The id of what this food was merged into, or its own. */
+export function homeOf(foods: Parts["foods"], id: string, seen: string[] = []): string {
+  const next = foods[id]?.mergedInto;
+  return next && !seen.includes(id) ? homeOf(foods, next, [...seen, id]) : id;
+}

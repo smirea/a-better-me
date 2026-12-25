@@ -1,47 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { foodNutrition } from "../../../shared/db/schema";
-import { handle } from "../api";
 import type { RambleItem } from "./ramble";
 import { testServer } from "../testing";
 
-const { config, app, agent } = testServer();
+const { config, agent } = testServer();
 
-const call = (path: string, token: string | null = config.ownerToken) =>
-  handle(
-    new Request(`http://api.test/api${path}`, {
-      headers: token ? { authorization: `Bearer ${token}` } : {},
-    }),
-    app,
-  );
-
-/** A trimmed Open Food Facts answer for a real jar, as the product API sends it. */
-const NUTELLA = {
-  code: "3017624010701",
-  status: 1,
-  product: {
-    code: "3017624010701",
-    product_name: "Nutella",
-    brands: "Ferrero, Nutella",
-    serving_quantity: "15",
-    product_quantity_unit: "g",
-    quantity: "400 g",
-    nutriments: {
-      "energy-kcal_100g": 539,
-      "energy-kj_100g": 2228,
-      proteins_100g: 6.3,
-      fat_100g: 30.9,
-      "saturated-fat_100g": 10.6,
-      carbohydrates_100g: 57.5,
-      sugars_100g: 56.3,
-      salt_100g: 0.1075,
-      sodium_100g: 0.043,
-      "vitamin-d_100g": 0.0000025,
-      calcium_100g: 0.108,
-    },
-  },
-};
-
-/** Stands in for Open Food Facts and Gemini, answering every request with `answer`. */
+/** Stands in for Gemini, answering every request with `answer`. */
 function stub(answer: () => Response) {
   spyOn(globalThis, "fetch").mockImplementation((async () => answer()) as unknown as typeof fetch);
 }
@@ -50,239 +13,8 @@ afterEach(() => {
   (globalThis.fetch as unknown as { mockRestore?: () => void }).mockRestore?.();
 });
 
-describe("food database", () => {
-  test("a barcode answers the product as the app caches it, per 100 g with the label serving first and the package last", async () => {
-    stub(() => Response.json(NUTELLA));
-    const response = await call("/food-database/barcode/3017624010701");
-    const food = await response.json();
-    expect(response.status).toBe(200);
-    expect(food).toEqual({
-      id: "off-3017624010701",
-      source: "open_food_facts",
-      name: "Nutella",
-      brand: "Ferrero",
-      barcode: "3017624010701",
-      nutrition: {
-        nutrients: {
-          k: 539,
-          p: 6.3,
-          f: 30.9,
-          c: 57.5,
-          "269": 56.3,
-          "606": 10.6,
-          "307": 43,
-          "328": 2.5,
-          "301": 108,
-        },
-        baseGrams: 100,
-        measures: [
-          { name: "serving", quantity: 1, servings: 0.15 },
-          { name: "g", quantity: 100, servings: 1 },
-          { name: "package", quantity: 1, servings: 4 },
-        ],
-      },
-    });
-    expect(foodNutrition.safeParse(food.nutrition).success).toBe(true);
-  });
-
-  test("a drink is per 100 mL, energy falls back to kJ, sodium to salt, alcohol turns into grams, and its oz are fluid", async () => {
-    stub(() =>
-      Response.json({
-        status: 1,
-        product: {
-          product_name: "Pale Ale",
-          brands: "Brewery",
-          product_quantity_unit: "ml",
-          quantity: "12 oz",
-          nutriments: {
-            "energy-kj_100g": 167.36,
-            carbohydrates_100g: 3,
-            salt_100g: 0.01,
-            alcohol_100g: 5,
-          },
-        },
-      }),
-    );
-    const food = await (await call("/food-database/barcode/5000000000017")).json();
-    expect(food.nutrition).toEqual({
-      nutrients: { k: 40, c: 3, "307": 4, "221": 3.945 },
-      baseMilliliters: 100,
-      measures: [
-        { name: "mL", quantity: 100, servings: 1 },
-        { name: "package", quantity: 1, servings: 3.54882 },
-      ],
-    });
-  });
-
-  test("search keeps Open Food Facts order and drops products the app could not log", async () => {
-    stub(() =>
-      Response.json({
-        hits: [
-          {
-            code: "0894700010137",
-            product_name: "Nonfat Greek Yogurt",
-            brands: ["Chobani"],
-            quantity: "4 x 5.3 oz",
-            nutriments: { "energy-kcal_100g": 52.9, proteins_100g: 9.41 },
-          },
-          { code: "0000000000001", product_name: "No energy", nutriments: { proteins_100g: 3 } },
-          { code: "0000000000002", nutriments: { "energy-kcal_100g": 60 } },
-        ],
-      }),
-    );
-    const response = await call("/food-database/search?q=greek%20yogurt&limit=20");
-    expect(response.status).toBe(200);
-    const foods = (await response.json()) as Record<string, unknown>[];
-    expect(foods.filter((food) => food.brand !== "Starbucks")).toEqual([
-      {
-        id: "off-0894700010137",
-        source: "open_food_facts",
-        name: "Nonfat Greek Yogurt",
-        brand: "Chobani",
-        barcode: "0894700010137",
-        nutrition: {
-          nutrients: { k: 52.9, p: 9.41 },
-          baseGrams: 100,
-          measures: [
-            { name: "g", quantity: 100, servings: 1 },
-            { name: "package", quantity: 1, servings: 1.50252 },
-          ],
-        },
-      },
-    ]);
-  });
-
-  test("search lists Starbucks menu items first, leaving Open Food Facts half the results unless the query names Starbucks", async () => {
-    stub(() =>
-      Response.json({
-        hits: [1, 2, 3, 4].map((n) => ({
-          code: `000000000001${n}`,
-          product_name: `Latte ${n}`,
-          brands: ["Other"],
-          nutriments: { "energy-kcal_100g": 50 },
-        })),
-      }),
-    );
-    const brands = async (q: string) =>
-      ((await (await call(`/food-database/search?q=${q}&limit=4`)).json()) as { brand: string }[]).map((food) => food.brand);
-    expect(await brands("latte")).toEqual(["Starbucks", "Starbucks", "Other", "Other"]);
-    expect(await brands("starbucks%20latte")).toEqual(["Starbucks", "Starbucks", "Starbucks", "Starbucks"]);
-  });
-
-  test("search answers the Starbucks menu items alone when Open Food Facts fails", async () => {
-    stub(() => new Response("down", { status: 503 }));
-    const response = await call("/food-database/search?q=latte&limit=5");
-    expect(response.status).toBe(200);
-    const brands = ((await response.json()) as { brand: string }[]).map((food) => food.brand);
-    expect(brands).toEqual(["Starbucks", "Starbucks", "Starbucks", "Starbucks", "Starbucks"]);
-  });
-
-  test("a label serving in spoons adds one spoon's measure, and a product without energy answers without it", async () => {
-    stub(() =>
-      Response.json({
-        status: 1,
-        product: {
-          product_name: "Chili Powder",
-          brands: "xx:Club House",
-          serving_quantity: 0.7,
-          serving_size: "1 1/2 tsp (0.7 g)",
-          nutriments: {},
-        },
-      }),
-    );
-    const food = await (await call("/food-database/barcode/0066200001865")).json();
-    expect(food.brand).toBe("Club House");
-    expect(food.nutrition).toEqual({
-      nutrients: {},
-      baseGrams: 100,
-      measures: [
-        { name: "serving", quantity: 1, servings: 0.007 },
-        { name: "tsp", quantity: 1, servings: 0.00466667 },
-        { name: "g", quantity: 100, servings: 1 },
-      ],
-    });
-  });
-
-  test("search lists each name and brand once, in Open Food Facts order, up to the limit", async () => {
-    const spice = (code: string, name: string, kcal: number, serving?: number, brands?: string) => ({
-      code,
-      product_name: name,
-      ...(brands && { brands }),
-      ...(serving && { serving_quantity: serving }),
-      nutriments: { "energy-kcal_100g": kcal },
-    });
-    stub(() =>
-      Response.json({
-        hits: [
-          spice("1", "Chili powder", 0, 0.7),
-          spice("2", "Chili powder", 250, 2),
-          spice("3", "chili  Powder", 282, 2.7),
-          spice("4", "Chili powder", 260, 2, "Badia"),
-          spice("5", "Diet cola", 0, 355),
-          spice("6", "Paprika", 289, 2),
-        ],
-      }),
-    );
-    const foods = await (await call("/food-database/search?q=chili&limit=3")).json();
-    expect(foods.map((food: { barcode: string }) => food.barcode)).toEqual(["1", "4", "5"]);
-  });
-});
-
 const geminiText = (text: string) =>
   Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
-
-const label = (geminiApiKey: string | null, body: unknown) =>
-  agent(geminiApiKey)(
-    new Request("http://api.test/api/food-database/label", {
-      method: "POST",
-      headers: { authorization: `Bearer ${config.ownerToken}` },
-      body: JSON.stringify(body),
-    }),
-  );
-
-describe("food label", () => {
-  const front = { image: btoa("front"), mediaType: "image/jpeg" };
-  const panel = { image: btoa("panel"), mediaType: "image/jpeg" };
-
-  test("a label panel becomes nutrition per printed serving", async () => {
-    stub(() =>
-      geminiText(
-        JSON.stringify({
-          name: " Chicken Tikka Bowl ",
-          brand: "Whole Foods Market",
-          store: "Whole Foods Market",
-          serving: { quantity: 1, unit: "ea", grams: 312, milliliters: null },
-          servingsPerContainer: 2,
-          nutrients: {
-            calories_kcal: 600,
-            protein_g: 33,
-            total_fat_g: 26,
-            sodium_mg: 1000,
-            vitamin_d_mcg: 0,
-            iron_mg: null,
-          },
-        }),
-      ),
-    );
-    const response = await label("gemini-key", { images: [front, panel] });
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body).toEqual({
-      name: "Chicken Tikka Bowl",
-      brand: "Whole Foods Market",
-      store: "Whole Foods Market",
-      nutrition: {
-        nutrients: { k: 600, p: 33, f: 26, "307": 1000, "328": 0 },
-        baseGrams: 312,
-        measures: [
-          { name: "ea", quantity: 1, servings: 1 },
-          { name: "container", quantity: 1, servings: 2 },
-        ],
-      },
-    });
-    expect(foodNutrition.safeParse(body.nutrition).success).toBe(true);
-  });
-});
 
 const ramble = (geminiApiKey: string | null, body: unknown) =>
   agent(geminiApiKey)(
@@ -312,10 +44,10 @@ describe("ramble", () => {
     usual: [{ id: "coffee-uuid", name: "Coffee", serving: "1 mug" }],
   };
   const item = {
-    amount: 0,
-    unit: "",
+    amount: null,
     ref: "",
     scale: 1,
+    changes: [],
     copy: "",
     except: [],
     meal: "",
@@ -362,8 +94,7 @@ describe("ramble", () => {
           ...item,
           kind: "food",
           name: "raspberries",
-          amount: 1,
-          unit: "cup",
+          amount: { quantity: 1, unit: "cup" },
           ref: null,
           copy: null,
           meal: "breakfast",
@@ -372,6 +103,28 @@ describe("ramble", () => {
         { ...item, kind: "food", name: "coffee", ref: "coffee-uuid", copy: null, time: "08:05" },
       ],
     });
+  });
+
+  test("spoken amounts come back in the units foods are kept in, a count without a word as pieces, and a part left out as its share", async () => {
+    stub(() =>
+      geminiText(
+        JSON.stringify({
+          items: [
+            { kind: "food", name: "orange juice", amount: 200, unit: "ml" },
+            { kind: "food", name: "water", amount: 1.5, unit: "liters" },
+            { kind: "food", name: "eggs", amount: 2, unit: "egg" },
+            { kind: "food", name: "bananas", amount: 2 },
+            { kind: "food", name: "whey", amount: 2, unit: "Scoops" },
+            { kind: "food", name: "salad", changes: [{ name: "Dressing", part: 0 }, { name: "croutons", part: 1 }] },
+          ],
+        }),
+      ),
+    );
+    const { items } = await (await ramble("gemini-key", body)).json();
+    expect(items.map(({ amount }: RambleItem) => amount && [amount.quantity, amount.unit])).toEqual([
+      [200, "mL"], [1500, "mL"], [2, "egg"], [2, "piece"], [2, "scoop"], null,
+    ]);
+    expect(items[5].changes).toEqual([{ name: "dressing", part: 0 }]);
   });
 
   test("a copy of no meal, an except outside the copied meal, and a nameless or number-only food are dropped", async () => {
@@ -422,9 +175,9 @@ describe("ramble", () => {
     );
     const { items } = await (await ramble("gemini-key", body)).json();
     expect(
-      items.map((item: { name: string; amount: number; meal: string }) => [
+      items.map((item: RambleItem) => [
         item.name,
-        item.amount,
+        item.amount?.quantity,
         item.meal,
       ]),
     ).toEqual([
@@ -499,20 +252,20 @@ describe("ramble", () => {
         item.copy,
         item.except,
         item.ref,
-        item.amount,
+        item.amount?.quantity,
         item.scale,
       ]),
     ).toEqual([
-      ["copy", "dinner-uuid", ["potato-uuid", "steak-uuid"], null, 0, 1],
-      ["food", null, [], "potato-uuid", 0, 0.5],
+      ["copy", "dinner-uuid", ["potato-uuid", "steak-uuid"], null, undefined, 1],
+      ["food", null, [], "potato-uuid", undefined, 0.5],
       // A said amount wins over a scale.
       ["food", null, [], "steak-uuid", 200, 1],
       // A scale with no logged food to scale counts the food.
       ["food", null, [], null, 0.5, 1],
       // The broccoli from that dinner, eaten at dinner, is no change to the lunch.
-      ["food", null, [], "broc-uuid", 0, 1],
+      ["food", null, [], "broc-uuid", undefined, 1],
       // A scale of 1 is no amount said, so the phone still logs the usual serving.
-      ["food", null, [], null, 0, 1],
+      ["food", null, [], null, undefined, 1],
     ]);
   });
 

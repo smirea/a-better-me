@@ -1,0 +1,262 @@
+import type { FoodComponent } from "../../../shared/food/food";
+import { derivedId } from "../../../shared/food/carry";
+import { scaled } from "../../../shared/food/nutrients";
+import type { Db, RowOf } from "../agent/db";
+import * as M from "../agent/models";
+import { ApiError } from "../http";
+import { inStore, live, nameKey, newFood, packageId, plainRows, sameName } from "./find";
+import { identify, type Identity, type Printed } from "./identify";
+import { contradiction, differences, printsSame, share, type Label } from "./label";
+import { foodNames } from "./lookup";
+import { lookupBarcode, searchProducts } from "./openFoodFacts";
+import { foodReader } from "./reader";
+import { labelSizes, type Weighed } from "./sizes";
+import { slug } from "./words";
+
+type Food = RowOf<"foods">;
+type Version = RowOf<"food_versions">;
+type Package = RowOf<"food_products">;
+type Saved<Row> = Row & { saved: boolean };
+/** The rows a food is, as they are or would be saved. */
+export type FoundFood = {
+  food: Saved<Food>;
+  /** Missing when its numbers aren't known, for `problem`. */
+  version?: Saved<Version>;
+  problem?: string;
+  product?: Saved<Package>;
+  /** What can be left out or added: the food each `optional` component of `version` is, by the component's id. */
+  parts: Part[];
+};
+type Part = { id: string; food: Saved<Food>; version: Saved<Version>; estimated: boolean };
+
+const is = <Row extends object>(row: Row, saved: boolean): Saved<Row> => ({ ...row, saved });
+
+/** A food that is there, with its current version, that version's parts, and the package it was found by. */
+function known(db: Db, food: Food, scanned?: Saved<Package>): FoundFood {
+  const versionOf = (one: Food) => (one.versionId ? db.get("food_versions", one.versionId) : undefined);
+  const version = versionOf(food);
+  const lines = (version?.contents.components ?? []).filter((line) => line.optional);
+  const versions = new Map(db.byIds("food_versions", lines.map((line) => line.version)).map((one) => [one.id, one]));
+  return {
+    food: is(food, true),
+    ...(version && { version: is(version, true) }),
+    ...(scanned && { product: scanned }),
+    parts: lines.flatMap(({ id, version }) => {
+      const its = versions.get(version);
+      return its ? [{ id, food: is(live(db, its.foodId), true), version: is(its, true), estimated: false }] : [];
+    }),
+  };
+}
+
+/** The food of a package that is there. */
+export function knownPackage(db: Db, id: string): FoundFood | undefined {
+  const row = db.get("food_products", id);
+  return row && known(db, live(db, row.foodId), is(row, true));
+}
+
+/**
+ * The one food a product is, by what is printed on it and what the model says it is: the food of its package, the plain
+ * food or the saved product its label agrees with, or a product of its own.
+ */
+export function settle(db: Db, printed: Printed, identity: Identity, now: string): FoundFood {
+  const { barcode } = printed;
+  const fits = (rows: { food: Food; version?: Version }, label: Label | undefined) => {
+    if (!label) return true;
+    if (!rows.version) return false;
+    const found = differences(readerOf(db, rows), rows.version.id, label);
+    return typeof found !== "string" && !found.length;
+  };
+  const row = barcode ? db.get("food_products", barcode) : undefined;
+  const wrong = printed.label && contradiction(printed.label);
+  const said = wrong ? undefined : evidence(printed.label);
+  const label = said?.nutrients.k === undefined ? undefined : said;
+
+  const its = row && live(db, row.foodId);
+  if (its) {
+    const all = known(db, its, is(row, true));
+    if (!label || fits(all, label)) return all;
+    // The package says otherwise now. A brand's own food follows its label, and past days are asked about on saving.
+    if (its.kind === "product") {
+      const version = { ...versionOf(printed, its.id, M.newId(), label, now) };
+      return { ...all, food: is({ ...its, versionId: version.id, updatedAt: now }, false), version: is(version, false), parts: [] };
+    }
+  }
+
+  const sizes = labelSizes(printed.serving, identity.serving, printed.whole);
+  // `container` means the package's own weight once it was scanned, so a four-pack's is one of its four.
+  const holds: Weighed = sizes.find(({ id }) => id === "container") ?? printed.whole;
+  const packaged = (food: Food, own: Label | null): Saved<Package> | undefined =>
+    barcode === undefined
+      ? undefined
+      : is(
+          {
+            id: barcode, foodId: food.id, brand: identity.brand, name: identity.name, store: printed.store ?? null, image: null,
+            grams: holds.grams ?? null, milliliters: holds.milliliters ?? null,
+            label: own && { ...own, ...(printed.ingredients && { ingredients: printed.ingredients }) },
+            createdAt: row?.createdAt ?? now, updatedAt: now,
+          },
+          false,
+        );
+  const join = (found: FoundFood): FoundFood => {
+    const same = said && found.version && printsSame(readerOf(db, found), found.version.id, said);
+    const scanned = packaged(found.food, same || !said ? null : said);
+    return { ...found, ...(scanned && { product: scanned }) };
+  };
+
+  const plain = wrong ? undefined : identity.plain;
+  if (plain) {
+    const found = plainFood(db, plain, now);
+    if (fits(found, said)) return join(found);
+  }
+  const { name, shortName, brand } = identity;
+  const same = identity.known ?? (brand ? sameName(foodNames(db).filter((food) => food.kind === "product" && !food.mergedInto), { kind: "product", name, brand })?.id : undefined);
+  if (same && !its && !wrong) {
+    const saved = known(db, live(db, same));
+    if (fits(saved, said)) return join(saved);
+  }
+
+  const id = barcode && /^\d+$/.test(barcode) && !db.get("foods", `gtin-${barcode}`) ? `gtin-${barcode}` : M.newId();
+  const { parts, components } = partsOf(db, printed, identity, id, label, now);
+  const versionId = id.startsWith("gtin-") ? `${id}-v1` : M.newId();
+  const version = label && versionOf(printed, id, versionId, label, now, components);
+  const food = newFood(
+    { id, kind: "product", name, shortName, brand, versionId: version ? versionId : null, sizes },
+    now,
+  );
+  const scanned = packaged(food, null);
+  return {
+    food: is(food, false),
+    ...(version ? { version: is(version, false) } : { problem: wrong ? `Its numbers can't be right: ${wrong}` : "It has no numbers" }),
+    ...(scanned && { product: scanned }),
+    parts,
+  };
+}
+
+/** The food a package is, by its barcode: its own when the package is known, else what Open Food Facts says it is. */
+export async function scan(db: Db, text: string, keys: { geminiApiKey: string | null }, now: string): Promise<FoundFood> {
+  const barcode = packageId(text);
+  const there = knownPackage(db, barcode);
+  if (there) return there;
+  const byHand = "POST /foods with `kind`, `name`, `brand`, `version` (the numbers its label prints), and this `package`";
+  if (inStore(barcode))
+    throw new ApiError(404, `${barcode} is a store's own code, which only the store's label explains. Save it with ${byHand}, whose \`barcode\` is \`<store>-<item code>\``);
+  const printed = await lookupBarcode(barcode);
+  if (!printed)
+    throw new ApiError(404, `Neither the database nor Open Food Facts has ${barcode}. If it is a food you find with GET /foods?q=, add it with PUT /food-packages/${barcode} and \`foodId\`. Otherwise use ${byHand}`);
+  const [identity] = await identify(db, [printed], keys.geminiApiKey);
+  // Another device may have saved it in the meantime.
+  return knownPackage(db, barcode) ?? settle(db, printed, identity!, now);
+}
+
+/** The products a search of Open Food Facts finds that aren't in the database yet, each food once. */
+export async function searchBranded(db: Db, query: string, limit: number, keys: { geminiApiKey: string | null }, now: string): Promise<FoundFood[]> {
+  const hits = await searchProducts(query, limit);
+  const there = new Set(db.byIds("food_products", hits.map(({ barcode }) => barcode!)).map(({ id }) => id));
+  const fresh = hits.filter(({ barcode }) => !there.has(barcode!));
+  const identities = await identify(db, fresh, keys.geminiApiKey);
+  const found = new Map<string, FoundFood>();
+  fresh.forEach((printed, index) => {
+    const one = settle(db, printed, identities[index]!, now);
+    const key = nameKey(one.food.name, one.food.brand);
+    if (!one.food.saved && one.version && !found.has(key)) found.set(key, one);
+  });
+  return [...found.values()];
+}
+
+/** Nothing but zeros in an amount nobody weighed is a serving rounded down, or a form left empty, and says nothing. */
+const evidence = (label: Label | undefined) =>
+  label && (label.per.quantity !== 100 || Object.values(label.nutrients).some((value) => value > 0)) ? label : undefined;
+
+/** A reader that also knows rows nobody has saved. */
+function readerOf(db: Db, { food, version }: { food: Food; version?: Version }) {
+  const reader = foodReader(db);
+  if (!version) return reader;
+  reader.load([version.id]);
+  reader.versions.set(version.id, { id: version.id, foodId: food.id, ...version.contents });
+  reader.foods.set(food.id, food);
+  return reader;
+}
+
+const versionOf = (
+  { ingredients, source, sourceUrl }: Pick<Printed, "ingredients" | "source" | "sourceUrl">,
+  foodId: string,
+  id: string,
+  { per, nutrients }: Label,
+  now: string,
+  components: FoodComponent[] = [],
+): Version => ({
+  id, foodId, contents: { per, nutrients, ...(components.length && { components }) }, ingredients: ingredients ?? null,
+  source, sourceUrl: sourceUrl ?? null, sourceNote: null, createdAt: now, updatedAt: now,
+});
+
+/** A plain food as it is, or as its first package would save it. */
+function plainFood(db: Db, id: string, now: string): FoundFood {
+  if (db.get("foods", id)) return known(db, live(db, id));
+  const { food, version } = plainRows(id, now)!;
+  return { food: is(food, false), version: is(version, false), parts: [] };
+}
+
+const MACROS = new Set(["k", "p", "f", "c"]);
+
+/**
+ * What comes apart in the package. A part with numbers of its own on the label is a food of its own, and one without
+ * is the plain food closest to it. Whatever the label doesn't print of it is an estimate.
+ */
+function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, parent: string, label: Label | undefined, now: string) {
+  const parts: Part[] = [];
+  const components: FoodComponent[] = [];
+  if (!label) return { parts, components };
+  const { serving } = printed;
+  const servings = serving?.unit === label.per.unit ? label.per.quantity / serving.quantity : 1;
+  // One the model left out is still what the label says.
+  const left = (printed.parts ?? []).flatMap(({ name }, at) => (named.some((part) => part.printed === at) ? [] : [{ name, printed: at, closest: undefined, grams: 0, counted: true }]));
+  for (const { name, printed: at, closest, grams, counted } of [...named, ...left]) {
+    const line = slug(name);
+    if (components.some((one) => one.id === line)) continue;
+    const prints = at === undefined ? undefined : printed.parts?.[at];
+    const plain = closest ? plainFood(db, closest, now) : undefined;
+    let optional: "included" | "extra" = (prints?.counted ?? counted) ? "included" : "extra";
+    const weight = prints?.grams ?? grams;
+    if (!(weight > 0)) continue;
+    const like = plain?.version && readerOf(db, plain).read({ version: plain.version.id, amount: { quantity: weight, unit: "g" } });
+    const guess = like && like.error === undefined ? like.nutrients : undefined;
+    if (prints?.nutrients) {
+      const id = derivedId("part", parent, line);
+      const versionId = derivedId("part", parent, line, "v1");
+      const more = guess?.k && prints.nutrients.k !== undefined ? scaled(guess, prints.nutrients.k / guess.k) : {};
+      const nutrients = { ...more, ...prints.nutrients };
+      const estimated = Object.keys(more).filter((one) => prints.nutrients![one] === undefined);
+      const version = versionOf({ ...printed, ingredients: undefined }, id, versionId, { per: { quantity: weight, unit: "g" }, nutrients }, now);
+      if (estimated.length) version.contents.estimated = estimated;
+      const food = newFood({ id, kind: "product", name: capital(name), brand, versionId }, now);
+      parts.push({ id: line, food: is(food, false), version: is(version, false), estimated: !prints.grams || estimated.some((one) => MACROS.has(one)) });
+      components.push({ id: line, version: versionId, amount: { quantity: tidy(weight * servings), unit: "g" }, optional });
+    } else if (plain?.version && guess) {
+      // A guess can't hold more than the whole food does. When it has next to no room, the label can't be counting it.
+      const room = optional === "extra" ? 1 : share(scaled(label.nutrients, 1 / servings), guess);
+      if (room < 0.25) optional = "extra";
+      const fits = prints?.grams || room < 0.25 ? weight : weight * room;
+      parts.push({ id: line, food: plain.food, version: plain.version, estimated: true });
+      components.push({ id: line, version: plain.version.id, amount: { quantity: prints?.grams ? tidy(weight * servings) : Math.max(1, Math.round(fits * servings)), unit: "g" }, optional });
+    }
+  }
+  return { parts, components };
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const tidy = (value: number) => Number(value.toPrecision(4));
+const unsaved = <Row extends { saved: boolean }>(row: Row | undefined): Omit<Row, "saved">[] => {
+  if (!row || row.saved) return [];
+  const { saved: _, ...values } = row;
+  return [values];
+};
+
+/** Saves the rows that aren't there yet, as a phone would. */
+export function saveFound(db: Db, found: FoundFood) {
+  const foods = [...found.parts, found];
+  db.commit(
+    ...foods.flatMap(({ food }) => unsaved(food).map((row) => db.put("foods", row as Food))),
+    ...foods.flatMap(({ version }) => unsaved(version).map((row) => db.put("food_versions", row as Version))),
+    ...unsaved(found.product).map((row) => db.put("food_products", row as Package)),
+  );
+}

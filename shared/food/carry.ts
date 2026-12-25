@@ -90,7 +90,10 @@ export function sameAmount({ amount }: Pick<Portion, "amount">, was: Resolved | 
 }
 
 /** A lowercase UUID from the SHA-256 of `carry|<food>|<replaced>|<component versions in order>`. */
-export function carriedId(foodId: string, replaced: string, components: string[]): string {
-  const hash = createHash("sha256").update(["carry", foodId, replaced, ...components].join("|")).digest("hex");
+export const carriedId = (foodId: string, replaced: string, components: string[]) => derivedId("carry", foodId, replaced, ...components);
+
+/** The lowercase UUID that follows from `parts`, for a row two devices would both make. */
+export function derivedId(...parts: string[]): string {
+  const hash = createHash("sha256").update(parts.join("|")).digest("hex");
   return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join("-");
 }

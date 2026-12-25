@@ -1,6 +1,7 @@
-import { z } from "zod";
-import { foodNutrition } from "../../../shared/db/schema";
 import { ApiError } from "../http";
+import { nameKey } from "./find";
+import type { Printed } from "./identify";
+import type { Label } from "./label";
 
 /** Open Food Facts asks every client to name itself, and blocks anonymous scrapers. */
 const USER_AGENT = "ABetterMe/1.0 (+https://github.com/smirea/a-better-me)";
@@ -10,8 +11,13 @@ const SEARCH_URL = "https://search.openfoodfacts.org/search";
 const FIELDS = [
   "code",
   "product_name",
+  "product_name_en",
+  "generic_name",
+  "generic_name_en",
+  "categories_tags",
   "brands",
   "nutriments",
+  "nutrition_data_per",
   "serving_quantity",
   "serving_quantity_unit",
   "serving_size",
@@ -21,20 +27,6 @@ const FIELDS = [
   "ingredients_text_en",
 ].join(",");
 const TIMEOUT_MS = 8000;
-
-/** The app's `Food` as JSON: the row a phone caches with `LocalStore.saveFood` under `off-<barcode>`. */
-export const BrandedFood = z
-  .object({
-    id: z.string(),
-    source: z.literal("open_food_facts"),
-    name: z.string().min(1),
-    brand: z.string().optional(),
-    barcode: z.string(),
-    ingredients: z.string().optional(),
-    nutrition: foodNutrition,
-  })
-  .meta({ id: "BrandedFood" });
-export type BrandedFood = z.output<typeof BrandedFood>;
 
 /**
  * Open Food Facts nutriment keys to registry ids. Its `<key>_100g` values are per 100 g or 100 mL in grams (kcal for
@@ -97,8 +89,14 @@ const ETHANOL_DENSITY = 0.789;
 type Product = {
   code?: string;
   product_name?: string;
+  product_name_en?: string;
+  generic_name?: string;
+  generic_name_en?: string;
+  /** From the widest to the narrowest: `en:spreads`, `en:nut-butters`, `en:peanut-butters`. */
+  categories_tags?: string[];
   brands?: string | string[];
   nutriments?: Record<string, unknown>;
+  nutrition_data_per?: string;
   serving_quantity?: number | string;
   serving_quantity_unit?: string;
   /** The serving as printed: "1/4 tsp (0.7 g)", "2 Tbsp (32 g)". */
@@ -110,6 +108,9 @@ type Product = {
   ingredients_text?: string;
   ingredients_text_en?: string;
 };
+
+/** What every US label prints. A zero for anything else is a form nobody filled in, not a food without magnesium. */
+const PANEL = new Set(["f", "606", "693", "601", "307", "c", "291", "269", "539", "p", "328", "301", "303", "306"]);
 
 /** Six significant digits are more than any label has, and they hide float noise from the unit conversions. */
 const tidy = (value: number) => Number(value.toPrecision(6));
@@ -128,7 +129,7 @@ function nutrients(nutriments: Record<string, unknown>): Record<string, number> 
   if (kcal !== undefined) amounts.k = tidy(kcal);
   for (const [key, id, scale] of NUTRIMENTS) {
     const value = per100(key);
-    if (value !== undefined) amounts[id] = tidy(value * scale);
+    if (value || (value === 0 && PANEL.has(id))) amounts[id] = tidy(value * scale);
   }
   const salt = per100("salt");
   if (amounts["307"] === undefined && salt !== undefined)
@@ -152,91 +153,60 @@ const PACKAGE_UNITS: Record<string, [kind: "g" | "mL", size: number]> = {
 };
 
 /**
- * One package's grams or milliliters from the label's quantity, in the food's base unit, or undefined: "3 x 28 oz" is
- * one 28 oz can, which is what "a can" means. A drink's bare "oz" is US labels' fluid ounce ("12 oz" of beer).
+ * What one package holds from its quantity as printed, or undefined: "3 x 28 oz" is one 28 oz can, which is what "a can"
+ * means, and "12 oz (340 g)" is 340 g. A drink's bare "oz" is US labels' fluid ounce ("12 oz" of beer).
  */
-function packageSize(quantity: string | undefined, kind: "g" | "mL"): number | undefined {
-  const match = quantity?.match(/(\d+(?:[.,]\d+)?)\s*(fl\.?\s*oz|kg|g|lbs?|oz|ml|cl|dl|l)\b/i);
-  if (!match) return undefined;
-  const said = match[2]!.toLowerCase().replace(/^fl\.?\s*oz$/, "fl oz");
-  const unit = said === "oz" && kind === "mL" ? "fl oz" : said;
-  const [unitKind, size] = PACKAGE_UNITS[unit]!;
-  const amount = Number(match[1]!.replace(",", ".")) * size;
-  return unitKind === kind && amount > 0 ? amount : undefined;
+function packageSize(quantity = "", unit: "g" | "mL"): number | undefined {
+  const sizes = [...quantity.matchAll(/(\d+(?:[.,]\d+)?)\s*(fl\.?\s*oz|kg|g|lbs?|oz|ml|cl|dl|l)\b/gi)].flatMap((match) => {
+    const said = match[2]!.toLowerCase().replace(/^fl\.?\s*oz$/, "fl oz");
+    const [kind, size] = PACKAGE_UNITS[said === "oz" && unit === "mL" ? "fl oz" : said]!;
+    const amount = Number(match[1]!.replace(",", ".")) * size;
+    return kind === unit && amount > 0 ? [{ amount, metric: Number.isInteger(size) }] : [];
+  });
+  const size = sizes.find((one) => one.metric) ?? sizes[0];
+  return size && Number(size.amount.toPrecision(4));
 }
 
-const SPOONS: Record<string, "tsp" | "tbsp"> = {
-  tsp: "tsp",
-  teaspoon: "tsp",
-  teaspoons: "tsp",
-  tbsp: "tbsp",
-  tbs: "tbsp",
-  tablespoon: "tbsp",
-  tablespoons: "tbsp",
-};
+/** Barcodes of the US and Canada, whose labels print a serving. Everyone else's print 100 g or 100 mL. */
+const PRINTS_SERVINGS = /^0(0|1[0-3])/;
+/** A label's number for one serving, which Open Food Facts keeps scaled to 100 g, without the noise of scaling it back. */
+const printed = (value: number) => Number(value.toPrecision(value >= 100 ? Math.trunc(value).toString().length : value >= 1 ? 3 : 2));
 
-/**
- * One spoon of the label's serving when the label states it in spoons ("1/4 tsp (0.7 g)", "0.5 g (0.25 tsp)",
- * ".25 tsp", "1 1/2 Tbsp (21 g)", "1-1/2 tsp"), in base servings. The app adds the other spoon from it, so a spice logs by the teaspoon.
- */
-function spoon(servingSize: string | undefined, serving: number) {
-  const match = servingSize?.match(
-    /(?<![\d.,/-])(\d+(?:\s+|\s*-\s*)\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d*[.,]?\d+)\s*(teaspoons?|tablespoons?|tsp|tbsp|tbs)\b/i,
-  );
-  if (!match || !(serving > 0)) return undefined;
-  const amount = match[1]!
-    .replace(",", ".")
-    .split(/(?:\s+|\s*-\s*)(?=\d+\s*\/)/)
-    .reduce((sum, part) => {
-      const [top, bottom] = part.split("/").map(Number);
-      return sum + (bottom === undefined ? top! : top! / bottom);
-    }, 0);
-  const servings = tidy(serving / amount / 100);
-  if (!Number.isFinite(amount) || !(amount > 0) || !(servings > 0)) return undefined;
-  return { name: SPOONS[match[2]!.toLowerCase()]!, quantity: 1, servings };
-}
-
-/**
- * A product as the app's food: nutrients per 100 g, or per 100 mL for a product sold by volume, and the label's
- * serving first when it has one, so a new entry defaults to one serving as MacroFactor's does, then its spoon, and the
- * package last, for a spoken "1 can". Null without a name; a product without energy comes back without `k`, which
- * search drops and a scan passes on, since the app logs a scanned spice jar as its generic spice.
- */
-export function normalize(product: Product): BrandedFood | null {
-  const name = product.product_name?.trim();
-  const barcode = product.code?.trim();
+/** What a product's page says of it, or undefined without a name. */
+function read(product: Product, barcode: string): Printed | undefined {
+  const name = [product.product_name_en, product.product_name, product.generic_name_en, product.generic_name].find((text) => text?.trim());
+  if (!name) return undefined;
+  const text = product.serving_size?.trim();
+  const said = (product.serving_quantity_unit ?? "").toLowerCase();
+  // The page's own "per 100 ml" is often wrong for a food weighed in grams, so the serving's unit counts first.
+  const drink = said ? said === "ml" : product.nutrition_data_per === "100ml" || product.product_quantity_unit?.toLowerCase() === "ml";
+  const unit = drink ? "mL" : "g";
+  const weight = Number(product.serving_quantity);
+  const serving = weight > 0 ? { quantity: tidy(weight), unit } as const : undefined;
+  const per: Label["per"] = serving && PRINTS_SERVINGS.test(barcode) ? serving : { quantity: 100, unit };
   const amounts = nutrients(product.nutriments ?? {});
-  if (!name || !barcode) return null;
-  const byVolume = [product.serving_quantity_unit, product.product_quantity_unit].some(
-    (unit) => unit?.toLowerCase() === "ml",
-  );
-  const serving = Number(product.serving_quantity);
-  const spoonMeasure = spoon(product.serving_size, serving);
-  const pack = packageSize(product.quantity, byVolume ? "mL" : "g");
-  // Search-a-licious gives the brand taxonomy's language prefix ("xx:Club House") that the product API omits.
-  const brand = (
-    Array.isArray(product.brands) ? product.brands : (product.brands?.split(",") ?? [])
-  )
-    .map((text) => text.trim().replace(/^[a-z]{2}:/, ""))
-    .find(Boolean);
-  const ingredients = (product.ingredients_text_en || product.ingredients_text)?.trim();
+  const net = packageSize(product.quantity, unit);
+  // Many pages have the serving here too.
+  const whole = net && net <= weight * 1.02 ? undefined : net;
+  const brands = Array.isArray(product.brands) ? product.brands : (product.brands?.split(",") ?? []);
   return {
-    id: `off-${barcode}`,
-    source: "open_food_facts",
-    name,
-    ...(brand && { brand }),
     barcode,
-    ...(ingredients && { ingredients }),
-    nutrition: {
-      nutrients: amounts,
-      ...(byVolume ? { baseMilliliters: 100 } : { baseGrams: 100 }),
-      measures: [
-        ...(serving > 0 ? [{ name: "serving", quantity: 1, servings: tidy(serving / 100) }] : []),
-        ...(spoonMeasure ? [spoonMeasure] : []),
-        { name: byVolume ? "mL" : "g", quantity: 100, servings: 1 },
-        ...(pack ? [{ name: "package", quantity: 1, servings: tidy(pack / 100) }] : []),
-      ],
-    },
+    name: name.trim(),
+    // Search-a-licious gives the brand taxonomy's language prefix ("xx:Club House") that the product API omits.
+    brand: brands.map((brand) => brand.trim().replace(/^[a-z]{2}:/, "")).find(Boolean),
+    about: [product.generic_name_en ?? product.generic_name, ...(product.categories_tags ?? []).slice(-4).map((tag) => tag.replace(/^[a-z]{2}:/, "").replaceAll("-", " "))]
+      .filter(Boolean)
+      .join(", "),
+    quantity: product.quantity?.trim(),
+    servingText: text,
+    serving,
+    whole: whole ? (drink ? { milliliters: whole } : { grams: whole }) : {},
+    ingredients: (product.ingredients_text_en || product.ingredients_text)?.trim() || undefined,
+    label: Object.keys(amounts).length
+      ? { per, nutrients: Object.fromEntries(Object.entries(amounts).map(([id, value]) => [id, per === serving ? printed((value * per.quantity) / 100) : value])) }
+      : undefined,
+    source: "open_food_facts",
+    sourceUrl: `https://world.openfoodfacts.org/product/${product.code || barcode}`,
   };
 }
 
@@ -251,26 +221,25 @@ async function get(url: URL): Promise<Response> {
   }
 }
 
-/** Null when Open Food Facts does not know the barcode. */
-export async function lookupBarcode(barcode: string): Promise<BrandedFood | null> {
-  const url = new URL(`${PRODUCT_URL}/${encodeURIComponent(barcode)}`);
+/** Undefined when Open Food Facts does not know the barcode, given as 14 digits. */
+export async function lookupBarcode(barcode: string): Promise<Printed | undefined> {
+  const url = new URL(`${PRODUCT_URL}/${barcode}`);
   url.searchParams.set("fields", FIELDS);
   const response = await get(url);
-  if (response.status === 404) return null;
+  if (response.status === 404) return undefined;
   if (!response.ok) throw new ApiError(502, `Open Food Facts answered ${response.status}`);
   const body = (await response.json()) as { status?: number; product?: Product };
-  if (body.status !== 1 || !body.product) return null;
-  return normalize({ ...body.product, code: body.product.code ?? barcode });
+  return body.status === 1 && body.product ? read(body.product, barcode) : undefined;
 }
 
 /** Search drops products without energy and duplicates, so it asks for more to still fill `limit`. */
-const SEARCH_OVERFETCH = 3;
+const SEARCH_OVERFETCH = 2;
 
 /**
- * Branded foods for a typed name, in Open Food Facts' order, each name and brand once: stores list one spice under a
- * dozen barcodes, often without a brand, and the owner cannot tell those rows apart. The first, the most popular, stays.
+ * Products for a typed name, in Open Food Facts' order, each name and brand once: stores list one spice under a dozen
+ * barcodes, often without a brand. The first, the most popular, stays.
  */
-export async function searchProducts(query: string, limit: number): Promise<BrandedFood[]> {
+export async function searchProducts(query: string, limit: number): Promise<Printed[]> {
   const url = new URL(SEARCH_URL);
   url.searchParams.set("q", query);
   url.searchParams.set("page_size", String(Math.min(limit * SEARCH_OVERFETCH, 100)));
@@ -278,16 +247,13 @@ export async function searchProducts(query: string, limit: number): Promise<Bran
   const response = await get(url);
   if (!response.ok) throw new ApiError(502, `Open Food Facts answered ${response.status}`);
   const { hits = [] } = (await response.json()) as { hits?: Product[] };
-  const seen = new Set<string>();
-  const foods: BrandedFood[] = [];
+  const found = new Map<string, Printed>();
   for (const product of hits) {
-    const food = normalize(product);
-    if (food?.nutrition.nutrients.k === undefined) continue;
-    const key = [food.name, food.brand ?? ""].map((text) => text.toLowerCase().replace(/\s+/g, " ")).join("|");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    foods.push(food);
-    if (foods.length === limit) break;
+    if (!/^\d{6,14}$/.test(product.code ?? "")) continue;
+    const one = read(product, product.code!.padStart(14, "0"));
+    if (one?.label?.nutrients.k === undefined) continue;
+    const key = nameKey(one.name, one.brand);
+    if (!found.has(key)) found.set(key, one);
   }
-  return foods;
+  return [...found.values()].slice(0, limit);
 }

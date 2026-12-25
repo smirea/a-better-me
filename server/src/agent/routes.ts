@@ -46,7 +46,7 @@ export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string
   ...gymRoutes,
   ...settingsRoutes,
   ...bodyRoutes,
-  ...foodsRoutes,
+  ...foodsRoutes(keys),
   ...nutritionRoutes,
   ...placeRoutes,
   ...supplementRoutes,

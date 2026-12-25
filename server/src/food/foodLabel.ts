@@ -1,28 +1,25 @@
 import { z } from "zod";
-import { foodNutrition } from "../../../shared/db/schema";
+import { printedPackage } from "./find";
 import { generateJson } from "./gemini";
+import type { Printed } from "./identify";
 import { GEMINI_MODEL } from "./mealPhoto";
+import { RAMBLE_MODEL } from "./ramble";
 
 const TIMEOUT_MS = 45_000;
+/** The panel takes about this long too, so the ingredients never hold it up. */
+const INGREDIENTS_TIMEOUT_MS = 8_000;
 
 const LabelImage = z.object({
   image: z.base64().min(1).max(8_000_000),
   mediaType: z.enum(["image/jpeg", "image/png", "image/webp", "image/heic"]),
 });
 
-export const FoodLabelRequest = z.object({ images: z.array(LabelImage).min(1).max(8) });
-
-/** What the photos say about one food. A field the photos don't show is left out, so the phone keeps what it has. */
-export const FoodLabel = z
-  .object({
-    name: z.string().min(1).optional(),
-    brand: z.string().min(1).optional(),
-    store: z.string().min(1).optional(),
-    ingredients: z.string().min(1).optional(),
-    nutrition: foodNutrition.optional(),
-  })
-  .meta({ id: "FoodLabel" });
-export type FoodLabel = z.output<typeof FoodLabel>;
+const images = z.array(LabelImage).min(1).max(8);
+export const LabelPhotos = z.object({ images });
+export const FoodLabelRequest = z.object({
+  images,
+  barcode: z.string().min(1).optional().meta({ description: "The package's barcode when it was scanned. One in a photo is read too." }),
+});
 
 /** The label's nutrients, named with the unit the model reports them in, which is the registry id's unit. */
 const NUTRIENTS: [key: string, id: string][] = [
@@ -65,22 +62,40 @@ const NUTRIENTS: [key: string, id: string][] = [
   ["caffeine_mg", "262"],
 ];
 
+/** What a part of the food, or the food without it, prints: the panel's main lines. */
+const MAIN = NUTRIENTS.filter(([, id]) => ["k", "p", "f", "c", "291", "269", "539", "606", "693", "601", "307"].includes(id));
+
 const amount = z.number().min(0).nullish();
+const amounts = (keys: typeof NUTRIENTS) => z.object(Object.fromEntries(keys.map(([key]) => [key, amount]))).nullish();
+const weight = z.number().positive().nullish();
 const ModelLabel = z.object({
   name: z.string().nullish(),
   brand: z.string().nullish(),
   store: z.string().nullish(),
-  ingredients: z.string().nullish(),
+  barcode: z.string().nullish(),
   serving: z
     .object({
       quantity: z.number().positive(),
       unit: z.string().min(1),
-      grams: z.number().positive().nullish(),
-      milliliters: z.number().positive().nullish(),
+      grams: weight,
+      milliliters: weight,
     })
     .nullish(),
-  servingsPerContainer: z.number().positive().nullish(),
-  nutrients: z.object(Object.fromEntries(NUTRIENTS.map(([key]) => [key, amount]))).nullish(),
+  servingsPerContainer: weight,
+  package: z.object({ grams: weight, milliliters: weight }).nullish(),
+  nutrients: amounts(NUTRIENTS),
+  parts: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        grams: weight,
+        own: amounts(MAIN),
+        without: amounts(MAIN),
+        withoutGrams: weight,
+        counted: z.boolean().default(true),
+      }),
+    )
+    .default([]),
 });
 type ModelLabel = z.output<typeof ModelLabel>;
 
@@ -89,13 +104,21 @@ const PROMPT = `You read food packaging for a calorie tracker. The photos all sh
 - "name" is the product's name as a person would call it ("Chicken Tikka Masala", "Greek Yogurt, Plain"), without the brand. If no photo names it, describe the food from its ingredients or what it looks like, in at most five words.
 - "brand" is the brand printed on the package. A store's own prepared food (a deli or bakery label packed for the store) has the store as its brand.
 - "store" is the store the label says the food was packed for or sold at ("Packed for Whole Foods Market"), as its everyday name ("Whole Foods Market"). Null for a manufacturer's package that names no store.
+- "barcode" is the digits printed under the bars, all of them, the small ones at both ends too. Null when no photo shows them whole.
 - "serving" is the serving the nutrition panel describes: its quantity and unit as printed ("1 ea", "2/3 cup", "1 bar", "100 g"; a per-100 g panel is quantity 100, unit "g"), and its weight in grams or volume in milliliters when the panel or the package gives it. When the package holds one serving and only the net weight is printed, the serving weighs the net weight.
-- "ingredients" is the ingredients statement, copied word for word as printed after "Ingredients:" without that word, with its parentheses and "Contains" line; null when no photo shows it.
-- "servingsPerContainer" as printed; null when not printed.
-- "nutrients" are the amounts per serving, in the unit each key names, read from the panel's amount column. "sugar_alcohols_g" is the panel's Sugar Alcohol line; a single sugar alcohol (erythritol, xylitol, maltitol, sorbitol) or allulose goes in its own key only when the panel prints its amount. Use a % Daily Value only for a nutrient that has no amount printed, converting with the FDA's 2020 Daily Values. Null for a nutrient the photos don't show.
+- "servingsPerContainer" as printed; null when not printed or "about".
+- "package" is the net weight or volume printed for the whole package, in grams or milliliters ("NET WT 16 OZ (454g)" is 454 grams). Null when not printed.
+- "nutrients" are the amounts per serving, in the unit each key names, read from the panel's amount column. "sugar_alcohols_g" is the panel's Sugar Alcohol line; a single sugar alcohol (erythritol, xylitol, maltitol, sorbitol) or allulose goes in its own key only when the panel prints its amount. Use a % Daily Value only for a nutrient that has no amount printed, converting with the FDA's 2020 Daily Values. Null for a nutrient the photos don't show. When the panel has a column for the food as sold and one for it prepared with something that isn't in the package (milk, an egg), read the one as sold. When it has one column with and one without something that is in the package (the dressing), read the one with it.
+- "parts" are what comes in this package beside the food in a packet or cup of its own, or has a column of its own, so that it can be left out: a salad kit's dressing, a snack pack's dip. Never an ingredient that is mixed in. Empty for nearly every food. For each part: "name" in one or two words ("dressing"); "grams" it weighs in one serving of the whole, when printed; "own" its amounts in one serving of the whole when a panel or column gives the part by itself; "without" the amounts of the column for the food without it, and "withoutGrams" what that serving weighs, when printed; "counted" false only when the panel says its numbers are for the food without it. Null for what isn't printed: never work out or guess a number.
 - Leave everything null that no photo shows. Never guess nutrition for a food whose panel is not in the photos.`;
 
 const nullable = (type: string) => ({ type, nullable: true });
+const lines = (keys: typeof NUTRIENTS) => ({
+  type: "OBJECT",
+  nullable: true,
+  properties: Object.fromEntries(keys.map(([key]) => [key, nullable("NUMBER")])),
+  propertyOrdering: keys.map(([key]) => key),
+});
 
 /** The `responseSchema` subset Gemini accepts (OpenAPI 3.0), not JSON Schema. */
 const RESPONSE_SCHEMA = {
@@ -104,7 +127,7 @@ const RESPONSE_SCHEMA = {
     name: { type: "STRING" },
     brand: nullable("STRING"),
     store: nullable("STRING"),
-    ingredients: nullable("STRING"),
+    barcode: nullable("STRING"),
     serving: {
       type: "OBJECT",
       nullable: true,
@@ -118,11 +141,28 @@ const RESPONSE_SCHEMA = {
       propertyOrdering: ["quantity", "unit", "grams", "milliliters"],
     },
     servingsPerContainer: nullable("NUMBER"),
-    nutrients: {
+    package: {
       type: "OBJECT",
       nullable: true,
-      properties: Object.fromEntries(NUTRIENTS.map(([key]) => [key, nullable("NUMBER")])),
-      propertyOrdering: NUTRIENTS.map(([key]) => key),
+      properties: { grams: nullable("NUMBER"), milliliters: nullable("NUMBER") },
+      propertyOrdering: ["grams", "milliliters"],
+    },
+    nutrients: lines(NUTRIENTS),
+    parts: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          name: { type: "STRING" },
+          grams: nullable("NUMBER"),
+          own: lines(MAIN),
+          without: lines(MAIN),
+          withoutGrams: nullable("NUMBER"),
+          counted: { type: "BOOLEAN" },
+        },
+        required: ["name", "counted"],
+        propertyOrdering: ["name", "grams", "own", "without", "withoutGrams", "counted"],
+      },
     },
   },
   // Required because Gemini once left the name out of a label it read everything else from.
@@ -131,82 +171,137 @@ const RESPONSE_SCHEMA = {
     "name",
     "brand",
     "store",
-    "ingredients",
+    "barcode",
     "serving",
     "servingsPerContainer",
+    "package",
     "nutrients",
+    "parts",
   ],
 };
+
+const INGREDIENTS_PROMPT = `Read the ingredients statement on this food's package into data: every ingredient in its order, "place" counting from 1, "name" in lowercase, and "of" what its parentheses hold. "allergens" are what the "Contains" line lists. Both are empty when no photo shows them: never list what you only expect.`;
+const Ingredients = z.object({
+  ingredients: z.array(z.object({ name: z.string(), of: z.array(z.string()).nullish() })).default([]),
+  allergens: z.array(z.string()).default([]),
+});
+const INGREDIENTS_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    ingredients: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { place: { type: "INTEGER" }, name: { type: "STRING" }, of: { type: "ARRAY", items: { type: "STRING" } } },
+        required: ["place", "name"],
+        propertyOrdering: ["place", "name", "of"],
+      },
+    },
+    allergens: { type: "ARRAY", items: { type: "STRING" } },
+  },
+  required: ["ingredients", "allergens"],
+};
+
+/**
+ * The ingredients the photos show. Asked apart from the panel, since Gemini blocks an answer that copies a common
+ * statement as a recitation: as numbered data most get through, and one that doesn't costs only itself.
+ */
+async function readIngredients(photos: object[], apiKey: string): Promise<string | undefined> {
+  const { ingredients, allergens } = await generateJson(
+    RAMBLE_MODEL.model,
+    {
+      contents: [{ role: "user", parts: [...photos, { text: INGREDIENTS_PROMPT }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: INGREDIENTS_SCHEMA,
+        thinkingConfig: { thinkingLevel: RAMBLE_MODEL.thinking },
+      },
+    },
+    Ingredients,
+    { apiKey, signal: AbortSignal.timeout(INGREDIENTS_TIMEOUT_MS) },
+  );
+  const list = ingredients.map(({ name, of }) => (of?.length ? `${name} (${of.join(", ")})` : name)).join(", ");
+  return text(allergens.length && list ? `${list}. Contains: ${allergens.join(", ")}` : list);
+}
 
 const text = (value: string | null | undefined) => value?.trim() || undefined;
 const tidy = (value: number) => Number(value.toPrecision(6));
 
-/**
- * The app's `FoodNutrition` for the panel: the printed serving is the base serving, and a package of more than one
- * serving adds "container". No energy means no panel was read, so there is no nutrition.
- */
-function nutrition(label: ModelLabel): FoodLabel["nutrition"] {
-  const amounts: Record<string, number> = {};
-  for (const [key, id] of NUTRIENTS) {
-    const value = label.nutrients?.[key];
-    if (value !== null && value !== undefined) amounts[id] = tidy(value);
-  }
-  if (amounts.k === undefined) return undefined;
-  const serving = label.serving;
-  const measures = [
-    { name: serving?.unit.trim() || "serving", quantity: serving?.quantity ?? 1, servings: 1 },
-  ];
-  const perContainer = label.servingsPerContainer;
-  if (perContainer && perContainer > 1)
-    measures.push({ name: "container", quantity: 1, servings: tidy(perContainer) });
-  return {
-    nutrients: amounts,
-    ...(serving?.grams
-      ? { baseGrams: tidy(serving.grams) }
-      : serving?.milliliters
-        ? { baseMilliliters: tidy(serving.milliliters) }
-        : {}),
-    measures,
-  };
+function read(panel: ModelLabel["nutrients"]): Record<string, number> | undefined {
+  const found = NUTRIENTS.flatMap(([key, id]) => {
+    const value = panel?.[key];
+    return value === null || value === undefined ? [] : [[id, tidy(value)] as const];
+  });
+  return found.length ? Object.fromEntries(found) : undefined;
 }
 
+/** What the column with a part has more than the one without it. */
+const between = (all: Record<string, number>, rest: Record<string, number>) =>
+  Object.fromEntries(Object.entries(all).flatMap(([id, value]) => (rest[id] === undefined ? [] : [[id, tidy(Math.max(0, value - rest[id]))]])));
+
+/** Whether the last digit is the one the others give, so that a misread digit is no barcode. */
+const checks = (digits: string) =>
+  [8, 12, 13, 14].includes(digits.length) &&
+  [...digits].toReversed().reduce((sum, digit, place) => sum + Number(digit) * (place % 2 ? 3 : 1), 0) % 10 === 0;
+
+/** What the photos show, with nothing filled in. */
 export async function readFoodLabel(
   request: z.output<typeof FoodLabelRequest>,
   apiKey: string,
-): Promise<FoodLabel> {
-  const label = await generateJson(
-    GEMINI_MODEL,
-    {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            ...request.images.map((image) => ({
-              inline_data: { mime_type: image.mediaType, data: image.image },
-            })),
-            { text: PROMPT },
-          ],
+): Promise<Printed> {
+  const photos = request.images.map((image) => ({ inline_data: { mime_type: image.mediaType, data: image.image } }));
+  const [label, ingredients] = await Promise.all([
+    generateJson(
+      GEMINI_MODEL,
+      {
+        contents: [{ role: "user", parts: [...photos, { text: PROMPT }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: RESPONSE_SCHEMA,
+          thinkingConfig: { thinkingLevel: "low" },
         },
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA,
-        thinkingConfig: { thinkingLevel: "low" },
       },
-    },
-    ModelLabel,
-    { apiKey, signal: AbortSignal.timeout(TIMEOUT_MS) },
-  );
-  const result: FoodLabel = {};
-  const name = text(label.name);
-  const brand = text(label.brand);
+      ModelLabel,
+      { apiKey, signal: AbortSignal.timeout(TIMEOUT_MS) },
+    ),
+    readIngredients(photos, apiKey).catch((error: unknown) => {
+      console.warn("food-label: no ingredients", error);
+      return undefined;
+    }),
+  ]);
+  const { serving } = label;
   const store = text(label.store);
-  const ingredients = text(label.ingredients);
-  const facts = nutrition(label);
-  if (name) result.name = name;
-  if (brand) result.brand = brand;
-  if (store) result.store = store;
-  if (ingredients) result.ingredients = ingredients;
-  if (facts) result.nutrition = facts;
-  return result;
+  const nutrients = read(label.nutrients);
+  const seen = label.barcode?.replaceAll(/\D/g, "") ?? "";
+  const barcode = request.barcode ?? (checks(seen) ? seen : undefined);
+  const weighed = serving?.grams
+    ? ({ quantity: tidy(serving.grams), unit: "g" } as const)
+    : serving?.milliliters
+      ? ({ quantity: tidy(serving.milliliters), unit: "mL" } as const)
+      : undefined;
+  const key = weighed?.unit === "mL" ? "milliliters" : "grams";
+  const whole = label.package?.[key] ?? (weighed && label.servingsPerContainer && weighed.quantity * label.servingsPerContainer);
+  return {
+    barcode: barcode && printedPackage(barcode, store),
+    name: text(label.name) ?? "Food",
+    brand: text(label.brand),
+    store,
+    ...(serving && { servingText: `${serving.quantity} ${serving.unit}` }),
+    serving: weighed,
+    whole: whole ? { [key]: tidy(whole) } : {},
+    ingredients,
+    label: nutrients && { per: weighed ?? { quantity: 1, unit: "serving" }, nutrients },
+    parts: label.parts.map((part) => {
+      const own = read(part.own);
+      const without = read(part.without);
+      const left = weighed?.unit === "g" && part.withoutGrams ? weighed.quantity - part.withoutGrams : 0;
+      return {
+        name: part.name.trim(),
+        grams: part.grams ?? (left > 0 ? tidy(left) : undefined),
+        nutrients: own ?? (nutrients && without && between(nutrients, without)),
+        counted: part.counted,
+      };
+    }),
+    source: "label",
+  };
 }

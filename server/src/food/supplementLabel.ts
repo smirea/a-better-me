@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { generateJson } from "./gemini";
-import { FoodLabelRequest } from "./foodLabel";
+import { LabelPhotos } from "./foodLabel";
 import { GEMINI_MODEL } from "./mealPhoto";
 
 const TIMEOUT_MS = 45_000;
 
-export const SupplementLabelRequest = FoodLabelRequest;
+export const SupplementLabelRequest = LabelPhotos;
 
 /** What the photos say about one supplement, in the app's `Supplement` shapes. A field no photo shows is left out. */
 export const SupplementLabel = z
