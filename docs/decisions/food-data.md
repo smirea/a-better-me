@@ -134,6 +134,12 @@ Every US product of Open Food Facts and USDA's branded foods, each once, cleaned
 - **Not on the phone.** It would be another 100 MB to download, and finding and matching would exist twice, in Swift and TypeScript. What the owner has eaten is on the phone and scans offline already.
 - **Not in SQLite.** The free plan writes 100,000 rows a day, so loading 600,000 products would take a week, share the quota with the owner's log, and be part of every backup.
 - **It never writes the owner's foods.** A product becomes one of them when it is logged or added.
+- **What the data must be,** settled on 2026-12-25 by reading every scanned product and measuring samples of the rest. By claude-code/claude-opus-5-6 (high).
+  - **A value nobody read off a package is no value.** Calorie apps had uploaded their guesses beside the label, and nine in ten sugar alcohols belonged to products with none in their ingredients. Those are dropped, as are vitamins and minerals no serving could hold, usually mg typed as g. The product stays, with those nutrients unknown.
+  - **What a reader says about a package is about that package,** and is applied before packages are joined. Applied after, one bad label of 29 emptied Fritos. The other packages, or the other source, then give the numbers.
+  - **Numbers last touched before 2022 are left out,** unless someone scanned the product or photographed it. Compared with what the same barcodes say now, 28 to 73% of them still held, 80% of those from 2022 and 2023, and 93% of those from 2025 on. A wrong number logged without a second look costs more than a label photo.
+  - **A supplement has nothing to log as food.** Protein powder, bars, shakes, and drinks with added vitamins are food whatever their names say.
+  - **A scanned product without numbers stays,** so its name is filled in and only the label needs a photo.
 
 ## On screen
 
