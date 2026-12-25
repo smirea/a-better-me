@@ -63,7 +63,7 @@ struct FoodDetailView: View {
             NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                 LabeledContent(nutrient.name, value: NutritionFormat.amount(amounts.amount(of: nutrient.id) ?? 0, nutrient.unit))
             }
-            FoodHistoryRow(food: shown.food.id)
+            FoodHistoryRow(food: shown.food.id, inLogger: true)
         }
         .flatList()
         .nutrientTableList()

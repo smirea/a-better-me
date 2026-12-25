@@ -5,20 +5,24 @@ import SwiftUI
 /// of them. Nothing for a food that is as it always was.
 struct FoodHistoryRow: View {
     private let food: String
+    /// On the logger's path, so its banner's Back pops the list and not the food under it too.
+    private let inLogger: Bool
     @Observe private var versions: Int
 
-    init(food: String) {
+    init(food: String, inLogger: Bool = false) {
         self.food = food
+        self.inLogger = inLogger
         _versions = Observe(Food.versionCount(of: food))
     }
 
     var body: some View {
         if versions > 1 {
             ThemedSection {
-                NavigationLink {
-                    FoodHistoryView(food: food)
-                } label: {
-                    LabeledContent("History", value: "\(versions) versions")
+                let label = LabeledContent("History", value: "\(versions) versions")
+                if inLogger {
+                    NavigationLink(value: LoggerRoute.history(food: food)) { label }
+                } else {
+                    NavigationLink { FoodHistoryView(food: food) } label: { label }
                 }
             }
             .feedback(self)
