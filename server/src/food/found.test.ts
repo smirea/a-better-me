@@ -298,17 +298,25 @@ test("a measured dressing the next photo calls something else stays one part, wh
   const packet = await server.call("POST", "/foods", { kind: "product", name: "Dressing", brand: "Taylor", version: { per: { quantity: 30, unit: "g" }, nutrients: { k: 135, p: 0, f: 14, c: 2 }, source: "label" } });
   const line = { id: "dressing", foodId: packet.body.food.id, amount: { quantity: 20, unit: "g" }, optional: "included" };
   expect((await server.call("PATCH", `/foods/${id}`, { version: { components: [line] } })).status).toBe(200);
-  const croutons = { number: 0, name: "croutons", plain: "Croutons", grams: 10 };
-  for (const [name, before, after] of [["Caesar dressing", [], []], ["Vinaigrette packet", [], []], ["Vinaigrette packet", [], [croutons]], ["Vinaigrette packet", [croutons], []]] as [string, Part[], Part[]][]) {
-    world.is = { Salad: { parts: [...before, { number: 1, name, plain: "", grams: 30 }, ...after] } };
+  const [full, croutons] = [{ calories_kcal: 135, protein_g: 0, total_fat_g: 14, total_carbohydrate_g: 2 }, { name: "croutons", plain: "Croutons", grams: 10 }];
+  const dressing = (name: string, own: Nutrients = full) => ({ name, plain: "Caesar dressing", grams: 30, own });
+  // As printed whole, as a guess of the model's, and with nothing but calories.
+  const lists: { name: string; plain: string; grams: number; own?: Nutrients }[][] = [
+    [dressing("Caesar dressing")], [dressing("Vinaigrette packet")],
+    [dressing("Vinaigrette packet"), croutons],
+    [dressing("Vinaigrette packet", { calories_kcal: 135 }), { ...croutons, own: { calories_kcal: 40 } }],
+  ];
+  for (const parts of lists.flatMap((list) => [list, list.toReversed()])) {
+    const printed = parts.filter((part) => part.own);
+    world.is = { Salad: { parts: parts.map(({ name, plain, grams }) => ({ name, plain, grams, number: printed.findIndex((part) => part.name === name) + 1 })) } };
     world.photo = {
       name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803", serving: { quantity: 1, unit: "bowl", grams: 150 },
       nutrients: { calories_kcal: 270, protein_g: 6, total_fat_g: 22, total_carbohydrate_g: 12 },
-      parts: [{ name, grams: 30, own: { calories_kcal: 135, protein_g: 0, total_fat_g: 14, total_carbohydrate_g: 2 }, counted: true }],
+      parts: printed.map(({ name, grams, own }) => ({ name, grams, own, counted: true })),
     };
     const { known, version } = (await server.read()).body;
     expect(known).toBe(true);
-    expect(version.contents.components.map((part: any) => part.id)).toEqual(["dressing", ...[...before, ...after].map((part) => part.name)]);
+    expect(version.contents.components.map((part: any) => part.id)).toEqual(["dressing", ...(parts.length > 1 ? ["croutons"] : [])]);
   }
 });
 

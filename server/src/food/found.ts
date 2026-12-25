@@ -286,32 +286,31 @@ function partsOf(
     .map(({ name, printed: at, closest, grams, counted }) => {
       const prints = at === undefined ? undefined : printed.parts?.[at];
       const plain = closest ? plainFood(db, closest, now) : undefined;
-      const [weight, contents] = [prints?.grams ?? grams, plain?.version?.contents];
-      const gram = prints?.nutrients ? scaled(prints.nutrients, 1 / weight) : contents?.nutrients && scaled(contents.nutrients, 1 / contents.per.quantity);
-      return { name, line: slug(name), prints, plain, weight, counted, gram };
+      const weight = prints?.grams ?? grams;
+      const like = plain?.version && readerOf(db, plain).read({ version: plain.version.id, amount: { quantity: weight, unit: "g" } });
+      const guess = like && like.error === undefined ? like.nutrients : undefined;
+      // What the packet doesn't print, at the calories it does.
+      const more = guess?.k && prints?.nutrients?.k !== undefined ? scaled(guess, prints.nutrients.k / guess.k) : {};
+      return { name, line: slug(name), prints, plain, weight, counted, guess, more, nutrients: prints?.nutrients ? { ...more, ...prints.nutrients } : guess };
     })
-    .filter(({ weight, gram }) => weight > 0 && gram)
+    .filter(({ weight, nutrients }) => weight > 0 && nutrients)
     .filter(({ line }, index, all) => all.findIndex((one) => one.line === line) === index);
   // The model may call one dressing two things, so what is there is what the photo shows by that name, or else what is most like it.
   const isNamed = ({ id }: { id: string }) => shown.some(({ line }) => line === id);
   for (const { id, gram } of [...there.filter(isNamed), ...there.filter((one) => !isNamed(one))]) {
-    const far = (one: (typeof shown)[number]) => (one.line === id ? -1 : apart(one.gram!, gram));
+    const far = (one: (typeof shown)[number]) => (one.line === id ? -1 : apart(scaled(one.nutrients!, 1 / one.weight), gram));
     const [nearest] = shown.toSorted((a, b) => far(a) - far(b));
     if (nearest) shown.splice(shown.indexOf(nearest), 1);
   }
-  for (const { name, line, prints, plain, weight, counted } of shown) {
+  for (const { name, line, prints, plain, weight, counted, guess, more, nutrients } of shown) {
     let optional: "included" | "extra" = (prints?.counted ?? counted) ? "included" : "extra";
     const guessed = !prints?.grams && { estimated: true as const };
-    const like = plain?.version && readerOf(db, plain).read({ version: plain.version.id, amount: { quantity: weight, unit: "g" } });
-    const guess = like && like.error === undefined ? like.nutrients : undefined;
     if (prints?.nutrients) {
       const id = derivedId("part", parent, line);
       const versionId = derivedId("part", versionOfParent, line);
       const there = db.get("foods", id);
-      const more = guess?.k && prints.nutrients.k !== undefined ? scaled(guess, prints.nutrients.k / guess.k) : {};
-      const nutrients = { ...more, ...prints.nutrients };
       const estimated = Object.keys(more).filter((one) => prints.nutrients![one] === undefined);
-      const version = versionOf({ ...printed, ingredients: undefined }, id, versionId, { per: { quantity: weight, unit: "g" }, nutrients }, now);
+      const version = versionOf({ ...printed, ingredients: undefined }, id, versionId, { per: { quantity: weight, unit: "g" }, nutrients: nutrients! }, now);
       if (estimated.length) version.contents.estimated = estimated;
       const food = there ? { ...there, versionId, updatedAt: now } : newFood({ id, kind: "product", name: capital(name), brand, versionId }, now);
       parts.push({ id: line, food: is(food, false), version: is(version, false) });
@@ -336,8 +335,9 @@ function partsOf(
   return { parts, components };
 }
 
-/** How unlike two foods are, by the protein, fat, and carbs in a gram. */
-const apart = (a: Nutrients, b: Nutrients) => ["p", "f", "c"].reduce((sum, id) => sum + Math.abs((a[id] ?? 0) - (b[id] ?? 0)), 0);
+/** How unlike two foods are, by the protein, fat, and carbs in a gram, and by its calories in grams of fat. */
+const apart = (a: Nutrients, b: Nutrients) =>
+  Object.entries({ p: 1, f: 1, c: 1, k: 1 / 9 }).reduce((sum, [id, one]) => sum + one * Math.abs((a[id] ?? 0) - (b[id] ?? 0)), 0);
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const tidy = (value: number) => Number(value.toPrecision(4));
 const unsaved = <Row extends { saved: boolean }>(row: Row | undefined): Omit<Row, "saved">[] => {
