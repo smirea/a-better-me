@@ -55,7 +55,7 @@ The owner's workout and nutrition data, as the iOS app holds it. Every write her
 - **Amounts** are \`{ "quantity": 2, "unit": "large" }\`. A unit is a weight or volume (\`g\`, \`oz\`, \`mL\`, \`cup\`...), the id of one of the food's \`sizes\`, \`container\` for a package, or \`serving\` when its numbers are per serving. A weight is what was on the plate, after any \`changes\`; anything else counts the food as it is made. A food's \`units\` lists every one it takes, and so does the error for a wrong one.
 - **Packages** are barcodes (\`GET /food-packages/{barcode}\`). Many can be one food: a package whose label agrees with a plain food within rounding is that food. With a barcode, \`POST /foods\` with only \`{ "package": { "barcode" } }\` finds its food or looks it up and saves it; you never need to type its label.
 - **Food log**: an entry is a \`portion\` at a \`day\` and \`minute\`: a food's version, an amount, and what was different (\`changes\`). It holds no copy, so correcting a food corrects every day it was eaten. There are no meals. \`GET /food-log/{day}\` is one day with its totals and target, \`GET /food-log?from=&to=\` a range of them. An entry that can't be added up is left out of the totals and named in \`unresolved\`, with why. A day row (\`PUT /nutrition-days/{day}\`) marks it \`fasted\` or \`partial\`, or sets an \`override\` whose amounts replace the logged ones.
-- **Changing a food** that was eaten asks what you mean: \`PATCH /foods/{id}\` answers 409 with the days that would move until you send \`apply: "fix"\` (it was wrong, past days follow) or \`"from_now_on"\` (it changed, past days stay; with \`since\`, the days from then on follow). Either way every recipe made with it follows. \`dryRun: true\` previews any food change, merge, split, or undo. Every write to foods and entries answers with the id of its \`change\`, and \`POST /food-changes/{id}/undo\` takes it back. \`GET /food-changes\` lists them with who made each and why (send a \`reason\`). Foods are never deleted, only archived.
+- **Changing a food** that was eaten asks what you mean: \`PATCH /foods/{id}\` answers 409 with the days that would move until you send \`apply: "fix"\` (it was wrong, past days follow) or \`"from_now_on"\` (it changed, past days stay; with \`since\`, the days from then on follow). For two changes with \`since\`, send the older one first. Either way every recipe made with it follows. \`dryRun: true\` previews any food change, merge, split, or undo. Every write to foods and entries answers with the id of its \`change\`, and \`POST /food-changes/{id}/undo\` takes it back. \`GET /food-changes\` lists them with who made each and why (send a \`reason\`). Foods are never deleted, only archived.
 - **Places** are where the owner eats out: restaurants, cafés, food trucks, market stalls (\`GET /places?q=\`). A place's menu is the foods with its \`placeId\`; they list on the place's page in the app, not in the library. An entry's \`placeId\` says where it was eaten.
 - **Strategy**: a nutrition plan sets the goal, coaching program, and seven daily targets (Monday first) from its day until the next plan's. Per-nutrient goals set micronutrient bounds from a day on.
 - **Supplements** are the pills, injections, and supplement groups (\`members\` non-empty) the owner takes: a label (\`serving\`, \`components\` per serving), optional priority reminder (\`notify\`, \`notifyMinute\`), and \`regimens\`, the plan over time (a dose of \`count\` servings every day, on ISO weekdays, every few days, or as needed, at a time of day, with pauses). \`PUT /supplements/{id}/plan\` changes it from a day on, as the app does, keeping the old dose in the history. What happened on a day is a dose row (\`PUT /supplements/{id}/doses/{day}\`: taken, skipped, or planned at another amount, with optional \`alterations\` when a group dose skipped or adjusted members); a day without one is whatever the plan says. A supplement's \`tags\` are ids in the \`tags\` table and its \`images\` are picture ids; read tags in \`GET /export\`.
@@ -81,7 +81,7 @@ The owner's workout and nutrition data, as the iOS app holds it. Every write her
 - Adjust the next workouts: \`PATCH /templates/{id}\` with the changed \`blocks\`.
 - Log a workout done elsewhere: \`POST /sessions\` with \`startedAt\`, \`endedAt\`, and blocks whose sets have \`log\`.
 - Review eating against targets: \`GET /food-log?from=&to=\` gives each day's totals beside its target, and \`GET /weight-trend\` and \`GET /expenditure\` show what it did.
-- Log a meal: find each food (\`GET /foods?q=\`, or \`POST /foods\`, which finds it or makes it; its \`lastPortion\` is an item that logs it as it was last eaten), then one \`POST /food-entries\` with the \`day\`, \`minute\`, and every food as an item: \`{ "foodId", "amount", "changes"? }\`. In \`changes\`, \`{ "id": "dressing", "part": 0 }\` left the dressing out, \`{ "id": "rice", "foodId", "amount" }\` had another food in its place, and \`{ "foodId", "amount" }\` without an \`id\` added one. Something not worth a food is \`{ "quickAdd": { "name", "nutrients" } }\`. Send your own \`id\` per item so a retry logs nothing twice.
+- Log a meal: find each food (\`GET /foods?q=\`, or \`POST /foods\`, which finds it or makes it; its \`lastPortion\` is an item that logs it as it was last eaten), then one \`POST /food-entries\` with the \`day\`, \`minute\`, and every food as an item: \`{ "foodId", "amount", "changes"? }\`. In \`changes\`, \`{ "id": "dressing", "part": 0 }\` left the dressing out, \`{ "id": "rice", "foodId", "amount" }\` had another food in its place, and \`{ "foodId", "amount" }\` without an \`id\` added one. Such an \`amount\` is what was eaten in that entry, not what the whole recipe holds. To copy an entry, send its \`food.id\` as \`foodId\`, or its \`portion.product\` as \`barcode\`, with the \`amount\` and \`changes\`. Something not worth a food is \`{ "quickAdd": { "name", "nutrients" } }\`. Send your own \`id\` per item so a retry logs nothing twice.
 - Log a meal eaten out: find the place (\`GET /places?q=\`, else \`POST /places\` with its name, \`kind\`, and \`mapsUrl\`), read its menu (\`GET /places/{id}\`) and reuse the dishes already there. Add what may be ordered again with \`POST /foods\`, \`kind: "dish"\` and the \`placeId\`, named as the menu does without the place's name: \`version.nutrients\` with \`source: "published"\` or \`"estimate"\`, and \`components\` when they explain it or can be left out (\`optional\`). A shared dish is a fraction of a \`serving\`, a second drink a quantity of 2.
 - Correct a food: \`PATCH /foods/{id}\` with only what changes (\`{ "version": { "nutrients": { "p": 24 } } }\` leaves the other numbers alone) and \`dryRun: true\`, read the \`impact\`, then send it with \`apply\` and a \`reason\`.
 - Tidy the food data: \`GET /food-health\` lists what to fix. Merge duplicates with \`POST /foods/{id}/merge\`, and take a wrong package out with \`POST /foods/{id}/split\`. Both are refused if any logged entry would add up differently.`;
@@ -94,6 +94,19 @@ function unknownField(url: URL, route: string, known: string[]) {
   const name = [...url.searchParams.keys()].find((one) => !known.includes(one));
   if (name === undefined) return undefined;
   return `${route} takes no "${name}" in its URL. ${known.length ? `It takes ${known.join(", ")}` : "It takes nothing there"}`;
+}
+
+/** What is wrong, and for one of several shapes ("Invalid input"), what the closest of them lacks. */
+function wrong(issue: z.core.$ZodIssue): string {
+  if (issue.code === "unrecognized_keys" && issue.keys.includes("product")) return `${issue.message}. A package is named by its \`barcode\``;
+  if (issue.code !== "invalid_union" || !issue.errors.length) return issue.message;
+  const least = Math.min(...issue.errors.map((errors) => errors.length));
+  const said = issue.errors.flatMap((errors) =>
+    errors.length > least
+      ? []
+      : errors.map((one) => (one.message.endsWith("received undefined") ? `needs \`${one.path.join(".")}\`` : [one.path.join("."), wrong(one)].filter(Boolean).join(": "))).join(", "),
+  );
+  return said.join(", or ");
 }
 
 function match(routes: Route[], method: string, path: string) {
@@ -139,10 +152,7 @@ export function agentApi(host: AgentHost): (request: Request) => Promise<Respons
       if (caught instanceof ApiError)
         return { status: caught.status, data: { ok: false, error: caught.message, ...caught.details } };
       if (caught instanceof z.ZodError) {
-        const issues = caught.issues.map(({ path, message }) => ({
-          path: (path[0] === "body" ? path.slice(1) : path).join("."),
-          message,
-        }));
+        const issues = caught.issues.map((issue) => ({ path: (issue.path[0] === "body" ? issue.path.slice(1) : issue.path).join("."), message: wrong(issue) }));
         return { status: 400, data: { ok: false, error: "Invalid request", issues } };
       }
       throw caught;
