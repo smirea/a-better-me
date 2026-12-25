@@ -2,7 +2,7 @@
  * Our own food database as the server reads it (`server/src/food/database.ts`), from `out/products.ndjson`:
  *
  *   bun scripts/food-db/release.ts          write the release for local servers
- *   bun scripts/food-db/release.ts upload   write it, then put it in the bucket, and delete the releases before the last
+ *   bun scripts/food-db/release.ts upload   write it, then put it in the bucket, and delete all but the last three
  *
  * A release is never changed, so running either again does nothing new. A record the server could not read, or a food
  * that isn't in the plain list, stops it before anything is written.
@@ -13,27 +13,28 @@ import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE } from "../../server/src/food/database";
 import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
-import { contradiction, unexplained } from "../../server/src/food/label";
+import { contradiction, type Label } from "../../server/src/food/label";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
 
-/** How far apart two servings that count the same can be: by an amount, or by a share of the larger. */
+/** How far apart two amounts that count the same can be: by this much, or by a share of the larger. What a label rounds is less. */
 const SAME: Record<string, [amount: number, share: number]> = {
   k: [15, 0.1], p: [2, 0.1], f: [2, 0.1], c: [2, 0.1], "269": [3, 0.15], "291": [3, 0.15], "606": [1.5, 0.2], "307": [100, 0.25],
 };
 
-/**
- * Whether a serving of `one` counts the same as that much of `other`, but for what rounding explains and as far as both have
- * numbers. A spoonful tells too little, so one under 15 g is compared by 100 g.
- */
-function countsTheSame({ per, serving, nutrients = {} }: Product, other: Product): boolean {
-  if (per.unit !== other.per.unit) return false;
-  const servings = (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100) / per.quantity;
-  return unexplained({ per, nutrients }, other.nutrients ?? {}, per.quantity / other.per.quantity).every(({ nutrient, label, food }) => {
-    const [amount, share] = SAME[nutrient]!;
-    return Math.abs(label - food) * servings <= Math.max(amount, share * Math.max(label, food) * servings) + 1e-6;
-  });
+/** Whether so much of two foods, in g or mL, counts the same. What either has no number for says nothing. */
+export function countsTheSame(one: Label, other: Label, amount: number): boolean {
+  return (
+    one.per.unit === other.per.unit &&
+    Object.entries(SAME).every(([id, [least, share]]) => {
+      const [a, b] = [one, other].map(({ per, nutrients }) => (nutrients[id] === undefined ? undefined : (nutrients[id] * amount) / per.quantity));
+      return a === undefined || b === undefined || Math.abs(a - b) <= Math.max(least, share * Math.max(a, b)) + 1e-6;
+    })
+  );
 }
+
+/** The amount two products are compared at: the serving, or 100 where that is a spoonful, which tells too little. */
+const amountOf = ({ per, serving }: Product) => (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100);
 
 /** What is wrong with a record that its shape doesn't say. */
 function problem({ barcodes, per, nutrients, packages = {}, plain, like, parts = [] }: Product): string | undefined {
@@ -77,11 +78,11 @@ export function pack(lines: Iterable<string>): { names: string; barcodes: Map<st
       if (!barcodes.has(ending)) barcodes.set(ending, []);
       barcodes.get(ending)!.push(line);
     }
-    const { name, brand, plain } = product;
-    if (!scans || (!plain && product.nutrients?.k === undefined)) continue;
+    const { name, brand, plain, per, nutrients } = product;
+    if (!scans || (!plain && nutrients?.k === undefined)) continue;
     const key = nameKey(name, null);
     const alike = kept.get(key) ?? [];
-    const same = plain ? undefined : alike.find((one) => countsTheSame(product, one));
+    const same = plain ? undefined : alike.find((one) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(product)));
     if (!plain && !same) kept.set(key, [...alike, product]);
     names.push(namesLine(product.barcodes[0]!, plain ?? same?.barcodes[0] ?? "", name, brand));
   }
@@ -128,9 +129,10 @@ async function upload() {
     await inParallel(missing, send, 64);
     await send(namesKey(release));
   }
-  // The server reads `RELEASE` until the deploy that names the new one, so that is the one before.
-  const releases = [...new Set([...there].map((key) => key.split("/")[1]!))].toSorted().toReversed();
-  const kept = [...new Set([release, RELEASE, ...releases])].slice(0, 2);
+  // The server reads one of the older ones until the deploy that names the new one: `RELEASE`, or in a checkout that is
+  // behind, the newest. One without its names never got whole.
+  const whole = [...new Set([...there].map((key) => key.split("/")[1]!))].filter((one) => there.has(namesKey(one))).toSorted().toReversed();
+  const kept = [...new Set([release, RELEASE, ...whole])].slice(0, 3);
   const old = [...there].filter((key) => !kept.includes(key.split("/")[1]!));
   await inParallel(old, (key) => client.delete(key), 64);
   console.log(`Uploaded ${release}${old.length ? ` and deleted ${old.length} files of older ones` : ""}`);

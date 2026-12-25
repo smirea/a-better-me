@@ -126,11 +126,23 @@ describe("a barcode", () => {
 
   test("a store's own code without the store is the one product with that code, and none when two stores have it", async () => {
     const chips = (id: string) => made(id, "Corn Chips", "Trader Joe's", 28, { k: 150, f: 8, c: 17, p: 2 });
-    const server = serverIn({ products: [chips("trader-joes-614207"), chips("trader-joes-210843")] });
+    const almonds = made("00085239270158", "Roasted Almonds", "Good & Gather", 28, { k: 170, f: 15, c: 6, p: 6 }, { plain: "usda-170158" });
+    const server = serverIn({ products: [chips("trader-joes-170158"), chips("trader-joes-614207"), chips("trader-joes-210843"), almonds] });
+    expect((await server.look("00170158")).body.product).toMatchObject({ id: "trader-joes-170158" });
     expect((await server.look("00614207")).body.product).toMatchObject({ id: "trader-joes-614207", store: "Trader Joe's" });
     // With this package's price behind it, as on a scale's label, and as the phone reads that.
     for (const code of ["210843007991", "210843"]) expect((await server.look(code)).body.product.id).toBe("trader-joes-210843");
     expect((await serverIn({ products: [chips("trader-joes-614207"), chips("wegmans-614207")] }).look("00614207")).status).toBe(404);
+  });
+
+  test("a package nobody saved is of the food its product's other packages make, and of two such foods the one with its numbers", async () => {
+    const barcodes = ["00722252100900", "00722252100917", "00722252100924"];
+    const server = serverIn({ products: [made(barcodes[0]!, "Chocolate Chip Bar", "Clif", 68, BAR, { barcodes })] });
+    expect(new Set(await Promise.all(barcodes.map(async (one) => (await server.look(one)).body.food.id))).size).toBe(1);
+    const { id } = (await server.add(barcodes[1]!)).body.food;
+    const other = { id: "0d1c7a52-6d0e-4a55-9c5b-3f1f3d3b7a10", kind: "product", name: "New Chip Bar", brand: "Clif", package: { barcode: barcodes[0] }, version: { per: { quantity: 68, unit: "g" }, nutrients: { ...BAR, k: 350, c: 70 }, source: "label" } };
+    expect((await server.call("POST", "/foods", other)).body.food.id).not.toBe(id);
+    expect((await server.look(barcodes[2]!)).body.food.id).toBe(id);
   });
 
   test("the store saved with its own code makes the same package again, whatever the brand", async () => {
@@ -259,6 +271,9 @@ test("a search lists the food asked for before what only holds it or starts like
   const found = async (query: string) => (await server.search(query)).filter((one) => one.food.kind !== "dish").map((one) => one.food.name);
   expect(await found("olive oil")).toEqual(["Olive Oil", "Extra Virgin Olive Oil", "Sardines in Olive Oil"]);
   expect(await found("egg")).toEqual(["Brown Eggs", "Bagel with Egg", "Eggplant Dip"]);
+  const tuna = made("00072252100900", "Chunk Light Tuna", "Chicken of the Sea", 85, BAR, { scans: 9 });
+  const chicken = serverIn({ products: [tuna, made("00072252100917", "Chicken Breast", "Tyson", 85, BAR)] });
+  expect((await chicken.search("chicken")).filter((one) => one.food.kind !== "dish").map((one) => one.food.name)).toEqual(["Chicken Breast", "Chunk Light Tuna"]);
 });
 
 test("a half-typed plural finds what the whole word does", async () => {

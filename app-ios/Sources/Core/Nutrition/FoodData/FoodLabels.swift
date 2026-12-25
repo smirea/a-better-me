@@ -40,9 +40,11 @@ extension FoodDraft {
         read.name = product?.name ?? food.name
         if let brand = product?.brand ?? food.brand { read.brand = brand }
         if let store = product?.store { read.store = store }
-        // A store's own label is `<store>-<item code>`, and a short code is printed with zeros before it.
+        // A store's own label is `<store>-<item code>`, and a short code is printed with zeros before it, unless it is
+        // one off a scale's label.
         if read.barcode.isEmpty, let code = product?.id.split(separator: "-").last {
-            read.barcode = String(repeating: "0", count: code.first == "2" ? 0 : max(0, 8 - code.count)) + code
+            let isWeighed = code.first == "2" && (6...7).contains(code.count)
+            read.barcode = String(repeating: "0", count: isWeighed ? 0 : max(0, 8 - code.count)) + code
         }
         read.known = answer.known
         guard let found = answer.found, let helping = found.helping() else { return read }
