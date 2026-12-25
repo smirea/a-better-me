@@ -134,9 +134,9 @@ extension FoodBook {
         let base = unit.isVolume ? SizeUnit.mL : .g
         let hundred = ("100 \(base.rawValue)", FoodAmount(100, base), FoodAmount?.none)
         guard per.quantity * unit.size != 100, let food = foods[version.foodID] else { return hundred }
-        // Those still offered first: an older version's may have been replaced since.
-        let sizes = version.contents.sizes + food.sizes
-        guard let (size, count) = FoodSize.counting(per, in: sizes.filter { !$0.isHidden }) ?? FoodSize.counting(per, in: sizes) else { return hundred }
+        // The scoop it had then, which may be hidden now, and of two that weigh the same the one still offered.
+        let sizes = version.contents.sizes + food.sizes.filter { !$0.isHidden } + food.sizes.filter(\.isHidden)
+        guard let (size, count) = FoodSize.counting(per, in: sizes) else { return hundred }
         let weight = FoodAmount(per.quantity * unit.size / count, base)
         return (size.name, weight, weight)
     }
@@ -153,24 +153,24 @@ struct FoodRevision: Hashable, Identifiable, Sendable {
 
 extension FoodBook {
     /// A food's versions, newest first. One began the day it was made, or the first day it was eaten when an agent said
-    /// since when, and ended with the next one, or the last day it was eaten.
+    /// since when, and ended with the next one, or the last day it was eaten. The current one goes on, also when a merge
+    /// brought one that began later.
     func history(of food: String, eaten: [FoodEntry], today: CalendarDay = .today) -> [FoodRevision] {
-        let current = foods[food]?.versionID
-        let all = versions.values.filter { $0.foodID == food }.sorted { ($0.id == current ? 1 : 0, $0.createdAt, $0.id) < ($1.id == current ? 1 : 0, $1.createdAt, $1.id) }
-        let spans = all.map { version -> (start: CalendarDay, last: CalendarDay?) in
+        let all = versions.values.filter { $0.foodID == food }.map { version -> (version: FoodVersion, start: CalendarDay, last: CalendarDay?) in
             let eating = holding([version.id])
             let days = eaten.filter { $0.portion.versions.contains(where: eating.contains) }.map(\.day)
             let made = CalendarDay(version.createdAt)
-            return (min(made, days.min() ?? made), days.max())
+            return (version, min(made, days.min() ?? made), days.max())
         }
+        .sorted { ($0.start, $0.version.createdAt, $0.version.id) < ($1.start, $1.version.createdAt, $1.version.id) }
         return all.indices.reversed().map { index in
-            let (version, span) = (all[index], spans[index])
-            var days = "Since \(NutritionFormat.pastDay(span.start, today: today))"
-            if index + 1 < all.count {
-                let end = max(span.start, spans[index + 1].start.adding(days: -1), span.last ?? span.start)
-                days = [span.start, end].map { NutritionFormat.pastDay($0, today: today) }.reduce("") { $0.isEmpty ? $1 : $0 == $1 ? $0 : "\($0) to \($1)" }
+            let (version, start, last) = all[index]
+            var days = "Since \(NutritionFormat.pastDay(start, today: today))"
+            if version.id != foods[food]?.versionID {
+                let end = max(start, index + 1 < all.count ? all[index + 1].start.adding(days: -1) : start, last ?? start)
+                days = [start, end].map { NutritionFormat.pastDay($0, today: today) }.reduce("") { $0.isEmpty ? $1 : $0 == $1 ? $0 : "\($0) to \($1)" }
             }
-            let changes = index == 0 ? [] : FoodDifference(from: all[index - 1], in: self, to: version, in: self).lines(6)
+            let changes = index == 0 ? [] : FoodDifference(from: all[index - 1].version, in: self, to: version, in: self).lines(6)
             return FoodRevision(id: version.id, days: days, changes: changes)
         }
     }

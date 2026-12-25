@@ -255,7 +255,6 @@ struct FoodSearchTests {
         #expect(search.picks(.hour(8)).map(\.helping.portion) == [usual])
         #expect(try await search.lookup("850000000014").pick?.helping.portion == usual)
         #expect(try store.readBlocking(FavoriteFood.all.fetch).map(\.helping.portion) == [usual])
-        #expect(try store.readBlocking(Food.library.fetch).first?.portion == usual)
         #expect(try store.readBlocking(Place.page(place.id).fetch)?.menu.map(\.helping.portion) == [usual])
     }
 

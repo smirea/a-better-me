@@ -151,6 +151,24 @@ struct FoodEditTests {
         #expect(try await store.logged(on: yesterday).totals[.energy] == 200)
     }
 
+    /// The merged row is one nobody sees, so what was typed would be gone.
+    @Test func aFoodCreatedUnderAMergedFoodsBarcodeIsTheFoodItBecame() async throws {
+        let plain = food("Kefir", [.energy: 60])
+        var merged = kefir
+        merged.food.mergedInto = plain.food.id
+        merged.food.isArchived = true
+        store.keep([plain, merged])
+        try await store.settled()
+        var again = kefir
+        again.version.contents.nutrients = [.energy: 130]
+        again.product = FoodProduct(id: "00017077001328", of: kefir.food.id, name: "Kefir")
+        let saved = try await store.create(again).value
+        #expect(saved.food.id == plain.food.id)
+        #expect(saved.product?.foodID == plain.food.id)
+        #expect(try store.readBlocking(Food.library.fetch).map(\.food.id) == [plain.food.id])
+        #expect(try store.readBlocking { try Food.fetchOne($0, key: merged.food.id) }?.isArchived == true)
+    }
+
     @Test func aFoodCreatedFromALabelPhotoIsLoggedAsThePackageInThePhoto() async throws {
         var tub = food("Skyr", kind: .product, brand: "Siggi's", per: FoodAmount(170, .g), [.energy: 110], sizes: [FoodSize("container", grams: 680)], source: .label)
         tub.product = FoodProduct(id: "00898248001015", of: tub.food.id, name: "Skyr")
@@ -254,6 +272,36 @@ struct FoodEditTests {
         #expect(history.map(\.changes) == [["Ground beef → Ground turkey", "Yogurt 40 → 50 g"], []])
         #expect(history.map { $0.days.hasPrefix("Since ") } == [true, false])
         #expect(try store.readBlocking(Food.versionCount(of: chili.food.id).fetch) == 2)
+    }
+
+    @Test func aVersionsHistoryIsPerTheSizeItHadThen() {
+        for (grams, energy) in [(60.0, 130.0), (60, 240), (40, 130)] {
+            var whey = food("Whey", per: FoodAmount(30, .g), [.energy: 120], sizes: [FoodSize("scoop", grams: 30), FoodSize(id: "scoop-2", "scoop", grams: grams)])
+            whey.food.sizes[0].isHidden = true
+            var now = whey.version
+            now.id = "now"
+            now.createdAt = whey.version.createdAt.addingTimeInterval(86_400)
+            now.contents = FoodContents(per: FoodAmount(grams, .g), nutrients: [.energy: energy])
+            whey.food.versionID = now.id
+            #expect(FoodBook(foods: [whey.food], versions: [whey.version, now]).history(of: whey.food.id, eaten: []).first?.changes
+                == ["1 scoop 30 → \(Int(grams)) g", "Calories 120 → \(Int(energy)) cal per scoop"].reversed())
+        }
+    }
+
+    /// A merge can bring a version that began after the one the food is still at.
+    @Test func theHistoryIsInOrderAndOnlyTheCurrentVersionGoesOn() {
+        var oats = food("Oats", [.energy: 100])
+        oats.version.createdAt = calendarDay("2026-10-01").date
+        var merged = oats.version
+        merged.id = "merged"
+        merged.createdAt = calendarDay("2026-11-01").date
+        merged.contents.nutrients = [.energy: 120]
+        let eaten = [("2026-12-01", oats.version.id), ("2026-11-10", "merged")].map { day, version in
+            FoodEntry(FoodPortion(version: version, amount: FoodAmount(50, .g)), day: calendarDay(day), minute: 480)
+        }
+        let history = FoodBook(foods: [oats.food], versions: [oats.version, merged]).history(of: oats.food.id, eaten: eaten, today: calendarDay("2026-12-25"))
+        #expect(history.map(\.days) == ["Nov 1 to Nov 10", "Since Oct 1"])
+        #expect(history.map(\.changes) == [["Calories 100 → 120 cal per 100 g"], []])
     }
 
     @Test func theLibraryLeadsWithWhatWasLastEatenAsItWasEaten() async throws {

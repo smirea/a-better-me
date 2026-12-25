@@ -245,10 +245,7 @@ private struct StoredFood {
 
     /// The food with this id, or the one it turned out to be, whose entries may name any food that was merged into it.
     init?(_ id: String, in db: Database) throws {
-        guard var food = try Food.fetchOne(db, key: id) else { return nil }
-        var seen: Set = [food.id]
-        while let into = food.mergedInto, let next = try Food.fetchOne(db, key: into), seen.insert(into).inserted { food = next }
-        guard let version = food.versionID else { return nil }
+        guard let food = try Food.current(id, in: db), let version = food.versionID else { return nil }
         last = try FoodEntry.last(db, of: [food.id]).first?.portion
         book = try FoodBook.now([FoodPortion(version: version, amount: FoodAmount(servings: 1))] + [last].compactMap(\.self), in: db)
         self.food = food

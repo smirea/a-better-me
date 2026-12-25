@@ -151,11 +151,10 @@ struct FoodLibraryView: View {
         .padding(.bottom, 8)
     }
 
-    /// The segment's foods. A place's menu items list on its page.
     private var shownFoods: [Helping] {
         let recipes = tab == .recipes
         return shown(ShownKey(foods: foods, recipes: recipes, query: query, sort: sort)) {
-            LibraryFilter.foods(foods.filter { ($0.food.kind == .recipe) == recipes && $0.food.placeID == nil }, matching: query, sort: sort)
+            LibraryFilter.foods(foods.filter { ($0.food.kind == .recipe) == recipes }, matching: query, sort: sort)
         }
     }
 
