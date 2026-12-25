@@ -668,8 +668,11 @@ describe("an agent that runs the log", () => {
       food("protein", "protein-v1", { sizes: [{ id: "scoop", name: "scoop", grams: 30 }] }), version("protein-v1", "protein", 400),
       entry("eaten", "2026-12-02", { version: "protein-v1", amount: { quantity: 2, unit: "scoop" } }),
     );
+    const shake = { version: "milk-v1", amount: grams(200), changes: [{ id: "added", version: "protein-v1", amount: { quantity: 2, unit: "scoop" } }] };
+    await push(server, food("milk", "milk-v1"), version("milk-v1", "milk", 60), entry("shake", "2026-12-01", shake));
     await server.ok("POST", "/foods/whey/merge", { from: ["protein"] });
     expect((await server.ok("GET", "/foods/whey")).lastPortion).toEqual({ foodId: "whey", amount: grams(60) });
+    expect((await server.ok("GET", "/foods/milk")).lastPortion.changes).toEqual([{ foodId: "whey", amount: grams(60) }]);
   });
 
   test("every unit a food lists can be logged", async () => {

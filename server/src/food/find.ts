@@ -241,6 +241,13 @@ export function askedAgain(reader: FoodReader, food: Food, last: Portion): z.out
   const parts = new Set(reader.versions.get(food.versionId)?.components?.map((line) => line.id));
   const mine = (product: string | undefined, of: Food) => (product && reader.products.get(product)?.foodId === of.id ? product : undefined);
   const product = mine(last.product, food);
+  const read = (one: Portion) => {
+    const found = reader.read(one);
+    return found.error === undefined ? found : undefined;
+  };
+  // A size from before a merge, or the container of a package that is another food's now, may weigh something else here.
+  const same = (was: Portion, now: Portion) =>
+    now.product !== was.product || reader.versions.get(was.version)?.sizes ? sameAmount(was, read(was), (amount) => read({ ...now, amount })) : was.amount;
   type Asked = NonNullable<z.output<typeof M.FoodPortionInput>["changes"]>[number];
   const changes = (last.changes ?? []).flatMap((change): { now: NonNullable<Portion["changes"]>[number]; input: Asked }[] => {
     const id = parts.has(change.id) ? { id: change.id } : undefined;
@@ -248,21 +255,17 @@ export function askedAgain(reader: FoodReader, food: Food, last: Portion): z.out
     const of = change.version ? reader.foodOf(change.version) : undefined;
     if (!of?.versionId) return id && !change.version ? [{ now: change, input: { ...id, amount: change.amount } }] : [];
     const scanned = mine(change.product, of);
+    const amount = same({ version: change.version!, product: change.product, amount: change.amount }, { version: of.versionId, product: scanned, amount: change.amount });
+    if (!amount) return [];
     return [
       {
-        now: { id: change.id, amount: change.amount, version: of.versionId, ...(scanned && { product: scanned }) },
-        input: { ...id, amount: change.amount, ...(scanned ? { barcode: scanned } : { foodId: of.id }) },
+        now: { id: change.id, amount, version: of.versionId, ...(scanned && { product: scanned }) },
+        input: { ...id, amount, ...(scanned ? { barcode: scanned } : { foodId: of.id }) },
       },
     ];
   });
   const now: Portion = { ...last, version: food.versionId, product, changes: changes.map((one) => one.now) };
-  const read = (one: Portion) => {
-    const found = reader.read(one);
-    return found.error === undefined ? found : undefined;
-  };
-  // A size from before a merge, or the container of a package that is another food's now, may weigh something else here.
-  const isOther = product !== last.product || reader.versions.get(last.version)?.sizes;
-  const amount = isOther ? sameAmount(last, read(last), (one) => read({ ...now, amount: one })) : last.amount;
+  const amount = same(last, now);
   if (!amount || !read({ ...now, amount })) return null;
   return { ...(product ? { barcode: product } : { foodId: food.id }), amount, ...(changes.length && { changes: changes.map((one) => one.input) }) };
 }
