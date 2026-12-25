@@ -45,9 +45,25 @@ struct RamblePlanned: Hashable, Sendable {
     var entry: FoodEntry { pick.entry(day: day, minute: minute, section: nil) }
 }
 
-/// A line of the ramble's list. Its id is its position: a ramble grows at its end, so the item at index i is the same
-/// row across the model's answers.
+/// A line of the ramble's list.
 struct RambleRow: Identifiable, Hashable, Sendable {
+    /// Where the row was said: a ramble grows at its end, so the item at a position is the same row across the model's
+    /// answers.
+    struct ID: Hashable, Sendable {
+        var position: Int
+        /// For a food said as a part of the one at `position` that the food there doesn't have ("the salad with chicken"),
+        /// its index in the item's changes.
+        var change: Int?
+
+        init(_ position: Int, change: Int? = nil) {
+            self.position = position
+            self.change = change
+        }
+
+        /// This id once the item at each position has moved to `positions`', or nil when it is gone.
+        func moved(to positions: [Int: Int]) -> ID? { positions[position].map { ID($0, change: change) } }
+    }
+
     struct Food: Hashable, Sendable {
         var pick: LoggerPick
         /// `FoodSearchResult.key` of the pick.
@@ -82,7 +98,7 @@ struct RambleRow: Identifiable, Hashable, Sendable {
         /// An entry as logged, at the owner's amount if they changed it.
         case kept(LoggedFood, LoggerPick)
         /// The food row, by `id`, that changes the entry ("only half the potatoes"), or joins the meal when `entry` is nil.
-        case row(Int, entry: String?)
+        case row(ID, entry: String?)
 
         /// What a line stands for across reads: the entry, whichever form it takes, so a kept food turning into the row
         /// that changes it is one line that animates the change.
@@ -103,7 +119,7 @@ struct RambleRow: Identifiable, Hashable, Sendable {
         case unmatched
     }
 
-    let id: Int
+    let id: ID
     var item: RambleItem
     var day: CalendarDay
     /// Nil for a copy without a time or meal, whose foods keep their own minutes.
@@ -113,19 +129,10 @@ struct RambleRow: Identifiable, Hashable, Sendable {
     /// `id` would shift every row after a removed one onto its neighbour (`keyed(after:next:)`).
     var key = 0
     /// For a food of a copied meal, the copy row's `id`. The list draws it under the copy.
-    var parent: Int?
+    var parent: ID?
     /// For a food kept as logged, its entry: such a row is drawn from the copy (`RambleCapture.lines`), with the copy's
     /// `id` and `item`, so the owner's changes to it land on the copy's choice.
     var kept: String?
-
-    /// The id of a food said as a part of the one at `position` that the food there doesn't have ("the salad with
-    /// chicken"): the `index`th change of its item, of which there are never 64.
-    static func addedID(_ index: Int, to position: Int) -> Int { -(position * 64 + index + 1) }
-
-    /// `id` once the item at each position has moved to `moved`'s, or nil when it is gone.
-    static func id(_ id: Int, moved: [Int: Int]) -> Int? {
-        id >= 0 ? moved[id] : moved[(-id - 1) / 64].map { addedID((-id - 1) % 64, to: $0) }
-    }
 
     /// Whether what was said of a part has to be a food of its own, once it is known what the row's food is.
     func lacks(_ change: RambleItem.Change) -> Bool {
@@ -232,11 +239,11 @@ extension [RambleRow] {
     /// These rows at the positions of the `items` they continue (`RambleAlignment`), for the resolver, which reads the
     /// previous row by position: after "remove the pear" the dates move into the pear's place and must find their own row.
     func lined(up items: [RambleItem]) -> [RambleRow] {
-        let own = filter { $0.id >= 0 }
+        let own = filter { $0.id.change == nil }
         let aligned = RambleAlignment.align(own.map(\.item.identity), items.map(\.identity))
-        let moved = Dictionary(uniqueKeysWithValues: aligned.map { (own[$0.value.old].id, $0.key) })
+        let moved = Dictionary(uniqueKeysWithValues: aligned.map { (own[$0.value.old].id.position, $0.key) })
         return compactMap { row in
-            RambleRow.id(row.id, moved: moved).map { RambleRow(id: $0, item: row.item, day: row.day, minute: row.minute, content: row.content, key: row.key) }
+            row.id.moved(to: moved).map { RambleRow(id: $0, item: row.item, day: row.day, minute: row.minute, content: row.content, key: row.key) }
         }
     }
 
@@ -272,16 +279,17 @@ struct RambleResolver: Sendable {
     /// What the online search found for names the local one did not, by lowercased name.
     var online: [String: [FoodSearchResult]] = [:]
 
-    func rows(_ items: [RambleItem], previous: [RambleRow], choices: [Int: RambleChoice], search: Bool = true) throws -> [RambleRow] {
+    func rows(_ items: [RambleItem], previous: [RambleRow], choices: [RambleRow.ID: RambleChoice], search: Bool = true) throws -> [RambleRow] {
         let previous = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         var rows: [RambleRow] = []
         for (position, item) in items.enumerated() {
-            let choice = choices[position].flatMap { $0.name == item.identity ? $0 : nil }
+            let id = RambleRow.ID(position)
+            let choice = choices[id].flatMap { $0.name == item.identity ? $0 : nil }
             if choice?.removed == true { continue }
-            let row = try row(position, item, previous: previous[position], choice: choice, search: search)
+            let row = try row(id, item, previous: previous[id], choice: choice, search: search)
             rows.append(row)
             for (index, change) in item.changes.enumerated() where change.part > 0 && row.lacks(change) {
-                let id = RambleRow.addedID(index, to: position)
+                let id = RambleRow.ID(position, change: index)
                 let choice = choices[id].flatMap { $0.name == change.name ? $0 : nil }
                 if choice?.removed == true { continue }
                 let added = RambleItem(name: change.name, scale: change.part, day: item.day, meal: item.meal, minute: item.minute, said: change.name)
@@ -291,7 +299,7 @@ struct RambleResolver: Sendable {
         return Self.nest(rows)
     }
 
-    private func row(_ id: Int, _ item: RambleItem, previous: RambleRow?, choice: RambleChoice?, search: Bool) throws -> RambleRow {
+    private func row(_ id: RambleRow.ID, _ item: RambleItem, previous: RambleRow?, choice: RambleChoice?, search: Bool) throws -> RambleRow {
         let minute = item.minute ?? item.meal?.defaultMinute
         let day = item.day.map { today.adding(days: $0) } ?? fallback.day
         switch item.kind {
@@ -425,8 +433,8 @@ extension RambleResolver {
             guard case var .copy(copy) = rows[index].content else { continue }
             let head = rows[index]
             let left = Set(head.item.except)
-            var slots: [String: Int] = [:]
-            var added: [Int] = []
+            var slots: [String: RambleRow.ID] = [:]
+            var added: [RambleRow.ID] = []
             var next = index + 1
             while next < rows.count, rows[next].item.kind == .food, rows[next].day == head.day,
                   rows[next].item.meal == head.item.meal, rows[next].item.minute == head.item.minute {

@@ -114,7 +114,7 @@ struct RambleResolverTests {
         ])
         guard case let .food(oats) = rows[11].content else { Issue.record("Oats is not a food row"); return }
         #expect(abs((oats.pick.helping.grams ?? 0) - 10.125) < 0.01)
-        #expect(rows.map(\.id) == Array(0..<12))
+        #expect(rows.map(\.id) == (0..<12).map { RambleRow.ID($0) })
         #expect(rows.allSatisfy { $0.day == today && $0.minute == 14 * 60 })
     }
 
@@ -191,7 +191,7 @@ struct RambleResolverTests {
         let resolver = try await resolver(context: RambleContext(entries: [entry], today: today))
         let first = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: [], choices: [:])
         let veggie = try #require(shown(first[0])?.options.first { $0.helping.food.name == "Pizza, veggie" })
-        let choices = [0: RambleChoice(name: "pizza", option: veggie.key)]
+        let choices = [RambleRow.ID(0): RambleChoice(name: "pizza", option: veggie.key)]
         let picked = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: first, choices: choices)
         let reffed = try resolver.rows([RambleItem(name: "pizza", amount: 2, unit: "slice", ref: entry.entry.key)], previous: picked, choices: choices)
         #expect(describe(reffed) == ["Pizza, veggie: 2 slice"])
@@ -236,7 +236,7 @@ struct RambleResolverTests {
         // Oats were eaten, so they count, at the salad's time, and stay the same row when another food comes before it.
         #expect(describe(Array(rows.dropFirst())) == describe(try await resolver().rows([RambleItem(name: "oats")], previous: [], choices: [:])))
         let lined = rows.lined(up: [RambleItem(name: "egg")] + outline.items)
-        #expect(lined.map(\.id) == [1, RambleRow.addedID(3, to: 1)])
+        #expect(lined.map(\.id) == [.init(1), .init(1, change: 3)])
     }
 
     @Test func theOwnersLatestFoodHoldingEverySpokenWordBeatsGenericOnesUnlessABrandOrKindIsSaid() async throws {
@@ -378,7 +378,7 @@ struct RambleResolverTests {
         let resolver = try await resolver(context: context)
         let copy = RambleItem(kind: .copy, copy: meal, meal: .lunch)
         let choice = RambleChoice(name: copy.identity, kept: [entries[0].entry.key: .init(amount: FoodAmount(2, "steak"))], keptRemoved: [entries[2].entry.key])
-        let rows = try resolver.rows([copy], previous: [], choices: [0: choice])
+        let rows = try resolver.rows([copy], previous: [], choices: [.init(0): choice])
         #expect(lines(rows) == ["copy \(meal): Beef, top sirloin, steak, Potato, baked", "  Beef, top sirloin, steak: 2 steak", "  Potato, baked: 1 medium"])
         let kept = rows.lines[1].row
         #expect(kept.kept == entries[0].entry.key && kept.id == rows[0].id && kept.item == copy && kept.key < 0)
@@ -403,11 +403,11 @@ struct RambleResolverTests {
         let resolver = try await resolver()
         let first = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: [], choices: [:])
         let veggie = try #require(shown(first[0])?.options.first { $0.helping.food.name == "Pizza, veggie" })
-        var choices = [0: RambleChoice(name: "pizza", option: veggie.key)]
+        var choices = [RambleRow.ID(0): RambleChoice(name: "pizza", option: veggie.key)]
         let picked = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: first, choices: choices)
         #expect(describe(picked) == ["Pizza, veggie: 1 slice"])
 
-        choices[0]?.eaten.amount = FoodAmount(3, "slice")
+        choices[.init(0)]?.eaten.amount = FoodAmount(3, "slice")
         let grown = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice"), RambleItem(name: "kefir", amount: 1, unit: "cup")], previous: picked, choices: choices)
         #expect(describe(grown) == ["Pizza, veggie: 3 slice", "Kefir: 1 cup"])
 
@@ -416,12 +416,12 @@ struct RambleResolverTests {
 
         let removed = try resolver.rows(
             [RambleItem(name: "pizza", amount: 1, unit: "slice"), RambleItem(name: "kefir", amount: 1, unit: "cup")],
-            previous: grown, choices: [0: RambleChoice(name: "pizza", removed: true)]
+            previous: grown, choices: [RambleRow.ID(0): RambleChoice(name: "pizza", removed: true)]
         )
-        #expect(removed.map(\.id) == [1])
+        #expect(removed.map(\.id) == [.init(1)])
 
         // An amount set on the veggie pizza never moves to the food a fresh search puts first.
-        let lost = [0: RambleChoice(name: "pizza", option: "gone", eaten: .init(amount: FoodAmount(3, "slice")))]
+        let lost = [RambleRow.ID(0): RambleChoice(name: "pizza", option: "gone", eaten: .init(amount: FoodAmount(3, "slice")))]
         #expect(describe(try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: [], choices: lost)) == describe(first))
     }
 
@@ -436,7 +436,7 @@ struct RambleResolverTests {
             RambleItem(name: "oats", amount: 0.5, unit: "cup"), RambleItem(name: "blueberries", amount: 50, unit: "g"),
         ], previous: grown, choices: [:])
         #expect(describe(corrected) == ["Oats: 0.5 cup", "Blueberries: 50 g"])
-        #expect(corrected.map(\.id) == [0, 1])
+        #expect(corrected.map(\.id) == [.init(0), .init(1)])
         #expect(corrected[1] == grown[1])
     }
 
@@ -469,7 +469,7 @@ struct RambleResolverTests {
         let entries = [LoggedFood(yogurt, day: yesterday, minute: 8 * 60), LoggedFood(yogurt, day: yesterday, minute: 12 * 60)]
         let resolver = try await resolver(context: RambleContext(entries: entries, today: today))
         let breakfast = RambleItem(kind: .copy, copy: "\(yesterday)-breakfast")
-        let removed = [0: RambleChoice(name: breakfast.identity, removed: true)]
+        let removed = [RambleRow.ID(0): RambleChoice(name: breakfast.identity, removed: true)]
         #expect(try resolver.rows([breakfast], previous: [], choices: removed).isEmpty)
         let lunch = try resolver.rows([RambleItem(kind: .copy, copy: "\(yesterday)-lunch")], previous: [], choices: removed)
         #expect(describe(lunch) == ["copy \(yesterday)-lunch: Yogurt"])

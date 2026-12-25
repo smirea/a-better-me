@@ -22,9 +22,9 @@ enum RambleRowRules {
     /// The choices without the removals the speaker took back by saying the food again: the model updates a food said
     /// again in place ("2 tablespoons of salt … 1 tablespoon of salt"), so the removed item keeps its name, and only its
     /// quote, now past the removed words, tells.
-    static func unsaid(_ choices: [Int: RambleChoice], items: [RambleItem], words: RambleWords) -> [Int: RambleChoice] {
-        choices.filter { position, choice in
-            guard let through = choice.through, items.indices.contains(position), let span = words.span(of: items[position].said)
+    static func unsaid(_ choices: [RambleRow.ID: RambleChoice], items: [RambleItem], words: RambleWords) -> [RambleRow.ID: RambleChoice] {
+        choices.filter { id, choice in
+            guard let through = choice.through, id.change == nil, items.indices.contains(id.position), let span = words.span(of: items[id.position].said)
             else { return true }
             return span.upperBound <= through
         }
