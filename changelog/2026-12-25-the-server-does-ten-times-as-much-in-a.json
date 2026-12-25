@@ -1,0 +1,4 @@
+{
+	"title": "The server does ten times as much in a day before it pauses",
+	"description": "A big cleanup by an agent no longer stops syncing until midnight UTC."
+}
