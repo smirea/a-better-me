@@ -129,7 +129,7 @@ struct DayPage: View {
 /// its foods into the selection or out of it; holding it selects them.
 private struct PlaceVisitHeader: View {
     /// How far the place's tiles sit in from the slot's other tiles: enough to read as nested without costing a tile's
-    /// serving its room (14 cut "3 taco" short).
+    /// amount its room (14 cut "3 taco" short).
     static let indent: CGFloat = 8
 
     let visit: PlaceVisitRows
@@ -889,7 +889,7 @@ private struct CompactIngredientFlow: Layout {
 }
 
 /// The ingredient lines' three columns, from subviews in threes (amount, icon, name): the amounts trailing-aligned at
-/// their widest but never past `amountShare` of the width (design.md's width budget for serving text), the icons, then
+/// their widest but never past `amountShare` of the width (design.md's width budget for amount text), the icons, then
 /// the names in what is left. A `Grid` sizes a column to its widest fixed cell, so a long amount squeezed the names.
 private struct IngredientColumns: Layout {
     static let amountShare: CGFloat = 0.3

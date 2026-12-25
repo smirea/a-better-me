@@ -7,8 +7,8 @@ struct FoodSave {
 }
 
 extension View {
-    /// Saves `save` once it is set, and asks first when it would move days already logged: "Fix past entries" or "From
-    /// now on", with the likelier one on top. `saved` hears about the food as stored. Cancel leaves the editor open.
+    /// Saves `save` once it is set, and asks first when it would move days already logged: Fix Past Entries or From
+    /// Now On. `saved` hears about the food as stored. Cancel leaves the editor open.
     func savesFood(_ save: Binding<FoodSave?>, saved: @escaping (FoundFood) -> Void) -> some View {
         modifier(FoodSaving(save: save, saved: saved))
     }
@@ -25,8 +25,7 @@ private struct FoodSaving: ViewModifier {
         let save: FoodSave
         let impact: FoodImpact
 
-        var title: String { "\(impact.days == 1 ? "1 day" : "\(impact.days) days") you logged would change" }
-        var choices: [FoodEdit.Scope] { impact.suggested == .fix ? [.fix, .fromNowOn] : [.fromNowOn, .fix] }
+        var title: String { impact.days == 1 ? "1 logged day uses it" : "\(impact.days) logged days use it" }
     }
 
     func body(content: Content) -> some View {
@@ -44,7 +43,7 @@ private struct FoodSaving: ViewModifier {
                 }
             }
             .alert(question?.title ?? "", isPresented: .isPresent($question), presenting: question) { question in
-                ForEach(question.choices, id: \.self) { scope in
+                ForEach(FoodEdit.Scope.allCases, id: \.self) { scope in
                     Button(scope.title) { Task { await write(question.save, scope) } }
                 }
                 Button("Cancel", role: .cancel) {}

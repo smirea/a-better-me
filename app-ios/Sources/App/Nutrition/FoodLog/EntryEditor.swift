@@ -227,7 +227,7 @@ struct EntryEditor: View {
 
     private var isValid: Bool { (NumberText.parse(quantity) ?? 0) > 0 }
 
-    /// Edits the food as it is now. What was eaten then reads as the log has it, which a fix changes and "From now on"
+    /// Edits the food as it is now. What was eaten then reads as the log has it, which a fix changes and "From Now On"
     /// doesn't.
     private func edit() {
         let id = food.id

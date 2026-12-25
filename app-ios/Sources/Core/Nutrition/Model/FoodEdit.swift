@@ -3,13 +3,13 @@ import Foundation
 /// What an editor changes about a food, applied to its rows as they are when it is saved, so an icon the model found or a
 /// photo another device added meanwhile stays.
 struct FoodEdit: Sendable {
-    enum Scope: Hashable, Sendable {
+    enum Scope: CaseIterable, Sendable {
         /// Over the version there is: every day, favorite, and recipe using it follows.
         case fix
         /// A new version, which past days don't follow.
         case fromNowOn
 
-        var title: String { self == .fix ? "Fix past entries" : "From now on" }
+        var title: String { self == .fix ? "Fix Past Entries" : "From Now On" }
     }
 
     /// The food's id.
@@ -28,8 +28,6 @@ struct FoodImpact: Hashable, Sendable {
     var days = 0
     /// False when a fix would leave something logged in a unit the food no longer has.
     var canFix = true
-    /// What the question starts on: a menu item is nearly always corrected, anything else changed.
-    var suggested = FoodEdit.Scope.fromNowOn
 
     /// How to save without asking, nil when the owner has to say.
     var unasked: FoodEdit.Scope? {
@@ -60,7 +58,7 @@ extension FoodBook {
         guard let (food, version) = applying(edit, .fix) else { return FoodImpact() }
         var after = self
         after.add(foods: [food], versions: [version])
-        var impact = FoodImpact(suggested: food.placeID != nil || food.kind == .dish ? .fix : .fromNowOn)
+        var impact = FoodImpact()
         let eating = versions(holding: food.id)
         /// Nil when it moves nothing.
         func moves(_ portion: FoodPortion) -> Bool {

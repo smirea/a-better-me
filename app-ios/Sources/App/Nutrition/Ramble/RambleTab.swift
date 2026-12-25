@@ -4,12 +4,12 @@ import SwiftUI
 /// Ramble: say what you ate and the foods arrive one at a time as the server's model reads the words. It takes the
 /// whole screen, since a lot moves at once: the day's new macros at the top, the foods in the middle under their hours,
 /// the transcript and the mic at the bottom. The words an item was parsed from light up in the transcript and fly into
-/// its row, which shows what was said until the search matches a food. A row's serving is a menu, a swipe removes it,
+/// its row, which shows what was said until the search matches a food. A row's amount is a menu, a swipe removes it,
 /// edits its amount, or swaps it, and a tap lifts it into focus with its other matches below. Nothing is logged until
 /// Add (docs/decisions/nutrition.md, Ramble logging).
 struct RambleTab: View {
     let session: LoggerSession
-    /// Opens a food row's detail, with the serving keyboard.
+    /// Opens a food row's detail, with the amount keyboard.
     let open: (RambleRow) -> Void
     let close: () -> Void
     /// Shows what Add put in the meal.
@@ -498,7 +498,7 @@ private struct RambleTranscript: View {
     }
 }
 
-/// One food of the ramble, plain like the Food Log's: icon, name, nutrition, and the serving on the right as a menu.
+/// One food of the ramble, plain like the Food Log's: icon, name, nutrition, and the amount on the right as a menu.
 /// It shows what was said until its search matches, then crossfades to the match; a correction lights it and strikes
 /// through a renamed food. Lifted into focus, its other matches list under it to swap to.
 private struct RambleLine: View {
@@ -827,7 +827,7 @@ private struct RambleLine: View {
 }
 
 /// A row's calories and macros. When they change, the old values stay a moment struck through above the new ones, then
-/// leave, so a new serving shows what it changed.
+/// leave, so a new amount shows what it changed.
 private struct RambleMacros: View {
     let amounts: NutrientAmounts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

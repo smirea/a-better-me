@@ -36,7 +36,7 @@ struct FoodEditTests {
         store.log(kefir, on: yesterday, minute: 480)
         try await store.settled()
         let edit = try relabeled()
-        #expect(try await store.impact(of: edit) == FoodImpact(days: 1, suggested: .fromNowOn))
+        #expect(try await store.impact(of: edit) == FoodImpact(days: 1))
 
         try await store.save(edit, .fromNowOn).value
         store.log(kefir, FoodPortion(version: try #require(try store.readBlocking { try Food.fetchOne($0, key: kefir.food.id) }?.versionID), amount: FoodAmount(1, "bottle")), on: today, minute: 480)

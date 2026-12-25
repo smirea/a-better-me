@@ -274,7 +274,7 @@ struct FoodLibraryView: View {
                 case .favorites:
                     ContentUnavailableView(
                         "No favorites yet", systemImage: "heart",
-                        description: Text("A favorite saves a food at a serving. Long-press a food or recipe and choose Favorite.")
+                        description: Text("A favorite saves a food at an amount. Long-press a food or recipe and choose Favorite.")
                     )
                 }
             }
