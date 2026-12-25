@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SETTINGS_ID } from "../../../shared/db/schema";
+import { allShown } from "../../../shared/food/nutrients";
 import { bodyRoutes } from "./body";
 import type { Db } from "./db";
 import { planOn } from "./engine";
@@ -127,7 +128,7 @@ export function snapshot(db: Db, timeZone: string, now: string) {
     nutritionToday: {
       planId: placed?.plan.id ?? null,
       target: placed?.target ?? null,
-      consumed: logToday?.consumed ?? {},
+      consumed: allShown(logToday?.consumed ?? {}),
       entryCount: logToday?.entryCount ?? 0,
       unresolved: logToday?.unresolved ?? [],
     },

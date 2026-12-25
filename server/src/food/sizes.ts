@@ -49,6 +49,9 @@ export function joinedSizes(from: FoodSize[], to: FoodSize[]): FoodSize[] {
   return joined;
 }
 
+/** What a size weighs, for a sentence. */
+export const weight = ({ grams, milliliters }: FoodSize) => (grams ? `${grams} g` : `${milliliters} mL`);
+
 type SizeInput = Omit<FoodSize, "id" | "hidden"> & { id?: string };
 
 /**

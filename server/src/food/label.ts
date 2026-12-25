@@ -80,6 +80,33 @@ export function differences(reader: FoodReader, version: string, label: Label): 
   });
 }
 
+const MACROS = ["k", "p", "f", "c"];
+const near = (a = 0, b = 0, least = 0) => Math.abs(a - b) <= Math.max(least, 0.05 * Math.max(a, b));
+/** Within 5% or half a gram (5 kcal) on energy, protein, fat, and carbs. */
+export const alike = (a: Nutrients, b: Nutrients) => MACROS.every((id) => near(a[id], b[id], id === "k" ? 5 : 0.5));
+
+/**
+ * Why two foods aren't one by their current numbers, or undefined: energy or a macro is off by more than both 5% and what
+ * label rounding explains, or nothing says how they compare. One without numbers of its own says nothing either way.
+ */
+export function apart(reader: FoodReader, one: RowOf<"foods">, other: RowOf<"foods">): string | undefined {
+  const [a, b] = [reader.at(one), reader.at(other)];
+  if (!a || !b) return undefined;
+  const [x, y] = [reader.numbers(a), reader.numbers(b)];
+  if ("error" in x || "error" in y || (x.per.unit === y.per.unit && alike(x.nutrients, y.nutrients))) return undefined;
+  const against = (version: string, from: string) => {
+    const whole = reader.math.whole(from);
+    return differences(reader, version, { per: reader.versions.get(from)!.per, nutrients: Object.fromEntries(MACROS.flatMap((id) => (whole[id] === undefined ? [] : [[id, whole[id]]]))) });
+  };
+  const found = against(b, a);
+  // A dish by the serving may say what one weighs, where the other knows no serving.
+  const turned = typeof found === "string" ? against(a, b) : [];
+  if (typeof turned === "string") return `${found}, and ${turned}`;
+  const all = typeof found === "string" ? turned.map((one) => ({ ...one, label: one.food, food: one.label })) : found;
+  const said = all.filter((one) => !near(one.label, one.food)).map((each) => `${each.nutrient} is ${tidy(each.label)} in ${one.name} and ${tidy(each.food)} in ${other.name}`);
+  return said.length ? said.join(", ") : undefined;
+}
+
 /**
  * Whether a label shows that it is of this food: they agree, and another food's label wouldn't. That takes calories and a
  * macro both have, and an amount rounding can't explain. In 1 g of anything, sugar or stevia, calories round to nothing;

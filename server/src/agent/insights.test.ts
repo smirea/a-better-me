@@ -241,7 +241,7 @@ describe("agent API insights", () => {
       log.map((day: any) => [
         day.day,
         day.entryCount,
-        day.consumed.k ?? 0,
+        (day.consumed ?? day.totals).k ?? 0,
         day.countedKcal,
         day.target?.energy,
       ]),

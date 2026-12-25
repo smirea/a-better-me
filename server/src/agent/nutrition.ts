@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { nutrientID, SETTINGS_ID } from "../../../shared/db/schema";
 import { FoodError, type Portion } from "../../../shared/food/food";
-import { total, type Nutrients } from "../../../shared/food/nutrients";
-import { checked, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
+import { allShown, shown, total, type Nutrients } from "../../../shared/food/nutrients";
+import { checked, comesBack, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
 import { keepDays, keptDays, type DaySum } from "../food/lookup";
 import { entriesEating, foodReader, holding, refs, versionsOf, type FoodReader } from "../food/reader";
 import { newVersion, repointed } from "../food/rows";
@@ -81,12 +81,22 @@ function eaten(reader: FoodReader, portion: Portion | null) {
   };
 }
 
-/** Logged entries with what each holds. One that can't be added up has an `error` in place of its amounts. */
-export function entryViews(db: Db, rows: Entry[]): EntryView[] {
+/** Logged entries with exactly what each holds, to add up. One that can't be has an `error` in place of its amounts. */
+export function readEntries(db: Db, rows: Entry[]): EntryView[] {
   const reader = foodReader(db);
   reader.loadPortions(rows.map((row) => row.portion));
   return rows.map(({ portion, ...row }) => ({ ...row, ...eaten(reader, portion) }));
 }
+
+type Amounts = { amounts: Nutrients | null; grams?: number; milliliters?: number };
+/** Rounded, as an answer shows it. */
+export const shownAmounts = <T extends Amounts>(eaten: T): T => ({
+  ...eaten,
+  amounts: eaten.amounts && allShown(eaten.amounts),
+  ...(eaten.grams !== undefined && { grams: shown(eaten.grams) }),
+  ...(eaten.milliliters !== undefined && { milliliters: shown(eaten.milliliters) }),
+});
+const entryViews = (db: Db, rows: Entry[]) => readEntries(db, rows).map(shownAmounts);
 
 /** What these entries hold together, with the ones that had to be left out. */
 export const totals = (entries: EntryView[]): { totals: Nutrients; unresolved: Unresolved } => ({
@@ -155,23 +165,24 @@ function log(db: Db, body: z.output<typeof M.FoodLogCreate>, now: string): Entry
   const section = entrySection(db, minute, body.section);
   const changes: Change[] = [];
   const rows = items.map((item): Entry => {
-    const portion = item.quickAdd ? undefined : portionOf(db, item, now);
-    const version = portion && db.get("food_versions", portion.version);
+    const old = item.id ? db.get("food_entries", item.id) : undefined;
+    const portion = item.quickAdd ? undefined : portionOf(db, item, now, old?.portion);
+    const food = portion && live(db, db.get("food_versions", portion.version)!.foodId);
     const asked = {
       id: item.id ?? M.newId(),
       day,
       minute,
       section,
-      placeId: body.placeId === undefined ? ((version && live(db, version.foodId).placeId) ?? null) : body.placeId,
+      placeId: body.placeId === undefined ? (food?.placeId ?? null) : body.placeId,
       createdAt: now,
       updatedAt: now,
     };
-    const old = item.id ? db.get("food_entries", item.id) : undefined;
     if (old) {
       const differs = differing(db, old, asked, item, portion);
       if (!differs.length) return old;
       throw new ApiError(409, `Entry ${old.id} is already logged and isn't this one: ${differs.join("; ")}. PATCH it, or log this one under another \`id\``, { differs });
     }
+    if (food) comesBack(db, food, now);
     const quick = item.quickAdd && quickAdd(db, item.quickAdd, now);
     const row: Entry = { ...asked, portion: portion ?? quick!.portion };
     changes.push(...(quick?.changes ?? []), db.put("food_entries", row));
@@ -185,11 +196,11 @@ function log(db: Db, body: z.output<typeof M.FoodLogCreate>, now: string): Entry
 function rescaled(reader: FoodReader, portion: Portion, amount: Portion["amount"]): Portion {
   reader.loadPortions([portion]);
   try {
-    return checked(reader, reader.math.rescaled(portion, amount));
+    return checked(reader, reader.math.rescaled(portion, amount), portion);
   } catch (error) {
     if (!(error instanceof FoodError)) throw error;
     // Said better by what is wrong with the new amount alone, when something is.
-    checked(reader, { ...portion, amount });
+    checked(reader, { ...portion, amount }, portion);
     throw new ApiError(422, `The amount can't change to ${amount.unit}, since what was measured in \`changes\` can't follow. Send \`changes\` too`);
   }
 }
@@ -220,7 +231,11 @@ function editedPortion(
       portion: { version: row!.id, amount: { quantity: 1, unit: "serving" } },
     };
   }
-  if (foodId || version || barcode) return { portion: portionOf(db, { foodId, version, barcode, amount, changes }, now), changes: [] };
+  if (foodId || version || barcode) {
+    const portion = portionOf(db, { foodId, version, barcode, amount, changes }, now, current.portion);
+    comesBack(db, live(db, db.get("food_versions", portion.version)!.foodId), now);
+    return { portion, changes: [] };
+  }
   if (!amount && !changes) return { changes: [] };
   if (!current.portion) throw new ApiError(422, "This entry has no portion. Say which food it is, too");
   if (!changes) return { portion: rescaled(foodReader(db), current.portion, amount!), changes: [] };
@@ -255,9 +270,17 @@ function logSummary(
   };
 }
 
+/** The same, rounded, and with what counts as eaten only where that isn't what was logged. */
+const shownDay = ({ consumed, totals: sum, countedKcal: kcal, ...day }: ReturnType<typeof logSummary>) => ({
+  ...day,
+  totals: allShown(sum),
+  ...(day.override && { consumed: allShown(consumed) }),
+  countedKcal: kcal === null ? null : shown(kcal),
+});
+
 const summed = (entries: EntryView[]): DaySum => ({ entryCount: entries.length, ...totals(entries) });
 const byDay = (db: Db, rows: Entry[]) =>
-  new Map([...Map.groupBy(entryViews(db, rows), (entry) => entry.day)].map(([day, entries]) => [day, summed(entries)]));
+  new Map([...Map.groupBy(readEntries(db, rows), (entry) => entry.day)].map(([day, entries]) => [day, summed(entries)]));
 
 /** Every day in the range with entries or a day row, oldest first. */
 export const logDays = (db: Db, range: { from: string; to?: string }) =>
@@ -296,7 +319,7 @@ const favoriteViews = (db: Db, rows: RowOf<"food_favorites">[]) => {
   reader.loadNow(rows.map((row) => row.portion));
   return rows.map(({ id, createdAt, portion }) => {
     const { portion: now, error } = portion ? reader.now(portion) : { portion, error: undefined };
-    return { id, ...eaten(reader, now), ...(error !== undefined && { amounts: null, error }), createdAt };
+    return { id, ...shownAmounts(eaten(reader, now)), ...(error !== undefined && { amounts: null, error }), createdAt };
   });
 };
 
@@ -309,14 +332,9 @@ export const nutritionRoutes: Route[] = [
     response: M.FoodLogDay,
     run({ db, params }) {
       const day = dayParam(params);
-      const entries = entryViews(db, db.all("food_entries", "day = ? ORDER BY minute, created_at, id", [day]));
-      const { entryCount: _, ...summary } = logSummary(
-        day,
-        summed(entries),
-        db.get("nutrition_days", day),
-        db.all("nutrition_plans"),
-      );
-      return { ...summary, entries };
+      const entries = readEntries(db, db.all("food_entries", "day = ? ORDER BY minute, created_at, id", [day]));
+      const { entryCount: _, ...summary } = shownDay(logSummary(day, summed(entries), db.get("nutrition_days", day), db.all("nutrition_plans")));
+      return { ...summary, entries: entries.map(shownAmounts) };
     },
   }),
   route({
@@ -328,7 +346,7 @@ export const nutritionRoutes: Route[] = [
       "One call for intake against targets over weeks or months. A day missing from the list has no entries and no day row: nothing was logged.",
     query: days.extend({ from: M.day.meta({ description: "The first day, inclusive." }) }),
     response: z.array(M.FoodLogSummary),
-    run: ({ db, query }) => logDays(db, query),
+    run: ({ db, query }) => logDays(db, query).map(shownDay),
   }),
   route({
     method: "GET",

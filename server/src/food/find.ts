@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { amountNow } from "../../../shared/food/carry";
 import type { FoodChange, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import plainFoods from "../../../shared/food/plain-foods.json";
@@ -7,6 +8,7 @@ import type * as M from "../agent/models";
 import { ApiError } from "../http";
 import type { FoodNames } from "./lookup";
 import { foodReader, versionsOf, weighs, type FoodReader } from "./reader";
+import { sizesIn, weight } from "./sizes";
 import { freeSlug, slug, stems, words } from "./words";
 
 type Food = RowOf<"foods">;
@@ -92,6 +94,10 @@ export function editable(db: Db, id: string, now: string): Food {
   return food;
 }
 
+/** Asking for an archived food is using it, as logging it in the app is. */
+export const comesBack = (db: Db, { id, archived }: Pick<Food, "id" | "archived">, now: string) =>
+  archived && db.commit(db.patch("foods", id, { archived: false, updatedAt: now }));
+
 export function packageRow(db: Db, barcode: string): RowOf<"food_products"> {
   const id = packageId(barcode);
   const row = db.get("food_products", id);
@@ -155,8 +161,30 @@ function changesOf(db: Db, reader: FoodReader, version: string, inputs: ChangeIn
 
 type PortionInput = Named & { amount?: Portion["amount"]; changes?: ChangeInput[] };
 
-/** A request's food, amount, and changes as a portion that can be added up, or the error that says what would be right. */
-export function portionOf(db: Db, input: PortionInput, now: string): Portion {
+type Amounts = Pick<Portion, "version" | "product" | "amount">[];
+/** Refuses an amount in a size that was replaced or deleted, but for what an entry or a recipe `held` already. */
+export function checkSizes(reader: FoodReader, asked: Amounts, held: Amounts = []) {
+  reader.loadPortions([...asked, ...held]);
+  for (const { version, product, amount } of asked) {
+    const [row, food] = [reader.versions.get(version), reader.foodOf(version)];
+    const size = row && food && sizesIn(row, food.sizes).find((one) => one.id === amount.unit);
+    if (!size?.hidden || reader.units(version, product).includes(size.id)) continue;
+    if (held.some((one) => one.amount.unit === size.id && reader.foodOf(one.version)?.id === food!.id)) continue;
+    const instead = food!.sizes.find((one) => one.id === amountNow(amount, row, food).unit && !one.hidden);
+    throw new ApiError(
+      422,
+      instead
+        ? `1 ${size.name} of ${food!.name} is \`${instead.id}\` (${weight(instead)}) now. \`${size.id}\` is how much it was before (${weight(size)})`
+        : `${food!.name} has no \`${size.id}\` (${weight(size)}) any more. It takes ${reader.shown(version, product)}`,
+    );
+  }
+}
+
+/**
+ * A request's food, amount, and changes as a portion that can be added up, or the error that says what would be right.
+ * `held` is what the entry it is for has eaten so far.
+ */
+export function portionOf(db: Db, input: PortionInput, now: string, held?: Portion | null): Portion {
   const reader = foodReader(db);
   const { food, version, product } = named(db, input, now);
   if (!input.amount) {
@@ -173,20 +201,22 @@ export function portionOf(db: Db, input: PortionInput, now: string): Portion {
         `Say which container of ${food.name} by its \`barcode\`${input.version ? " too" : " instead of `foodId`"}: ${packages.map((row) => `${row.id} (${row.name}, ${row.grams ? `${row.grams} g` : `${row.milliliters} mL`})`).join(", ")}`,
       );
   }
-  return checked(reader, portion);
+  return checked(reader, portion, held);
 }
 
 /** The portion with other changes. */
 export function withChanges(db: Db, portion: Portion, inputs: ChangeInput[], now: string): Portion {
   const reader = foodReader(db);
   const changes = changesOf(db, reader, portion.version, inputs, now, portion.changes);
-  return checked(reader, { ...portion, changes: changes.length ? changes : undefined });
+  return checked(reader, { ...portion, changes: changes.length ? changes : undefined }, portion);
 }
 
-/** Refuses a portion that can't be added up. */
-export function checked(reader: FoodReader, portion: Portion): Portion {
+/** Refuses a portion that can't be added up, or that is in a size the food no longer has and `held` hadn't. */
+export function checked(reader: FoodReader, portion: Portion, held?: Portion | null): Portion {
   const { error } = reader.read(portion);
   if (error !== undefined) throw new ApiError(422, error);
+  if (held) reader.loadPortions([held]);
+  checkSizes(reader, reader.amounts(portion), held ? reader.amounts(held) : []);
   return portion;
 }
 

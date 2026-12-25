@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { allShown } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "./db";
 import * as M from "./models";
 import { foodSummaries } from "./foods";
-import { entryViews, totals } from "./nutrition";
+import { readEntries, shownAmounts, totals } from "./nutrition";
 import { flag, fresh, page, paged, route, type Route } from "./route";
 
 const VISITS = 20;
@@ -35,7 +36,7 @@ function stats(db: Db) {
 
 /** The menu, most logged first, and the last visits, each the entries of one day and meal section. */
 function detail(db: Db, place: RowOf<"places">) {
-  const entries = entryViews(db, db.all("food_entries", "place_id = ?", [place.id])).toSorted(
+  const entries = readEntries(db, db.all("food_entries", "place_id = ?", [place.id])).toSorted(
     (a, b) => b.day.localeCompare(a.day) || a.minute - b.minute || a.createdAt.localeCompare(b.createdAt),
   );
   const logged = new Map<string, number>();
@@ -52,12 +53,10 @@ function detail(db: Db, place: RowOf<"places">) {
     visitCount: new Set(entries.map((row) => row.day)).size,
     lastVisit: entries[0]?.day ?? null,
     items,
-    visits: visits.slice(0, VISITS).map((rows) => ({
-      day: rows[0]!.day,
-      section: rows[0]!.section,
-      entries: rows,
-      ...totals(rows),
-    })),
+    visits: visits.slice(0, VISITS).map((rows) => {
+      const { totals: sum, unresolved } = totals(rows);
+      return { day: rows[0]!.day, section: rows[0]!.section, entries: rows.map(shownAmounts), totals: allShown(sum), unresolved };
+    }),
   };
 }
 

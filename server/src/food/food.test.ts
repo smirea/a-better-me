@@ -365,7 +365,7 @@ describe("an agent's changes", () => {
     );
     const cupful = async () => (await server.ok("GET", "/food-favorites"))[0].amounts.k;
     // The bowl has 100 g of oats, and nothing says what cream weighs.
-    expect((await refused(server, "POST", "/foods/cream/merge", { from: ["oats"] })).status).toBe(422);
+    expect((await refused(server, "POST", "/foods/cream/merge", { from: ["oats"] })).status).toBe(409);
     // Both cups are 240 mL, and one holds twice as much.
     await server.ok("POST", "/foods/flour/merge", { from: ["flakes"] });
     expect(await cupful()).toBeCloseTo(800, 9);
@@ -399,6 +399,70 @@ describe("an agent's changes", () => {
       server.driver.exec("DELETE FROM _food_lookup");
       expect([path, found]).toEqual([path, await kept()]);
     }
+  });
+
+  test("foods whose numbers disagree don't merge, and one split off again after a wrong merge is itself again", async () => {
+    const server = await kitchen();
+    const label = (id: string, contents: object) => put("food_versions", id, { food_id: id.replace(/-v1$/, ""), contents, created_at: AT, updated_at: AT });
+    await push(
+      server,
+      food("full", "full-v1"), label("full-v1", { per: grams(100), nutrients: { k: 97, f: 5, p: 9 } }),
+      food("nonfat", "nonfat-v1"), label("nonfat-v1", { per: grams(100), nutrients: { k: 54, f: 0, p: 10 } }),
+      // Per 30 g serving, the same food reads up to 5 kcal and half a gram off.
+      food("cup", "cup-v1", { kind: "product" }), label("cup-v1", { per: grams(30), nutrients: { k: 15, f: 0, p: 3 } }),
+      put("food_products", "00000000000024", { food_id: "cup", name: "Cup", grams: 150, created_at: AT, updated_at: AT }),
+    );
+    expect((await refused(server, "POST", "/foods/nonfat/merge", { from: ["full"] })).status).toBe(409);
+    expect(await rowOf(server, "foods", "full")).toMatchObject({ archived: 0, merged_into: null });
+
+    await server.ok("POST", "/foods/nonfat/merge", { from: ["cup"] });
+    const { food: back } = await server.ok("POST", "/foods/nonfat/split", { name: "Cup", versions: ["cup-v1"], packages: ["24".padStart(6, "0")] });
+    expect(back).toMatchObject({ id: "cup", kind: "product", archived: false, mergedInto: null, versionId: "cup-v1" });
+    const { entries } = await server.ok("POST", "/food-entries", { day: "2026-12-05", items: [{ foodId: "cup", amount: grams(30) }] });
+    expect(entries[0]).toMatchObject({ food: { id: "cup" }, amounts: { k: 15 } });
+  });
+
+  test("a package put on another food takes what was logged from it along as a fix, and leaves it as it was from now on", async () => {
+    const [code, day] = ["00000000000024", "2026-12-05"];
+    const make = async () => {
+      const server = await kitchen();
+      await push(
+        server,
+        food("bar", "bar-v1"), version("bar-v1", "bar", 200),
+        put("food_products", code, { food_id: "oats", name: "Box", grams: 150, created_at: AT, updated_at: AT }),
+        entry("box", day, { version: "oats-v1", product: code, amount: { quantity: 1, unit: "container" } }),
+      );
+      return server;
+    };
+    const server = await make();
+    const other = { foodId: "bar", grams: 60 };
+    expect((await refused(server, "PUT", `/food-packages/${code}`, other)).status).toBe(409);
+    // The box logged then can't have weighed 150 g and 60 g.
+    expect((await refused(server, "PUT", `/food-packages/${code}`, { ...other, apply: "from_now_on" })).status).toBe(422);
+    expect(await kcal(server, day)).toBe(570);
+    const { change } = await server.ok("PUT", `/food-packages/${code}`, { ...other, apply: "fix" });
+    expect((await server.ok("GET", "/food-entries/box"))).toMatchObject({ food: { id: "bar" }, amounts: { k: 120 } });
+    await server.ok("POST", `/food-changes/${change}/undo`, {});
+    expect(await kcal(server, day)).toBe(570);
+
+    const later = await make();
+    await later.ok("PUT", `/food-packages/${code}`, { foodId: "bar", apply: "from_now_on" });
+    expect((await later.ok("GET", "/food-entries/box"))).toMatchObject({ food: { id: "oats" }, amounts: { k: 570 } });
+    expect((await later.ok("GET", `/food-packages/${code}`)).food.id).toBe("bar");
+  });
+
+  test("a new log in a scoop that weighs something else now is refused, and one logged before keeps it", async () => {
+    const server = await kitchen();
+    const log = { day: "2026-12-05", items: [{ id: crypto.randomUUID(), foodId: "oats", amount: { quantity: 1, unit: "scoop" } }] };
+    await server.ok("POST", "/food-entries", log);
+    await server.ok("PATCH", "/foods/oats", { sizes: [{ id: "scoop", name: "scoop", grams: 50 }], apply: "from_now_on" });
+    const { status, body } = await refused(server, "POST", "/food-entries", { ...log, items: [{ ...log.items[0], id: undefined }] });
+    expect(status).toBe(422);
+    expect(body.error).toContain("`scoop-2` (50 g)");
+    // The same request again, and another amount of what was eaten.
+    expect((await server.ok("POST", "/food-entries", log)).change).toBeNull();
+    const { entry: edited } = await server.ok("PATCH", `/food-entries/${log.items[0]!.id}`, { amount: { quantity: 2, unit: "scoop" } });
+    expect(edited.grams).toBe(80);
   });
 
   test("the two foods of a split recipe each keep a version of their own", async () => {
@@ -825,7 +889,7 @@ describe("an agent that runs the log", () => {
     const [server, copy] = [await kitchen(), testServer()];
     const { change } = await server.ok("PATCH", "/foods/oats", { name: "Rolled Oats" });
     restore(JSON.parse(JSON.stringify(dump(server.space, server.driver))), copy.space, copy.driver);
-    expect((await copy.ok("PATCH", "/foods/oats", { brand: "Acme" })).change).toBe(change + 1);
+    expect((await copy.ok("PATCH", "/foods/oats", { notes: "Steel-cut" })).change).toBe(change + 1);
     await copy.ok("POST", `/food-changes/${change}/undo`, {});
     expect((await copy.ok("GET", "/foods/oats")).name).toBe("Oats");
   });

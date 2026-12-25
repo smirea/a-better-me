@@ -869,6 +869,8 @@ export const FoodSummary = z
     archived: z.boolean(),
     mergedInto: z.string().nullable().meta({ description: "The food this one turned out to be. Use that one." }),
     versionId: z.string().nullable(),
+    source: z.enum(FOOD_VERSION_SOURCES).nullable().meta({ description: "Where its current numbers are from. A recipe's are those of what it is made of." }),
+    estimated: z.boolean().meta({ description: "Whether a number or an amount in it, or in what it is made of, is a guess. A size says so itself." }),
     ...numbers,
     sizes: z.array(FoodSize).meta({ description: "What it is usually eaten in, the first offered first. Weights and volumes come on top." }),
     lastEaten,
@@ -947,7 +949,7 @@ export const Food = FoodSummary.extend({
   prepMinutes: z.int().nullable(),
   cookMinutes: z.int().nullable(),
   link: z.string().nullable(),
-  versions: z.array(FoodVersion).meta({ description: "The current one first, then newest first." }),
+  versions: z.array(FoodVersion).meta({ description: "The current one first, then newest first. A change answers only the current one and one it corrected." }),
   packages: z.array(FoodPackage),
   usedIn: z.array(z.object({ id: z.string(), name: z.string() })).meta({ description: "The foods whose current version is made with it." }),
   mergedFrom: z.array(z.object({ id: z.string(), name: z.string() })),
@@ -1105,7 +1107,7 @@ export const FoodImpact = z
     dayCount: z.int(),
     days: z
       .array(z.object({ day, entryCount: z.int(), before: NutrientAmounts, after: NutrientAmounts }))
-      .meta({ description: "The newest 50 days: what the entries that move held and would hold, only the nutrients that move." }),
+      .meta({ description: "The newest 50 days: the energy and macros that the entries that move held and would hold, or what else moves when those don't." }),
     foods: z
       .array(z.object({ id: z.string(), name: z.string(), before: changedNumbers, after: changedNumbers }))
       .meta({ description: "The foods and recipes whose current numbers move, only the nutrients that move." }),
@@ -1138,7 +1140,10 @@ export const FoodPackagePut = z
     foodId: foodRef.optional().meta({ description: "The food it is. Required for a new package; on a known one it moves it." }),
     ...z.object(packageFields).partial().shape,
     label: FoodLabelFacts.nullable().optional(),
-    apply: z.literal("fix").optional().meta({ description: "Needed when a corrected weight would move logged days." }),
+    apply: apply.unwrap().optional().meta({
+      description:
+        "Needed when it would move logged days. `fix`: the old weight was wrong, and with another `foodId`, what was logged, saved, and made from it was that food all along. `from_now_on`: another food from now on, and what was logged from it stays as it was, weight included.",
+    }),
     dryRun,
     reason,
   })
@@ -1394,8 +1399,8 @@ export const DayTarget = z
   .object({ energy: nonnegative, protein: nonnegative, fat: nonnegative, carbs: nonnegative })
   .meta({ id: "DayTarget", description: "kcal and grams." });
 const daySummary = {
-  consumed: NutrientAmounts.meta({
-    description: "What the day counts as eaten: `override` when set, else `totals`.",
+  consumed: NutrientAmounts.optional().meta({
+    description: "What the day counts as eaten when it isn't `totals`: those with the `override` in their place.",
   }),
   countedKcal: z.number().nullable().meta({
     description:

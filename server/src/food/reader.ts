@@ -3,11 +3,13 @@ import { foodMath, FoodError, MEASURES, volume, type Amount, type FoodChange, ty
 import { scaled, type Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf, Tables } from "../agent/db";
 import { lookup } from "./lookup";
+import { weight } from "./sizes";
 
 /** What a portion holds, or why it can't be said. */
 export type Read = (Resolved & { error?: undefined }) | { error: string };
 
-const flat = ({ id, foodId, contents }: RowOf<"food_versions">): VersionRow => ({ id, foodId, ...contents });
+type Source = RowOf<"food_versions">["source"];
+const flat = ({ id, foodId, source, contents }: RowOf<"food_versions">): VersionRow & { source?: Source } => ({ id, foodId, source, ...contents });
 /** The portion and its changes, each of which may name a version and a package. */
 export const refs = (portion: Portion) => [portion, ...(portion.changes ?? [])] as { version?: string; product?: string }[];
 /** Whether a package is a `container` to measure in. */
@@ -21,7 +23,7 @@ export const added = ({ changes = [] }: Portion): Portion[] =>
  * portions there are, and leaves the calculation to `shared/food/food.ts`.
  */
 export function foodReader(tables: Tables) {
-  const versions = new Map<string, VersionRow>();
+  const versions = new Map<string, ReturnType<typeof flat>>();
   const foods = new Map<string, RowOf<"foods">>();
   const products = new Map<string, RowOf<"food_products">>();
   const asked = new Set<string>();
@@ -115,15 +117,15 @@ export function foodReader(tables: Tables) {
     const sizes = [...(versions.get(version)?.sizes ?? []), ...(foodOf(version)?.sizes ?? [])];
     const all = units(version, product).map((unit) => {
       const size = sizes.find((one) => one.id === unit && !MEASURES.includes(unit));
-      return size ? `${unit} (${size.grams ? `${size.grams} g` : `${size.milliliters} mL`})` : unit;
+      return size ? `${unit} (${weight(size)})` : unit;
     });
     return all.join(", ");
   }
 
-  /** Says which amount is wrong and which units would do. Anything else the calculation refuses says it itself. */
-  function explain(portion: Portion, error: FoodError): string {
+  /** Every amount in a portion with what it is of: itself, what was added to it, and what was measured of its components. */
+  function amounts(portion: Portion): Pick<Portion, "version" | "product" | "amount">[] {
     const lines = versions.get(portion.version)?.components ?? [];
-    const amounts = [
+    return [
       portion,
       ...(portion.changes ?? []).flatMap((change) => {
         if (!("amount" in change) || !change.amount.quantity) return [];
@@ -132,7 +134,10 @@ export function foodReader(tables: Tables) {
         return version ? [{ version, product: change.product ?? line?.product, amount: change.amount }] : [];
       }),
     ];
-    for (const { version, product, amount } of amounts) {
+  }
+  /** Says which amount is wrong and which units would do. Anything else the calculation refuses says it itself. */
+  function explain(portion: Portion, error: FoodError): string {
+    for (const { version, product, amount } of amounts(portion)) {
       if (!foodOf(version) || resolves({ version, product, amount: { quantity: 1, unit: amount.unit } })) continue;
       if (!units(version, product).length) continue;
       return `${foodOf(version)!.name} can't be measured in "${amount.unit}". It takes ${shown(version, product)}`;
@@ -223,6 +228,17 @@ export function foodReader(tables: Tables) {
     return { portion: next, error: read({ ...next, amount: word }).error ?? `${food.name} is another weight by the ${unit} now, and can't be measured by weight` };
   }
 
+  /** Whether a number or an amount in a version, or in what it is made of, is a guess. The weight of a size says so itself. */
+  function isGuessed(version: string, path: string[] = []): boolean {
+    const row = versions.get(version);
+    if (!row || path.includes(version)) return false;
+    return (
+      row.source === "estimate" ||
+      Boolean(row.estimated?.length) ||
+      (row.components ?? []).some((line) => line.estimated || isGuessed(line.version, [...path, version]))
+    );
+  }
+
   /** Why a food can't be logged, or undefined when it can, with every extra it offers. */
   function problem(food: RowOf<"foods">): string | undefined {
     const version = at(food);
@@ -247,7 +263,7 @@ export function foodReader(tables: Tables) {
     }
   }
 
-  return { math, source, versions, foods, products, load, loadAll, loadFoods, loadPortions, foodOf, home, at, units, shown, read, now, loadNow, problem, numbers };
+  return { math, source, versions, foods, products, load, loadAll, loadFoods, loadPortions, foodOf, home, at, amounts, units, shown, read, now, loadNow, isGuessed, problem, numbers };
 }
 export type FoodReader = ReturnType<typeof foodReader>;
 
