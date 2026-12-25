@@ -104,6 +104,8 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var placeID: UUID?
     /// Where the numbers are from: typed, unless a label was read.
     var source = FoodVersion.Source.owner
+    /// The food there is that its photos say it is.
+    var known: FoundFood?
     /// The numbers of an older version, whose only size is its serving's. The food's other sizes are not its own.
     var isPast = false
     /// Nil for a food whose numbers are all typed.
@@ -243,7 +245,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
         if barcode == baseline.barcode { barcode = read.barcode }
         if ingredients == baseline.ingredients { ingredients = read.ingredients }
         if parts == baseline.parts { parts = read.parts }
-        source = read.source
+        (source, known) = (read.source, read.known)
         if sizes.map(\.fields) == baseline.sizes.map(\.fields) {
             sizes = read.sizes
             if basis == baseline.basis { basis = read.basis }

@@ -48,22 +48,24 @@ extension LocalStore {
     /// not at all. Resolves to the food as stored.
     @discardableResult
     func join(_ known: FoundFood) -> Task<FoundFood, any Error> {
-        write { db in
-            try Self.keep(known, in: db)
-            let edit = FoodEdit(known.food.id, parts: known.parts) { food, version in
-                guard version.id == known.version.id else { return }
-                let there = Set(food.sizes.map(\.id))
-                food.sizes += known.food.sizes.filter { !there.contains($0.id) }
-                version.ingredients = version.ingredients ?? known.version.ingredients
-                // A food that adds up what it is made of would count a part twice.
-                guard version.contents.nutrients != nil else { return }
-                let parts = Set(version.contents.components.map(\.id))
-                version.contents.components += known.version.contents.components.filter { !parts.contains($0.id) }
-            }
-            let impact = try Self.impact(of: edit, in: db)
-            guard let scope = impact.unasked ?? impact.scopes.first(where: { $0 == .fromNowOn }), let saved = try Self.save(edit, scope, in: db) else { return known }
-            return FoundFood(saved.food, saved.version, product: known.product)
+        write { try Self.join(known, in: $0) }
+    }
+
+    private nonisolated static func join(_ known: FoundFood, in db: Database) throws -> FoundFood {
+        try keep(known, in: db)
+        let edit = FoodEdit(known.food.id, parts: known.parts) { food, version in
+            guard version.id == known.version.id else { return }
+            let there = Set(food.sizes.map(\.id))
+            food.sizes += known.food.sizes.filter { !there.contains($0.id) }
+            version.ingredients = version.ingredients ?? known.version.ingredients
+            // A food that adds up what it is made of would count a part twice.
+            guard version.contents.nutrients != nil else { return }
+            let parts = Set(version.contents.components.map(\.id))
+            version.contents.components += known.version.contents.components.filter { !parts.contains($0.id) }
         }
+        let impact = try impact(of: edit, in: db)
+        guard let scope = impact.unasked ?? impact.scopes.first(where: { $0 == .fromNowOn }), let saved = try save(edit, scope, in: db) else { return known }
+        return FoundFood(saved.food, saved.version, product: known.product)
     }
 
     /// The package at the weight another reading of it gives, unless a logged day would move, which nobody was asked about.
@@ -99,74 +101,91 @@ extension LocalStore {
         }
     }
 
-    /// Saves a food the owner made. One with its package, its id, or its name, brand, and place, is that food, which has
-    /// these numbers from now on; a recipe is always its own. A package of a food that isn't its alone becomes its own food
-    /// when its numbers are others (`FoodBook.ownFood`), and else changes nothing but the package, since a label says less
-    /// than the food does. A menu has a dish of its own, whoever's package it comes in. `found` is the food its photos say it
-    /// is, which it stays unless another barcode or name was typed. Resolves to the food as stored.
+    /// Saves a food the owner made. One that its photos say is there already (`found`), or with its package, its id, or its
+    /// name, brand, and place, is that food, which has these numbers from now on; a recipe is always its own. A package of a
+    /// food that isn't its alone becomes its own food when its numbers are others (`FoodBook.ownFood`), and else only adds
+    /// what the food lacks, since a label says less than the food does. Resolves to the food as stored.
     @discardableResult
     func create(_ made: FoundFood, keeping found: FoundFood? = nil) -> Task<FoundFood, any Error> {
         write { try Self.create(made, keeping: found, in: $0) }
     }
 
-    nonisolated static func create(_ made: FoundFood, keeping found: FoundFood? = nil, in db: Database) throws -> FoundFood {
-        if let found, made.food.placeID == nil, found.product?.id == made.product?.id, made.product != nil || made.food.hasName(of: found.food) {
-            try keep(found, in: db)
+    nonisolated static func create(_ typed: FoundFood, keeping found: FoundFood? = nil, in db: Database) throws -> FoundFood {
+        let place = typed.food.placeID
+        // It isn't any more once another barcode or name was typed, and a menu has a dish of its own.
+        let found = found.flatMap { found in
+            place == nil && found.product?.id == typed.product?.id && (typed.product != nil || typed.food.hasName(of: found.food)) ? found : nil
         }
-        let (stored, food) = try known(made, in: db)
-        if let place = made.food.placeID, let food, food.placeID != place { return try create(made.withoutPackage, in: db) }
-        guard let known = food, let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
-            try keep(made, in: db)
-            return made
+        if let found { try keep(found, in: db) }
+        let stored = try typed.product.flatMap { try FoodProduct.fetchOne(db, key: $0.id) }
+        var there = try Food.current(found?.food.id ?? stored?.foodID ?? typed.food.id, in: db) ?? Food.current(typed.food.id, in: db)
+        var own = typed
+        if found == nil, let other = there, try other.placeID != place && (place != nil || !agrees(other, with: typed, in: db)) {
+            // The package stays with what a store sells, and leaves a dish that was made of it.
+            (own, there) = (typed.asItsOwn, nil)
+            if place != nil { own.product = nil }
         }
-        var product = made.product
-        product?.foodID = known.id
+        there = try there ?? named(typed.food, in: db)
+        var product = own.product
+        product?.foodID = there?.id ?? own.food.id
         if let stored, var again = product {
             again.createdAt = stored.createdAt
-            again.label = again.label ?? stored.label
+            // It says how the numbers of the food it was put on aren't this package's.
+            again.label = again.label ?? found?.product?.label ?? (stored.foodID == again.foodID ? stored.label : nil)
             (again.grams, again.milliliters) = (stored.grams, stored.milliliters)
-            product = try weighing(again, as: made.product ?? again, in: db)
+            product = try weighing(again, as: typed.product ?? again, in: db)
+        }
+        guard let known = there, let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
+            own.product = nil
+            try keep(own, in: db)
+            if let product { try put(product, in: db) }
+            own.product = product
+            return own
         }
         // First, since a food of its own is named as its package is.
         if let product { try put(product, in: db) }
         let book = try FoodBook.all(db)
-        let isShared = product.map { book.isShared(known, $0) } ?? false
-        let edit = FoodEdit(known.id, package: product?.id, parts: made.parts) { food, version in
+        // A dish of a menu nobody named is no more this one's than a food with other packages.
+        let isShared = product.map { book.isShared(known, $0) } ?? false || known.placeID != place
+        let edit = FoodEdit(known.id, package: product?.id, parts: typed.parts) { food, version in
             // The first spoon or cup says what a milliliter of it weighs, for the past too, so another isn't put before it unasked.
-            let sizes = made.food.sizes.filter { size in
+            let sizes = typed.food.sizes.filter { size in
                 isShared || FoodVolume(size.id).map { FoodBook.density(food.sizes, state: $0.state) == nil } ?? true
             }
             food.sizes = sizes + food.sizes.filter { old in !sizes.contains { $0.id == old.id } }
-            food.icon = made.food.icon ?? food.icon
-            food.image = made.food.image ?? food.image
+            food.icon = typed.food.icon ?? food.icon
+            food.image = typed.food.image ?? food.image
             food.isArchived = false
-            if version.contents != made.version.contents { version.source = made.version.source }
-            version.contents = made.version.contents
-            version.ingredients = made.version.ingredients ?? version.ingredients
+            if version.contents != typed.version.contents { version.source = typed.version.source }
+            version.contents = typed.version.contents
+            version.ingredients = typed.version.ingredients ?? version.ingredients
         }
         if isShared, book.ownFood(of: edit) == nil {
-            var food = known
-            food.isArchived = false
-            if food != known { try food.update(db, from: known) }
-            if let was = product, was.label?.ingredients == nil, let ingredients = made.version.ingredients, let nutrients = made.version.contents.nutrients {
-                product?.label = FoodProduct.Label(per: made.version.contents.per, nutrients: nutrients, ingredients: ingredients)
-                try product?.update(db, from: was)
+            var seen = FoundFood(known, version, product: product, parts: typed.parts)
+            if known.kind == .plain {
+                // Its numbers are nobody's own, so the package keeps what its label lists.
+                seen.parts = []
+                if product?.label?.ingredients == nil, let ingredients = typed.version.ingredients, let nutrients = typed.version.contents.nutrients {
+                    seen.product?.label = FoodProduct.Label(per: typed.version.contents.per, nutrients: nutrients, ingredients: ingredients)
+                }
+            } else {
+                // What one of several packages holds is its own.
+                seen.food.sizes = typed.food.sizes.filter { $0.id != FoodAmount.containerUnit && $0.id != "package" }
+                (seen.version.ingredients, seen.version.contents.components) = (typed.version.ingredients, typed.version.contents.components)
             }
-            return FoundFood(food, version, product: product)
+            return try join(seen, in: db)
         }
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
         product?.foodID = saved.food.id
         return FoundFood(saved.food, saved.version, product: product)
     }
 
-    /// The package as it is stored, and the food this is: the package's, or the one with its id or name.
-    private nonisolated static func known(_ made: FoundFood, in db: Database) throws -> (package: FoodProduct?, food: Food?) {
-        let package = try made.product.flatMap { try FoodProduct.fetchOne(db, key: $0.id) }
-        return (package, try package.flatMap { try Food.current($0.foodID, in: db) } ?? known(made.food, in: db))
+    /// Whether the numbers could be a label of the food's.
+    private nonisolated static func agrees(_ food: Food, with label: FoundFood, in db: Database) throws -> Bool {
+        try food.versionID.map { try FoodBook.all(db).agrees($0, with: label.version.contents) } ?? false
     }
 
-    private nonisolated static func known(_ made: Food, in db: Database) throws -> Food? {
-        if let same = try Food.current(made.id, in: db) { return same }
+    private nonisolated static func named(_ made: Food, in db: Database) throws -> Food? {
         guard made.kind != .recipe, made.kind != .quickAdd else { return nil }
         return try Food.readable(db, Food.filter(
             sql: "kind NOT IN ('recipe', 'quick_add') AND archived = 0 AND merged_into IS NULL AND place_id IS ? AND lower(name) = lower(?) AND lower(ifnull(brand, '')) = lower(?)",

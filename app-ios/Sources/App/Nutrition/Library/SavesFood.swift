@@ -77,7 +77,12 @@ private struct FoodSaving: ViewModifier {
             case let .new(made, found, add):
                 // The food as stored: one that is already here by its name keeps its id.
                 let food = try await store.create(made, keeping: found).value
-                if food.product != nil, !food.food.hasName(of: made.food) { toasts.show("Saved as a package of \(food.food.displayName)") }
+                // The library doesn't list a food as the USDA has it, or shows it under the name it had.
+                if food.product != nil, !food.food.hasName(of: made.food) {
+                    toasts.show("Saved as a package of \(food.food.displayName)")
+                } else if food.version.source == .usda {
+                    toasts.show("\(food.food.displayName) is there already. Search finds it.")
+                }
                 if let add { add(try await store.pick(food)) }
                 saved(food)
             case let .edit(edit, found):

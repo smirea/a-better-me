@@ -22,8 +22,6 @@ struct FoodEditor: View {
     @State private var baseline: FoodDraft
     private let opened: FoodDraft
     private let draftKey: String?
-    /// The food there is that the photos say this is.
-    @State private var agreeing: FoundFood?
     @State private var photos: FoodPhotoReader
     @State private var showErrors = false
     @State private var choosingIcon = false
@@ -106,11 +104,12 @@ struct FoodEditor: View {
                 guard case var .read(label) = photos.state else { return }
                 // Only a scan is after the food itself. Elsewhere it is one to create, at a place or to add.
                 if editing == nil, !opened.barcode.isEmpty, draft == baseline, let known = label.known { return join(known) }
-                agreeing = label.known.flatMap { editing == nil || $0.food.id == editing?.food.id ? $0 : nil }
+                let known = label.known.flatMap { editing == nil || $0.food.id == editing?.food.id ? $0 : nil }
                 // A food that is edited keeps its own name and numbers then, and saving gives the package its label.
-                if editing != nil, agreeing != nil { label.product = nil }
-                if package != nil || agreeing != nil { label.food.sizes = opened.packed(label.food.sizes, in: label.product) }
+                if editing != nil, known != nil { label.product = nil }
+                if package != nil || known != nil { label.food.sizes = opened.packed(label.food.sizes, in: label.product) }
                 var read = baseline.reading(label)
+                read.known = known
                 read.keepSizes(of: opened)
                 // A label corrects what a food holds, not what the owner knows it by; its icon follows the name.
                 if editing != nil {
@@ -286,8 +285,8 @@ struct FoodEditor: View {
         let picture = valid.image == opened.image ? nil : pickedPhoto
         if picture == nil, valid.image != nil { valid.image = opened.image }
         saving = FoodSave(
-            editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: [found, agreeing].compactMap(\.self)) }
-                ?? .new(valid.newFood(), found: agreeing, add: adding ? onCreateAndAdd : nil),
+            editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: [found, draft.known].compactMap(\.self)) }
+                ?? .new(valid.newFood(), found: draft.known, add: adding ? onCreateAndAdd : nil),
             picture: picture.map { NewPicture(id: $0.id, jpeg: $0.jpeg) }
         )
     }

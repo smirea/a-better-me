@@ -103,3 +103,41 @@ extension FoundFood {
         return try? book.helping(of: food.id, amount, product: product?.id)
     }
 }
+
+extension FoundPart: Codable {
+    private enum Key: String, CodingKey { case id, food, version }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Key.self)
+        id = try container.decode(String.self, forKey: .id)
+        food = try container.decode(StoredRow<Food>.self, forKey: .food).record
+        version = try container.decode(StoredRow<FoodVersion>.self, forKey: .version).record
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(StoredRow(food), forKey: .food)
+        try container.encode(StoredRow(version), forKey: .version)
+    }
+}
+
+extension FoundFood: Codable {
+    private enum Key: String, CodingKey { case food, version, product, parts }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Key.self)
+        self.init(
+            try container.decode(StoredRow<Food>.self, forKey: .food).record, try container.decode(StoredRow<FoodVersion>.self, forKey: .version).record,
+            product: try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record, parts: try container.decode([FoundPart].self, forKey: .parts)
+        )
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        try container.encode(StoredRow(food), forKey: .food)
+        try container.encode(StoredRow(version), forKey: .version)
+        try container.encodeIfPresent(product.map(StoredRow.init), forKey: .product)
+        try container.encode(parts, forKey: .parts)
+    }
+}

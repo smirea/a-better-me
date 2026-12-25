@@ -515,9 +515,9 @@ struct FoodEditTests {
 
     @Test func aFoodCreatedFromPhotosOfOneThereIsIsAPackageOfIt() async throws {
         let (plain, label) = oats()
-        var draft = FoodDraft().reading(FoodAnswer(label))
-        let made = try #require(draft.valid).newFood()
-        let saved = try await store.create(made, keeping: label).value
+        // As it is restored after a relaunch.
+        var draft = try JSONDecoder().decode(FoodDraft.self, from: JSONEncoder().encode(FoodDraft().reading(FoodAnswer(label))))
+        let saved = try await store.create(try #require(draft.valid).newFood(), keeping: draft.known).value
         #expect(saved.food.id == plain.food.id)
         #expect(saved.product?.name == "Old Fashioned Oats")
         #expect(try store.readBlocking { try Food.fetchAll($0) }.map(\.id) == [plain.food.id])
@@ -527,7 +527,7 @@ struct FoodEditTests {
 
         // Numbers corrected on the form that the food's can't be printed as are its own.
         draft.nutrients[.energy] = "190"
-        let own = try await store.create(try #require(draft.valid).newFood(), keeping: label).value
+        let own = try await store.create(try #require(draft.valid).newFood(), keeping: draft.known).value
         #expect(own.food.displayName == "Old Fashioned Oats By Quaker")
         #expect(try store.readBlocking { try FoodProduct.fetchAll($0) }.map(\.foodID) == [own.food.id])
         #expect(try store.readBlocking(Food.one(plain.food.id).fetch)?.version.contents == plain.version.contents)
@@ -564,6 +564,50 @@ struct FoodEditTests {
         #expect(try await served(at: cafe, "160").food.id == dish.food.id)
         #expect(try await served(at: UUID(), "150").food.id != dish.food.id)
         #expect(try store.readBlocking(Food.one(plain.food.id).fetch)?.version.contents == plain.version.contents)
+    }
+
+    @Test func aPackageFirstMetOnAMenuIsWhatAStoreSellsOnceThatIsCreatedAndTheDishStays() async throws {
+        let (plain, label) = oats()
+        var draft = FoodDraft().reading(FoodAnswer(label))
+        (draft.name, draft.placeID, draft.nutrients[.energy]) = ("Cafe Porridge", UUID(), "280")
+        let dish = try await store.create(try #require(draft.valid).newFood(), keeping: draft.known).value
+        store.log(dish, FoodPortion(version: dish.version.id, product: dish.product?.id, amount: FoodAmount(1, "container")), on: yesterday, minute: 480)
+        let eaten = try await store.logged(on: yesterday).totals[.energy]
+        func package() throws -> String? { try store.readBlocking { try FoodProduct.fetchAll($0) }.first?.foodID }
+        #expect(try package() == dish.food.id)
+
+        // The same numbers typed again without the place are still the dish.
+        draft.placeID = nil
+        #expect(try await store.create(try #require(draft.valid).newFood()).value.food.id == dish.food.id)
+        // Others are what a store sells: its own, or the food the photos say it is.
+        draft.nutrients[.energy] = "190"
+        let own = try await store.create(try #require(draft.valid).newFood()).value
+        #expect(own.food.placeID == nil)
+        #expect(try package() == own.food.id)
+        draft = FoodDraft().reading(FoodAnswer(label))
+        #expect(try await store.create(try #require(draft.valid).newFood(), keeping: draft.known).value.food.id == plain.food.id)
+        #expect(try package() == plain.food.id)
+        #expect(try store.readBlocking(Food.one(dish.food.id).fetch)?.version.id == dish.version.id)
+        #expect(try store.readBlocking(Food.one(dish.food.id).fetch)?.version.contents == dish.version.contents)
+        #expect(try await store.logged(on: yesterday).totals[.energy] == eaten)
+    }
+
+    @Test func aSecondPackageCreatedAddsThePartsItsFoodLacks() async throws {
+        let dressing = food("Dressing", [.energy: 400])
+        var kit = food("Caesar Kit", kind: .product, brand: "Taylor", [.energy: 150], source: .label)
+        kit.product = FoodProduct(id: "00017077001328", of: kit.food.id, name: "Caesar Kit")
+        store.log(kit, on: yesterday, minute: 480)
+        let eaten = try await store.logged(on: yesterday).totals[.energy]
+        var label = kit
+        label.product = FoodProduct(id: "00017077001335", of: kit.food.id, name: "Caesar Kit, family size")
+        label.version.contents.components = [FoodComponent(id: "dressing", dressing.portion(20, "g"), optional: .included)]
+        label.parts = [FoundPart(id: "dressing", food: dressing.food, version: dressing.version)]
+        let draft = FoodDraft().reading(FoodAnswer(label))
+        let saved = try await store.create(try #require(draft.valid).newFood(), keeping: label).value
+        #expect(saved.food.id == kit.food.id)
+        #expect(saved.version.contents.components.map(\.optional) == [.included])
+        #expect(try store.readBlocking(Food.one(kit.food.id).fetch)?.version.contents == saved.version.contents)
+        #expect(try await store.logged(on: yesterday).totals[.energy] == eaten)
     }
 
     @Test func aFoodCreatedAgainWithAnotherSpoonMovesNoLoggedCup() async throws {

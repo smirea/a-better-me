@@ -42,6 +42,7 @@ extension FoodDraft {
         if let store = product?.store { read.store = store }
         // A store's own label is `<store>-<item code>`.
         if read.barcode.isEmpty, let code = product?.id.split(separator: "-").last { read.barcode = String(code) }
+        read.known = answer.known
         guard let found = answer.found, let helping = found.helping() else { return read }
         if let ingredients = found.version.ingredients ?? product?.label?.ingredients { read.ingredients = ingredients }
         // Of a food there already is, the label keeps what it prints itself.

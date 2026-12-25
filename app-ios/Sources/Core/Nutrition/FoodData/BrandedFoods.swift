@@ -19,11 +19,6 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
     var found: FoundFood? { version.map { FoundFood(food, $0, product: product, parts: parts) } }
 
     private enum Key: String, CodingKey { case known, food, version, problem, product, parts }
-    private struct Part: Decodable {
-        let id: String
-        let food: StoredRow<Food>
-        let version: StoredRow<FoodVersion>
-    }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
@@ -32,7 +27,7 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
         version = try container.decodeIfPresent(StoredRow<FoodVersion>.self, forKey: .version)?.record
         problem = try container.decodeIfPresent(String.self, forKey: .problem)
         product = try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record
-        parts = try container.decode([Part].self, forKey: .parts).map { FoundPart(id: $0.id, food: $0.food.record, version: $0.version.record) }
+        parts = try container.decode([FoundPart].self, forKey: .parts)
     }
 
     init(_ found: FoundFood) {
