@@ -69,6 +69,10 @@ type InternalProduct = {
   ingredients?: string; parts?: Product["parts"]; plainCand?: string; fromNewName?: string;
   source: "open_food_facts" | "usda"; scans: number; hasImage: boolean; date: string;
   droppedReason?: DropReason;
+  /** A reader gave the brand, so its spelling wins over the more common one. */
+  brandRead?: boolean;
+  /** What the source that wasn't taken says, when it says something else. */
+  other?: Nutrients;
 };
 
 type OffRow = { code: string; barcode_id: string | null; barcode_kind: string; item_code: string | null; name: string; generic_name: string; brand: string; brand_owner: string; quantity: string; product_quantity: number | null; serving_size: string; serving_quantity: number | null; ingredients: string; categories: string; countries_tags: string; scans: number; has_image: number; created_at: string; modified_at: string; modified_by: string; creator: string; nutrients_json: string };
@@ -298,6 +302,17 @@ function buildPeerIndex(records: InternalProduct[], badSet: Set<InternalProduct>
   };
 }
 
+/** The barcodes a finished packet asked about, whether or not the reader had anything to say. */
+function packetBarcodes(file: string): string[] {
+  const m = /^(\d+)-(\d+)\.tsv$/.exec(file);
+  const path = m && join(READING_TODO_DIR, m[1]!, `${m[2]!}.tsv`);
+  if (!path || !existsSync(path)) return [];
+  return readFileSync(path, "utf8").split("\n").slice(1).flatMap((line) => {
+    const raw = line.split("\t")[0]!.trim();
+    try { return raw ? [packageId(raw)] : []; } catch { return []; }
+  });
+}
+
 function applyReadingFacts(
   records: InternalProduct[],
   droppedBarcodes: Map<string, string>,
@@ -310,6 +325,22 @@ function applyReadingFacts(
 
   const byBc = new Map<string, InternalProduct>();
   for (const r of records) for (const bc of r.barcodes) byBc.set(bc, r);
+
+  // What a reader said of a row holds for the unread rows with the same name, brand, and, for the numbers, the same macros.
+  const read = new Set<InternalProduct>();
+  for (const file of files) for (const bc of packetBarcodes(file)) { const rec = byBc.get(bc); if (rec) read.add(rec); }
+  const keyOf = (r: InternalProduct) => decisionKey(r.name, r.brand);
+  const macrosOf = (r: InternalProduct) => ["k", "p", "f", "c"].map((id) => r.nutrients100[id]).join("/");
+  const unread = new Map<string, InternalProduct[]>();
+  for (const r of records) if (!read.has(r)) { const k = keyOf(r); (unread.get(k) ?? unread.set(k, []).get(k)!).push(r); }
+  const twins = new Map<InternalProduct, InternalProduct[]>(), alike = new Map<InternalProduct, InternalProduct[]>(), spoken = new Set<string>();
+  for (const r of [...read].sort((a, b) => b.scans - a.scans)) {
+    const k = keyOf(r), same = unread.get(k) ?? [];
+    alike.set(r, same.filter((x) => macrosOf(x) === macrosOf(r)));
+    if (!spoken.has(k)) twins.set(r, same);
+    spoken.add(k);
+  }
+  const withTwins = (r: InternalProduct) => [r, ...(twins.get(r) ?? [])];
 
   const facts: ReadingFact[] = [];
   const refuse = (f: ReadingFact, reason: string) => {
@@ -349,7 +380,10 @@ function applyReadingFacts(
     const rec = byBc.get(f.barcode)!;
     if (!rec.droppedReason) {
       rec.droppedReason = f.value === "foreign" ? "reading_foreign" : "reading_notfood";
-      drop(rec.droppedReason, { barcodes: rec.barcodes, name: rec.name, brand: rec.brand });
+      for (const r of withTwins(rec)) {
+        r.droppedReason = rec.droppedReason;
+        drop(rec.droppedReason, { barcodes: r.barcodes, name: r.name, brand: r.brand });
+      }
       inc(`drop:${f.value}`);
     }
   }
@@ -359,10 +393,7 @@ function applyReadingFacts(
   const nameOverride = new Map(facts.filter((x) => x.field === "name" && x.value).map((x) => [x.barcode, x.value]));
   const badSet = new Set(numFacts.map((f) => byBc.get(f.barcode)!));
   const peerMedian = numFacts.some((f) => f.value === "wrong") ? buildPeerIndex(records, badSet) : null;
-  for (const f of numFacts) {
-    if (f.value !== "serving" && f.value !== "wrong") { refuse(f, `invalid numbers value "${f.value}"`); continue; }
-    const rec = byBc.get(f.barcode)!;
-    if (rec.droppedReason) continue;
+  const fixNumbers = (rec: InternalProduct, f: ReadingFact) => {
     const serv = rec.serving?.quantity ?? 0;
     if (f.value === "serving") {
       if (!rec.macrosRescaled) {
@@ -371,25 +402,31 @@ function applyReadingFacts(
         else rec.nutrients100 = {};
       }
       inc("numbers:serving");
-    } else {
-      const rawK = rec.nutrients100.k;
-      const hasMacros = rec.nutrients100.p !== undefined || rec.nutrients100.f !== undefined || rec.nutrients100.c !== undefined;
-      let recovered = false;
-      if (serv >= 5 && serv <= 95 && rawK !== undefined && rawK >= 10 && hasMacros) {
-        const factor = 100 / serv;
-        const scaledAll = Object.fromEntries(Object.entries(rec.nutrients100).map(([id, v]) => [id, tidy(v * factor)]));
-        const scaledK = scaledAll.k!;
-        if (!contradiction({ per: { quantity: 100, unit: rec.perUnit }, nutrients: scaledAll }) && !checkLabelContradiction(scaledAll, rec.perUnit, serv, rec.name)) {
-          const peer = peerMedian?.(rec, nameOverride.get(f.barcode));
-          if (peer && peer.median >= 15 && scaledK >= 15 && Math.abs(scaledK - peer.median) <= 0.30 * peer.median && Math.abs(scaledK - peer.median) < Math.abs(rawK - peer.median)) {
-            rec.nutrients100 = scaledAll;
-            recovered = true;
-          }
+      return;
+    }
+    const rawK = rec.nutrients100.k;
+    const hasMacros = rec.nutrients100.p !== undefined || rec.nutrients100.f !== undefined || rec.nutrients100.c !== undefined;
+    if (serv >= 5 && serv <= 95 && rawK !== undefined && rawK >= 10 && hasMacros) {
+      const factor = 100 / serv;
+      const scaledAll = Object.fromEntries(Object.entries(rec.nutrients100).map(([id, v]) => [id, tidy(v * factor)]));
+      const scaledK = scaledAll.k!;
+      if (!contradiction({ per: { quantity: 100, unit: rec.perUnit }, nutrients: scaledAll }) && !checkLabelContradiction(scaledAll, rec.perUnit, serv, rec.name)) {
+        const peer = peerMedian?.(rec, nameOverride.get(f.barcode));
+        if (peer && peer.median >= 15 && scaledK >= 15 && Math.abs(scaledK - peer.median) <= 0.30 * peer.median && Math.abs(scaledK - peer.median) < Math.abs(rawK - peer.median)) {
+          rec.nutrients100 = scaledAll;
+          inc("numbers:wrong:kept_as_serving");
+          return;
         }
       }
-      if (recovered) inc("numbers:wrong:kept_as_serving");
-      else { rec.nutrients100 = {}; inc("numbers:wrong:removed"); }
     }
+    rec.nutrients100 = rec.other ?? {};
+    if (rec.other) rec.source = rec.source === "usda" ? "open_food_facts" : "usda";
+    inc(rec.other ? "numbers:wrong:other_source" : "numbers:wrong:removed");
+  };
+  for (const f of numFacts) {
+    if (f.value !== "serving" && f.value !== "wrong") { refuse(f, `invalid numbers value "${f.value}"`); continue; }
+    const rec = byBc.get(f.barcode)!;
+    for (const r of [rec, ...(alike.get(rec) ?? [])]) if (!r.droppedReason) fixNumbers(r, f);
   }
 
   // 3. same (<other barcode>) — check numbers don't contradict before merging
@@ -419,9 +456,9 @@ function applyReadingFacts(
     if (f.field === "drop" || f.field === "numbers" || f.field === "same" || f.field === "new") continue;
     const rec = byBc.get(f.barcode)!;
     if (rec.droppedReason) continue;
-    if (f.field === "name") { if (!f.value) refuse(f, "empty name"); else { rec.name = f.value; inc("name"); } }
-    else if (f.field === "short") { if (!f.value) refuse(f, "empty short"); else { rec.shortName = f.value === "none" ? undefined : f.value; inc("short"); } }
-    else if (f.field === "brand") { if (!f.value) refuse(f, "empty brand"); else { rec.brand = f.value === "none" ? null : f.value; inc("brand"); } }
+    if (f.field === "name") { if (!f.value) refuse(f, "empty name"); else { for (const r of withTwins(rec)) r.name = f.value; inc("name"); } }
+    else if (f.field === "short") { if (!f.value) refuse(f, "empty short"); else { for (const r of withTwins(rec)) r.shortName = f.value === "none" ? undefined : f.value; inc("short"); } }
+    else if (f.field === "brand") { if (!f.value) refuse(f, "empty brand"); else { for (const r of withTwins(rec)) { r.brand = f.value === "none" ? null : f.value; r.brandRead = true; } inc("brand"); } }
     else if (f.field === "parts") { const p = parseParts(f.value); if (typeof p === "string") refuse(f, p); else { rec.parts = p; inc("parts"); } }
     else if (f.field === "plain") {
       if (f.value !== "none" && !PLAIN_BY_ID.has(f.value)) refuse(f, `unknown plain food id "${f.value}"`);
@@ -441,22 +478,12 @@ function applyReadingFacts(
   const unmapped = Object.entries(counts.unmappedNew).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   if (unmapped.length) console.warn(`[reading] UNMAPPED new names (${unmapped.length}):\n${unmapped.map(([n, c]) => `  ${c}\t${n}`).join("\n")}`);
   // Mark every barcode in a finished packet's todo file without an explicit `plain` line as decided "none"
-  for (const file of files) {
-    const m = /^(\d+)-(\d+)\.tsv$/.exec(file);
-    const todoPath = m ? join(READING_TODO_DIR, m[1]!, `${m[2]!}.tsv`) : null;
-    if (!todoPath || !existsSync(todoPath)) continue;
-    const tLines = readFileSync(todoPath, "utf8").split("\n");
-    for (let i = 1; i < tLines.length; i++) {
-      const rawBc = tLines[i]!.split("\t")[0]?.trim();
-      if (!rawBc) continue;
-      let bc: string;
-      try { bc = packageId(rawBc); } catch { continue; }
-      if (barcodeDecisions.has(bc)) continue;
-      barcodeDecisions.set(bc, "none");
-      counts.readSilent++;
-      const rec = byBc.get(bc);
-      if (rec && !rec.droppedReason && !rec.plainCand) rec.plainCand = "none";
-    }
+  for (const file of files) for (const bc of packetBarcodes(file)) {
+    if (barcodeDecisions.has(bc)) continue;
+    barcodeDecisions.set(bc, "none");
+    counts.readSilent++;
+    const rec = byBc.get(bc);
+    if (rec && !rec.droppedReason && !rec.plainCand) rec.plainCand = "none";
   }
   const liveRecords = records.filter((r) => !removed.has(r) && !r.droppedReason);
   for (const r of liveRecords) if (r.plainCand) {
@@ -519,21 +546,25 @@ async function main() {
     const serving = merged.servingQty ? { quantity: tidy(merged.servingQty), unit: merged.perUnit, ...(servText && { text: servText }) } : null;
     const pkg = pickPackage(off, usda, merged.perUnit, merged.servingQty);
     const source: "open_food_facts" | "usda" = merged.primarySource === "off" ? "open_food_facts" : merged.primarySource === "usda" ? "usda" : usda ? "usda" : "open_food_facts";
-    singleProducts.push({ barcodes: [bc], name, brand, perUnit: merged.perUnit, nutrients100: usableN ? merged.nutrients : {}, macrosRescaled: Boolean(merged.macrosRescaled), serving, packages: pkg ? { [bc]: pkg } : {}, ingredients, source, scans, hasImage, date: lastChange });
+    singleProducts.push({ barcodes: [bc], name, brand, perUnit: merged.perUnit, nutrients100: usableN ? merged.nutrients : {}, macrosRescaled: Boolean(merged.macrosRescaled), other: merged.other, serving, packages: pkg ? { [bc]: pkg } : {}, ingredients, source, scans, hasImage, date: lastChange });
   }
 
-  // Collapse branded duplicates: compare brands without spaces/punctuation/accents; most common spelling wins
+  // A reader judged one package, so what they said comes before the merge: one package's wrong numbers or foreign label
+  // must not take the numbers of thirty good ones with it.
+  const { records: readProducts, nameDecisions, barcodeDecisions, counts: readingCounts } = applyReadingFacts(singleProducts, droppedBarcodes, drop);
+
+  // Collapse branded duplicates: compare brands without spaces/punctuation/accents; a reader's spelling wins, then the most common
   const unbranded: InternalProduct[] = [], byBrand = new Map<string, InternalProduct[]>();
-  for (const p of singleProducts) {
+  for (const p of readProducts) {
     const bk = brandCollapseKey(p.brand);
     if (!bk) unbranded.push(p); else (byBrand.get(bk) ?? byBrand.set(bk, []).get(bk)!).push(p);
   }
   const collapsed: InternalProduct[] = [...unbranded];
   let collapsedByName = 0;
   for (const items of byBrand.values()) {
-    const spellCounts = new Map<string, { n: number; scans: number }>();
-    for (const p of items) if (p.brand) { const c = spellCounts.get(p.brand) ?? { n: 0, scans: 0 }; c.n++; c.scans += p.scans; spellCounts.set(p.brand, c); }
-    const canonicalBrand = [...spellCounts.entries()].sort((a, b) => b[1].n - a[1].n || b[1].scans - a[1].scans || a[0].localeCompare(b[0]))[0]?.[0] ?? items[0]!.brand;
+    const spellCounts = new Map<string, { read: number; n: number; scans: number }>();
+    for (const p of items) if (p.brand) { const c = spellCounts.get(p.brand) ?? { read: 0, n: 0, scans: 0 }; c.n++; c.scans += p.scans; if (p.brandRead) c.read++; spellCounts.set(p.brand, c); }
+    const canonicalBrand = [...spellCounts.entries()].sort((a, b) => b[1].read - a[1].read || b[1].n - a[1].n || b[1].scans - a[1].scans || a[0].localeCompare(b[0]))[0]?.[0] ?? items[0]!.brand;
     const byKey = new Map<string, { item: InternalProduct; forms: Set<string> }[]>();
     for (const p of items) {
       const k = nameGroupStems(p.name, canonicalBrand, p.brand).join(" ");
@@ -551,12 +582,10 @@ async function main() {
     }
   }
 
-  const { records: liveRecords, nameDecisions, barcodeDecisions, counts: readingCounts } = applyReadingFacts(collapsed, droppedBarcodes, drop);
-
   // Plain-food matching + contract validation (same `Product` & `problem` check as `release.ts`, so release refuses 0)
   let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0, plainSubDropped = 0, plainFromNew = 0, likeFromNew = 0, finalStrippedNutrients = 0;
   const finalRecords: Product[] = [];
-  for (const p of liveRecords) {
+  for (const p of collapsed) {
     const hasN = Object.keys(p.nutrients100).length > 0;
     const lbl = hasN ? productLabel(p) : { per: { quantity: 100, unit: p.perUnit }, nutrients: undefined as Nutrients | undefined };
     let nutrients = lbl.nutrients;

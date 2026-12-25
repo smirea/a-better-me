@@ -6,10 +6,21 @@ import { tidy } from "./lib";
 
 export type DropReason = "not_us" | "invalid_barcode" | "store_packed" | "no_usable_name" | "no_numbers_and_no_ingredients" | "supplement" | "non_food" | "stale" | "discontinued" | "reading_foreign" | "reading_notfood";
 export type SourceRecord = { source: "off" | "usda"; date: string; perUnit: "g" | "mL"; servingQty: number | null; nutrients: Nutrients; name: string; ingredients: string; categories?: string; isStaleUsdaCopy?: boolean };
-export type MergedNutrition = { perUnit: "g" | "mL"; servingQty: number | null; nutrients: Nutrients; primarySource: "off" | "usda" | "none"; date: string; macrosRescaled?: boolean };
+export type MergedNutrition = { perUnit: "g" | "mL"; servingQty: number | null; nutrients: Nutrients; primarySource: "off" | "usda" | "none"; date: string; macrosRescaled?: boolean; other?: Nutrients };
 
 const TRACE_MIN = ["303", "309", "312", "315"] as const;
 const MACRO_MIN = ["301", "304", "305", "306", "307"] as const;
+/**
+ * The most a serving of any food or fortified drink holds, in the registry's units: about five days' worth, more for the
+ * vitamins that energy drinks are loaded with. Contributors mix up mg, mcg, IU, and percent, which gave a serving of
+ * pretzels 15,000 days of vitamin K.
+ */
+const MOST_PER_SERVING: Record<string, number> = {
+  "301": 2600, "303": 45, "304": 840, "305": 2500, "306": 5000, "309": 40, "312": 4.5, "315": 10, "317": 275,
+  "262": 600, "320": 4500, "323": 75, "328": 100, "401": 1200, "404": 12, "405": 13, "406": 80, "410": 50, "415": 42, "417": 1600,
+  "418": 500, "421": 1100, "430": 1800,
+};
+const POLYOL_RE = /itol|isomalt|polyol|sugar alcohol|hydrogenated starch|edulcorant/i;
 const HIGH_NA_RE = /\b(salt|seasoning|spice|rub|bouillon|broth|stock|base|soy|tamari|shoyu|miso|baking soda|bicarbonate|electrolyte|hydration|pickle|olive|anchov|caper|brine|cure|jerky|ham|bacon|salami|prosciutto|yeast|msg|glutamate|gravy|dip mix|soup mix|taco|chili mix|ranch|marinade|sauce|mustard|worcestershire|teriyaki|fish sauce|oyster sauce|ramen|noodle soup|dressing|pretzel|cracker|chip|popcorn|caviar|roe|seaweed|kelp|umeboshi|kimchi|sauerkraut|cheese|parmesan|feta|haloumi|halloumi|pastrami|corned beef|pepperoni|sausage|hot dog|frank|bologna|spam|sardine|herring|kipper|smoked|salted)\b/i;
 const ALCOHOL_RE = /\b(alcohol|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequila|mezcal|brandy|cognac|liqueur|wine|beer|ale|lager|ipa|stout|porter|pilsner|cider|hard\s+seltzer|seltzer|cocktail|margarita|mojito|sangria|sake|soju|prosecco|champagne|vermouth|absinthe|schnapps|amaro|aperol|campari|bitters|proof|abv|extract|en:alcoholic-beverages|en:beers|en:wines|en:spirits)\b/i;
 const isAlcoholic = (n: Nutrients, name: string, cats = "") =>
@@ -114,7 +125,7 @@ function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRes
     if (na > 45_000) {
       const f = tidy(na / 1000);
       if (f <= 43_000 && (f <= 15_000 || HIGH_NA_RE.test(src.name))) n["307"] = f; else delete n["307"];
-    } else if ((na > 20_000 && !HIGH_NA_RE.test(src.name)) || (na > 0 && na < 1 && /\bsalt\b/i.test(src.ingredients))) delete n["307"];
+    } else if (((na > 20_000 || na * (serv || 0) / 100 > 5000) && !HIGH_NA_RE.test(src.name)) || (na > 0 && na < 1 && /\bsalt\b/i.test(src.ingredients))) delete n["307"];
   }
   if (n["306"] !== undefined) {
     const kv = n["306"];
@@ -125,6 +136,10 @@ function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRes
   // 3. Duplicate minerals, impossible iron, missing fat beside sat fat, net carbs as total carbs
   for (const t of TRACE_MIN) if (n[t] !== undefined && n[t]! >= 10 && MACRO_MIN.some((m) => n[m] === n[t])) delete n[t];
   if (n["303"] !== undefined && n["303"] > 200) delete n["303"];
+  for (const [id, most] of Object.entries(MOST_PER_SERVING)) if (n[id] !== undefined && n[id]! * (serv || 30) / 100 > most) delete n[id];
+  if (n["601"] !== undefined && n["601"] > 1500) delete n["601"];
+  // An app's guess from the ingredients, when they name none.
+  if (n.sa && src.ingredients && !POLYOL_RE.test(src.ingredients)) delete n.sa;
   const byVal = new Map<number, string[]>();
   for (const m of MACRO_MIN) { const v = n[m]; if (v !== undefined && v >= 20) (byVal.get(v) ?? byVal.set(v, []).get(v)!).push(m); }
   for (const ids of byVal.values()) if (ids.length >= 3) for (const id of ids) delete n[id];
@@ -219,7 +234,7 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
   if (sOk && macrosClose(pN, sN)) {
     for (const [id, val] of Object.entries(sN)) if (merged[id] === undefined && !checkLabelContradiction({ ...merged, [id]: val }, perUnit, serv, primary === "off" ? off.name : usda.name)) merged[id] = val;
   }
-  return { perUnit: primary === "off" ? off.perUnit : usda.perUnit, servingQty: primary === "off" ? (off.servingQty ?? usda.servingQty) : (usda.servingQty ?? off.servingQty), nutrients: merged, primarySource: primary, date: primary === "off" ? off.date : usda.date, macrosRescaled: primary === "off" ? offRes.macrosRescaled : usdaRes.macrosRescaled };
+  return { perUnit: primary === "off" ? off.perUnit : usda.perUnit, servingQty: primary === "off" ? (off.servingQty ?? usda.servingQty) : (usda.servingQty ?? off.servingQty), nutrients: merged, primarySource: primary, date: primary === "off" ? off.date : usda.date, macrosRescaled: primary === "off" ? offRes.macrosRescaled : usdaRes.macrosRescaled, ...(sOk && off.perUnit === usda.perUnit && !macrosClose(pN, sN) && { other: sN }) };
 }
 
 // --- Filters, text & serving cleaning ---
