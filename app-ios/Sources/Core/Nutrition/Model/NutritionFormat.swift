@@ -38,34 +38,6 @@ enum NutritionFormat {
         }.joined(separator: ", ")
     }
 
-    /// "1.25 cup", "100 g", or with the weight when it is known and not what was typed, "1 large (136 g)".
-    static func amount(_ helping: Helping, weighed: Bool = false) -> String {
-        let text = "\(NumberText.plain(helping.amount.quantity)) \(helping.unitName)"
-        guard weighed, SizeUnit(rawValue: helping.amount.unit)?.isVolume != false, let grams = helping.grams else { return text }
-        return "\(text) (\(amount(grams)) g)"
-    }
-
-    /// The unit under the amount keypad, "large • 136 g": the unit and, unless it is a weight, its weight.
-    static func detail(_ helping: Helping) -> String {
-        guard SizeUnit(rawValue: helping.amount.unit)?.isVolume != false, let grams = helping.grams else { return helping.unitName }
-        return "\(helping.unitName) • \(amount(grams)) g"
-    }
-
-    /// A tile's ingredient amount, "50 g" or "1 scoop": one decimal under 10, and the unit without its qualifier, so
-    /// "2 tbsp, ground" and "1 medium (7\" long)" read "2 tbsp" and "1 medium".
-    static func shortAmount(_ helping: Helping) -> String { shortAmount(helping.amount.quantity, helping.unitName) }
-
-    static func shortAmount(_ quantity: Double, _ unit: String) -> String {
-        let cut = [unit.firstIndex(of: ","), unit.range(of: " (")?.lowerBound].compactMap(\.self).min() ?? unit.endIndex
-        return "\(quantity.niceText) \(unit[..<cut])"
-    }
-
-    /// A listed row's amount. A recipe adds its weight, "1 serving (365 g)", since its serving is whatever share of the
-    /// pot its yield makes, and one that makes a single serving is the whole pot.
-    static func listed(_ helping: Helping) -> String {
-        amount(helping, weighed: helping.food.kind == .recipe)
-    }
-
     static func hour(_ hour: Int) -> String {
         "\(hour % 12 == 0 ? 12 : hour % 12) \(hour < 12 ? "AM" : "PM")"
     }

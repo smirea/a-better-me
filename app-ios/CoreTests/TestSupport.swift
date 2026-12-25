@@ -49,6 +49,11 @@ extension FoundFood {
     }
 }
 
+extension Helping {
+    /// The amount as it is stored, "2 tbsp, ground", for tests of which amount something comes to.
+    var typed: String { "\(NumberText.plain(amount.quantity)) \(unitName)" }
+}
+
 func book(_ foods: [FoundFood]) -> FoodBook {
     var book = FoodBook()
     for food in foods { book.add(food) }

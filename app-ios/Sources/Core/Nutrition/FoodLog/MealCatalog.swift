@@ -134,7 +134,7 @@ final class MealCatalog {
     func suggest(_ meal: MealComponents, from entries: [LoggedFood]) {
         guard model.isAvailable, !asked.contains(meal.hash), index.needsName(meal.hash) else { return }
         wanted[meal.hash] = entries.filter { $0.food.kind != .quickAdd }.map {
-            "\($0.food.displayName), \(NutritionFormat.amount($0.helping, weighed: true))"
+            [$0.helping.name, $0.helping.amountText, $0.helping.grams.map { AmountText.text($0, SizeUnit.g.rawValue) }].compactMap(\.self).joined(separator: ", ")
         }
         if loaded { askWanted() }
     }

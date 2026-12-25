@@ -82,7 +82,7 @@ struct FoodEditTests {
 
         #expect(try await store.logged(on: yesterday).map { $0.helping.grams } == [60])
         let latest = try #require(try await search().local("").first?.helping)
-        #expect(NutritionFormat.amount(latest) == "2 scoop")
+        #expect(latest.typed == "2 scoop")
         #expect(latest.grams == 70)
         #expect(latest.units().sizes.map(\.name) == ["scoop"])
     }

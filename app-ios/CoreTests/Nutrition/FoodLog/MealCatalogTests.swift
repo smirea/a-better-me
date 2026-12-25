@@ -68,7 +68,7 @@ struct MealCatalogTests {
 
         catalog.suggest(meal, from: entries)
         await catalog.idle()
-        #expect(model.asked.map { $0.sorted() } == [["Granola, 1 container (150 g)", "Oat milk, 1 container (150 g)", "Yogurt, 1 container (150 g)"]])
+        #expect(model.asked.map { $0.sorted() } == [["Granola, 1 container, 150 g", "Oat milk, 1 container, 150 g", "Yogurt, 1 container, 150 g"]])
         #expect(catalog.index.line(for: meal, fallback: "") == .suggested("Yogurt Granola Bowl"))
         let search = try await FoodSearch.load(store: store, catalog: try fixtureCatalog([]), branded: StubBranded())
         #expect(try search.local("Yogurt Granola Bowl").isEmpty)

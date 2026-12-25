@@ -41,7 +41,7 @@ struct RambleResolverTests {
     func describe(_ rows: [RambleRow]) -> [String] {
         rows.map { row in
             switch row.content {
-            case let .food(food): "\(food.pick.helping.food.name): \(NutritionFormat.amount(food.pick.helping))"
+            case let .food(food): "\(food.pick.helping.food.name): \(food.pick.helping.typed)"
             case let .copy(copy): "copy \(copy.meal.id): \(copy.kept.map(\.entry.food.name).joined(separator: ", "))"
             case .searching: "searching \(row.item.name)"
             case .unmatched: "unmatched \(row.item.name)"
@@ -121,7 +121,9 @@ struct RambleResolverTests {
     /// What `amount` of `unit` of `name` comes to for a food per 100 g with these sizes.
     func heard(_ name: String, _ amount: Double, _ unit: String, _ sizes: [FoodSize], per: FoodAmount = FoodAmount(100, .g)) -> String {
         let current = food(name, per: per, [.energy: 50], sizes: sizes).helping()!
-        return NutritionFormat.amount(RambleAmount.heard(RambleItem(name: name, amount: amount, unit: unit), in: current), weighed: true)
+        let heard = RambleAmount.heard(RambleItem(name: name, amount: amount, unit: unit), in: current)
+        guard SizeUnit(rawValue: heard.amount.unit)?.isVolume != false, let grams = heard.grams else { return heard.typed }
+        return "\(heard.typed) (\(NumberText.plain(grams)) g)"
     }
 
     @Test func aCountOfTheFoodItselfTakesASizeNamedForItElseAWholeOne() {
@@ -136,7 +138,7 @@ struct RambleResolverTests {
         var tomatoes = food("Tomatoes", kind: .product, [.energy: 22])
         let can = RambleItem(name: "San Marzano tomatoes", amount: 1, unit: "can")
         let unsized = try #require(tomatoes.helping())
-        #expect(NutritionFormat.amount(RambleAmount.heard(can, in: unsized)) == "100 g")
+        #expect(RambleAmount.heard(can, in: unsized).typed == "100 g")
         #expect(!RambleAmount.sizes("can", of: unsized))
 
         tomatoes.product = FoodProduct(id: "00070796400179", of: tomatoes.food.id, name: "Tomatoes")
@@ -171,7 +173,7 @@ struct RambleResolverTests {
             RambleItem(name: "San Marzano tomatoes", amount: 1, unit: "can"),
             RambleItem(name: "San Marzano tomatoes", amount: 200, unit: "g", day: -1),
         ], previous: [], choices: [:])
-        #expect(rows.compactMap { shown($0) }.map { "\($0.pick.helping.food.brand ?? ""): \(NutritionFormat.amount($0.pick.helping))" } == [
+        #expect(rows.compactMap { shown($0) }.map { "\($0.pick.helping.food.brand ?? ""): \($0.pick.helping.typed)" } == [
             "Cento: 1 container", "DeLallo: 200 g",
         ])
         // Heard mid-sentence as "San Marzano", the name grows into the unbranded product's own name; that is no pick.
@@ -179,7 +181,7 @@ struct RambleResolverTests {
         partial.online = ["san marzano": resolver.online["san marzano tomatoes"]!]
         let first = try partial.rows([RambleItem(name: "San Marzano", amount: 1, unit: "can")], previous: [], choices: [:])
         let grown = try partial.rows([RambleItem(name: "San Marzano tomatoes", amount: 1, unit: "can")], previous: first, choices: [:])
-        #expect(grown.compactMap { shown($0) }.map { "\($0.pick.helping.food.brand ?? ""): \(NutritionFormat.amount($0.pick.helping))" } == ["Cento: 1 container"])
+        #expect(grown.compactMap { shown($0) }.map { "\($0.pick.helping.food.brand ?? ""): \($0.pick.helping.typed)" } == ["Cento: 1 container"])
     }
 
     @Test func theOwnersPickHoldsWhenALaterReadAddsARefToAnotherFood() async throws {
@@ -288,7 +290,7 @@ struct RambleResolverTests {
         rows.lines.map { line in
             let indent = line.row.parent == nil ? "" : "  "
             guard case let .food(food) = line.row.content else { return "\(indent)\(describe([line.row])[0])" }
-            return "\(indent)\(food.pick.helping.food.name): \(NutritionFormat.amount(food.pick.helping))"
+            return "\(indent)\(food.pick.helping.food.name): \(food.pick.helping.typed)"
         }
     }
 

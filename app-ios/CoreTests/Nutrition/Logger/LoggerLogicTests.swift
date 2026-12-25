@@ -63,9 +63,9 @@ struct UnitChoicesTests {
     @Test func anAmountReadsWithItsWeight() throws {
         let two = try #require(banana.helping(FoodAmount(2, "medium")))
         #expect(two.amounts[.energy] == 89 * 2.36)
-        #expect(NutritionFormat.detail(two) == "medium • 236 g")
-        #expect(NutritionFormat.amount(two) == "2 medium")
-        #expect(NutritionFormat.detail(try #require(two.at(FoodAmount(100, .g)))) == "g")
+        #expect(two.unitText == "medium • 236 g")
+        #expect(two.typed == "2 medium")
+        #expect(try #require(two.at(FoodAmount(100, .g))).unitText == "g")
     }
 }
 

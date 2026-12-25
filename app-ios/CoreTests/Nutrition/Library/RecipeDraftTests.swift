@@ -19,7 +19,7 @@ struct RecipeDraftTests {
     @Test func prepareShowsTheIngredientsForTheServingsCooked() throws {
         let bread = recipe("Banana Bread", servings: 2, [banana.portion(1.5)])
         let cooked = try book([banana, bread]).helping(of: bread.food.id, FoodAmount(servings: 3))
-        #expect(cooked.lines.map { NutritionFormat.amount($0.helping) } == ["2.25 large"])
+        #expect(cooked.lines.map { $0.helping.typed } == ["2.25 large"])
     }
 
     @Test func aBlankTotalWeightFollowsTheIngredients() throws {
@@ -74,8 +74,8 @@ struct LibraryFilterTests {
             let sauce = recipe("Pasta sauce", servings: servings, grams: 1460, [banana.portion(8)])
             let serving = try book([banana, sauce]).helping(of: sauce.food.id)
             #expect(serving.amounts[.energy] == energy)
-            #expect(NutritionFormat.listed(serving) == text)
+            #expect(serving.amountText == text)
         }
-        #expect(NutritionFormat.listed(try #require(banana.helping())) == "1 large")
+        #expect(try #require(banana.helping()).amountText == "1 large")
     }
 }

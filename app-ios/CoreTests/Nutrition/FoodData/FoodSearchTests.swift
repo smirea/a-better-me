@@ -140,7 +140,7 @@ struct FoodSearchTests {
         }.value
         let latest = try await search().local("")
         #expect(names(latest) == ["history Bananas, raw", "history Yogurt"])
-        #expect(latest.map { NutritionFormat.amount($0.helping) } == ["1 medium (7\" to 7-7/8\" long)", "2 container"])
+        #expect(latest.map { $0.helping.typed } == ["1 medium (7\" to 7-7/8\" long)", "2 container"])
 
         store.edit(FoodEntry.self, id: copied.id) { $0.portion.amount.quantity = 3 }
         let edited = try await search().local("")

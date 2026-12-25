@@ -71,6 +71,6 @@ struct RambleContext: Sendable {
     init() {}
 
     private static func logged(_ entry: LoggedFood) -> RambleLogged {
-        RambleLogged(id: entry.entry.key, name: String(entry.food.displayName.prefix(200)), serving: String(NutritionFormat.amount(entry.helping).prefix(80)))
+        RambleLogged(id: entry.entry.key, name: String(entry.helping.name.prefix(200)), serving: String(entry.helping.amountText.prefix(80)))
     }
 }

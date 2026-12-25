@@ -5,6 +5,8 @@ import Foundation
 struct Helping: Sendable {
     let portion: FoodPortion
     let food: Food
+    /// What it is called, with what was different about it.
+    fileprivate(set) var name: String
     let version: FoodVersion
     let product: FoodProduct?
     let amounts: NutrientAmounts
@@ -48,10 +50,12 @@ extension FoodBook {
     func helping(_ portion: FoodPortion) throws -> Helping {
         let held = try held(portion)
         guard let version = versions[portion.version], let food = food(ofVersion: portion.version) else { throw FoodError("No food version \(portion.version)") }
-        return Helping(
-            portion: portion, food: food, version: version, product: portion.product.flatMap { products[$0] },
+        var helping = Helping(
+            portion: portion, food: food, name: food.displayName, version: version, product: portion.product.flatMap { products[$0] },
             amounts: held.nutrients, grams: held.mass.grams, milliliters: held.mass.milliliters, book: self
         )
+        if !portion.changes.isEmpty { helping.name = Helping.name(food, helping.lines) }
+        return helping
     }
 
     /// A food as it is now, one of its first size when no amount is given.

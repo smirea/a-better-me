@@ -490,7 +490,7 @@ enum FoodLog {
         let drawn = (changed + order.map { kept[$0] }).map { line in
             let food = line.helping.food
             return TileIngredients.Line(
-                amount: NutritionFormat.shortAmount(line.helping), name: food.shortLabel,
+                amount: line.helping.amountText, name: food.shortLabel,
                 emoji: FoodIconChoice.emoji(icon: food.icon, name: food.name), kind: food.kind, change: line.change
             )
         }

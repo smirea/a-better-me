@@ -399,7 +399,7 @@ enum RambleAmount {
     static func choices(_ current: Helping) -> [Helping] {
         let amounts = [0.5, 1, 1.5, 2].map(current.amount.scaled) + current.units().sizes.map { FoodAmount(1, $0.id) } + [FoodAmount(100, .g)]
         var seen = Set<String>()
-        return amounts.compactMap(current.at).filter { seen.insert(NutritionFormat.amount($0)).inserted }
+        return amounts.compactMap(current.at).filter { seen.insert($0.amountText).inserted }
     }
 
     /// `current` at the amount the item says, or as it is when it says none.

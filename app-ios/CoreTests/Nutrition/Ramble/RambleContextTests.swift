@@ -31,7 +31,7 @@ struct RambleContextTests {
         let context = RambleContext(entries: entries, today: today)
         #expect(context.meals.map { "\($0.id) \($0.meal): \($0.entries.map { "\($0.name) (\($0.serving))" }.joined(separator: ", "))" } == [
             "2026-10-22-breakfast breakfast: Oats (1 cup)",
-            "2026-10-27-dinner dinner: Steak (1.25 cup)",
+            "2026-10-27-dinner dinner: Steak (1.25 cups)",
             "2026-10-28-breakfast breakfast: Oats (0.5 cup), Kefir (1 cup)",
         ])
         #expect(context.meals[2].entries.map(\.id) == [entries[0].entry.key, entries[1].entry.key])

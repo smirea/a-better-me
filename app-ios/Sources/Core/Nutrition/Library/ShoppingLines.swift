@@ -1,7 +1,7 @@
 import Foundation
 
 /// One line a recipe puts on a shopping list: an ingredient's short name ("Rolled oats", not the branded name) and its
-/// amount as a recipe tile shows it.
+/// amount as every screen shows it (`AmountText`).
 struct ShoppingLine: Hashable, Identifiable, Sendable {
     let name: String
     let quantity: String
@@ -40,7 +40,7 @@ enum ShoppingLines {
             lines[key] = line
         }
         return order.compactMap { lines[$0] }.map { line in
-            ShoppingLine(name: line.name, quantity: quantity(line.amounts.map { NutritionFormat.shortAmount($0.quantity, $0.name) }))
+            ShoppingLine(name: line.name, quantity: quantity(line.amounts.map { AmountText.text($0.quantity, $0.name) }))
         }
     }
 
