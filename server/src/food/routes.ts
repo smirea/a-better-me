@@ -1,35 +1,29 @@
 import { z } from "zod";
+import * as M from "../agent/models";
 import { ApiError } from "../http";
 import { limit, route, type Route } from "../agent/route";
-import { FoodLabel, FoodLabelRequest, readFoodLabel } from "./foodLabel";
+import { FoodLabelRequest, readFoodLabel } from "./foodLabel";
+import { scan, searchBranded, settle, type FoundFood } from "./found";
+import { identify } from "./identify";
 import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
 import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
 import { readSupplementLabel, SupplementLabel, SupplementLabelRequest } from "./supplementLabel";
-import { BrandedFood, lookupBarcode, searchProducts } from "./openFoodFacts";
 import { namesStarbucks, searchStarbucks } from "./starbucks";
 
 /**
- * Branded foods for the app's food search, proxied from Open Food Facts so the phone holds no third-party client and
- * the mapping to registry nutrient ids lives in one place. Photo logging goes through here too, so the Gemini key
- * never leaves the server. Nothing is cached here: the phone caches what the owner
- * logs (`LocalStore.saveFood`), and a lookup is one request.
+ * Foods from outside the database: a barcode, a label photo, a branded search. Each answers the food it is as the rows
+ * the phone saves, and saves nothing. The third-party clients and keys stay here.
  */
-export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): Route[] => [
+export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
   route({
     method: "GET",
     path: "/food-database/barcode/{barcode}",
     tag: "Food database",
-    summary: "Look up a branded food by barcode",
+    summary: "Find the food a package is, by its barcode",
     description:
-      "Open Food Facts product data as the app's food: nutrients per 100 g (or 100 mL) under registry ids, the label serving first, then its spoon when the label gives one. A product without energy comes back without `k`, so a scanned spice jar can stand for its generic spice. 404 when the barcode is unknown.",
-    response: BrandedFood,
-    async run({ params }) {
-      const barcode = params.barcode!;
-      if (!/^\d{6,14}$/.test(barcode)) throw new ApiError(400, "A barcode is 6 to 14 digits");
-      const food = await lookupBarcode(barcode);
-      if (!food) throw new ApiError(404, `Open Food Facts has no usable product ${barcode}`);
-      return food;
-    },
+      "A package the database has is its food as it is now. Any other is looked up on Open Food Facts, and is a plain food when its label agrees with that food's numbers, else a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
+    response: M.FoundFood,
+    run: ({ db, params, now }) => scan(db, params.barcode!, keys, now),
   }),
   route({
     method: "GET",
@@ -37,15 +31,15 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     tag: "Food database",
     summary: "Search branded foods by name",
     description:
-      "Starbucks' US menu items matching `q` (one food per item and size, from the menu the server bundles), then Open Food Facts products in its relevance order, each name and brand once, without the ones that have no energy or whose 0 kcal is a small serving's label rounded down. When Open Food Facts fails, the menu items alone answer, else 502.",
+      "What the database doesn't have yet, each food once: Starbucks' US menu items matching `q` (a dish per item and size), then Open Food Facts products in its relevance order. Find what it has with `GET /foods`. When Open Food Facts fails, the menu items alone answer, else 502.",
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 50) }),
-    response: z.array(BrandedFood),
-    async run({ query }) {
-      const menu = searchStarbucks(query.q, query.limit);
+    response: z.array(M.FoundFood),
+    async run({ db, query, now }) {
+      const menu = searchStarbucks(db, query.q, query.limit, now);
       if (namesStarbucks(query.q) && menu.length === query.limit) return menu;
-      let products: BrandedFood[];
+      let products: FoundFood[];
       try {
-        products = await searchProducts(query.q, query.limit);
+        products = await searchBranded(db, query.q, query.limit, keys, now);
       } catch (error) {
         if (menu.length) return menu;
         throw error;
@@ -67,9 +61,9 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     body: MealPhotoRequest,
     response: MealPhoto,
     run({ body }) {
-      if (!geminiApiKey)
+      if (!keys.geminiApiKey)
         throw new ApiError(503, "Photo logging needs GEMINI_API_KEY on the server");
-      return recognizeMeal(body, geminiApiKey);
+      return recognizeMeal(body, keys.geminiApiKey);
     },
   }),
   route({
@@ -78,13 +72,15 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     tag: "Food database",
     summary: "Read a food from photos of its package",
     description:
-      "Gemini reads every photo in one call (the front, the nutrition facts panel, a store's price label) and answers one food: its name, brand, the store a store label names, and the panel's nutrition per printed serving under registry ids. A field no photo shows is left out. 503 when the server has no Gemini key.",
+      "The photos (the front, the nutrition facts panel, the barcode, a store's price label) are read together, and answer the food it is the way a barcode does, from what they show. `version` is missing when they show no numbers, and `parts` are what comes apart in the package, so that the person can leave it out or add it. Nothing is saved. 503 when the server has no Gemini key.",
     body: FoodLabelRequest,
-    response: FoodLabel,
-    run({ body }) {
-      if (!geminiApiKey)
+    response: M.FoundFood,
+    async run({ db, body, now }) {
+      if (!keys.geminiApiKey)
         throw new ApiError(503, "Reading labels needs GEMINI_API_KEY on the server");
-      return readFoodLabel(body, geminiApiKey);
+      const printed = await readFoodLabel(body, keys.geminiApiKey);
+      const [identity] = await identify(db, [printed], keys.geminiApiKey);
+      return settle(db, printed, identity!, now);
     },
   }),
   route({
@@ -97,9 +93,9 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     body: SupplementLabelRequest,
     response: SupplementLabel,
     run({ body }) {
-      if (!geminiApiKey)
+      if (!keys.geminiApiKey)
         throw new ApiError(503, "Reading labels needs GEMINI_API_KEY on the server");
-      return readSupplementLabel(body, geminiApiKey);
+      return readSupplementLabel(body, keys.geminiApiKey);
     },
   }),
   route({
@@ -112,9 +108,9 @@ export const foodRoutes = ({ geminiApiKey }: { geminiApiKey: string | null }): R
     body: RambleRequest,
     response: RambleOutline,
     run({ body }) {
-      if (!geminiApiKey)
+      if (!keys.geminiApiKey)
         throw new ApiError(503, "Ramble logging needs GEMINI_API_KEY on the server");
-      return outlineRamble(body, geminiApiKey);
+      return outlineRamble(body, keys.geminiApiKey);
     },
   }),
 ];

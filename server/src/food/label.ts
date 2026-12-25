@@ -1,40 +1,59 @@
-import { type Nutrients } from "../../../shared/food/nutrients";
+import type { Resolved } from "../../../shared/food/food";
+import { sugarAlcohols, type Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf } from "../agent/db";
 import type { FoodReader } from "./reader";
 
+/** What a label prints for an amount, with or without what the row keeps beside it. */
 export type Label = Pick<NonNullable<RowOf<"food_products">["label"]>, "per" | "nutrients">;
 /** What a label and a food say about one nutrient, at the label's own amount. */
 export type Difference = { nutrient: string; label: number; food: number };
 
-/** How far off a US label's number can be by rounding alone (21 CFR 101.9(c)). Zero is printed for a whole step less. */
+/** Daily values (21 CFR 101.9(c)(8)(iv)), of which vitamins and minerals are printed in steps of 2% at the least. */
+const DAILY: Record<string, number> = {
+  "301": 1300, "303": 18, "304": 420, "305": 1250, "306": 4700, "309": 11, "312": 0.9, "315": 2.3, "317": 55, "320": 900,
+  "323": 15, "328": 20, "401": 90, "404": 1.2, "405": 1.3, "406": 16, "410": 5, "415": 1.7, "417": 400, "418": 2.4, "421": 550, "430": 120,
+};
+
+/**
+ * How far off a US label's number can be by rounding alone (21 CFR 101.9(c)). Zero is printed for a whole step less, and
+ * 50 kcal or 140 mg of sodium may be rounded down to there in the wider steps above it.
+ */
 const slack = (nutrient: string, amount: number) => step(nutrient, amount) / (amount ? 2 : 1);
 function step(nutrient: string, amount: number): number {
   switch (nutrient) {
     case "k":
-      return amount <= 50 ? 5 : 10;
+      return amount < 50 ? 5 : 10;
     case "f":
     case "606":
     case "693":
     case "645":
     case "646":
+    case "851":
+    case "901":
+    case "902":
       return amount < 5 ? 0.5 : 1;
     case "601":
+    case "262":
       return 5;
     case "307":
-    case "306":
-      return amount <= 140 ? 5 : 10;
+      return amount < 140 ? 5 : 10;
     case "p":
     case "c":
     case "291":
     case "269":
     case "539":
+    case "209":
     case "sa":
       return 1;
-    // Vitamins and minerals are printed as rounded amounts of a daily value rounded itself, and none for under 2%.
+    // A printed amount may have been worked out from a percentage of a daily value that was rounded itself.
     default:
-      return amount ? amount * 0.2 : Infinity;
+      return Math.max(amount * 0.4, 0.02 * (DAILY[nutrient] ?? 0));
   }
 }
+
+/** A serving's weight is rounded too (21 CFR 101.9(b)(7)(ii)), so 590 mg of sodium in "1.5 g" of salt is in 1.45 to 1.55 g. */
+const weightSlack = ({ quantity, unit }: Label["per"]) =>
+  unit === "serving" ? 0 : (quantity < 2 ? 0.05 : quantity < 5 ? 0.25 : 0.5) / quantity;
 
 /**
  * Where a label disagrees with a food's version by more than rounding explains, on the nutrients both report. Both
@@ -46,15 +65,51 @@ export function differences(reader: FoodReader, version: string, label: Label): 
   if (read.error !== undefined) return read.error;
   const { per } = reader.versions.get(version)!;
   const whole = reader.math.whole(version);
+  const full = reader.read({ version, amount: per }) as Resolved;
+  const scale =
+    read.grams && full.grams ? read.grams / full.grams
+    : read.milliliters && full.milliliters ? read.milliliters / full.milliliters
+    : label.per.quantity / per.quantity;
   return Object.entries(label.nutrients).flatMap(([nutrient, printed]) => {
     const food = (read.nutrients as Nutrients)[nutrient];
     if (food === undefined) return [];
     const own = whole[nutrient]!;
-    const scale = own ? food / own : per.unit === label.per.unit ? label.per.quantity / per.quantity : 1;
-    const allowed = slack(nutrient, printed) + slack(nutrient, own) * scale;
+    const allowed = slack(nutrient, printed) + slack(nutrient, own) * scale + food * weightSlack(label.per);
     return Math.abs(printed - food) > allowed + 1e-6 ? [{ nutrient, label: printed, food }] : [];
   });
 }
+
+/** Whether a food prints these very numbers, so a package of it has no label of its own to keep. */
+export function printsSame(reader: FoodReader, version: string, label: Label) {
+  const read = reader.read({ version, amount: label.per });
+  return (
+    read.error === undefined &&
+    Object.entries(label.nutrients).every(([id, value]) => Math.abs((read.nutrients[id] ?? 0) - value) <= 1e-6 * Math.max(1, value))
+  );
+}
+
+/**
+ * Why a label's own numbers can't all be right, as in an entry typed wrong, or undefined. Fiber, sugar alcohols, and
+ * allulose have few calories or none, and a drink may not print its alcohol, so only a wide miss counts.
+ */
+export function contradiction({ per, nutrients }: Label): string | undefined {
+  const { k, p = 0, f = 0, c = 0 } = nutrients;
+  const alcohol = nutrients["221"] ?? 0;
+  const light = Math.min(c, (nutrients["291"] ?? 0) + (sugarAlcohols(nutrients) ?? 0) + (nutrients.au ?? 0));
+  const most = 4 * p + 9 * f + 4 * c + 7 * alcohol;
+  const least = most - 4 * light;
+  const amount = `${tidy(per.quantity)} ${per.unit}`;
+  if (per.unit === "g" && p + f + c + alcohol > per.quantity * 1.05 + 1.5) return `protein, fat, and carbs weigh more than the ${amount} they are in`;
+  if (k === undefined) return undefined;
+  if (per.unit === "g" && k > per.quantity * 9.5 + 5) return `${tidy(k)} kcal is more than ${amount} of pure fat has`;
+  if (k < least * 0.8 - 14 || (most >= 20 && k > most * 3))
+    return `${tidy(k)} kcal doesn't fit ${tidy(p)} g protein, ${tidy(f)} g fat, and ${tidy(c)} g carbs`;
+  return undefined;
+}
+
+/** The largest share of a part, up to all of it, that a label counting it has room for. */
+export const share = (whole: Label["nutrients"], part: Nutrients) =>
+  Math.min(1, ...["k", "p", "f", "c", "307"].flatMap((id) => (part[id] && whole[id] !== undefined ? [(whole[id] + slack(id, whole[id])) / part[id]] : [])));
 
 export const listed = (found: Difference[] | string) =>
   typeof found === "string"

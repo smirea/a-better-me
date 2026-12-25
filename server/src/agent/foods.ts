@@ -2,10 +2,11 @@ import { z } from "zod";
 import { FOOD_KINDS } from "../../../shared/db/schema";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
-import { live, matches, named, packageId, sameName, summed, timesEaten } from "../food/find";
+import { live, matches, named, newFood, packageId, sameName, summed, timesEaten } from "../food/find";
+import { saveFound, scan } from "../food/found";
 import { foodHealth } from "../food/health";
 import { history, undo } from "../food/history";
-import { differences } from "../food/label";
+import { differences, printsSame } from "../food/label";
 import { foodReader, MADE, type FoodReader } from "../food/reader";
 import { editedSizes } from "../food/sizes";
 import { stems } from "../food/words";
@@ -129,14 +130,30 @@ export function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
   };
 }
 
-const NEW_FOOD = {
-  shortName: null, brand: null, icon: null, image: null, placeId: null, mergedInto: null, archived: false, notes: "",
-  ingredientSections: null, steps: null, prepMinutes: null, cookMinutes: null, link: null,
-};
+type NewFood = z.output<typeof M.FoodCreate>;
+
+/** `POST /foods` with only a barcode: the food it is, saved as a scan would save it. */
+async function createScanned(db: Db, barcode: string, dryRun: boolean, keys: { geminiApiKey: string | null }, now: string): Promise<z.output<typeof M.FoodFound>> {
+  const found = await scan(db, barcode, keys, now);
+  if (!found.version)
+    throw new ApiError(422, `Open Food Facts has ${found.food.name}, but not what is in it. ${found.problem}. Send \`kind\`, \`name\`, and \`version\` with the numbers its label prints`);
+  return db.transaction(() => {
+    saveFound(db, found);
+    const label = found.product?.label;
+    const compared = label && found.food.versionId ? differences(foodReader(db), found.food.versionId, label) : null;
+    return {
+      created: !found.food.saved,
+      foundBy: found.product?.saved ? "barcode" : found.food.saved ? "label" : null,
+      dryRun,
+      differences: typeof compared === "string" ? null : compared,
+      food: foodDetail(db, db.find("foods", found.food.id, "food")),
+    };
+  }, !dryRun);
+}
 
 /** `POST /foods`: the food this is, made when there is none. */
-function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string): z.output<typeof M.FoodFound> {
-  const { dryRun, reason: _, sizes, version, package: scanned, id: asked, ...fields } = body;
+function findOrCreate(db: Db, body: NewFood & Required<Pick<NewFood, "kind" | "name" | "version">>, now: string): z.output<typeof M.FoodFound> {
+  const { dryRun, reason: _, sizes = [], version, package: scanned, id: asked, ...fields } = body;
   const barcode = scanned && packageId(scanned.barcode);
   const per = version.per!;
   const label = version.nutrients ? { per, nutrients: version.nutrients, ...(version.ingredients && { ingredients: version.ingredients }) } : null;
@@ -167,7 +184,7 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
       if (barcode && !known) {
         checkLabel(db, found, label);
         // Kept only when it isn't word for word what the food says already.
-        const same = label && found.versionId && isExact(db, found.versionId, label);
+        const same = label && found.versionId && printsSame(foodReader(db), found.versionId, label);
         db.commit(db.put("food_products", product(found, same ? null : label)));
       }
       return answer(found, false);
@@ -175,24 +192,16 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
     if (fields.placeId && !db.get("places", fields.placeId)) throw new ApiError(422, `No place with id ${fields.placeId}`);
     const foodId = id ?? M.newId();
     const first = firstVersion(db, foodId, version, now);
-    const food: Food = { ...NEW_FOOD, ...fields, id: foodId, sizes: editedSizes([], sizes, false), versionId: first.id, createdAt: now, updatedAt: now };
+    const food: Food = newFood({ ...fields, id: foodId, sizes: editedSizes([], sizes, false), versionId: first.id }, now);
     db.commit(db.put("foods", food), db.put("food_versions", first), ...(barcode ? [db.put("food_products", product(food, null))] : []));
     checkVersion(db, first.id, food);
     return answer(food, true);
   }, !dryRun);
 }
 
-const isExact = (db: Db, version: string, label: NonNullable<RowOf<"food_products">["label"]>) => {
-  const read = foodReader(db).read({ version, amount: label.per });
-  return (
-    read.error === undefined &&
-    Object.entries(label.nutrients).every(([id, value]) => Math.abs((read.nutrients[id] ?? 0) - value) <= 1e-6 * Math.max(1, value))
-  );
-};
-
 const outcome = "`dryRun` answers the same without keeping anything.";
 
-export const foodsRoutes: Route[] = [
+export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
   route({
     method: "GET",
     path: "/foods",
@@ -246,10 +255,13 @@ export const foodsRoutes: Route[] = [
     path: "/foods",
     tag: "Foods",
     summary: "Find or create a food, with its numbers, sizes, and package",
-    description: `Finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise: PATCH it. ${outcome}`,
+    description: `With only \`package: { "barcode" }\`, looks the package up and saves what it is: a package of the plain food its label agrees with, or a product of its own. Otherwise finds it by the package's barcode, then \`id\`, then name and brand (a dish only at its own place), so sending it twice makes one food. A package new to a food found by name is added when its label agrees, and refused with the differences when it doesn't. A food found is not changed otherwise: PATCH it. ${outcome}`,
     body: M.FoodCreate,
     response: M.FoodFound,
-    run: ({ db, body, now }) => findOrCreate(db, body, now),
+    run: ({ db, body, now }) => {
+      const { kind, name, version } = body;
+      return kind && name && version ? findOrCreate(db, { ...body, kind, name, version }, now) : createScanned(db, body.package!.barcode, body.dryRun, keys, now);
+    },
   }),
   route({
     method: "PATCH",

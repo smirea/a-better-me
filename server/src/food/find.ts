@@ -1,10 +1,12 @@
 import type { z } from "zod";
-import type { FoodChange, Portion } from "../../../shared/food/food";
+import type { FoodChange, FoodSize, Portion } from "../../../shared/food/food";
+import type { Nutrients } from "../../../shared/food/nutrients";
+import plainFoods from "../../../shared/food/plain-foods.json";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
 import { EATS, foodReader, type FoodReader } from "./reader";
-import { freeSlug, stems, words } from "./words";
+import { freeSlug, slug, stems, words } from "./words";
 
 type Food = RowOf<"foods">;
 /** Which food a request means, one of them given. */
@@ -21,6 +23,47 @@ export function packageId(text: string): string {
     422,
     `"${text}" is not a barcode: 6 to 14 digits, or a store's own code as \`<store>-<item code>\`, such as \`trader-joes-51234\``,
   );
+}
+
+/** Barcodes starting with 2, and short codes, are a store's own, which another store gives another item. */
+export const inStore = (id: string) => !/^\d+$/.test(id) || /^(02|002|0{6,}2|0{8})/.test(id);
+
+/**
+ * The package a label names, whose barcode may be a store's own: that holds the item's code and this package's price or
+ * weight (`2 IIIII PPPPP C`), as `ScannedBarcode` reads it, and says nothing without the store.
+ */
+export function printedPackage(text: string, store: string | undefined): string | undefined {
+  const id = packageId(text);
+  if (!inStore(id) || !/^\d+$/.test(id)) return id;
+  const item = id.startsWith("002") ? id.slice(2, 8) : id.startsWith("02") ? id.slice(1, 8) : id.replace(/^0+/, "");
+  return store && `${slug(store)}-${item}`;
+}
+
+type PlainFood = { id: string; name: string; shortName?: string; aliases: string[]; sizes: FoodSize[]; nutrients: Nutrients };
+/** The generic foods the app knows before anyone has eaten one, by `usda-<fdcId>`. */
+export const PLAIN = new Map((plainFoods as unknown as PlainFood[]).map((food) => [food.id, food]));
+
+/** A food's row before anything but its name is known. */
+export const newFood = (values: Pick<Food, "id" | "kind" | "name"> & Partial<Food>, now: string): Food => ({
+  shortName: null, brand: null, icon: null, image: null, placeId: null, versionId: null, mergedInto: null, sizes: [],
+  archived: false, notes: "", ingredientSections: null, steps: null, prepMinutes: null, cookMinutes: null, link: null,
+  createdAt: now, updatedAt: now, ...values,
+});
+
+/** The rows that save a food of the plain list, or undefined when it has none with this id. */
+export function plainRows(id: string, now: string): { food: Food; version: RowOf<"food_versions"> } | undefined {
+  const plain = PLAIN.get(id);
+  if (!plain) return undefined;
+  const { name, shortName = null, sizes, nutrients } = plain;
+  const versionId = `${id}-v1`;
+  return {
+    food: newFood({ id, kind: "plain", name, shortName, sizes, versionId }, now),
+    version: {
+      id: versionId, foodId: id, contents: { per: { quantity: 100, unit: "g" }, nutrients }, ingredients: null,
+      source: "usda", sourceUrl: `https://fdc.nal.usda.gov/food-details/${id.slice(5)}/nutrients`, sourceNote: null,
+      createdAt: now, updatedAt: now,
+    },
+  };
 }
 
 /** The food with this id, or the one it was merged into. */
@@ -48,7 +91,7 @@ export function named(db: Db, { foodId, version, barcode }: Named): { food: Food
   const product = barcode === undefined ? undefined : packageId(barcode);
   const known = product && db.get("food_products", product);
   if (product && !known)
-    throw new ApiError(404, `No package ${product}. Find or make its food with POST /foods and \`package\``);
+    throw new ApiError(404, `No package ${product} yet. POST /foods with only \`package: { "barcode": "${barcode}" }\` looks it up and saves the food it is`);
   const food = live(db, known ? known.foodId : foodId!);
   if (!food.versionId)
     throw new ApiError(422, `${food.name} has no current version. Give it one with PATCH /foods/${food.id} and \`version\``);
