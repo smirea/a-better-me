@@ -91,6 +91,12 @@
       "stuck": ["latte"]
     },
     {
+      "name": "a food pointed at another food's version has none to go to",
+      "foods": { "egg": "milk-2", "milk": "milk-2", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "milk-1": {}, "milk-2": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
+      "carried": { "pancake": { "a": "egg-1", "b": "milk-2" } }
+    },
+    {
       "name": "an id whose contents were corrected since is not used again",
       "foods": { "egg": "egg-2", "milk": "milk-1", "pancake": "pancake-1" },
       "versions": {

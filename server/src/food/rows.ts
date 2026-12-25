@@ -8,7 +8,7 @@ export const newVersion = (row: Pick<Version, "id" | "foodId" | "contents"> & Pa
   ...row,
 });
 
-type Ref = { version?: string; product?: string; amount?: Amount };
+export type Ref = { version?: string; product?: string; amount?: Amount };
 /** The same portion with each food in it, itself and the ones in its changes, as `to` says, or the very same one. */
 export function repointed<P extends Ref & { changes?: object[] }>(portion: P, to: (ref: Ref) => Ref | undefined): P {
   const own = to(portion);

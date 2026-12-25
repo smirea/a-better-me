@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import { sameAmount } from "../../../shared/food/carry";
 import type { FoodChange, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import plainFoods from "../../../shared/food/plain-foods.json";
@@ -11,7 +10,7 @@ import { foodReader, versionsOf, type FoodReader } from "./reader";
 import { freeSlug, slug, stems, words } from "./words";
 
 type Food = RowOf<"foods">;
-/** Which food a request means, one of them given. */
+/** Which food a request means: one of them, or a version with the package it was eaten from. */
 type Named = { foodId?: string; version?: string; barcode?: string };
 type ChangeInput = z.output<typeof M.FoodChange> | (Named & { id?: string; amount: { quantity: number; unit: string } });
 
@@ -100,16 +99,19 @@ export function packageRow(db: Db, barcode: string): RowOf<"food_products"> {
 
 /** The food a request names, with the version and package a portion of it holds. */
 export function named(db: Db, { foodId, version, barcode }: Named, now: string): { food: Food; version: string; product?: string } {
-  if (version) {
-    const row = db.find("food_versions", version, "food version");
-    return { food: live(db, row.foodId), version };
-  }
   const known = barcode === undefined ? undefined : packageRow(db, barcode);
-  const product = known?.id;
+  const from = known && { product: known.id };
+  if (version) {
+    const food = live(db, db.find("food_versions", version, "food version").foodId);
+    const other = known && live(db, known.foodId);
+    if (other && other.id !== food.id) throw new ApiError(422, `Package ${known.id} is ${other.name}, and version ${version} is of ${food.name}. Send one of the two`);
+    return { food, version, ...from };
+  }
   const food = live(db, known ? known.foodId : foodRow(db, foodId!, now).id);
-  if (!food.versionId)
+  // A phone may have pointed it at another food's version.
+  if (!food.versionId || db.get("food_versions", food.versionId)?.foodId !== food.id)
     throw new ApiError(422, `${food.name} has no current version. Give it one with PATCH /foods/${food.id} and \`version\``);
-  return { food, version: food.versionId, ...(product && { product }) };
+  return { food, version: food.versionId, ...from };
 }
 
 const lacks = (name: string, id: string, known: string[]) =>
@@ -169,7 +171,7 @@ export function portionOf(db: Db, input: PortionInput, now: string): Portion {
     if (packages.length)
       throw new ApiError(
         422,
-        `Say which container of ${food.name} by its \`barcode\` instead of \`foodId\`: ${packages.map((row) => `${row.id} (${row.name}, ${row.grams ? `${row.grams} g` : `${row.milliliters} mL`})`).join(", ")}`,
+        `Say which container of ${food.name} by its \`barcode\`${input.version ? " too" : " instead of `foodId`"}: ${packages.map((row) => `${row.id} (${row.name}, ${row.grams ? `${row.grams} g` : `${row.milliliters} mL`})`).join(", ")}`,
       );
   }
   return checked(reader, portion);
@@ -209,10 +211,10 @@ export function sameName(foods: FoodNames[], asked: Pick<Food, "kind" | "name"> 
 }
 
 const OF_IT = "FROM food_entries WHERE json_extract(portion, '$.version') = value";
-/** Per version. `scripts/db-check.ts` checks them. `last` sorts by the day, then the minute, then when it was logged. */
+/** Per version. `scripts/db-check.ts` checks them. `last` is the entry written last, in the phone's order (`FoodEntry.written`). */
 export const EATEN = {
   times: `SELECT value AS version, (SELECT COUNT(*) ${OF_IT}) AS times FROM json_each(?)`,
-  last: `SELECT value AS version, (SELECT day || substr('000' || minute, -4) || created_at || ' ' || id ${OF_IT} ORDER BY day DESC, minute DESC, created_at DESC LIMIT 1) AS last FROM json_each(?)`,
+  last: `SELECT value AS version, (SELECT json_array(updated_at, day, substr('000' || minute, -4), created_at, id) ${OF_IT} ORDER BY updated_at DESC, day DESC, minute DESC, created_at DESC, id DESC LIMIT 1) AS last FROM json_each(?)`,
 };
 /** How often each version was eaten, which reads every entry of them. */
 export const timesEaten = (db: Db, versionIds: string[]) =>
@@ -226,48 +228,25 @@ export function lastEaten(db: Db, foodIds: Iterable<string>): LastEaten {
   for (const row of db.exec(EATEN.last, [JSON.stringify([...foodOf.keys()])])) {
     if (row.last === null) continue;
     const [version, at] = [String(row.version), String(row.last)];
-    const one = { at, day: at.slice(0, 10), entryId: at.slice(at.indexOf(" ") + 1) };
+    const [, day, , , entryId] = JSON.parse(at);
+    const one = { at, day, entryId };
     for (const id of [version, foodOf.get(version)!]) if (!last.has(id) || last.get(id)!.at < at) last.set(id, one);
   }
   return last;
 }
 
-/**
- * What was eaten of a food, as a new log of it now would ask for it, or null when its current version can't be eaten
- * like that. `reader` has loaded the portion, the food's current version, and those of what was added.
- */
-export function askedAgain(reader: FoodReader, food: Food, last: Portion): z.output<typeof M.FoodPortionInput> | null {
-  if (!food.versionId) return null;
-  const parts = new Set(reader.versions.get(food.versionId)?.components?.map((line) => line.id));
-  const mine = (product: string | undefined, of: Food) => (product && reader.products.get(product)?.foodId === of.id ? product : undefined);
-  const product = mine(last.product, food);
-  const read = (one: Portion) => {
-    const found = reader.read(one);
-    return found.error === undefined ? found : undefined;
-  };
-  // A size from before a merge, or the container of a package that is another food's now, may weigh something else here.
-  const same = (was: Portion, now: Portion) =>
-    now.product !== was.product || reader.versions.get(was.version)?.sizes ? sameAmount(was, read(was), (amount) => read({ ...now, amount })) : was.amount;
-  type Asked = NonNullable<z.output<typeof M.FoodPortionInput>["changes"]>[number];
-  const changes = (last.changes ?? []).flatMap((change): { now: NonNullable<Portion["changes"]>[number]; input: Asked }[] => {
-    const id = parts.has(change.id) ? { id: change.id } : undefined;
-    if ("part" in change) return id ? [{ now: change, input: change }] : [];
-    const of = change.version ? reader.foodOf(change.version) : undefined;
-    if (!of?.versionId) return id && !change.version ? [{ now: change, input: { ...id, amount: change.amount } }] : [];
-    const scanned = mine(change.product, of);
-    const amount = same({ version: change.version!, product: change.product, amount: change.amount }, { version: of.versionId, product: scanned, amount: change.amount });
-    if (!amount) return [];
-    return [
-      {
-        now: { id: change.id, amount, version: of.versionId, ...(scanned && { product: scanned }) },
-        input: { ...id, amount, ...(scanned ? { barcode: scanned } : { foodId: of.id }) },
-      },
-    ];
-  });
-  const now: Portion = { ...last, version: food.versionId, product, changes: changes.map((one) => one.now) };
-  const amount = same(last, now);
-  if (!amount || !read({ ...now, amount })) return null;
-  return { ...(product ? { barcode: product } : { foodId: food.id }), amount, ...(changes.length && { changes: changes.map((one) => one.input) }) };
+/** What was eaten, as a request to log it again now, or null when its food can't be eaten like that any more. */
+export function askedAgain(reader: FoodReader, last: Portion): z.output<typeof M.FoodPortionInput> | null {
+  const { portion, error } = reader.now(last);
+  if (error !== undefined) return null;
+  const named = ({ version, product }: { version: string; product?: string }) => (product ? { barcode: product } : { foodId: reader.foodOf(version)!.id });
+  const parts = new Set(reader.versions.get(portion.version)!.components?.map((line) => line.id));
+  const changes = portion.changes?.map((change) =>
+    "part" in change
+      ? change
+      : { ...(parts.has(change.id) && { id: change.id }), amount: change.amount, ...(change.version && named({ version: change.version, product: change.product })) },
+  );
+  return { ...named(portion), amount: portion.amount, ...(changes && { changes }) };
 }
 
 /**

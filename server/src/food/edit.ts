@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import { sameAmount } from "../../../shared/food/carry";
 import { foodSize, nutrientAmounts } from "../../../shared/db/schema";
 import type { FoodComponent, FoodSize, Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
@@ -10,7 +9,7 @@ import { checkParts, editable, foodRow, live, named, packageId } from "./find";
 import { attempt, counted, movesNothing, NO_IMPACT, type Impact } from "./impact";
 import { differences, listed } from "./label";
 import { entriesEating, foodReader, holding, recipesWith } from "./reader";
-import { newVersion, repointed } from "./rows";
+import { newVersion, repointed, type Ref } from "./rows";
 import { editedSizes, joinedSizes, ownSizes, sizesIn } from "./sizes";
 import { freeSlug } from "./words";
 
@@ -174,14 +173,14 @@ export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>,
 }
 
 /**
- * Points the entries from `since` on at `target`, what the food is now, inside whatever they ate it in: each version made
- * with an older one of the food gets a copy with the current one in its place, unless its food has one like that already.
- * `renamed` are the food's sizes that are another weight now, under a new id.
+ * Makes what was eaten from `since` on be of `target`, what the food is now, inside whatever it was eaten in: each version
+ * made with the food gets a copy with it as it is now, unless its food has one like that already. `renamed` are the food's
+ * sizes that are another weight now, under a new id, which its recipes go on with too. The entries keep the time they were
+ * written, so none of them moves up in a list sorted by it.
  */
 function moveSince(db: Db, target: Version, since: string, renamed: Map<string, string>, now: string) {
-  const older = new Set(db.all("food_versions", "food_id = ?", [target.foodId]).flatMap((row) => (row.id === target.id ? [] : [row.id])));
-  const holds = holding(db, older);
-  const entries = entriesEating(db, holds).filter((row) => row.day >= since);
+  const own = new Map(db.all("food_versions", "food_id = ?", [target.foodId]).map((row) => [row.id, row]));
+  const holds = holding(db, own.keys());
   const followed = new Map<string, string>();
   const copies: Version[] = [];
 
@@ -195,34 +194,42 @@ function moveSince(db: Db, target: Version, since: string, renamed: Map<string, 
     return row.id;
   }
   function follow(id: string): string {
-    if (!holds.has(id)) return id;
+    if (!holds.has(id) || id === target.id) return id;
     const known = followed.get(id);
     if (known) return known;
     // Foods that contain each other have no version to go to.
     followed.set(id, id);
-    const row = db.get("food_versions", id)!;
-    let next: string;
-    if (older.has(id)) {
+    const row = own.get(id) ?? db.get("food_versions", id)!;
+    let next = id;
+    if (own.has(id)) {
       // Sizes it brought from a food merged into this one stay what they were.
       const { sizes } = row.contents;
       next = !sizes || stableJson(sizes) === stableJson(target.contents.sizes) ? target.id : copy(target, { ...target.contents, sizes });
     } else {
-      const lines = row.contents.components!.map((line) => ({ ...line, version: follow(line.version) }));
-      next = copy(row, { ...row.contents, components: lines });
+      const lines = row.contents.components!.map((line) => ({ ...line, ...moved(line) }));
+      if (stableJson(lines) !== stableJson(row.contents.components)) next = copy(row, { ...row.contents, components: lines });
     }
     followed.set(id, next);
     return next;
   }
+  /** An entry, a change in it, or a line of a recipe, with the version and the unit it has from then on. */
+  function moved({ version, product, amount }: Ref): Ref | undefined {
+    if (!version || !holds.has(version)) return undefined;
+    // A size of the version's own, or a package's container, is another one with the same word.
+    const isOther = own.get(version)?.contents.sizes?.some((size) => size.id === amount?.unit) || (product && amount?.unit === "container");
+    const unit = own.has(version) && !isOther && renamed.get(amount?.unit ?? "");
+    return { version: follow(version), ...(unit && { amount: { ...amount!, unit } }) };
+  }
 
-  const moved = entries.flatMap(({ id, portion }) => {
-    const next = repointed(portion!, ({ version, amount }) => {
-      if (!version || !holds.has(version)) return undefined;
-      const unit = older.has(version) && amount && renamed.get(amount.unit);
-      return { version: follow(version), ...(unit && { amount: { ...amount, unit } }) };
-    });
-    return next === portion ? [] : [db.patch("food_entries", id, { portion: next, updatedAt: now })];
+  const entries = entriesEating(db, holds).flatMap(({ id, day, portion }) => {
+    const next = day >= since ? repointed(portion!, moved) : portion;
+    return stableJson(next) === stableJson(portion) ? [] : [db.patch("food_entries", id, { portion: next })];
   });
-  db.commit(...copies.map((row) => db.put("food_versions", row)), ...moved);
+  const recipes = (renamed.size ? currentRecipes(db, holds) : []).flatMap(({ food, version }) => {
+    const next = follow(version.id);
+    return next === version.id ? [] : [db.patch("foods", food.id, { versionId: next, updatedAt: now })];
+  });
+  db.commit(...copies.map((row) => db.put("food_versions", row)), ...entries, ...recipes);
 }
 
 /** The version with its lines rewritten as a new current one, and the food pointed at it. */
@@ -265,49 +272,15 @@ export function mergeFoods(db: Db, id: string, body: z.output<typeof M.FoodMerge
     if (outer) throw new ApiError(422, `${food.name} is in ${db.get("foods", outer.foodId)!.name}, so they can't be one food`);
   }
   // The one whose current version new logs eat. What a size weighs there is what it weighs from now on.
-  const lead = target.versionId ? target : (from.find((food) => food.versionId) ?? target);
   const all = [target, ...from];
+  const lead = all.find((food) => [...own, ...versions].some((row) => row.id === food.versionId && row.foodId === food.id)) ?? target;
   const sizes = all.filter((food) => food !== lead).reduce((known, food) => joinedSizes(food.sizes, known), lead.sizes);
 
+  // The keeper brings the recipes to that version, at the weights they had, and a favorite reads it by itself.
   const { impact } = attempt(db, { versions: [...own, ...versions].map((row) => row.id) }, () => {
     if (!from.length) return;
-    const was = foodReader(db);
-    const then = foodReader(db);
-    then.load(lead.versionId ? [lead.versionId] : []);
-    then.foods.set(lead.id, { ...lead, sizes });
-    /** The portion with the version that food is at from now on, at the weight it had where its unit weighs something else. */
-    function restated<P extends Portion | FoodComponent>(portion: P): P {
-      const food = was.foodOf(portion.version);
-      if (!food || food === lead || !all.some((one) => one.id === food.id) || !lead.versionId) return portion;
-      const read = (reader: typeof was, one: Portion) => {
-        const found = reader.read(one);
-        return found.error === undefined ? found : undefined;
-      };
-      const old = read(was, portion);
-      if (!old) return portion;
-      const amount = sameAmount(portion, old, (one) => read(then, { ...portion, version: lead.versionId!, amount: one }));
-      if (amount) return { ...portion, version: lead.versionId, amount };
-      throw new ApiError(
-        422,
-        `${food.name} is used by the ${portion.amount.unit}, and ${target.name} can't be measured like that. It takes ${then.shown(lead.versionId)}. Give it a size that weighs the same first`,
-      );
-    }
-    const versionIds = new Set([...own, ...versions].map((row) => row.id));
-    const recipes = currentRecipes(db, versionIds);
-    was.load(recipes.map(({ version }) => version.id));
-    const lines = recipes.flatMap(({ food, version }) => {
-      const next = version.contents.components!.map(restated);
-      return next.some((line, index) => line !== version.contents.components![index]) ? replacing(db, food, version, next, now) : [];
-    });
-    const favorites = db.all("food_favorites").flatMap(({ id, portion }) => {
-      const logs = portion && versionIds.has(portion.version) ? was.current(portion) : portion;
-      const next = logs && restated(logs);
-      return next === logs ? [] : [db.patch("food_favorites", id, { portion: next })];
-    });
     const sizesOf = new Map(all.map((food) => [food.id, food.sizes]));
     db.commit(
-      ...lines,
-      ...favorites,
       ...[...own, ...versions].flatMap((row) => {
         const contents = ownSizes(row.contents, sizesOf.get(row.foodId)!, sizes);
         if (row.foodId === target.id && contents === row.contents) return [];
@@ -424,9 +397,10 @@ export function splitFood(db: Db, id: string, body: z.output<typeof M.FoodSplit>
 
 /** Refuses a package whose own label isn't this food's. */
 export function checkLabel(db: Db, food: Food, label: RowOf<"food_products">["label"]) {
-  if (!label || !food.versionId) return;
   const reader = foodReader(db);
-  const found = differences(reader, food.versionId, label);
+  const version = label && reader.at(food);
+  if (!version) return;
+  const found = differences(reader, version, label);
   if (typeof found === "string" || found.length)
     throw new ApiError(
       409,

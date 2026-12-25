@@ -1,10 +1,10 @@
 import type { z } from "zod";
 import { carry } from "../../../shared/food/carry";
-import type { Nutrients } from "../../../shared/food/nutrients";
+import { netCarbs, sugarAlcohols, type Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
-import { entriesEating, foodReader, holding, kitchen, versionsOf, type FoodReader, type Read } from "./reader";
+import { added, entriesEating, foodReader, holding, kitchen, refs, versionsOf, type FoodReader, type Read } from "./reader";
 
 export type Impact = z.output<typeof M.FoodImpact>;
 export const NO_IMPACT: Impact = { entryCount: 0, dayCount: 0, days: [], foods: [], stuck: [] };
@@ -15,8 +15,15 @@ const LISTED_DAYS = 50;
 /** Equal but for the last bits a sum in another order leaves. */
 const same = (a = 0, b = 0) => Math.abs(a - b) <= 1e-6 * Math.max(1e-3, Math.abs(a), Math.abs(b));
 
+/** With net carbs and sugar alcohols as every total counts them: reported, or worked out from the others. */
+const counts = (nutrients: Nutrients): Nutrients => {
+  const [nc, sa] = [netCarbs(nutrients), sugarAlcohols(nutrients)];
+  return { ...nutrients, ...(nc !== undefined && { nc }), ...(sa !== undefined && { sa }) };
+};
+
 /** The nutrients on which two sets differ, each side holding only those. */
-function moved(before: Nutrients, after: Nutrients) {
+function moved(was: Nutrients, is: Nutrients) {
+  const [before, after] = [counts(was), counts(is)];
   const ids = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((id) => !same(before[id], after[id]));
   const only = (from: Nutrients) => Object.fromEntries(ids.map((id) => [id, from[id] ?? 0]));
   return ids.length ? { before: only(before), after: only(after) } : undefined;
@@ -48,10 +55,9 @@ export function attempt(db: Db, touched: Touched, change: () => void): { impact:
   const versions = holding(db, touched.versions, touched.products);
   const foodIds = [...new Set(db.byIds("food_versions", versions).map((row) => row.foodId))];
   const names = new Set([...versionsOf(db, foodIds).map((row) => row.id), ...(touched.products ?? [])]);
-  const favorites = db.all("food_favorites").flatMap(({ id, portion }) => {
-    const refs = portion && ([portion, ...(portion.changes ?? [])] as { version?: string; product?: string }[]);
-    return refs?.some((ref) => names.has(ref.version ?? "") || names.has(ref.product ?? "")) ? [id] : [];
-  });
+  const favorites = db.all("food_favorites").flatMap(({ id, portion }) =>
+    portion && refs(portion).some((ref) => names.has(ref.version ?? "") || names.has(ref.product ?? "")) ? [id] : [],
+  );
   /** Everything it could reach, as it is now. */
   const look = (entries: RowOf<"food_entries">[]) => {
     const reader = foodReader(db);
@@ -60,7 +66,7 @@ export function attempt(db: Db, touched: Touched, change: () => void): { impact:
       eaten: new Map<string, Eaten>(entries.map((row) => [row.id, { day: row.day, read: reader.read(row.portion) }])),
       stuck: stuckFoods(db, foodIds, reader),
       numbers: currentNumbers(db, reader, foodIds),
-      usable: loggable(db, reader, foodIds, favorites),
+      usable: loggable(reader, db.byIds("foods", foodIds), db.byIds("food_favorites", favorites)),
     };
   };
   const was = look(touched.forward ? [] : [...entriesEating(db, versions, touched.products), ...db.byIds("food_entries", touched.entries ?? [])]);
@@ -126,19 +132,19 @@ function currentNumbers(db: Db, reader: FoodReader, foodIds: string[]) {
   return new Map(rows.map((food) => [food.id, { name: food.name, numbers: reader.numbers(food.versionId!) }]));
 }
 
-/** What can be logged as it is, of these foods and favorites. Its `error` says why it can't be added up. */
-function loggable(db: Db, reader: FoodReader, foodIds: string[], favoriteIds: string[]) {
-  const foods = db.byIds("foods", foodIds).filter((food) => food.versionId && !food.archived && !food.mergedInto);
-  reader.load(foods.map((food) => food.versionId!));
-  const favorites = db.byIds("food_favorites", favoriteIds);
-  reader.loadPortions(favorites.map((row) => row.portion));
+/** These foods and favorites, each with why it can't be logged, if it can't. */
+export function loggable(reader: FoodReader, foods: RowOf<"foods">[], favorites: RowOf<"food_favorites">[]) {
+  const offered = foods.filter((food) => !food.archived && !food.mergedInto);
+  reader.load(offered.flatMap((food) => food.versionId ?? []));
+  reader.loadNow(favorites.map((row) => row.portion));
   return [
-    ...foods.map((food) => ({ id: food.id, name: food.name, error: reader.problem(food.versionId!) })),
-    ...favorites.map(({ id, portion }) => ({
-      id,
-      name: `the favorite of ${(portion && reader.foodOf(portion.version)?.name) ?? "an unknown food"}`,
-      error: reader.read(portion && reader.current(portion)).error,
-    })),
+    ...offered.map((food) => ({ id: food.id, name: food.name, food, error: reader.problem(food) })),
+    ...favorites.map(({ id, portion }) => {
+      const food = portion ? reader.foodOf(portion.version) : undefined;
+      // What was added is asked for by itself, since a log goes on without what can't be measured any more.
+      const errors = portion ? [portion, ...added(portion)].map((one) => reader.now(one).error) : ["it has no portion"];
+      return { id, name: `the favorite of ${food?.name ?? "an unknown food"}`, food, error: errors.find((error) => error !== undefined) };
+    }),
   ];
 }
 
@@ -167,7 +173,7 @@ function numbersMoved(before: Now | undefined, after: Now): { before: Numbers; a
 /** Refuses a change to foods that moves any logged entry, for the ones that only sort them. */
 export function movesNothing(what: string, impact: Impact) {
   if (impact.stuck.length)
-    throw new ApiError(422, `${what} would leave ${impact.stuck[0]!.name} impossible to add up`, { impact });
+    throw new ApiError(422, `${what} would leave ${impact.stuck[0]!.name} behind: an amount in it is in a unit the food can't be measured in afterwards. Give the food a size that weighs the same first`, { impact });
   if (impact.entryCount) throw new ApiError(422, `${what} would move ${counted(impact)}. It may not move any`, { impact });
 }
 

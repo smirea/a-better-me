@@ -34,6 +34,8 @@ export function carry(foods: Iterable<CurrentFood>, source: FoodSource): { carri
     if (food?.mergedInto) return current(food.mergedInto, [...path, id]);
     if (!food?.versionId || settled.has(id)) return settled.get(id);
     const old = version(food.versionId);
+    // A phone pointed it at another food's version, so it has none to go to.
+    if (old && old.foodId !== id) return undefined;
     const components = old?.components?.map((line) => {
       const was = version(line.version);
       const next = was && current(was.foodId, [...path, id]);

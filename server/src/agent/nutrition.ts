@@ -4,7 +4,7 @@ import { FoodError, type Portion } from "../../../shared/food/food";
 import { total, type Nutrients } from "../../../shared/food/nutrients";
 import { checked, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
 import { keepDays, keptDays, type DaySum } from "../food/lookup";
-import { entriesEating, foodReader, versionsOf, type FoodReader } from "../food/reader";
+import { entriesEating, foodReader, holding, refs, versionsOf, type FoodReader } from "../food/reader";
 import { newVersion, repointed } from "../food/rows";
 import { ApiError } from "../http";
 import { stableJson, type Change, type Db, type RowOf } from "./db";
@@ -194,6 +194,12 @@ function rescaled(reader: FoodReader, portion: Portion, amount: Portion["amount"
   }
 }
 
+/** Whether a version is in more than one entry, or in a recipe or a favorite. */
+const isShared = (db: Db, version: string) =>
+  holding(db, [version]).size > 1 ||
+  entriesEating(db, new Set([version])).length > 1 ||
+  db.all("food_favorites").some(({ portion }) => portion && refs(portion).some((ref) => ref.version === version));
+
 /** The portion an edit asks for, with the rows a quick add needs. */
 function editedPortion(
   db: Db,
@@ -204,8 +210,8 @@ function editedPortion(
   const row = current.portion && db.get("food_versions", current.portion.version);
   if (quick) {
     const food = row && db.get("foods", row.foodId);
-    // Edited in place, unless a copied entry shares it.
-    if (food?.kind !== "quick_add" || entriesEating(db, new Set([row!.id])).length > 1) return quickAdd(db, quick, now);
+    // Edited in place, unless something else is made with it or logs it too.
+    if (food?.kind !== "quick_add" || isShared(db, row!.id)) return quickAdd(db, quick, now);
     return {
       changes: [
         db.patch("foods", food.id, { name: quick.name, updatedAt: now }),
@@ -287,8 +293,11 @@ function summaries(db: Db, entries: Map<string, DaySum>, range: { from?: string;
 
 const favoriteViews = (db: Db, rows: RowOf<"food_favorites">[]) => {
   const reader = foodReader(db);
-  reader.loadPortions(rows.map((row) => row.portion));
-  return rows.map(({ id, createdAt, portion }) => ({ id, ...eaten(reader, portion && reader.current(portion)), createdAt }));
+  reader.loadNow(rows.map((row) => row.portion));
+  return rows.map(({ id, createdAt, portion }) => {
+    const { portion: now, error } = portion ? reader.now(portion) : { portion, error: undefined };
+    return { id, ...eaten(reader, now), ...(error !== undefined && { amounts: null, error }), createdAt };
+  });
 };
 
 export const nutritionRoutes: Route[] = [

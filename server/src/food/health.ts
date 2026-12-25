@@ -1,13 +1,13 @@
 import type { z } from "zod";
-import { FoodError, foodMath, MEASURES, volume, type FoodSize, type Portion } from "../../../shared/food/food";
+import { MEASURES, volume, type FoodSize, type Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import { brokenRule, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { nameKey } from "./find";
 import { differences, listed } from "./label";
-import { stuckFoods } from "./impact";
+import { loggable, stuckFoods } from "./impact";
 import type { FoodTable } from "./keeper";
-import { foodReader, type FoodReader } from "./reader";
+import { added, foodReader, type FoodReader } from "./reader";
 import { sizesIn } from "./sizes";
 import { stems } from "./words";
 
@@ -28,10 +28,11 @@ export function foodHealth(db: Db): Issue[] {
     .toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return [
     ...unresolved(entries, reader),
-    ...foods.flatMap((food): Issue[] =>
-      food.versionId && reader.versions.get(food.versionId)?.foodId === food.id
-        ? []
-        : [{ kind: "no_current_version", message: `${food.name} has no numbers to log. PATCH it with a \`version\``, foods: [named(food)] }],
+    ...loggable(reader, foods, rows.food_favorites).flatMap(({ name, food, error }): Issue[] =>
+      error === undefined ? [] : [{ kind: "not_loggable", message: `${name} can't be logged: ${error}`, foods: food ? [named(food)] : [] }],
+    ),
+    ...rows.food_products.flatMap(({ id, name, foodId }): Issue[] =>
+      reader.home(foodId) ? [] : [{ kind: "not_loggable", message: `The package ${name} (${id}) is of a food that isn't there, ${foodId}. PUT it with a \`foodId\``, foods: [], barcode: id }],
     ),
     ...stuckFoods(db, undefined, reader).map((food): Issue => ({
       kind: "stale_components",
@@ -76,18 +77,20 @@ function unresolved(entries: RowOf<"food_entries">[], reader: FoodReader): Issue
   }));
 }
 
-/** Sizes whose weight is a guess and that decided what an entry holds. A dish per serving has a guess that decides nothing. */
+/** Sizes whose weight is a guess, each with the entries an amount of which is in it, itself or inside what was eaten. */
 function guessedSizes(entries: RowOf<"food_entries">[], reader: FoodReader): Issue[] {
-  type Guess = { food: Food; size: FoodSize; rows: string[]; heavier: ReturnType<typeof foodMath> };
+  type Guess = { food: Food; size: FoodSize; rows: string[] };
   const guesses = new Map<string, Guess>();
-  /** The guesses an amount could hang on. A guessed cup says what every weight and volume of the food is worth. */
-  const guessesOf = (version: string, unit: string) => {
+  /** The guesses an amount hangs on. A guessed cup says what a volume weighs, and what space a weight takes. */
+  const guessesOf = ({ version, amount: { unit } }: Pick<Portion, "version" | "amount">) => {
     const [food, row] = [reader.foodOf(version), reader.versions.get(version)];
     if (!food || !row) return [];
+    const spoon = volume(unit);
+    const converts = Boolean(spoon) !== (row.per.unit === "mL") && (spoon || MEASURES.includes(unit));
     return sizesIn(row, food.sizes).flatMap((size) => {
-      if (!size.estimated || !(size.id === unit || (volume(size.id) && (volume(unit) || MEASURES.includes(unit))))) return [];
+      if (!size.estimated || !(size.id === unit || (converts && volume(size.id)?.state === (spoon?.state ?? "")))) return [];
       const key = `${food.id} ${size.id} ${size.grams ?? size.milliliters}`;
-      const known = guesses.get(key) ?? { food, size, rows: [], heavier: withHeavier(reader, food.id, size) };
+      const known = guesses.get(key) ?? { food, size, rows: [] };
       guesses.set(key, known);
       return [known];
     });
@@ -98,60 +101,30 @@ function guessedSizes(entries: RowOf<"food_entries">[], reader: FoodReader): Iss
     const known = inside.get(version);
     if (known) return known;
     inside.set(version, []);
-    const all = (reader.versions.get(version)?.components ?? []).flatMap((line) => [...guessesOf(line.version, line.amount.unit), ...guessesIn(line.version)]);
+    const all = (reader.versions.get(version)?.components ?? []).flatMap((line) => [...guessesOf(line), ...guessesIn(line.version)]);
     inside.set(version, all);
     return all;
   };
   for (const { id, portion } of entries) {
     if (!portion) continue;
-    const added = (portion.changes ?? []).flatMap((change) => ("amount" in change && change.version ? [{ version: change.version, amount: change.amount }] : []));
-    const all = new Set([portion, ...added].flatMap(({ version, amount }) => [...guessesOf(version, amount.unit), ...guessesIn(version)]));
-    if (!all.size) continue;
-    const now = reader.read(portion);
-    if (now.error !== undefined) continue;
-    for (const guess of all) if (movesWith(guess.heavier, portion, now.nutrients)) guess.rows.push(id);
+    const lines = reader.versions.get(portion.version)?.components ?? [];
+    const measured = (portion.changes ?? []).flatMap((change) => {
+      const line = "amount" in change && !change.version ? lines.find((one) => one.id === change.id) : undefined;
+      return line && "amount" in change ? [{ version: line.version, amount: change.amount }] : [];
+    });
+    for (const guess of new Set([portion, ...added(portion), ...measured].flatMap((one) => [...guessesOf(one), ...guessesIn(one.version)]))) guess.rows.push(id);
   }
   return [...guesses.values()]
     .filter(({ rows }) => rows.length)
     .toSorted((a, b) => b.rows.length - a.rows.length)
     .map(({ food, size: { id, grams, milliliters }, rows }) => ({
       kind: "estimated_size_used",
-      message: `${food.name}: ${plural(rows.length, "entry hangs", "entries hang")} on a guess that 1 ${id} is ${grams ? `${grams} g` : `${milliliters} mL`}`,
+      message: `${food.name}: ${plural(rows.length, "entry uses", "entries use")} a guess that 1 ${id} is ${grams ? `${grams} g` : `${milliliters} mL`}. A PATCH of its \`sizes\` with \`dryRun\` says what another weight moves`,
       foods: [named(food)],
       size: id,
       entryIds: rows.slice(0, LISTED),
       entryCount: rows.length,
     }));
-}
-/** The same foods with one guess 10% heavier: what moves hangs on it. */
-function withHeavier(reader: FoodReader, foodId: string, guess: FoodSize) {
-  const heavier = (sizes: FoodSize[]) =>
-    sizes.map((size) =>
-      size.id === guess.id && size.grams === guess.grams && size.milliliters === guess.milliliters
-        ? { ...size, ...(size.grams && { grams: size.grams * 1.1 }), ...(size.milliliters && { milliliters: size.milliliters * 1.1 }) }
-        : size,
-    );
-  return foodMath({
-    ...reader.source,
-    food(id) {
-      const food = reader.foods.get(id);
-      return food && id === foodId ? { ...food, sizes: heavier(food.sizes) } : food;
-    },
-    version(id) {
-      const version = reader.versions.get(id);
-      return version?.sizes && version.foodId === foodId ? { ...version, sizes: heavier(version.sizes) } : version;
-    },
-  });
-}
-function movesWith(math: ReturnType<typeof foodMath>, portion: Portion, now: Nutrients) {
-  try {
-    const then = math.resolve(portion).nutrients;
-    return Object.keys(now).some((id) => Math.abs(now[id]! - (then[id] ?? 0)) > 1e-6 * Math.max(1, now[id]!));
-  } catch (error) {
-    // The guess even decides whether it can be added up.
-    if (error instanceof FoodError) return true;
-    throw error;
-  }
 }
 
 /** Foods with one name and brand, and plain foods with nearly one name and nearly the same numbers. */
@@ -189,8 +162,9 @@ const alike = (a: Nutrients, b: Nutrients) =>
 function labels(packages: RowOf<"food_products">[], reader: FoodReader): Issue[] {
   return packages.flatMap((row): Issue[] => {
     const food = reader.foods.get(row.foodId);
-    if (!food?.versionId || food.archived || !row.label) return [];
-    const found = differences(reader, food.versionId, row.label);
+    const version = food && !food.archived ? reader.at(food) : undefined;
+    if (!food || !version || !row.label) return [];
+    const found = differences(reader, version, row.label);
     if (typeof found !== "string" && !found.length) return [];
     return [
       {

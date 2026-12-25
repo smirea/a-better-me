@@ -22,19 +22,17 @@ type Food = RowOf<"foods">;
 const MACROS = ["k", "p", "f", "c"];
 const macros = (nutrients: Record<string, number>) =>
   Object.fromEntries(MACROS.flatMap((id) => (nutrients[id] === undefined ? [] : [[id, nutrients[id]]])));
-/** The portions of these entries by entry id, with what `askedAgain` needs of them loaded, in a few reads. */
+/** The portions of these entries by entry id, with what `askedAgain` needs of them loaded. */
 function portionsOf(db: Db, reader: FoodReader, entryIds: string[]) {
   const rows = db.byIds("food_entries", entryIds);
-  const portions = rows.map((row) => row.portion!);
-  reader.loadPortions(portions);
-  const added = portions.flatMap((portion) => portion.changes ?? []).flatMap((change) => ("amount" in change && change.version ? change.version : []));
-  reader.load(added.flatMap((version) => reader.foodOf(version)?.versionId ?? []));
+  reader.loadNow(rows.map((row) => row.portion));
   return new Map(rows.map((row) => [row.id, row.portion!]));
 }
 
 /** A food's current numbers per 100 g, 100 mL, or serving. */
 function numbersOf(reader: FoodReader, food: Food) {
-  const found = food.versionId ? reader.numbers(food.versionId) : { error: "It has no current version" };
+  const version = reader.at(food);
+  const found = version ? reader.numbers(version) : { error: "It has no current version" };
   return "error" in found ? { per: null, nutrients: null, error: found.error } : found;
 }
 
@@ -67,7 +65,7 @@ export function foodSummaries(db: Db, foods: Food[], eaten = lastEaten(db, foods
       nutrients: nutrients && macros(nutrients),
       sizes: food.sizes.filter((size) => !size.hidden),
       lastEaten: last?.day ?? null,
-      lastPortion: portion ? askedAgain(reader, food, portion) : null,
+      lastPortion: portion ? askedAgain(reader, portion) : null,
     };
   });
 }
@@ -76,7 +74,6 @@ const packaged = ({ id, ...row }: RowOf<"food_products">): z.output<typeof M.Foo
 
 /** One food whole: what `GET /foods/{id}` and every change to it answer. */
 function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
-  const { versionId } = food;
   const versions = db
     .all("food_versions", "food_id = ? ORDER BY created_at DESC, id", [food.id])
     .toSorted((a, b) => Number(b.id === food.versionId) - Number(a.id === food.versionId));
@@ -86,6 +83,7 @@ function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
   const last = eaten.get(food.id);
   const portion = last && portionsOf(db, reader, [last.entryId]).get(last.entryId);
   const packages = db.all("food_products", "food_id = ? ORDER BY name, id", [food.id]);
+  const versionId = reader.at(food);
   const units = versionId ? reader.units(versionId) : [];
   const names = foodNames(db);
   const recipes = new Set(recipesWith(db, versions.map((row) => row.id)).map((one) => one.foodId));
@@ -98,7 +96,7 @@ function foodDetail(db: Db, food: Food): z.output<typeof M.Food> {
     units: units.length && !units.includes("container") && packages.some(weighs) ? [...units, "container"] : units,
     timesEaten: [...times.values()].reduce((sum, one) => sum + one, 0),
     lastEaten: last?.day ?? null,
-    lastPortion: portion ? askedAgain(reader, food, portion) : null,
+    lastPortion: portion ? askedAgain(reader, portion) : null,
     notes,
     image,
     steps,
@@ -149,6 +147,14 @@ function listed({ id, name, shortName, sizes, nutrients }: PlainFood): z.output<
   };
 }
 
+/** Where a label and a food's current numbers differ, or null when there is nothing to compare. */
+function compare(db: Db, food: Food, label: RowOf<"food_products">["label"] | undefined) {
+  const reader = foodReader(db);
+  const version = label && reader.at(food);
+  const found = version ? differences(reader, version, label) : null;
+  return typeof found === "string" ? null : found;
+}
+
 /** Asking for an archived food is using it, as logging it in the app is. */
 const comesBack = (db: Db, { id, archived }: Pick<Food, "id" | "archived">, now: string) =>
   archived && db.commit(db.patch("foods", id, { archived: false, updatedAt: now }));
@@ -161,13 +167,11 @@ async function createScanned(db: Db, barcode: string, dryRun: boolean, keys: { g
   return db.transaction(() => {
     saveFound(db, found);
     comesBack(db, found.food, now);
-    const label = found.product?.label;
-    const compared = label && found.food.versionId ? differences(foodReader(db), found.food.versionId, label) : null;
     return {
       created: !found.food.saved,
       foundBy: found.product?.saved ? "barcode" : found.food.saved ? "label" : null,
       dryRun,
-      differences: typeof compared === "string" ? null : compared,
+      differences: compare(db, found.food, found.product?.label),
       change: dryRun ? null : db.change(),
       food: foodDetail(db, db.find("foods", found.food.id, "food")),
     };
@@ -190,13 +194,12 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
   const plain = known || byId || byName ? undefined : ((asked ? PLAIN.get(asked) : undefined) ?? (name ? plainNamed(named) : undefined));
   const found = known ? live(db, known.foodId) : byId ? live(db, byId.id) : byName ? live(db, byName.id) : (plain ? foodRow(db, plain.id, now) : undefined);
   const answer = (food: Food, created: boolean) => {
-    const compared = !created && label && food.versionId ? differences(foodReader(db), food.versionId, label) : null;
     return {
       created: created || Boolean(plain),
       foundBy: created ? null : known ? ("barcode" as const) : byId || (asked && plain?.id === asked) ? ("id" as const) : ("name" as const),
       dryRun,
       change: dryRun ? null : db.change(),
-      differences: typeof compared === "string" ? null : compared,
+      differences: created ? null : compare(db, food, label),
       food: foodDetail(db, food),
     };
   };
@@ -211,7 +214,9 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
     if (barcode && !known) {
       checkLabel(db, found, label);
       // Kept only when it isn't word for word what the food says already.
-      const same = label && found.versionId && printsSame(foodReader(db), found.versionId, label);
+      const reader = foodReader(db);
+      const version = label && reader.at(found);
+      const same = version && printsSame(reader, version, label);
       db.commit(db.put("food_products", product(found, same ? null : label)));
     }
     return answer(db.find("foods", found.id, "food"), false);
@@ -248,7 +253,7 @@ export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     tag: "Foods",
     summary: "Find foods by name, or list them",
     description:
-      "Everything that can be logged: plain foods, products, dishes, and recipes, each once. Every word of `q` has to start a word of its name, brand, packages, or a food merged into it. The best match comes first, then what was eaten last. The generic foods everyone knows (butter, eggs, rice) are found by `q` before anyone has used them, with `saved: false`: their numbers are USDA's, so never type them. Without `q`, the saved foods by name. `lastPortion` logs a food as it was last eaten.",
+      "Everything that can be logged: plain foods, products, dishes, and recipes, each once. Every word of `q` has to start a word of its name, brand, packages, or a food merged into it. The best match comes first, then what was logged last. The generic foods everyone knows (butter, eggs, rice) are found by `q` before anyone has used them, with `saved: false`: their numbers are USDA's, so never type them. Without `q`, the saved foods by name. `lastPortion` logs a food as it was last eaten.",
     query: z.object({
       q: z.string().optional(),
       kind: z.enum(FOOD_KINDS).optional().meta({ description: "Quick adds are listed only when asked for." }),
@@ -376,13 +381,13 @@ export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
       const row = packageRow(db, params.barcode!);
       const food = live(db, row.foodId);
       const reader = foodReader(db);
-      reader.load(food.versionId ? [food.versionId] : [], [row.id]);
-      const found = row.label && food.versionId ? differences(reader, food.versionId, row.label) : null;
+      reader.load([], [row.id]);
+      const version = reader.at(food);
       return {
         package: packaged(row),
         food: foodSummaries(db, [food])[0],
-        units: food.versionId ? reader.units(food.versionId, row.id) : [],
-        differences: typeof found === "string" ? null : found,
+        units: version ? reader.units(version, row.id) : [],
+        differences: compare(db, food, row.label),
       };
     },
   }),
@@ -444,7 +449,7 @@ export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     tag: "Foods",
     summary: "What to fix in the food data",
     description:
-      "`unresolved_portion`: entries left out of the totals. `no_current_version`: a food that can't be logged. `stale_components`: a recipe that couldn't follow a change. `estimated_size_used`: entries that hang on a guessed weight. `duplicate`: foods that look like one. `label_disagrees`: a package whose label isn't its food's. `broken_rule`: a row a phone wrote that an agent's request would be refused for; it counts as written.",
+      "`unresolved_portion`: entries left out of the totals. `not_loggable`: a food, favorite, or package that can't be logged as it is. `stale_components`: a recipe that couldn't follow a change. `estimated_size_used`: entries that use a size whose weight is a guess. `duplicate`: foods that look like one. `label_disagrees`: a package whose label isn't its food's. `broken_rule`: a row a phone wrote that an agent's request would be refused for; it counts as written.",
     query: z.object({ kind: z.enum(M.FOOD_ISSUES).optional() }),
     response: z.array(M.FoodIssue),
     run: ({ db, query }) => foodHealth(db).filter((issue) => !query.kind || issue.kind === query.kind),

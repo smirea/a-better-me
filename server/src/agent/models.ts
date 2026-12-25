@@ -718,16 +718,17 @@ const FoodSizeInput = z
   .refine((size) => size.grams || size.milliliters, "A size has grams or milliliters")
   .meta({ id: "FoodSizeInput" });
 
-/** Exactly one way to say which food. */
+/** One way to say which food, or a version and the package it was eaten from. */
 const foodNames = {
   foodId: foodRef.optional().meta({ description: "A food, at its current version." }),
   version: foodRef.optional().meta({ description: "One exact version, such as what a past entry ate." }),
   barcode: z.string().min(1).optional().meta({
-    description: "A package (any barcode length, or `<store>-<item code>`), which makes `container` its weight.",
+    description: "A package (any barcode length, or `<store>-<item code>`), which makes `container` its weight. With a `version`, the package of that food it was eaten from.",
   }),
 };
-const namesOne = (value: object, ...more: string[]) =>
-  ["foodId", "version", "barcode", ...more].filter((key) => (value as Record<string, unknown>)[key] !== undefined).length;
+type Names = { foodId?: string; version?: string; barcode?: string; quickAdd?: unknown };
+const namesOne = ({ foodId, version, barcode, quickAdd }: Names) => [foodId, version ?? barcode, quickAdd].filter((one) => one !== undefined).length;
+const NAMES = "foodId, version, and barcode, or a version with its barcode";
 
 const partId = z.string().min(1).meta({ description: "A component's `id`." });
 const Part = z
@@ -752,7 +753,7 @@ const FoodChangeInput = z
         amount: foodChange.options[1].shape.amount,
         ...foodNames,
       })
-      .refine((change) => namesOne(change) <= 1, "Give at most one of foodId, version, and barcode")
+      .refine((change) => namesOne(change) <= 1, `Give at most one of ${NAMES}`)
       .refine((change) => change.id || namesOne(change), "Give the component's id, or the food added"),
   ])
   .meta({
@@ -785,7 +786,7 @@ const FoodComponentInput = z
     estimated: guessed,
     ...sectionRefs,
   })
-  .refine((line) => namesOne(line) === 1, "Give exactly one of foodId, version, and barcode")
+  .refine((line) => namesOne(line) === 1, `Give one of ${NAMES}`)
   .meta({ id: "FoodComponentInput" });
 const IngredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
 export const IngredientSections = z
@@ -847,7 +848,7 @@ const numbers = {
   nutrients: NutrientAmounts.nullable(),
   error: z.string().optional().meta({ description: "Why its numbers can't be added up." }),
 };
-const lastEaten = day.nullable();
+const lastEaten = day.nullable().meta({ description: "The day of the entry logged or changed last, as the phone sorts its library." });
 const timesEaten = z.int().meta({ description: "Logged entries of it, not counting foods made with it." });
 const lastPortion = FoodPortionInput.nullable().meta({
   description:
@@ -1174,7 +1175,7 @@ export const FoodUndo = z.strictObject({ dryRun, reason }).meta({ id: "FoodUndo"
 export const FoodUndone = z.object({ ...outcome, undone: z.int() }).meta({ id: "FoodUndone" });
 export const FOOD_ISSUES = [
   "unresolved_portion",
-  "no_current_version",
+  "not_loggable",
   "stale_components",
   "estimated_size_used",
   "duplicate",
@@ -1245,7 +1246,7 @@ const onlyNumbers = [
 ] as const;
 const EntryItem = z
   .strictObject({ id: createdId.optional(), ...portionInput, quickAdd: QuickAdd.optional() })
-  .refine((item) => namesOne(item, "quickAdd") === 1, "Give exactly one of foodId, version, barcode, and quickAdd")
+  .refine((item) => namesOne(item) === 1, `Give one of quickAdd, ${NAMES}`)
   .refine(...onlyNumbers);
 export const FoodLogCreate = z
   .strictObject({
@@ -1276,7 +1277,7 @@ export const FoodEntryPatch = z
     quickAdd: QuickAdd.optional(),
     reason,
   })
-  .refine((patch) => namesOne(patch, "quickAdd") <= 1, "Give at most one of foodId, version, barcode, and quickAdd")
+  .refine((patch) => namesOne(patch) <= 1, `Give at most one of quickAdd, ${NAMES}`)
   .refine(...onlyNumbers)
   .meta({
     id: "FoodEntryPatch",
@@ -1299,7 +1300,7 @@ export const FoodFavorite = z
 export const FoodFavoriteSaved = z.object({ change, favorite: FoodFavorite }).meta({ id: "FoodFavoriteSaved" });
 export const FoodFavoriteCreate = z
   .strictObject({ id: createdId.optional(), ...portionInput, reason })
-  .refine((favorite) => namesOne(favorite) === 1, "Give exactly one of foodId, version, and barcode")
+  .refine((favorite) => namesOne(favorite) === 1, `Give one of ${NAMES}`)
   .meta({ id: "FoodFavoriteCreate" });
 export const Unresolved = z
   .array(z.object({ entryId: z.string(), day, error: z.string() }))

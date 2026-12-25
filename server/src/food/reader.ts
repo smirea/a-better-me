@@ -1,4 +1,5 @@
-import { foodMath, FoodError, MEASURES, volume, type Portion, type Resolved, type VersionRow } from "../../../shared/food/food";
+import { sameAmount } from "../../../shared/food/carry";
+import { foodMath, FoodError, MEASURES, volume, type Amount, type FoodChange, type Portion, type Resolved, type VersionRow } from "../../../shared/food/food";
 import { scaled, type Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf, Tables } from "../agent/db";
 import { lookup } from "./lookup";
@@ -7,7 +8,11 @@ import { lookup } from "./lookup";
 export type Read = (Resolved & { error?: undefined }) | { error: string };
 
 const flat = ({ id, foodId, contents }: RowOf<"food_versions">): VersionRow => ({ id, foodId, ...contents });
-const refs = (portion: Portion) => [portion, ...(portion.changes ?? [])] as { version?: string; product?: string }[];
+/** The portion and its changes, each of which may name a version and a package. */
+export const refs = (portion: Portion) => [portion, ...(portion.changes ?? [])] as { version?: string; product?: string }[];
+/** What was added to a portion, or eaten in place of a part of it, as portions of their own. */
+export const added = ({ changes = [] }: Portion): Portion[] =>
+  changes.flatMap((change) => ("amount" in change && change.version ? [{ version: change.version, product: change.product, amount: change.amount }] : []));
 
 /**
  * The one way the server adds up what was eaten: it loads every row some portions need in a few queries, however many
@@ -145,15 +150,70 @@ export function foodReader(tables: Tables) {
     }
   }
 
-  /** The portion at its food's current version, which is what a favorite logs. */
-  function current(portion: Portion): Portion {
-    loadPortions([portion]);
-    const version = foodOf(portion.version)?.versionId;
-    return version ? { ...portion, version } : portion;
+  /** The food with this id, or the one it became. */
+  function home(id: string | undefined, seen: string[] = []): RowOf<"foods"> | undefined {
+    if (id) loadFoods([id]);
+    const food = foods.get(id ?? "");
+    return food?.mergedInto && !seen.includes(food.id) ? (home(food.mergedInto, [...seen, food.id]) ?? food) : food;
+  }
+  /** The version a food is at, or undefined when it has none: a phone may have pointed it at another food's. */
+  function at(food: RowOf<"foods">): string | undefined {
+    if (food.versionId) load([food.versionId]);
+    const row = versions.get(food.versionId ?? "");
+    return row && home(row.foodId)?.id === home(food.id)?.id ? row.id : undefined;
   }
 
-  /** Why a version can't be logged, or undefined when it can, with every extra it offers. */
-  function problem(version: string): string | undefined {
+  /** Loads what `now` needs of these portions, in a few reads. */
+  function loadNow(portions: (Portion | null)[]) {
+    loadPortions(portions);
+    const named = portions.flatMap((portion) => (portion ? refs(portion) : []));
+    const homes = named.flatMap((ref) => [foodOf(ref.version ?? "")?.id, products.get(ref.product ?? "")?.foodId]);
+    loadFoods(homes.flatMap((id) => id ?? []));
+    load(homes.flatMap((id) => home(id)?.versionId ?? []));
+  }
+
+  /**
+   * The portion as a new log of the same thing would be: what a favorite logs, and `lastPortion`. It and what was added
+   * to it are at their foods' current versions, from packages of those foods. Where the word for an amount means
+   * something else there, it is the weight that was meant. `FoodBook.now` is the same in Swift.
+   */
+  function now(portion: Portion): { portion: Portion; error?: string } {
+    loadNow([portion]);
+    const food = home(foodOf(portion.version)?.id);
+    const version = food && at(food);
+    if (!version) return { portion, error: food ? `${food.name} has no current version` : `No food version ${portion.version}` };
+    const { amount: { quantity, unit } } = portion;
+    const product = portion.product && home(products.get(portion.product)?.foodId)?.id === food.id ? portion.product : undefined;
+    const lines = versions.get(version)!.components ?? [];
+    const changes = (portion.changes ?? []).flatMap((change): FoodChange[] => {
+      const line = lines.find((one) => one.id === change.id);
+      if ("part" in change) return line && change.part !== (line.optional === "extra" ? 0 : 1) ? [change] : [];
+      if (!change.version) return line && resolves({ ...line, product: change.product ?? line.product, amount: change.amount }) ? [change] : [];
+      const { portion: next, error } = now({ version: change.version, product: change.product, amount: change.amount });
+      return error === undefined ? [{ id: change.id, version: next.version, product: next.product, amount: next.amount }] : [];
+    });
+    const next: Portion = { ...portion, version, product, changes: changes.length ? changes : undefined };
+    const as = (amount: Amount) => {
+      const found = read({ ...next, amount });
+      return found.error === undefined ? found : undefined;
+    };
+
+    const hidden = food.sizes.find((size) => size.id === unit && size.hidden);
+    const instead = hidden && food.sizes.find((size) => !size.hidden && size.name === hidden.name);
+    const isOther = (unit === "container" && product !== portion.product) || versions.get(portion.version)?.sizes?.some((size) => size.id === unit);
+    const word = { quantity, unit: instead?.id ?? unit };
+    if (!isOther && (!hidden || instead) && as(word)) return { portion: { ...next, amount: word } };
+    const was = read(portion);
+    if (was.error !== undefined) return { portion: next, error: was.error };
+    const amount = sameAmount(portion, was, (one) => (hidden && one.unit === unit ? undefined : as(one)));
+    if (amount) return { portion: { ...next, amount } };
+    return { portion: next, error: read({ ...next, amount: word }).error ?? `${food.name} is another weight by the ${unit} now, and can't be measured by weight` };
+  }
+
+  /** Why a food can't be logged, or undefined when it can, with every extra it offers. */
+  function problem(food: RowOf<"foods">): string | undefined {
+    const version = at(food);
+    if (!version) return "it has no current version";
     const all = numbers(version);
     if ("error" in all) return all.error;
     return versions.get(version)?.components?.map((line) => read(line).error).find((error) => error !== undefined);
@@ -174,7 +234,7 @@ export function foodReader(tables: Tables) {
     }
   }
 
-  return { math, source, versions, foods, products, load, loadAll, loadFoods, loadPortions, foodOf, units, shown, read, current, problem, numbers };
+  return { math, source, versions, foods, products, load, loadAll, loadFoods, loadPortions, foodOf, home, at, units, shown, read, now, loadNow, problem, numbers };
 }
 export type FoodReader = ReturnType<typeof foodReader>;
 

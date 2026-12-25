@@ -6,7 +6,7 @@ import { LOOKUP_FORMAT } from "./food/lookup";
  * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
  */
 export const ABM_SERVER_MIGRATION: ServerMigration = {
-  descriptor: `abm-server-v6-lookup-${LOOKUP_FORMAT}`,
+  descriptor: `abm-server-v7-lookup-${LOOKUP_FORMAT}`,
   apply(driver) {
     driver.exec("CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms (started_at DESC, id)");
     driver.exec("DROP TABLE IF EXISTS _garmin_state");
@@ -37,7 +37,7 @@ export const ABM_SERVER_MIGRATION: ServerMigration = {
     // (`food/reader.ts`). Only entries with a version are in it, so making it writes nothing for the ones without.
     driver.exec("DROP INDEX IF EXISTS idx_food_entries_version");
     driver.exec(
-      "CREATE INDEX idx_food_entries_version ON food_entries (json_extract(portion, '$.version'), day, minute, created_at) WHERE json_extract(portion, '$.version') IS NOT NULL",
+      "CREATE INDEX idx_food_entries_version ON food_entries (json_extract(portion, '$.version'), updated_at, day, minute, created_at, id) WHERE json_extract(portion, '$.version') IS NOT NULL",
     );
     driver.exec(
       "CREATE INDEX IF NOT EXISTS idx_food_entries_product ON food_entries (json_extract(portion, '$.product')) WHERE json_extract(portion, '$.product') IS NOT NULL",
