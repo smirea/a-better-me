@@ -1,11 +1,12 @@
 import type { ServerMigration } from "sync-engine/core";
+import { LOOKUP_FORMAT } from "./food/lookup";
 
 /**
  * Server-only tables and hot-query indexes owned by A Better Me and gated by `space.migrate()`'s
  * `_meta['server_schema']` fingerprint so cold wakes cost one primary-key lookup.
  */
 export const ABM_SERVER_MIGRATION: ServerMigration = {
-  descriptor: "abm-server-v6",
+  descriptor: `abm-server-v6-lookup-${LOOKUP_FORMAT}`,
   apply(driver) {
     driver.exec("CREATE INDEX IF NOT EXISTS idx_health_symptoms_started ON health_symptoms (started_at DESC, id)");
     driver.exec("DROP TABLE IF EXISTS _garmin_state");
@@ -47,7 +48,7 @@ export const ABM_SERVER_MIGRATION: ServerMigration = {
     driver.exec("CREATE INDEX IF NOT EXISTS idx_food_versions_food ON food_versions (food_id)");
     driver.exec("DROP INDEX IF EXISTS idx_food_versions_made");
     // What finding a food takes of every row, in one row a part (`food/lookup.ts`). Emptied here, so it is made again
-    // after a deploy that didn't know it: change the descriptor above when a part changes its shape.
+    // after a deploy that changed `LOOKUP_FORMAT`.
     driver.exec("CREATE TABLE IF NOT EXISTS _food_lookup (part TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
     driver.exec("DELETE FROM _food_lookup");
     driver.exec("CREATE INDEX IF NOT EXISTS idx_food_products_food ON food_products (food_id)");

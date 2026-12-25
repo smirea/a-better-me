@@ -808,7 +808,9 @@ const count = z.int().min(0);
 const atLeastOne = z.int().min(1);
 const positive = z.number().positive();
 const amount = z.number().nonnegative();
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Years nobody logged in are typos, and reads that go through every day since the first one would take seconds. */
+const day = z.iso.date().refine((value) => value >= "2000-01-01" && value < "2100-01-01", "A day is a real one from 2000 through 2099");
+export const isDay = (value: unknown): value is string => day.safeParse(value).success;
 /** A nutrient registry id: a letter id (`k`, `nc`) or a three-digit USDA number. Not the registry's list itself, so a
  * nutrient a newer app adds needs no server deploy. */
 export const nutrientID = z.string().regex(/^([a-z]{1,2}|\d{3})$/);
@@ -1000,8 +1002,38 @@ const coachingProgram = z.object({
   highDays: z.array(z.int().min(1).max(7)),
 });
 
-/** What the food columns hold. An agent's write is refused when it breaks one; a device's lands (`readable`). */
-export const foodRules = {
+/**
+ * What each column holds. An agent's write is refused when it breaks one; a device's lands (`readable`). A check that
+ * related two columns (a session's program with its day and cycle) is gone: two devices can patch them separately, so
+ * the reader tolerates a half-set trio, as it already does for `cycles` and `current_cycle`.
+ */
+export const rules = {
+  workout_templates: { blocks: array },
+  workout_sessions: { blocks: array, cycle: atLeastOne, pausedSeconds: count },
+  custom_exercises: { id: z.string().startsWith("custom-"), exercise: object },
+  exercise_settings: { restSeconds: count, overrides: object },
+  settings: {
+    id: z.literal("settings"),
+    weightUnit: z.enum(WEIGHT_UNITS),
+    restCompoundUpper: count,
+    restCompoundLower: count,
+    restUpperIsolation: count,
+    restLowerIsolation: count,
+    restCore: count,
+    workout: object,
+    profile: object,
+    dashboard: object,
+    shortcuts: object,
+    nutrition: object,
+  },
+  programs: { cycles: atLeastOne, currentCycle: atLeastOne, config: object, days: array },
+  gym_profiles: { equipment: object },
+  body_weights: {
+    weightKg: z.number().positive(),
+    source: z.enum(BODY_SOURCES),
+    bodyFatPercent: z.number().min(0).max(100),
+  },
+  api_tokens: { tokenHash: z.string().regex(/^[0-9a-f]{64}$/) },
   foods: {
     kind: z.enum(FOOD_KINDS),
     name: z.string().min(1),
@@ -1039,6 +1071,153 @@ export const foodRules = {
     placeId: z.string().min(1),
   },
   food_favorites: { portion: foodPortion },
+  places: {
+    name: z.string().min(1),
+    kind: z.enum(PLACE_KINDS),
+    image: z.string().min(1),
+    mapsUrl: z.url(),
+    url: z.url(),
+  },
+  nutrition_days: { id: day, status: z.enum(DAY_STATUSES), override: nutrientAmounts },
+  food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },
+  body_metrics: {
+    day,
+    kind: z.enum(BODY_METRIC_KINDS),
+    value: amount,
+    source: z.enum(BODY_SOURCES),
+  },
+  nutrition_plans: {
+    id: day,
+    kind: z.enum(PLAN_KINDS),
+    goal: nutritionGoal,
+    coaching: coachingProgram,
+    targets: z.array(dayTarget).length(7),
+    expenditureKcal: positive,
+    trendWeightKg: positive,
+  },
+  nutrient_goals: {
+    nutrient: nutrientID,
+    startsOn: day,
+    mode: z.enum(NUTRIENT_GOAL_MODES),
+    floor: amount,
+    target: amount,
+    ceiling: amount,
+  },
+  meal_names: { name: z.string().min(1), version: atLeastOne },
+  food_short_names: { name: z.string().min(1) },
+  supplements: {
+    name: z.string().min(1),
+    serving: supplementServing,
+    components: z.array(supplementComponent),
+    regimens: z.array(supplementRegimen),
+    images: ids,
+    tags: ids,
+    members: z.array(supplementMember),
+    notifyMinute: minute,
+  },
+  supplement_doses: {
+    supplementId: z.string().min(1),
+    day,
+    status: z.enum(SUPPLEMENT_DOSE_STATUSES),
+    amount: positive,
+    alterations: z.array(supplementAlteration).min(1),
+  },
+  tags: { name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) },
+  pings: {
+    name: z.string().min(1),
+    icon: z.string().min(1),
+    color: z.enum(PING_COLORS),
+    kind: z.enum(PING_KINDS),
+    symptom: z.string().min(1),
+    steps: z.array(z.string()).max(PING_MAX_STEPS),
+    position: count,
+  },
+  ping_logs: { value: z.number().int().min(0).max(PING_MAX_STEPS), symptom: z.string().min(1) },
+  health_symptoms: {
+    symptom: z.string().min(1),
+    value: z.number().int().min(0).max(4),
+    source: z.string().min(1),
+    sourceBundle: z.string().min(1),
+  },
+  timeline_notes: { text: z.string().min(1) },
+  health_activities: {
+    activityType: z.string().min(1),
+    activeKcal: amount,
+    distanceMeters: amount,
+    averageHeartRate: amount,
+    maxHeartRate: amount,
+    source: z.string().min(1),
+    sourceBundle: z.string().min(1),
+    sources: z.array(z.string().min(1)),
+  },
+  health_sleeps: {
+    asleepSeconds: amount,
+    awakeSeconds: amount,
+    deepSeconds: amount,
+    coreSeconds: amount,
+    remSeconds: amount,
+    source: z.string().min(1),
+    sourceBundle: z.string().min(1),
+    sources: z.array(z.string().min(1)),
+  },
+  health_glucose_days: {
+    id: day,
+    sampleCount: count,
+    avgMgDl: positive,
+    minMgDl: positive,
+    maxMgDl: positive,
+    sources: z.array(z.string().min(1)),
+    readings: array,
+  },
+  whoop_days: {
+    id: day,
+    cycleId: z.int(),
+    strain: amount,
+    rawDayStrain: amount,
+    strainTarget: amount,
+    strainTargetLow: amount,
+    strainTargetHigh: amount,
+    kilojoules: amount,
+    avgHeartRate: count,
+    maxHeartRate: count,
+    recoveryScore: count,
+    restingHeartRate: count,
+    hrvMs: amount,
+    spo2Avg: amount,
+    skinTempC: z.number(),
+    respiratoryRate: amount,
+    sleepScore: count,
+    sleepSeconds: count,
+    deepSeconds: count,
+    lightSeconds: count,
+    remSeconds: count,
+    awakeSeconds: count,
+    sleepEfficiency: amount,
+    sleepConsistency: count,
+    sleepNeedSeconds: count,
+    sleepDebtSeconds: count,
+    steps: count,
+    contributors: object,
+    stressSeries: array,
+    heartRateSeries: array,
+  },
+  whoop_activities: {
+    cycleId: z.int(),
+    day,
+    name: z.string().min(1),
+    activityType: z.string().min(1),
+    sportId: z.int(),
+    durationSeconds: amount,
+    strain: amount,
+    rawIntensityScore: amount,
+    cumulativeWorkoutIntensity: amount,
+    calories: amount,
+    kilojoules: amount,
+    averageHeartRate: amount,
+    maxHeartRate: amount,
+    zoneDurations: object,
+    heartRateSeries: array,
+  },
 } satisfies { [T in SyncedTable]?: { [C in keyof (typeof SYNCED_TABLES)[T]["$inferSelect"]]?: z.ZodType } };
 
 type Issue = z.core.$ZodIssue;
@@ -1046,203 +1225,21 @@ type Issue = z.core.$ZodIssue;
 const unreadable = (issue: Issue): boolean =>
   issue.code === "invalid_type" || (issue.code === "invalid_union" && issue.errors.every((issues) => issues.some(unreadable)));
 /**
- * The same columns, refusing only what can't be read. The engine drops a refused row from the phone that wrote it, and
- * a version takes every meal logged with it along. So a unit, a number, or a name that breaks a rule is kept and
- * counted as the phone counted it, and `server/src/food/keeper.ts` and `GET /food-health` name it.
+ * The same columns, refusing only what can't be read. The engine drops a refused row from the phone that wrote it: a
+ * workout whose pause the clock made negative, or a version with every meal logged with it. So a unit, a number, or a
+ * name that breaks a rule is kept and counted as the phone counted it, and `server/src/food/keeper.ts` reports it.
  */
-function readable<T extends Record<string, z.ZodType>>(rules: T): T {
-  const kept = Object.entries(rules).map(([column, rule]) => [
+function readable(columns: Record<string, z.ZodType>) {
+  const kept = Object.entries(columns).map(([column, rule]) => [
     column,
     z.unknown().superRefine((value, context) => {
       for (const { message } of (rule.safeParse(value).error?.issues ?? []).filter(unreadable)) context.addIssue(message);
     }),
   ]);
-  return Object.fromEntries(kept) as T;
+  return Object.fromEntries(kept);
 }
 
-/**
- * Per-column checks the engine runs before a write lands. A check that related two columns (a session's program with its day and cycle) is gone: two devices can patch them separately, so
- * the reader tolerates a half-set trio, as it already does for `cycles` and `current_cycle`.
- */
 export const schema = defineSchema({
   tables: SYNCED_TABLES,
-  values: {
-    workout_templates: { blocks: array },
-    workout_sessions: { blocks: array, cycle: atLeastOne, pausedSeconds: count },
-    custom_exercises: { id: z.string().startsWith("custom-"), exercise: object },
-    exercise_settings: { restSeconds: count, overrides: object },
-    settings: {
-      id: z.literal("settings"),
-      weightUnit: z.enum(WEIGHT_UNITS),
-      restCompoundUpper: count,
-      restCompoundLower: count,
-      restUpperIsolation: count,
-      restLowerIsolation: count,
-      restCore: count,
-      workout: object,
-      profile: object,
-      dashboard: object,
-      shortcuts: object,
-      nutrition: object,
-    },
-    programs: { cycles: atLeastOne, currentCycle: atLeastOne, config: object, days: array },
-    gym_profiles: { equipment: object },
-    body_weights: {
-      weightKg: z.number().positive(),
-      source: z.enum(BODY_SOURCES),
-      bodyFatPercent: z.number().min(0).max(100),
-    },
-    api_tokens: { tokenHash: z.string().regex(/^[0-9a-f]{64}$/) },
-    foods: readable(foodRules.foods),
-    food_versions: readable(foodRules.food_versions),
-    food_products: readable(foodRules.food_products),
-    food_entries: readable(foodRules.food_entries),
-    food_favorites: readable(foodRules.food_favorites),
-    places: {
-      name: z.string().min(1),
-      kind: z.enum(PLACE_KINDS),
-      image: z.string().min(1),
-      mapsUrl: z.url(),
-      url: z.url(),
-    },
-    nutrition_days: { status: z.enum(DAY_STATUSES), override: nutrientAmounts },
-    food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },
-    body_metrics: {
-      day,
-      kind: z.enum(BODY_METRIC_KINDS),
-      value: amount,
-      source: z.enum(BODY_SOURCES),
-    },
-    nutrition_plans: {
-      kind: z.enum(PLAN_KINDS),
-      goal: nutritionGoal,
-      coaching: coachingProgram,
-      targets: z.array(dayTarget).length(7),
-      expenditureKcal: positive,
-      trendWeightKg: positive,
-    },
-    nutrient_goals: {
-      nutrient: nutrientID,
-      startsOn: day,
-      mode: z.enum(NUTRIENT_GOAL_MODES),
-      floor: amount,
-      target: amount,
-      ceiling: amount,
-    },
-    meal_names: { name: z.string().min(1), version: atLeastOne },
-    food_short_names: { name: z.string().min(1) },
-    supplements: {
-      name: z.string().min(1),
-      serving: supplementServing,
-      components: z.array(supplementComponent),
-      regimens: z.array(supplementRegimen),
-      images: ids,
-      tags: ids,
-      members: z.array(supplementMember),
-      notifyMinute: minute,
-    },
-    supplement_doses: {
-      supplementId: z.string().min(1),
-      day,
-      status: z.enum(SUPPLEMENT_DOSE_STATUSES),
-      amount: positive,
-      alterations: z.array(supplementAlteration).min(1),
-    },
-    tags: { name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) },
-    pings: {
-      name: z.string().min(1),
-      icon: z.string().min(1),
-      color: z.enum(PING_COLORS),
-      kind: z.enum(PING_KINDS),
-      symptom: z.string().min(1),
-      steps: z.array(z.string()).max(PING_MAX_STEPS),
-      position: count,
-    },
-    ping_logs: { value: z.number().int().min(0).max(PING_MAX_STEPS), symptom: z.string().min(1) },
-    health_symptoms: {
-      symptom: z.string().min(1),
-      value: z.number().int().min(0).max(4),
-      source: z.string().min(1),
-      sourceBundle: z.string().min(1),
-    },
-    timeline_notes: { text: z.string().min(1) },
-    health_activities: {
-      activityType: z.string().min(1),
-      activeKcal: amount,
-      distanceMeters: amount,
-      averageHeartRate: amount,
-      maxHeartRate: amount,
-      source: z.string().min(1),
-      sourceBundle: z.string().min(1),
-      sources: z.array(z.string().min(1)),
-    },
-    health_sleeps: {
-      asleepSeconds: amount,
-      awakeSeconds: amount,
-      deepSeconds: amount,
-      coreSeconds: amount,
-      remSeconds: amount,
-      source: z.string().min(1),
-      sourceBundle: z.string().min(1),
-      sources: z.array(z.string().min(1)),
-    },
-    health_glucose_days: {
-      id: day,
-      sampleCount: count,
-      avgMgDl: positive,
-      minMgDl: positive,
-      maxMgDl: positive,
-      sources: z.array(z.string().min(1)),
-      readings: array,
-    },
-    whoop_days: {
-      id: day,
-      cycleId: z.int(),
-      strain: amount,
-      rawDayStrain: amount,
-      strainTarget: amount,
-      strainTargetLow: amount,
-      strainTargetHigh: amount,
-      kilojoules: amount,
-      avgHeartRate: count,
-      maxHeartRate: count,
-      recoveryScore: count,
-      restingHeartRate: count,
-      hrvMs: amount,
-      spo2Avg: amount,
-      skinTempC: z.number(),
-      respiratoryRate: amount,
-      sleepScore: count,
-      sleepSeconds: count,
-      deepSeconds: count,
-      lightSeconds: count,
-      remSeconds: count,
-      awakeSeconds: count,
-      sleepEfficiency: amount,
-      sleepConsistency: count,
-      sleepNeedSeconds: count,
-      sleepDebtSeconds: count,
-      steps: count,
-      contributors: object,
-      stressSeries: array,
-      heartRateSeries: array,
-    },
-    whoop_activities: {
-      cycleId: z.int(),
-      day,
-      name: z.string().min(1),
-      activityType: z.string().min(1),
-      sportId: z.int(),
-      durationSeconds: amount,
-      strain: amount,
-      rawIntensityScore: amount,
-      cumulativeWorkoutIntensity: amount,
-      calories: amount,
-      kilojoules: amount,
-      averageHeartRate: amount,
-      maxHeartRate: amount,
-      zoneDurations: object,
-      heartRateSeries: array,
-    },
-  },
+  values: Object.fromEntries(Object.entries(rules).map(([table, columns]) => [table, readable(columns)])) as typeof rules,
 });
