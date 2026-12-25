@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame } from "../body";
+import { anchorPoint, SIDES, sideSign } from "../body";
 import { everyFrame } from "../checks";
 import { palmContact, type FormCheck } from "../exercise";
 import { deg } from "../math";
@@ -9,6 +9,7 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, braceHandOnSurface, lockAngle, plantFootOnEdge, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { trunkTilt } from "./_g02-ankle-raise";
 
 const STEP_Y = 0.2;
 /** Balls of the feet on the step's back edge, this far either side of the midline: hip width. */
@@ -21,12 +22,6 @@ const WALL_X = 0.5;
 
 const step = aerobicStepMachine({ height: STEP_Y, pos: [0, 0, STEP_Z] });
 const wall = wallPanelMachine({ pos: [WALL_X, 0, 0.1], yawDeg: -90 });
-
-/** How far the torso leans off vertical, in degrees, either way. */
-function trunkTilt(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.acos(Math.min(1, up.y)));
-}
 
 const checks: FormCheck[] = [
   {

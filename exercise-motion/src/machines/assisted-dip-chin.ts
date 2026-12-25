@@ -14,6 +14,7 @@ import {
   type MachineSpec,
   type NodeStates,
   type Placement,
+  pivotRange,
 } from "./core";
 
 export interface AssistedDipChinState {
@@ -22,11 +23,6 @@ export interface AssistedDipChinState {
   /** How far each dip handle sits outward of its bind half-width of 0.275 m, in metres (-0.045..0.055). */
   dipOffset: number;
 }
-
-const kneeRange = (spec: MachineSpec): [number, number] => {
-  const p = spec.anchors.pivots!.knee_lever;
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-};
 
 /** Height of the knee pad's top at lever angle `padDeg`. The pad stays level, so its top is one height. */
 export function assistPadTop(spec: MachineSpec, padDeg: number): number {
@@ -38,7 +34,7 @@ export function assistPadTop(spec: MachineSpec, padDeg: number): number {
 export function assistPadDeg(spec: MachineSpec, topY: number): number {
   const pivot = spec.anchors.pivots!.knee_lever.origin;
   const s = (topY - specParam(spec, "padRise") - pivot[1]) / specParam(spec, "padArm");
-  const [lo, hi] = kneeRange(spec);
+  const [lo, hi] = pivotRange(spec, "knee_lever");
   return clamp(deg(Math.asin(clamp(s, -1, 1))), lo, hi);
 }
 
@@ -47,7 +43,7 @@ function assisted(id: string, stack: boolean) {
     id,
     defaults: { padDeg: 0, dipOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = kneeRange(spec);
+      const [lo, hi] = pivotRange(spec, "knee_lever");
       const dip = spec.anchors.rails!.dip_L;
       return { padDeg: clamp(s.padDeg, lo, hi), dipOffset: clamp(s.dipOffset, dip.minTravel, dip.maxTravel) };
     },
@@ -55,7 +51,7 @@ function assisted(id: string, stack: boolean) {
       const a = rad(s.padDeg);
       // The counterweight pushes the pad up 1:1, so the stack rises as far as the knees press the pad below its top stop.
       const lift: NodeStates = stack
-        ? { stack: slideY(clamp(assistPadTop(spec, kneeRange(spec)[1]) - assistPadTop(spec, s.padDeg), 0, specParam(spec, "stackTravel"))) }
+        ? { stack: slideY(clamp(assistPadTop(spec, pivotRange(spec, "knee_lever")[1]) - assistPadTop(spec, s.padDeg), 0, specParam(spec, "stackTravel"))) }
         : {};
       return {
         knee_lever: rotX(a),

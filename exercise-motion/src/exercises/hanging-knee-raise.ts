@@ -1,4 +1,3 @@
-import { Vector3 } from "three";
 import { anchorPoint, centerOfMass, SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
@@ -9,6 +8,8 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { torsoLean } from "./_g16-pulldown-shared";
+import { thighOffVertical } from "./captains-chair-straight-leg-raise";
 
 /**
  * Half the grip: about shoulder width, inside the range the instructions give. Wider, the arms hang slanted out
@@ -18,24 +19,6 @@ const GRIP = 0.18;
 
 const machine = dipPullupStationMachine();
 const bar = machine.handles!.pullup;
-
-/** How far the torso leans back off vertical, in degrees; negative leans forward. */
-function torsoLeanBack(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.z, up.y));
-}
-
-/** How far each thigh points off straight down, in degrees, the worse of the two. */
-function thighOffVertical(body: Body, frame: Frame): number {
-  return Math.max(
-    ...SIDES.map((side) => {
-      const hip = frame.pos[body.index[`hip_${side}`]];
-      const knee = frame.pos[body.index[`knee_${side}`]];
-      const d = new Vector3().subVectors(knee, hip).normalize();
-      return deg(Math.acos(Math.min(1, -d.y)));
-    }),
-  );
-}
 
 /** Fore and aft distance from the bar to the whole body's centre of mass, in metres. */
 const underBar = (body: Body, frame: Frame) => centerOfMass(body, frame).z - bar.pos[2];
@@ -47,7 +30,7 @@ const checks: FormCheck[] = [
     cue: "While hanging, your thighs should be directed straight down toward the ground, and your torso should be in a vertical position.",
     evaluate: ({ body, frames, top }) => {
       const thigh = thighOffVertical(body, frames[top]);
-      const torso = Math.abs(torsoLeanBack(body, frames[top]));
+      const torso = Math.abs(torsoLean(body, frames[top]));
       return {
         pass: thigh <= 15 && torso <= 10,
         measured: `thighs ${thigh.toFixed(0)}° off straight down, torso ${torso.toFixed(0)}° off vertical at the start`,
@@ -114,7 +97,7 @@ const checks: FormCheck[] = [
     id: "chest-forward",
     label: "Chest faces ahead",
     cue: "Keep your chest facing straight ahead rather than leaning your torso backward.",
-    evaluate: (context) => everyFrame(context, (frame) => torsoLeanBack(context.body, frame), 20, "° of backward lean"),
+    evaluate: (context) => everyFrame(context, (frame) => torsoLean(context.body, frame), 20, "° of backward lean"),
   },
   {
     id: "feet-off-floor",
@@ -191,7 +174,7 @@ export const spec = composeExercise({
         ]),
         // Hanging still: the hands can't twist the body about the bar, so its weight stays right under it.
         within(({ frame }) => underBar(body, frame), -0.01, 0.01, 400),
-        within(({ frame }) => torsoLeanBack(body, frame), -10, 18, 3),
+        within(({ frame }) => torsoLean(body, frame), -10, 18, 3),
         mirrored(body, 40),
         lockAngle(body, "thoracic.flex", 0, 10),
         lockAngle(body, "neck.flex", 0, 8),
@@ -200,7 +183,7 @@ export const spec = composeExercise({
       keyGoals: {
         start: [
           within(({ frame }) => thighOffVertical(body, frame), 0, 10, 3),
-          within(({ frame }) => torsoLeanBack(body, frame), -6, 6, 3),
+          within(({ frame }) => torsoLean(body, frame), -6, 6, 3),
           angleWithin(body, "lumbar.flex", -6, 4, 40),
           // Bent enough to keep the feet clear of the floor under this bar.
           ...SIDES.map((side) => angleWithin(body, `knee_${side}.flex`, 35, 60, 40)),

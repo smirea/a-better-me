@@ -1,4 +1,4 @@
-import { anchorPoint, sideSign, SIDES } from "../body";
+import { sideSign, SIDES } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
@@ -10,6 +10,7 @@ import { angleWithin, mirrored, within } from "../solver";
 import { checkOnAxle, elbowBend, handleReach, holdOnAxle, hornLoads, leverAngles, stackLoads, type AnyMachine, type LeverRig } from "./_arm-lever";
 import { checkWristsNeutral } from "./_arms";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { trunkStill } from "./_g20-pad-curls";
 
 /** The seat raised to bring the elbows, held up beside the head, to the axle. */
 const SEAT = 0.05;
@@ -112,16 +113,7 @@ export function overheadTricepsExercise(o: OverheadTricepsOptions) {
           },
         }),
       ),
-      {
-        id: "body-still",
-        label: "Trunk stays still",
-        cue: cues.still,
-        evaluate: ({ frames }) => {
-          const neck = frames.map((frame) => anchorPoint(body, frame, "traps"));
-          const worst = Math.max(...neck.map((p) => p.distanceTo(neck[0]))) * 100;
-          return { pass: worst <= 3, measured: `top of the trunk moves ${worst.toFixed(1)} cm through the rep` };
-        },
-      },
+      trunkStill(body, cues.still),
       checkFeetPlanted(cues.seat),
       checkControlledLowering(cues.lower, "toEnd"),
     ];

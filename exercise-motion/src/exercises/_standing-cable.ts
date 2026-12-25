@@ -1,19 +1,14 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame, type Side, sideSign } from "../body";
 import { everyFrame } from "../checks";
-import type { CheckContext, FormCheck, RequiredContact } from "../exercise";
+import type { CheckContext, FormCheck } from "../exercise";
 import { deg } from "../math";
 import type { Goal } from "../solver";
+import { torsoLean } from "./_dumbbells";
 
 /** Helpers shared by the standing cable arm exercises. */
 
 const up = new Vector3();
-
-/** How far the torso leans forward of upright, in degrees, seen from the side. Negative leans back. */
-export function torsoLean(body: Body, frame: Frame): number {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
 
 const arm = new Vector3();
 const chestUp = new Vector3();
@@ -39,17 +34,6 @@ export function armFromVertical(body: Body, frame: Frame, side: Side): number {
 /** Distance between the two hands' grips, in metres. */
 export function handSpan(body: Body, frame: Frame): number {
   return anchorPoint(body, frame, "grip_L").distanceTo(anchorPoint(body, frame, "grip_R"));
-}
-
-/** Both soles flat on the floor, every point of each. */
-export function soleContacts(sides: Side[] = SIDES): RequiredContact[] {
-  return sides.flatMap((side) =>
-    (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-      label: `${side === "L" ? "Left" : "Right"} ${part}`,
-      anchor: `${part}_${side}`,
-      surfaceY: 0,
-    })),
-  );
 }
 
 /** The largest and smallest value a quantity takes over the rep. */
@@ -97,16 +81,6 @@ export function checkSolesFlat(cue: string, sides: Side[] = SIDES): FormCheck {
         return worst * 1000;
       }, 12, " mm off the floor"),
   };
-}
-
-const upperArm = new Vector3();
-const forearm = new Vector3();
-
-/** How far an elbow is bent, in degrees, from where the joints are: 0 is straight. */
-export function elbowBend(body: Body, frame: Frame, side: Side): number {
-  upperArm.subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]]);
-  forearm.subVectors(frame.pos[body.index[`wrist_${side}`]], frame.pos[body.index[`elbow_${side}`]]);
-  return deg(upperArm.angleTo(forearm));
 }
 
 /** How far the pelvis tips forward of upright, in degrees, seen from the side. */
@@ -167,4 +141,45 @@ export function armsAlike(weight: number): Goal {
       push(weight * (a[`${joint}_L.${motion}`] - a[`${joint}_R.${motion}`]));
     }
   };
+}
+
+const torsoUp = new Vector3();
+/** How far the torso tips from upright, any way, in degrees. */
+export function torsoTilt(body: Body, frame: Frame) {
+  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
+  return deg(Math.acos(Math.min(1, torsoUp.y)));
+}
+
+/** How far an upper arm points behind (negative) or in front of the chest's side line, in degrees, seen from above. */
+export function armForward(body: Body, frame: Frame, side: Side) {
+  arm
+    .subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]])
+    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
+  return deg(Math.atan2(arm.z, sideSign(side) * arm.x));
+}
+
+/** How far an upper arm is raised from hanging, in degrees. */
+export function armRaise(body: Body, frame: Frame, side: Side) {
+  arm.subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]]).normalize();
+  return deg(Math.acos(Math.max(-1, Math.min(1, -arm.y))));
+}
+
+const palm = new Vector3();
+/** How far a palm faces forward, as the cosine of its angle from straight ahead. */
+export function palmForward(body: Body, frame: Frame, side: Side) {
+  return palm.set(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).z;
+}
+
+const thumb = new Vector3();
+/** How far a thumb points up, as the cosine of its angle from vertical. */
+export function thumbUp(body: Body, frame: Frame, side: Side) {
+  return thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y;
+}
+
+const hand = new Vector3();
+/** Where a hand sits from the middle of the chest, in the chest's frame. */
+export function handFromChest(body: Body, frame: Frame, side: Side) {
+  return hand
+    .subVectors(anchorPoint(body, frame, `grip_${side}`), frame.pos[body.index.thoracic])
+    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
 }

@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from "three";
+import { Vector3 } from "three";
 import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
@@ -9,7 +9,11 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, plantFoot, within, type Goal } from "../solver";
 import { checkControlledLowering, LIFT_FIRST } from "./_arms";
-import { armsAlike, elbowBend, kneeBend, pelvisTilt, shinLean, soleContacts, spanOf, torsoLean } from "./_standing-cable";
+import { armsAlike, kneeBend, pelvisTilt, shinLean, spanOf } from "./_standing-cable";
+import { torsoLean } from "./_dumbbells";
+import { soleContacts } from "./_smith";
+import { upperArm } from "./cable-rope-overhead-triceps-extension";
+import { elbowBend } from "./_arm-lever";
 
 const LOAD_KG = 8;
 /** The machine sits this far behind the lifter: he steps forward until the cables run 30 to 45° back from his sides. */
@@ -25,15 +29,6 @@ const WRIST_STRAIGHT = 20;
 const handle = propHandles("prop-d-handle").grip;
 const handles = { L: cableAttachment("handleL", "prop-d-handle"), R: cableAttachment("handleR", "prop-d-handle") };
 const grasps = SIDES.map((side) => graspProp(side, `handle${side}`, handle));
-
-const arm = new Vector3();
-const toThorax = new Quaternion();
-
-/** Where an upper arm points in the thorax's frame, as a unit vector: what "keep your upper arms stationary" holds. */
-function upperArm(body: Body, frame: Frame, side: Side) {
-  arm.subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]]).normalize();
-  return arm.applyQuaternion(toThorax.copy(frame.rot[body.index.thoracic]).invert());
-}
 
 /** How far the straight arm points off its cable's line, in degrees. */
 function armOffCable(body: Body, frame: Frame, side: Side, pulley: readonly number[]) {

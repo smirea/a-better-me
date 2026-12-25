@@ -1,12 +1,11 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
-import { everyFrame } from "../checks";
+import { anchorPoint, SIDES, type Body, type Side } from "../body";
 import { footContact, palmContact, type FormCheck } from "../exercise";
-import { deg } from "../math";
 import { checkFlatBack, checkNeutralNeck, plantBothToes, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { checkControlledLowering } from "./_tempo";
 import { angleWithin, keepAbove, lockAngle, mirrored, palmOnFloor, within } from "../solver";
+import { elbowFlareDeg, elbowsStraight, legsStraight, shouldersDown, straightLine, bladesTogether } from "./_g02-push-up";
 
 /**
  * Hands "mildly outside shoulder width": a palm's breadth outside the shoulder joint, which is about level with the
@@ -18,53 +17,6 @@ const HAND_Z = 0.25;
 const FOOT_X = 0.12;
 const FOOT_Z = -1.12;
 const FINGERS = new Vector3(0.18, 0, 0.984).normalize();
-
-/** Angle between the upper arm and the torso, viewed from above. 0° is tucked along the body, 90° is a T. */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
-  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const hip = frame.pos[body.index[`hip_${side}`]];
-  const ax = elbow.x - shoulder.x;
-  const az = elbow.z - shoulder.z;
-  const tx = hip.x - shoulder.x;
-  const tz = hip.z - shoulder.z;
-  const arm = Math.hypot(ax, az);
-  const torso = Math.hypot(tx, tz);
-  if (arm < 0.06 || torso < 0.05) return 0;
-  const cos = Math.min(1, Math.max(-1, (ax * tx + az * tz) / (arm * torso)));
-  return (Math.acos(cos) * 180) / Math.PI;
-}
-
-/** How far the hip sits off the shoulder-to-knee line, in the side view. */
-function hipOffLine(body: Body, frame: Frame): number {
-  let worst = 0;
-  for (const side of SIDES) {
-    const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-    const hip = frame.pos[body.index[`hip_${side}`]];
-    const knee = frame.pos[body.index[`knee_${side}`]];
-    const alongY = knee.y - shoulder.y;
-    const alongZ = knee.z - shoulder.z;
-    const len = Math.hypot(alongY, alongZ);
-    const cross = Math.abs(alongZ * (hip.y - shoulder.y) - alongY * (hip.z - shoulder.z));
-    worst = Math.max(worst, cross / len);
-  }
-  return worst;
-}
-
-const elbowsStraight: FormCheck = {
-  id: "elbows-straight",
-  label: "Elbows finish straight",
-  cue: "Finish with your elbows fully straightened.",
-  evaluate: ({ angles, top }) => {
-    const left = deg(angles[top]["elbow_L.flex"]);
-    const right = deg(angles[top]["elbow_R.flex"]);
-    const worst = Math.max(left, right);
-    return {
-      pass: worst <= 10,
-      measured: `elbows ${left.toFixed(0)}° and ${right.toFixed(0)}° bent at the top`,
-    };
-  },
-};
 
 const chestTouches: FormCheck = {
   id: "chest-touches",
@@ -93,53 +45,42 @@ const elbowFlare: FormCheck = {
   },
 };
 
-const legsStraight: FormCheck = {
-  id: "legs-straight",
-  label: "Legs stay straight",
-  cue: "While keeping your torso rigid and your legs straight, bend your elbows to lower your chest",
-  evaluate: (context) => {
-    const left = everyFrame(context, (_, a) => deg(a["knee_L.flex"]), 12, "° of left knee bend");
-    const right = everyFrame(context, (_, a) => deg(a["knee_R.flex"]), 12, "° of right knee bend");
-    return {
-      pass: left.pass && right.pass,
-      measured: `${left.measured}; ${right.measured}`,
-    };
-  },
+export const TALL_PLANK = {
+  ...POSTURE_HINTS.pronePlank,
+  "root.y": 0.44,
+  "root.z": -0.25,
+  "root.pitch": 72,
+  "hip.flex": 0,
+  "hip.abd": 2,
+  "knee.flex": 3,
+  "ankle.dorsi": 12,
+  "toes.ext": 52,
+  "lumbar.flex": 0,
+  "thoracic.flex": 0,
+  "neck.flex": 2,
+  "clavicle.elev": 8,
+  "clavicle.prot": 0,
+  "shoulder.elev": 70,
+  "shoulder.plane": 80,
+  "shoulder.twist": 5,
+  "elbow.flex": 5,
+  "forearm.pron": 50,
+  "wrist.flex": -78,
+  "wrist.dev": -10,
 };
 
-const straightLine: FormCheck = {
-  id: "straight-line",
-  label: "Body stays in a straight line",
-  cue: "you should still be able to draw a straight line from your thighs through your torso at the bottom of the rep.",
-  evaluate: (context) =>
-    everyFrame(context, (frame) => hipOffLine(context.body, frame) * 100, 5, " cm off the shoulder-knee line"),
-};
-
-const shouldersDown: FormCheck = {
-  id: "shoulders-down",
-  label: "Shoulders stay down",
-  cue: "Without shrugging your shoulders up toward your ears, allow your shoulder blades to pull back together as you lower yourself",
-  evaluate: (context) => {
-    const left = everyFrame(context, (_, a) => deg(a["clavicle_L.elev"]), 16, "° of left shrug");
-    const right = everyFrame(context, (_, a) => deg(a["clavicle_R.elev"]), 16, "° of right shrug");
-    return { pass: left.pass && right.pass, measured: `${left.measured}; ${right.measured}` };
-  },
-};
-
-const bladesTogether: FormCheck = {
-  id: "blades-together",
-  label: "Shoulder blades retract at the bottom",
-  cue: "allow your shoulder blades to pull back together as you lower yourself, which will result in you having a “proud chest posture” by the time you contact the ground",
-  evaluate: ({ angles, top, bottom }) => {
-    const change = (side: Side) => deg(angles[top][`clavicle_${side}.prot`] - angles[bottom][`clavicle_${side}.prot`]);
-    const left = change("L");
-    const right = change("R");
-    return {
-      pass: left >= 8 && right >= 8,
-      measured: `retraction increases ${left.toFixed(0)}° and ${right.toFixed(0)}° from the top to the bottom`,
-    };
-  },
-};
+/** Legs, hips and back held straight, neck in line, shoulders down. */
+export const rigidPlank = (body: Body) => [
+  lockAngle(body, "knee_L.flex", 3, 20),
+  lockAngle(body, "knee_R.flex", 3, 20),
+  lockAngle(body, "hip_L.flex", 0, 16),
+  lockAngle(body, "hip_R.flex", 0, 16),
+  lockAngle(body, "lumbar.flex", 0, 12),
+  lockAngle(body, "thoracic.flex", 0, 8),
+  lockAngle(body, "neck.flex", 2, 6),
+  angleWithin(body, "clavicle_L.elev", -5, 12, 40),
+  angleWithin(body, "clavicle_R.elev", -5, 12, 40),
+];
 
 export const spec = composeExercise({
   id: "push-up",
@@ -148,33 +89,10 @@ export const spec = composeExercise({
   defaultLoadKg: 0,
   loadUnit: "total",
   setup(body) {
-    const plank = POSTURE_HINTS.pronePlank;
     const fingers = (side: Side) => new Vector3(side === "L" ? FINGERS.x : -FINGERS.x, 0, FINGERS.z);
     // The chest sits well below the shoulder line, so a floor touch needs the torso horizontal and the elbows
     // folded out beside it. A shallower bend leaves the chest hanging.
-    const tall = {
-      ...plank,
-      "root.y": 0.44,
-      "root.z": -0.25,
-      "root.pitch": 72,
-      "hip.flex": 0,
-      "hip.abd": 2,
-      "knee.flex": 3,
-      "ankle.dorsi": 12,
-      "toes.ext": 52,
-      "lumbar.flex": 0,
-      "thoracic.flex": 0,
-      "neck.flex": 2,
-      "clavicle.elev": 8,
-      "clavicle.prot": 0,
-      "shoulder.elev": 70,
-      "shoulder.plane": 80,
-      "shoulder.twist": 5,
-      "elbow.flex": 5,
-      "forearm.pron": 50,
-      "wrist.flex": -78,
-      "wrist.dev": -10,
-    };
+    const tall = TALL_PLANK;
     return {
       hints: {
         start: tall,
@@ -197,15 +115,7 @@ export const spec = composeExercise({
         ...plantBothToes(body, FOOT_X, FOOT_Z, 0, 70),
         ...palmOnFloor(body, "L", new Vector3(HAND_X, 0, HAND_Z), fingers("L"), 100),
         ...palmOnFloor(body, "R", new Vector3(-HAND_X, 0, HAND_Z), fingers("R"), 100),
-        lockAngle(body, "knee_L.flex", 3, 20),
-        lockAngle(body, "knee_R.flex", 3, 20),
-        lockAngle(body, "hip_L.flex", 0, 16),
-        lockAngle(body, "hip_R.flex", 0, 16),
-        lockAngle(body, "lumbar.flex", 0, 12),
-        lockAngle(body, "thoracic.flex", 0, 8),
-        lockAngle(body, "neck.flex", 2, 6),
-        angleWithin(body, "clavicle_L.elev", -5, 12, 40),
-        angleWithin(body, "clavicle_R.elev", -5, 12, 40),
+        ...rigidPlank(body),
         keepAbove(body, "chestFront", 0, 180),
         keepAbove(body, "elbowTip_L", 0.07, 28),
         keepAbove(body, "elbowTip_R", 0.07, 28),
@@ -253,9 +163,9 @@ export const spec = composeExercise({
         chestTouches,
         elbowFlare,
         legsStraight,
-        straightLine,
+        straightLine("you should still be able to draw a straight line from your thighs through your torso at the bottom of the rep."),
         shouldersDown,
-        bladesTogether,
+        bladesTogether("allow your shoulder blades to pull back together as you lower yourself, which will result in you having a “proud chest posture” by the time you contact the ground"),
         checkNeutralNeck(
           "Keep your neck near a neutral position, as you would normally do when standing upright, which should direct your gaze to the ground slightly out in front of you.",
         ),

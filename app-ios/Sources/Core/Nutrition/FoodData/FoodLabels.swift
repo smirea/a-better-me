@@ -34,21 +34,10 @@ struct LabelClient<Label: Decodable & Sendable>: Sendable {
         let images: [Image]
     }
 
-    private struct Failure: Decodable { let error: String }
-
     func read(jpegs: [Data]) async throws -> Label {
         // A label took 5 to 6 seconds in testing; more photos take longer.
-        var request = URLRequest(url: endpoint, timeoutInterval: 60)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(images: jpegs.map { Body.Image(image: $0.base64EncodedString()) }))
-        let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard response.statusCode == 200 else {
-            throw MealPhotoError(message: (try? JSONDecoder().decode(Failure.self, from: data))?.error ?? "The server answered \(response.statusCode).")
-        }
-        return try JSONDecoder().decode(Label.self, from: data)
+        let body = Body(images: jpegs.map { Body.Image(image: $0.base64EncodedString()) })
+        return try await session.post(body, to: endpoint, token: token, timeout: 60)
     }
 }
 

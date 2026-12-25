@@ -48,13 +48,18 @@ struct SupplementCheckInSheet: View {
         SupplementCheckIn.grouped(frozenItems)
     }
 
+    /// The items still to answer: no dose logged, or only a planned one.
+    private func stillOpen(_ items: [SupplementCheckInItem], doses: [String: SupplementDose]) -> [SupplementCheckInItem] {
+        items.filter { item in
+            let dose = doses[item.id]
+            return dose == nil || dose?.status == .planned
+        }
+    }
+
     var body: some View {
         let liveDoses = dosesByKey
         let byID = supplementsByID
-        let openItems = frozenItems.filter { item in
-            let dose = liveDoses[item.id]
-            return dose == nil || dose?.status == .planned
-        }
+        let openItems = stillOpen(frozenItems, doses: liveDoses)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -96,7 +101,7 @@ struct SupplementCheckInSheet: View {
                 }
             }
         }
-        .presentationDetents(frozenItems.count <= 3 ? [.medium, .large] : [.medium, .large])
+        .presentationDetents([.medium, .large])
         .onAppear {
             if frozenItems.isEmpty {
                 frozenItems = SupplementCheckIn.pending(
@@ -111,11 +116,7 @@ struct SupplementCheckInSheet: View {
         }
         .onDisappear {
             // Remember any items left open when closed so switching tabs doesn't re-pop until a new dose comes due.
-            let live = dosesByKey
-            let remaining = frozenItems.filter { item in
-                let dose = live[item.id]
-                return dose == nil || dose?.status == .planned
-            }.map(\.id)
+            let remaining = stillOpen(frozenItems, doses: dosesByKey).map(\.id)
             if !remaining.isEmpty {
                 SupplementCheckInDismissals.add(remaining, today: today)
             }
@@ -128,10 +129,7 @@ struct SupplementCheckInSheet: View {
         liveDoses: [String: SupplementDose],
         byID: [UUID: Supplement]
     ) -> some View {
-        let openInGroup = group.items.filter { item in
-            let dose = liveDoses[item.id]
-            return dose == nil || dose?.status == .planned
-        }
+        let openInGroup = stillOpen(group.items, doses: liveDoses)
         let plan = group.supplement.plan(on: today)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {

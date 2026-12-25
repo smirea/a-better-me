@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../../body";
+import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side, otherSide } from "../../body";
 import { everyFrame } from "../../checks";
 import { footContact, TOES_ONLY, type FormCheck, type RequiredContact, type Touch, type WaypointSpec } from "../../exercise";
 import { carryProp, graspProp } from "../../grasp";
@@ -9,6 +9,7 @@ import { POSTURE_HINTS } from "../../postures";
 import { composeExercise } from "../../scene";
 import { holdShouldersSet } from "../_arms";
 import { angleWithin, keepAbove, kneeOffFootLine, lockAngle, plantFootFlat, within, type Goal } from "../../solver";
+import { torsoLean, sideName, pelvisTilt, atSides } from "../_dumbbells";
 
 const LOAD_KG = 12;
 /** Feet hip width apart, each this far off the midline: "an approximately hip-width stance". */
@@ -19,39 +20,16 @@ const FOOT_X = 0.1;
  */
 const STEP = 0.83;
 
-const other = (side: Side): Side => (side === "L" ? "R" : "L");
 const word = (side: Side) => (side === "L" ? "left" : "right");
-const Word = (side: Side) => (side === "L" ? "Left" : "Right");
-
-function torsoLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
-
-function pelvisTilt(body: Body, frame: Frame): number {
-  const across = new Vector3(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return deg(Math.asin(Math.min(1, Math.abs(across.y))));
-}
 
 const thighAboveParallel = (body: Body, frame: Frame, side: Side) =>
   frame.pos[body.index[`hip_${side}`]].y - frame.pos[body.index[`knee_${side}`]].y;
-
-/** Each dumbbell hangs a hand's width outside its thigh, so the front thigh passes it at the bottom. */
-function atSides(body: Body, weight: number): Goal {
-  const grip = new Vector3();
-  return ({ frame, push }) => {
-    for (const side of SIDES) {
-      anchorPoint(body, frame, `grip_${side}`, grip);
-      push(weight * Math.min(0, sideSign(side) * (grip.x - frame.pos[body.index[`hip_${side}`]].x) - 0.2));
-    }
-  };
-}
 
 /** The lower of the two kneecaps, which is the rear one at the bottom of either side's lunge. */
 const lowKnee = (body: Body, frame: Frame) => Math.min(...SIDES.map((side) => anchorPoint(body, frame, `kneeFront_${side}`).y));
 
 const sole = (side: Side): RequiredContact[] =>
-  (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${Word(side)} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 }));
+  (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({ label: `${sideName(side)} ${part}`, anchor: `${part}_${side}`, surfaceY: 0 }));
 
 const checks: FormCheck[] = [
   {
@@ -120,7 +98,7 @@ export const spec = composeExercise({
     /** Where `side`'s heel lands: the left one first, at the start of the loop, then the right a step on. */
     const heelZ = (side: Side) => (side === "L" ? 0 : STEP);
     const split = (front: Side) => {
-      const rear = other(front);
+      const rear = otherSide(front);
       return {
         ...upright,
         "root.y": 0.9,
@@ -135,7 +113,7 @@ export const spec = composeExercise({
       };
     };
     const bottom = (front: Side) => {
-      const rear = other(front);
+      const rear = otherSide(front);
       return {
         ...split(front),
         "root.y": 0.52,
@@ -152,7 +130,7 @@ export const spec = composeExercise({
     };
     /** Standing on `stance`'s foot, the other knee driving through to step past it. */
     const passing = (stance: Side) => {
-      const swing = other(stance);
+      const swing = otherSide(stance);
       return {
         ...upright,
         "root.y": 0.93,
@@ -176,29 +154,29 @@ export const spec = composeExercise({
         goals: TOES_ONLY.map((part) => within(({ frame }) => anchorPoint(body, frame, `${part}_${side}`).y, 0, 0.006, 300)),
         contacts: [footContact(side, { points: TOES_ONLY })],
         required: [
-          { label: `${Word(side)} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
-          { label: `${Word(side)} toes`, anchor: `toe_${side}`, surfaceY: 0 },
+          { label: `${sideName(side)} forefoot`, anchor: `forefoot_${side}`, surfaceY: 0 },
+          { label: `${sideName(side)} toes`, anchor: `toe_${side}`, surfaceY: 0 },
         ],
         lift: 0.06,
       },
     ]);
     const tap = (front: Side): Goal[] => [
-      within(({ frame }) => anchorPoint(body, frame, `kneeFront_${other(front)}`).y, 0.003, 0.02, 300),
+      within(({ frame }) => anchorPoint(body, frame, `kneeFront_${otherSide(front)}`).y, 0.003, 0.02, 300),
       within(({ frame }) => thighAboveParallel(body, frame, front), -0.03, 0.06, 300),
       within(({ frame }) => kneeOffFootLine(body, frame, front), -0.03, 0.03, 300),
       angleWithin(body, `ankle_${front}.dorsi`, -5, 28, 60),
     ];
     const lunge = (front: Side): WaypointSpec[] => {
-      const rear = other(front);
+      const rear = otherSide(front);
       const split3 = [`${word(front)} foot`, `${word(front)} toes`, `${word(rear)} toes`];
       return [
         // "You should perform steps 1 and 2 as a smooth and continuous movement": the foot lands moving and the lowering
         // slows out of it.
-        { hints: split(front), touching: split3, duration: 0.45, hold: 0, ease: "in", label: `${Word(front)} step` },
-        { hints: bottom(front), touching: split3, goals: tap(front), duration: 0.8, hold: 0.1, ease: "out", label: `${Word(front)} lower` },
+        { hints: split(front), touching: split3, duration: 0.45, hold: 0, ease: "in", label: `${sideName(front)} step` },
+        { hints: bottom(front), touching: split3, goals: tap(front), duration: 0.8, hold: 0.1, ease: "out", label: `${sideName(front)} lower` },
         // "Strive to begin stepping forward as you are lunging up in a fluid manner."
-        { hints: split(front), touching: split3, duration: 0.7, hold: 0, ease: "in", label: `${Word(front)} rise` },
-        { hints: passing(front), touching: [`${word(front)} foot`, `${word(front)} toes`], duration: 0.45, hold: 0, ease: "linear", side: rear, label: `${Word(rear)} swing` },
+        { hints: split(front), touching: split3, duration: 0.7, hold: 0, ease: "in", label: `${sideName(front)} rise` },
+        { hints: passing(front), touching: [`${word(front)} foot`, `${word(front)} toes`], duration: 0.45, hold: 0, ease: "linear", side: rear, label: `${sideName(rear)} swing` },
       ];
     };
     return {

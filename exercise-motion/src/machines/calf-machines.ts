@@ -1,6 +1,6 @@
 import { clamp, rad } from "../math";
-import { defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideY, specParam, THIGHS, type MachineSpec } from "./core";
-import { legCalfPivotRange, legCalfRail } from "./leg-curl-calf-range";
+import { defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideY, specParam, THIGHS, type MachineSpec, pivotRange } from "./core";
+import { legCalfRail } from "./leg-curl-calf-range";
 
 export interface CalfMachineState {
   /** How far the lever has turned in the raising direction from bind (deg); 0 is the bottom of the stretch at the default pad height. */
@@ -25,7 +25,7 @@ function calfDefinition(id: string, sign: 1 | -1, padNode: string | null, pads: 
     id,
     defaults: { raiseDeg: 0, padOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = legCalfPivotRange(spec, "lever", sign);
+      const [lo, hi] = pivotRange(spec, "lever", sign);
       return { raiseDeg: clamp(s.raiseDeg, lo, hi), padOffset: padNode ? legCalfRail(spec, padNode, s.padOffset).t : 0 };
     },
     nodes: (s, spec: MachineSpec) => ({

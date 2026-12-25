@@ -6,7 +6,6 @@ import { checkJointWithinAt } from "../postures";
 import { kneeOffFootLine } from "../solver";
 
 export const sideName = (side: Side) => (side === "L" ? "Left" : "Right");
-export const otherSide = (side: Side): Side => (side === "L" ? "R" : "L");
 
 /** The feet a press works: both, or the one on the plate. */
 export type PressFeet = "both" | Side;

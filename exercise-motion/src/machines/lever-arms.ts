@@ -1,17 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { ARMS, BACK_PAD, defineMachine, HANDS, rotX, SEAT_PAD, slideY, specParam, THIGHS, type MachineSpec } from "./core";
-
-const seatTravel = (s: { seatOffset: number }, spec: MachineSpec) => {
-  const seat = spec.anchors.rails!.seat;
-  return clamp(s.seatOffset, seat.minTravel, seat.maxTravel);
-};
-
-/** An axle's limits in degrees, for a state angle that turns the node by `sign` times itself about world X. */
-const range = (spec: MachineSpec, pivot: string, sign: 1 | -1): [number, number] => {
-  const p = spec.anchors.pivots![pivot];
-  const ends = [sign * deg(p.minAngleRad), sign * deg(p.maxAngleRad)];
-  return [Math.min(...ends), Math.max(...ends)];
-};
+import { clamp, rad } from "../math";
+import { ARMS, BACK_PAD, defineMachine, HANDS, rotX, SEAT_PAD, slideY, specParam, THIGHS, pivotRange, railTravel } from "./core";
 
 export interface PreacherCurlState {
   /** How far the handle lever has curled up from straight elbows (deg). */
@@ -32,8 +20,8 @@ export const preacherCurlMachine = defineMachine<PreacherCurlState>({
   id: "preacher-curl-machine",
   defaults: { curlDeg: 0, mode: "curl", seatOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = range(spec, "lever", -1);
-    return { curlDeg: clamp(s.curlDeg, lo, hi), mode: s.mode, seatOffset: seatTravel(s, spec) };
+    const [lo, hi] = pivotRange(spec, "lever", -1);
+    return { curlDeg: clamp(s.curlDeg, lo, hi), mode: s.mode, seatOffset: railTravel(spec, "seat", s.seatOffset) };
   },
   nodes: (s) => ({
     lever: rotX(-rad(s.curlDeg)),
@@ -71,13 +59,13 @@ function seatedDip(id: string) {
     id,
     defaults: { dipDeg: 0, seatOffset: 0, thighPadOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = range(spec, "arm_L", 1);
+      const [lo, hi] = pivotRange(spec, "arm_L", 1);
       const pad = spec.anchors.rails!.thigh_pad;
       return {
         dipDeg: clamp(s.dipDeg, lo, hi),
         dipDegL: clamp(s.dipDegL ?? s.dipDeg, lo, hi),
         dipDegR: clamp(s.dipDegR ?? s.dipDeg, lo, hi),
-        seatOffset: seatTravel(s, spec),
+        seatOffset: railTravel(spec, "seat", s.seatOffset),
         thighPadOffset: clamp(s.thighPadOffset ?? 0, pad.minTravel, pad.maxTravel),
       };
     },
@@ -114,8 +102,8 @@ export const abCrunchMachine = defineMachine<AbCrunchState>({
   id: "ab-crunch-machine",
   defaults: { crunchDeg: 0, seatOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = range(spec, "arm", 1);
-    return { crunchDeg: clamp(s.crunchDeg, lo, hi), seatOffset: seatTravel(s, spec) };
+    const [lo, hi] = pivotRange(spec, "arm", 1);
+    return { crunchDeg: clamp(s.crunchDeg, lo, hi), seatOffset: railTravel(spec, "seat", s.seatOffset) };
   },
   nodes: (s, spec) => ({
     arm: rotX(rad(s.crunchDeg)),

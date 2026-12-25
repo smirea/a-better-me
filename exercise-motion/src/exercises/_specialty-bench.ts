@@ -1,15 +1,16 @@
 import { Vector3 } from "three";
 import { anchorPoint, SIDES, worldPoint, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
-import { footContact, type FormCheck } from "../exercise";
+import { footContact, type FormCheck, type RequiredContact } from "../exercise";
 import type { HandleSpec } from "../contracts";
 import { carryProp, graspProp, holdGrasp, keepGraspSpan, propPointWorld, type LiveProps } from "../grasp";
 import { clamp, deg, type Vec3 } from "../math";
 import { adjustableBenchMachine, carryPlumb, powerRackMachine, propHandles, rackHeightsFor, type LoadedImplement } from "../machines";
 import { PAD_RESTING, plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
-import { composeExercise } from "../scene";
+import { composeExercise, type SceneBodyPlan } from "../scene";
 import { checkControlledLowering } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
+import { solesOnFloor } from "./_dumbbells";
 
 const STANCE_X = 0.2;
 const HEEL_Z = 0.5;
@@ -62,6 +63,16 @@ export function touchGap(body: Body, frame: Frame, points: Vector3[]): number {
   return best;
 }
 
+export function barCentre(body: Body, frame: Frame, at = new Vector3()) {
+  return anchorPoint(body, frame, "press_L", at).add(anchorPoint(body, frame, "press_R")).multiplyScalar(0.5);
+}
+
+/** How far the bar sits toward the feet from the shoulder joints, in metres. */
+export function barPastShoulders(body: Body, frame: Frame): number {
+  const shoulders = (frame.pos[body.index.shoulder_L].z + frame.pos[body.index.shoulder_R].z) / 2;
+  return barCentre(body, frame).z - shoulders;
+}
+
 export function forearmLean(body: Body, frame: Frame, side: Side): number {
   const elbow = frame.pos[body.index[`elbow_${side}`]];
   const wrist = frame.pos[body.index[`wrist_${side}`]];
@@ -87,6 +98,21 @@ export function handsPastShoulders(body: Body, frame: Frame): number {
   const shoulders = (frame.pos[body.index.shoulder_L].z + frame.pos[body.index.shoulder_R].z) / 2;
   return (anchorPoint(body, frame, "press_L").z + anchorPoint(body, frame, "press_R").z) / 2 - shoulders;
 }
+
+/** What holds the lifter up on a flat bench: the shoulder blades are pinned between the bar's push and the pad, which carries them. */
+export const benchSupport = (): SceneBodyPlan["support"] => ({
+  kind: "lying",
+  passive: ["lumbar", "thoracic", "neck", "clavicle"],
+  bars: [["press_L", "press_R"]],
+  contacts: SIDES.map((side) => footContact(side)),
+});
+
+export const benchRequired = (): RequiredContact[] => [
+  { label: "Buttocks", anchor: "pelvisBottom", part: "adjustable-bench.seat_pad" },
+  { label: "Upper back", anchor: "upperBack", part: "adjustable-bench.back_pad" },
+  { label: "Head", anchor: "occiput", part: "adjustable-bench.back_pad" },
+  ...solesOnFloor(),
+];
 
 /** A flat bench press in the power rack on a specialty bar, as `barbell-bench-press.ts` sets it up. */
 export function specialtyBench(o: SpecialtyBenchOptions) {
@@ -168,24 +194,8 @@ export function specialtyBench(o: SpecialtyBenchOptions) {
         grasps,
         contacts: { "adjustable-bench.back_pad": { upperarm_L: PAD_RESTING.upperarm_L, upperarm_R: PAD_RESTING.upperarm_R } },
         loads: [{ anchor: "press_L", with: "press_R", share: 1, grip: "press" }],
-        support: {
-          kind: "lying",
-          passive: ["lumbar", "thoracic", "neck", "clavicle"],
-          bars: [["press_L", "press_R"]],
-          contacts: SIDES.map((side) => footContact(side)),
-        },
-        required: [
-          { label: "Buttocks", anchor: "pelvisBottom", part: "adjustable-bench.seat_pad" },
-          { label: "Upper back", anchor: "upperBack", part: "adjustable-bench.back_pad" },
-          { label: "Head", anchor: "occiput", part: "adjustable-bench.back_pad" },
-          ...SIDES.flatMap((side) =>
-            (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-              label: `${side === "L" ? "Left" : "Right"} ${part}`,
-              anchor: `${part}_${side}`,
-              surfaceY: 0,
-            })),
-          ),
-        ],
+        support: benchSupport(),
+        required: benchRequired(),
         checks: [
           checkControlledLowering("Lower the bar toward your lower chest in a controlled manner.", "toStart"),
           {

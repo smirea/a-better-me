@@ -1,6 +1,6 @@
 import { clamp, rad } from "../math";
-import { defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideY, specParam, THIGHS, type MachineSpec } from "./core";
-import { leverPair, pullRange } from "./lever-row";
+import { defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideY, specParam, THIGHS, type MachineSpec, pivotRange } from "./core";
+import { leverPair } from "./lever-row";
 
 /**
  * Metres of stack lift per radian of lever turn: each machine's handle radius, so the stack moves as far as the hands
@@ -36,7 +36,7 @@ export const pinRowMachine = defineMachine<PinRowState>({
   id: "pin-row-machine",
   defaults: { pullDeg: 0, seatOffset: 0, chestPadOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = pullRange(spec, -1);
+    const [lo, hi] = pivotRange(spec, "lever_L", -1);
     const seat = spec.anchors.rails!.seat;
     const pad = spec.anchors.rails!.chest_pad;
     return {

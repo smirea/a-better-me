@@ -125,10 +125,7 @@ export function hollowFlutter(o: HollowOptions) {
           id: "back-flat",
           label: "Lower back pressed flat",
           cue: o.cues.flat,
-          evaluate: (context) => {
-            const r = everyFrame(context, (_frame, a) => -deg(a["lumbar.flex"]), -3, "° of lumbar arch (flat is below −3)");
-            return r;
-          },
+          evaluate: (context) => everyFrame(context, (_frame, a) => -deg(a["lumbar.flex"]), -3, "° of lumbar arch (flat is below −3)"),
         },
         {
           id: "heel-height",

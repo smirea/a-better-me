@@ -6,7 +6,7 @@ import { isReleased } from "./release";
 import { CYLINDER_GRIPS, graspHandleAt, gripCenter } from "./grasp";
 import { hintedMotions } from "./effort";
 import { limbSweep, onSweep } from "./limb-path";
-import { deg, quatFromRotVec } from "./math";
+import { cm, deg, quatFromRotVec } from "./math";
 import { limbOf, requiredAt } from "./schedule";
 import { sceneReadings } from "./scene-quality";
 import type { Issue } from "./validate";
@@ -226,7 +226,6 @@ const pretty = (id: string) =>
     .replace(/_L\./, " (left) ")
     .replace(/_R\./, " (right) ")
     .replace(/([a-z])([A-Z])/g, "$1 $2");
-const cm = (metres: number) => `${(metres * 100).toFixed(1)} cm`;
 const dg = (degrees: number) => `${degrees.toFixed(0)}°`;
 
 /** The smaller of the largest rise and the largest fall along a series: how far it turns back, whichever way it goes. */

@@ -20,6 +20,25 @@ struct MealPhotoError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+private struct Failure: Decodable { let error: String }
+
+extension URLSession {
+    /// Posts `body` to our server as JSON with the owner token. A refusal throws the server's own `error`.
+    func post<Answer: Decodable>(_ body: some Encodable, to endpoint: URL, token: String, timeout: TimeInterval) async throws -> Answer {
+        var request = URLRequest(url: endpoint, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await data(for: request)
+        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard response.statusCode == 200 else {
+            throw MealPhotoError(message: (try? JSONDecoder().decode(Failure.self, from: data))?.error ?? "The server answered \(response.statusCode).")
+        }
+        return try JSONDecoder().decode(Answer.self, from: data)
+    }
+}
+
 /// `POST /api/food-database/photo` with the bundled owner token, the same server and token sync uses.
 struct MealPhotoClient: MealRecognizer {
     static let live = MealPhotoClient(endpoint: AppEnvironment.apiURL.appending(path: "api/food-database/photo"), token: AppEnvironment.ownerToken)
@@ -35,20 +54,11 @@ struct MealPhotoClient: MealRecognizer {
     }
 
     private struct Answer: Decodable { let items: [RecognizedFood] }
-    private struct Failure: Decodable { let error: String }
 
     func recognize(jpeg: Data, note: String?) async throws -> [RecognizedFood] {
         // The model thinks before it answers: a plate took 3 to 10 seconds in testing.
-        var request = URLRequest(url: endpoint, timeoutInterval: 45)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(image: jpeg.base64EncodedString(), note: note))
-        let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard response.statusCode == 200 else {
-            throw MealPhotoError(message: (try? JSONDecoder().decode(Failure.self, from: data))?.error ?? "The server answered \(response.statusCode).")
-        }
-        return try JSONDecoder().decode(Answer.self, from: data).items
+        let body = Body(image: jpeg.base64EncodedString(), note: note)
+        let answer: Answer = try await session.post(body, to: endpoint, token: token, timeout: 45)
+        return answer.items
     }
 }

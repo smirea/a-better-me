@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
   catalogSlugMap,
   exerciseImageFiles,
+  implementedSlugs,
   loadAppCatalog,
-  MOTION_ROOT,
   readInstructionMarkdown,
   type AppCatalogExercise,
 } from "./catalog-io";
@@ -19,16 +19,6 @@ async function toPng(webpPath: string, outDir: string): Promise<string> {
     if (code !== 0) return webpPath;
   }
   return pngPath;
-}
-
-function implementedSlugs(): Set<string> {
-  const dir = join(MOTION_ROOT, "src", "exercises");
-  const out = new Set<string>();
-  for (const file of readdirSync(dir)) {
-    if (!file.endsWith(".ts") || file === "index.ts" || file.startsWith("_")) continue;
-    out.add(file.slice(0, -3));
-  }
-  return out;
 }
 
 function trimDescription(md: string): string {

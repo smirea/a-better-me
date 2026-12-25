@@ -1,32 +1,32 @@
 import { Quaternion, Vector3 } from "three";
 import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
-import type { FormCheck } from "../exercise";
-import type { Vec3 } from "../math";
-import { gripCenter, holdGrasp, type Grasp } from "../grasp";
+import type { ExerciseSpec, FormCheck, RequiredContact } from "../exercise";
+import { holdGrasp, type Grasp } from "../grasp";
 import { handOnLever, leverLoad } from "../levers";
-import { deg } from "../math";
+import { deg, type Vec3 } from "../math";
 import { hornPlates, PEC_DECK_LIFT, type MachineInstance, type PecDeckState } from "../machines";
 import { checkNeutralNeck, plantBothFeet, restBackOnPad } from "../postures";
-import type { ExerciseSpec, RequiredContact } from "../exercise";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
+import { handGap } from "./_machine-fly";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
-/** How thick the closed fingers are around a handle. */
-const FINGERS = 0.024;
-
-/**
- * The gap between the two closed hands, in metres. With the fingers wrapped round them the handles can't meet before
- * the hands do, so "just about to contact" is read between the hands.
- */
-function handleGap(body: Body, frame: Frame, grasps: Grasp[]) {
-  const [l, r] = grasps.map((g) => gripCenter(body, frame, g.side, g.grip, g.handle.radius));
-  return l.distanceTo(r) - grasps.reduce((sum, g) => sum + g.handle.radius + FINGERS, 0);
-}
-
-
 type Deck = (options: Partial<PecDeckState> & { drive?: (frame: Frame) => Partial<PecDeckState> }) => MachineInstance<PecDeckState>;
+
+/** The arm machines' seat height cue, held through the rep. */
+export const armsLevel: FormCheck = {
+  id: "arms-level",
+  label: "Upper arms level or a little lower",
+  cue: "Adjust the height of the seat so that your upper arms can be parallel with the floor or a little lower while grasping the handles.",
+  evaluate: (context) =>
+    everyFrame(
+      context,
+      (_, a) => Math.max(...SIDES.map((s) => Math.max(0, 70 - deg(a[`shoulder_${s}.elev`]), deg(a[`shoulder_${s}.elev`]) - 92))),
+      0,
+      "° outside level to a little below",
+    ),
+};
 
 /**
  * A seated two-arm flye on a pec deck variant (`pec-deck.ts`): which deck, which handle pair and how it is held,
@@ -113,24 +113,13 @@ export function pecDeckFly(config: {
           return { pass: plane <= 8, measured: `upper arms ${plane.toFixed(0)}° forward of the shoulders' line at the start` };
         },
       },
-      {
-        id: "arms-level",
-        label: "Upper arms level or a little lower",
-        cue: "Adjust the height of the seat so that your upper arms can be parallel with the floor or a little lower while grasping the handles.",
-        evaluate: (context) =>
-          everyFrame(
-            context,
-            (_, a) => Math.max(...SIDES.map((s) => Math.max(0, 70 - deg(a[`shoulder_${s}.elev`]), deg(a[`shoulder_${s}.elev`]) - 92))),
-            0,
-            "° outside level to a little below",
-          ),
-      },
+      armsLevel,
       {
         id: "handles-meet",
         label: "Handles come together",
         cue: "Pull your arms together as the handles move toward each other until they are just about to contact each other or until they lightly contact each other.",
         evaluate: ({ frames, bottom }) => {
-          const gap = handleGap(body, frames[bottom], grasps) * 100;
+          const gap = handGap(body, frames[bottom], grasps) * 100;
           return { pass: gap <= meetHi * 100 + 0.5, measured: `hands on the handles ${gap.toFixed(1)} cm apart at the finish` };
         },
       },
@@ -191,7 +180,7 @@ export function pecDeckFly(config: {
       effort: true,
       keyGoals: {
         start: SIDES.map((s) => angleWithin(body, `shoulder_${s}.plane`, -8, 4, 40)),
-        end: [within(({ frame }) => handleGap(body, frame, grasps), meetLo, meetHi, 200)],
+        end: [within(({ frame }) => handGap(body, frame, grasps), meetLo, meetHi, 200)],
       },
       stiffness: { default: 0.3, root: 0.3 },
       progress: (frame) => -open(frame) / 57.3,

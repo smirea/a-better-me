@@ -13,6 +13,7 @@ import { angleWithin, balance, lockAngle, mirrored, within, type Goal } from "..
 import { bothWithin, solesOnFloor, torsoLean } from "./_dumbbells";
 import { pinchedPlates } from "./_g02-plate-sides";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { palmUp } from "./_g02-prone-raise";
 
 /**
  * Standing plate raises (g02 dossier, "Standing plate raises"): one plate held by its rim at 3 and 9 o'clock in
@@ -255,11 +256,6 @@ function palmForward(body: Body, frame: Frame, side: Side): number {
   return new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).z;
 }
 
-/** How far the palm faces down, 1 straight down. */
-function palmDown(body: Body, frame: Frame, side: Side): number {
-  return -new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y;
-}
-
 /** How far forward of the body's side plane the arm points, in degrees: 0 straight out to the side. */
 function armPlane(body: Body, frame: Frame, side: Side): number {
   const shoulder = frame.pos[body.index[`shoulder_${side}`]];
@@ -330,7 +326,7 @@ export function plateLuRaise(o: { id: string; catalogId: string; name: string; k
           },
           {
             hints: level,
-            goals: [bothWithin((frame, side) => armRaised(body, frame, side), 86, 94, 3), bothWithin((frame, side) => armPlane(body, frame, side), 0, 18, 3), palms((frame, side) => palmDown(body, frame, side), 0.85), ...twist(-15, 15), ...plane(0, 20), ...clav(0, 8)],
+            goals: [bothWithin((frame, side) => armRaised(body, frame, side), 86, 94, 3), bothWithin((frame, side) => armPlane(body, frame, side), 0, 18, 3), palms((frame, side) => -palmUp(body, frame, side), 0.85), ...twist(-15, 15), ...plane(0, 20), ...clav(0, 8)],
             along: clav(0, 12),
             duration: 1.0,
             label: "Out to the sides",

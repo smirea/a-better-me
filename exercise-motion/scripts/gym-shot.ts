@@ -1,10 +1,8 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { serveGym } from "./gym-serve";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const ROOT = join(import.meta.dir, "..");
-const OUT_DIR = join(ROOT, "dist", "gym");
 
 interface ShotSpec {
   out: string;
@@ -52,24 +50,30 @@ class CdpClient {
   }
 }
 
-export async function captureGymShots(specs: ShotSpec[]): Promise<void> {
-  if (!existsSync(join(OUT_DIR, "index.html"))) {
-    throw new Error("Missing dist/gym/index.html — run `bun exercise-motion/scripts/gym-build.ts` first.");
+/** A client on the first page of the headless Chrome listening on `debugPort`, asked `tries` times 100 ms apart. */
+export async function connectPage(debugPort: number, tries: number) {
+  let pageWs = "";
+  for (let i = 0; i < tries && !pageWs; i++) {
+    try {
+      const list = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as {
+        type: string;
+        webSocketDebuggerUrl?: string;
+      }[];
+      pageWs = list.find((t) => t.type === "page" && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl ?? "";
+    } catch {}
+    if (!pageWs) await Bun.sleep(100);
   }
+  if (!pageWs) throw new Error("Timed out waiting for headless Chrome CDP");
 
-  const server = Bun.serve({
-    port: 0,
-    async fetch(req) {
-      const p = new URL(req.url).pathname;
-      const rel = p === "/" ? "index.html" : p.replace(/^\/+/, "");
-      const file = Bun.file(join(OUT_DIR, rel));
-      if (!(await file.exists())) return new Response("Not Found", { status: 404 });
-      const headers: Record<string, string> = {};
-      if (rel.endsWith(".glb")) headers["Content-Type"] = "model/gltf-binary";
-      else if (rel.endsWith(".html")) headers["Content-Type"] = "text/html; charset=utf-8";
-      return new Response(file, { headers });
-    },
-  });
+  const cdp = new CdpClient(pageWs);
+  await cdp.open();
+  await cdp.call("Page.enable");
+  await cdp.call("Runtime.enable");
+  return cdp;
+}
+
+export async function captureGymShots(specs: ShotSpec[]): Promise<void> {
+  const server = serveGym(0);
 
   const debugPort = 19222 + Math.floor(Math.random() * 5000);
   const userDataDir = `/tmp/gym-chrome-${process.pid}-${Date.now()}`;
@@ -92,28 +96,7 @@ export async function captureGymShots(specs: ShotSpec[]): Promise<void> {
   );
 
   try {
-    // Wait for DevTools JSON endpoint
-    let pageWs = "";
-    for (let i = 0; i < 60; i++) {
-      try {
-        const list = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as {
-          type: string;
-          webSocketDebuggerUrl?: string;
-        }[];
-        const page = list.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-        if (page?.webSocketDebuggerUrl) {
-          pageWs = page.webSocketDebuggerUrl;
-          break;
-        }
-      } catch {}
-      await Bun.sleep(100);
-    }
-    if (!pageWs) throw new Error("Timed out waiting for headless Chrome CDP");
-
-    const cdp = new CdpClient(pageWs);
-    await cdp.open();
-    await cdp.call("Page.enable");
-    await cdp.call("Runtime.enable");
+    const cdp = await connectPage(debugPort, 60);
 
     let fullGymLoaded = false;
 

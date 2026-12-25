@@ -7,7 +7,10 @@ import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { checkControlledLowering, checkShouldersSet, checkWristsNeutral, holdShouldersSet, LIFT_FIRST } from "./_arms";
-import { armFromTorso, checkLeanHeld, elbowBend, kneeBend, shinLean, pelvisTilt, soleContacts, spanOf, torsoLean } from "./_standing-cable";
+import { armFromTorso, checkLeanHeld, kneeBend, shinLean, pelvisTilt, spanOf } from "./_standing-cable";
+import { torsoLean } from "./_dumbbells";
+import { soleContacts } from "./_smith";
+import { elbowBend } from "./_arm-lever";
 
 const LOAD_KG = 25;
 /** The pulley's outlet in front of the heels: one step back from the column, as in the catalog's photos. */

@@ -108,3 +108,17 @@ export function solveCholesky(A: Float64Array, b: Float64Array, n: number) {
   }
   return true;
 }
+
+/** `[first, last]` of each unbroken run of set flags. */
+export function ranges(flags: boolean[]) {
+  const out: [number, number][] = [];
+  flags.forEach((flag, i) => {
+    if (!flag) return;
+    const last = out[out.length - 1];
+    if (last && last[1] === i - 1) last[1] = i;
+    else out.push([i, i]);
+  });
+  return out;
+}
+
+export const cm = (metres: number) => `${(metres * 100).toFixed(1)} cm`;

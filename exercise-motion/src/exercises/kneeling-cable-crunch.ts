@@ -10,6 +10,8 @@ import type { PropDef } from "../equipment";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, plantFootOnToeBreak, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { spineCurl } from "./_g01-curl-common";
+import { torsoLean } from "./_dumbbells";
 
 /**
  * Heavy for a pin, as cable crunches are loaded: leaning 45° forward, the torso's own weight bends the spine
@@ -44,18 +46,8 @@ const tower = (knot?: PropDef) =>
 const PULLEY = new Vector3(...tower().pulleys!.pulley.pos);
 const ROPE = { strand: STRAND, stopper: "little finger" } as const;
 
-/** How far the spine is curled, lumbar and thoracic together, in degrees: negative is arched. */
-const spineCurl = (angles: Record<string, number>) => deg(angles["lumbar.flex"] + angles["thoracic.flex"]);
-
-const torsoUp = new Vector3();
-/** How far the chest leans forward from upright, in degrees. */
-function chestLean(body: Body, frame: Frame) {
-  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(torsoUp.z, torsoUp.y));
-}
-
 /** A hand's place against the chest, in the chest's frame: the arms hold it there through the set. */
-function handFromChest(body: Body, frame: Frame, side: Side, out = new Vector3()) {
+export function handFromChest(body: Body, frame: Frame, side: Side, out = new Vector3()) {
   return out
     .subVectors(anchorPoint(body, frame, `grip_${side}`), frame.pos[body.index.thoracic])
     .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
@@ -64,7 +56,7 @@ function handFromChest(body: Body, frame: Frame, side: Side, out = new Vector3()
 const beam = new Vector3();
 const toKnees = new Vector3();
 /** The angle between a line straight out of the middle of the chest and the point between the knees, in degrees. */
-function laserOffKnees(body: Body, frame: Frame) {
+export function laserOffKnees(body: Body, frame: Frame) {
   beam.set(0, 0, 1).applyQuaternion(frame.rot[body.index.thoracic]);
   const chest = anchorPoint(body, frame, "chestFront");
   toKnees
@@ -89,16 +81,17 @@ function kneelOn(body: Body, side: Side, weight: number): Goal {
 const thumb = new Vector3();
 const hubAt = new Vector3();
 const hand = new Vector3();
-function thumbTowardHub(body: Body, rope: CableRope, side: Side, weight: number): Goal {
+export function thumbTowardHub(body: Body, rope: CableRope, pulley: Vector3, side: Side, weight: number): Goal {
   return ({ frame, push }) => {
     thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
-    hubAt.fromArray(rope.states(frame, PULLEY)[0].pos);
+    hubAt.fromArray(rope.states(frame, pulley)[0].pos);
     anchorPoint(body, frame, `grip_${side}`, hand);
     push(weight * Math.max(0, 0.3 - thumb.dot(hubAt.sub(hand).normalize())));
   };
 }
 
-const checks: FormCheck[] = [
+/** What any rope crunch asks of the spine, hips and hands. */
+export const ropeCrunchChecks: FormCheck[] = [
   {
     id: "arched",
     label: "Starts with the back arched",
@@ -137,6 +130,10 @@ const checks: FormCheck[] = [
       return everyFrame(context, (frame) => handFromChest(context.body, frame, "L").distanceTo(start) * 100, 5, " cm of hand travel against the chest");
     },
   },
+];
+
+const checks: FormCheck[] = [
+  ...ropeCrunchChecks,
   {
     id: "laser",
     label: "The chest points toward the knees at the finish",
@@ -152,7 +149,7 @@ const checks: FormCheck[] = [
     label: "Torso inclined about 45°",
     cue: "You can initially try bending your hips until your torso is approximately 45 degrees inclined and adjust from there based on what feels best to you.",
     evaluate: ({ body, frames, top }) => {
-      const lean = chestLean(body, frames[top]);
+      const lean = torsoLean(body, frames[top]);
       return { pass: lean >= 25 && lean <= 65, measured: `the torso leans ${lean.toFixed(0)}° forward at the start` };
     },
   },
@@ -224,7 +221,7 @@ export const spec = composeExercise({
           angleWithin(body, `wrist_${side}.dev`, -15, 15, 60),
           // No thumb convention: the strand leaves each fist on the thumb's side, so the thumbs follow the hub.
           ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16 }),
-          thumbTowardHub(body, rope, side, 100),
+          thumbTowardHub(body, rope, PULLEY, side, 100),
           // The hands sit beside the head, as in the catalog's frames: the rope then pulls close to the shoulders,
           // so the arms hold it with little leverage against them.
           within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).distanceTo(anchorPoint(body, frame, `headSide_${side}`)), 0.06, 0.13, 200),
@@ -248,7 +245,7 @@ export const spec = composeExercise({
         start: [
           angleWithin(body, "lumbar.flex", -14, -6, 200),
           angleWithin(body, "thoracic.flex", -12, -4, 200),
-          within(({ frame }) => chestLean(body, frame) / 57, 35 / 57, 55 / 57, 300),
+          within(({ frame }) => torsoLean(body, frame) / 57, 35 / 57, 55 / 57, 300),
         ],
         // The whole back rounds, the chest's part as well as the lower back's.
         end: [angleWithin(body, "lumbar.flex", 30, 42, 200), angleWithin(body, "thoracic.flex", 26, 34, 200)],

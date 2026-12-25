@@ -183,12 +183,6 @@ extension View {
     }
 }
 
-extension LiveSet {
-    func platePlan(values: LiveValues, unit: WeightUnit) -> PlatePlan? {
-        plates?.plan(weightKg: values.weightKg, unit: unit)
-    }
-}
-
 /// The exercise, then one row with a superset member's letter, the exercise's sets as dots, and the set type.
 struct SetHeader: View {
     let workout: WatchWorkout

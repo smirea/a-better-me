@@ -132,20 +132,7 @@ struct DaySupplement: Identifiable, Hashable, Sendable {
     let timing: SupplementRegimen.Timing?
     let state: State
     /// Per-member edits or removals for a group dose on this day; nil when taken as the group defines it.
-    let alterations: [SupplementAlteration]?
-
-    init(
-        supplement: Supplement, day: CalendarDay, amount: Double, due: Double?,
-        timing: SupplementRegimen.Timing?, state: State, alterations: [SupplementAlteration]? = nil
-    ) {
-        self.supplement = supplement
-        self.day = day
-        self.amount = amount
-        self.due = due
-        self.timing = timing
-        self.state = state
-        self.alterations = alterations
-    }
+    var alterations: [SupplementAlteration]? = nil
 
     var id: UUID { supplement.id }
     var isAdded: Bool { due == nil }
@@ -212,14 +199,22 @@ struct DaySupplement: Identifiable, Hashable, Sendable {
     }
 }
 
+extension SupplementRegimen.Timing {
+    /// The order supplements are taken: morning, afternoon, evening, then no set time, each by name.
+    static func takingOrder(_ lhs: (timing: Self?, name: String), _ rhs: (timing: Self?, name: String)) -> Bool {
+        let rank = { (timing: Self?) in timing.flatMap(allCases.firstIndex) ?? allCases.count }
+        let order = (rank(lhs.timing), rank(rhs.timing))
+        guard order.0 == order.1 else { return order.0 < order.1 }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+}
+
 extension [Supplement] {
     /// The day's supplements: every one due by its plan and every one logged, in the order they are taken (morning,
     /// afternoon, evening, then no set time), each by name. `doses` are the day's rows, and `lastDoses` the last settled
     /// day before it per supplement.
     func on(_ day: CalendarDay, doses: [UUID: SupplementDose], lastDoses: [UUID: CalendarDay]) -> [DaySupplement] {
-        let timings = SupplementRegimen.Timing.allCases
-        let rank = { (timing: SupplementRegimen.Timing?) in timing.flatMap(timings.firstIndex) ?? timings.count }
-        return compactMap { supplement -> DaySupplement? in
+        compactMap { supplement -> DaySupplement? in
             let dose = doses[supplement.id]
             let due = supplement.isDue(on: day, lastDose: lastDoses[supplement.id])
             guard due || dose != nil else { return nil }
@@ -234,11 +229,7 @@ extension [Supplement] {
                 timing: plan.timing, state: state, alterations: dose?.alterations
             )
         }
-        .sorted { lhs, rhs in
-            let order = (rank(lhs.timing), rank(rhs.timing))
-            guard order.0 == order.1 else { return order.0 < order.1 }
-            return lhs.supplement.name.localizedCaseInsensitiveCompare(rhs.supplement.name) == .orderedAscending
-        }
+        .sorted { SupplementRegimen.Timing.takingOrder(($0.timing, $0.supplement.name), ($1.timing, $1.supplement.name)) }
     }
 
     /// Combined Supplement Facts across a group's members (using `alterations` when viewing an altered day dose).

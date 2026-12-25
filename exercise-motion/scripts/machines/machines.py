@@ -518,19 +518,7 @@ def seated_cable_row():
     m.beam((-0.28, 0.042, -0.90), (0.28, 0.042, -0.90), 0.07, 0.06)
     for x in (0.28, -0.28):
         A.floor_foot(m, x, -0.90, 0.07, 0.08)
-    # Footplates angled 20° back from vertical, toward the lifter.
-    tilt = math.radians(20)
-    fn = Vector((0, math.sin(tilt), -math.cos(tilt)))
-    fu = Vector((0, math.cos(tilt), math.sin(tilt)))
-    m.beam((0, 0.07, 0.30), (0, 0.24, 0.30), 0.06, 0.06, up=(0, 0, 1))
-    m.beam((-0.26, 0.24, 0.32), (0.26, 0.24, 0.32), 0.05, 0.05)
-    for sx, tag in ((1, "L"), (-1, "R")):
-        c = Vector((sx * 0.15, 0.30, 0.30))
-        m.box(c, (0.17, 0.30, 0.02), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.005, part=f"footplate_{tag}")
-        m.box(c + fn * 0.012, (0.15, 0.28, 0.004), "mat_tread", rot=frame_quat(-fn, fu), bevel=0.001)
-        m.box(c - fu * 0.15 + fn * 0.03, (0.17, 0.02, 0.06), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.004)
-        bottom = c - fu * 0.15 + fn * 0.012
-        m.footplate(f"foot_{tag}", bottom, fn, fu, 0.15, 0.0, 0.30)
+    A.angled_footplates(m, 0.30)
     col_z = 0.70
     travel, _ = A.stack_tower(m, 0, col_z, -1, "stack", height=1.60, plates=15, part="column")
     exit_pt = Vector((0, 0.60, 0.50))

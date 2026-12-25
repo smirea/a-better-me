@@ -10,6 +10,8 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, kneeOffFootLine, lockAngle, mirrored, plantFootFlat, within, type Goal } from "../solver";
+import { torsoLean } from "./_dumbbells";
+import { palmsFacing } from "./_g16-chest-weight";
 
 /** Ankles this far either side of the midline: hip width, under the foot rollers. */
 const STANCE_X = 0.1;
@@ -33,12 +35,6 @@ const CALF_BELLY = new Vector3(0, -0.125, -0.111);
 /** How far the back of a calf stands off the pad's face, in metres; negative is pressed into it. */
 function calfOffPad(body: Body, frame: Frame, side: Side): number {
   return worldPoint(frame, body.index[`knee_${side}`], CALF_BELLY).sub(padPoint).dot(padNormal);
-}
-
-/** How far the torso leans off vertical, in degrees, positive forward. */
-function torsoLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
 }
 
 /** How far a shin tips off vertical, in degrees, positive with the knee ahead of the ankle. */
@@ -67,17 +63,6 @@ const horns = propHandles("prop-kettlebell");
 const gobletGrasps: Grasp[] = [graspProp("L", "kb", horns.horn_L), graspProp("R", "kb", horns.horn_R)];
 
 const hands = (body: Body, frame: Frame) => anchorPoint(body, frame, "grip_L").add(anchorPoint(body, frame, "grip_R")).multiplyScalar(0.5);
-
-/** Each palm turned toward the other hand, as the bell's vertical horns need. */
-function palmsFacing(body: Body, weight: number): Goal {
-  return ({ frame, push }) => {
-    const across = frame.pos[body.index.wrist_R].clone().sub(frame.pos[body.index.wrist_L]).normalize();
-    for (const side of SIDES) {
-      const palm = new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
-      push(weight * (1 - palm.dot(across) * (side === "L" ? 1 : -1)));
-    }
-  };
-}
 
 /** How far the hands sit in front of the chest's skin, in metres. */
 const handsOffChest = (body: Body, frame: Frame) => hands(body, frame).z - anchorPoint(body, frame, "chestFront").z;

@@ -3,12 +3,6 @@ import Foundation
 import Testing
 
 struct TileMetricsTests {
-    private let utc: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar
-    }()
-
     @Test func macroSplitIsTheShareOfCalories() {
         let split = TileMetrics.split([.protein: 100, .fat: 50, .carbs: 175])
         #expect(split == TileMetrics.MacroSplit(protein: 400.0 / 1550, fat: 450.0 / 1550, carbs: 700.0 / 1550))

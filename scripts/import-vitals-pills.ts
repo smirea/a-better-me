@@ -17,6 +17,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { stableJson } from "../server/src/agent/db";
 import { IMAGES_PATH } from "../shared/images";
 import { hashedId, run } from "./lib";
 
@@ -62,18 +63,6 @@ const MAX_PIXELS = 1024;
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 const id = (kind: "pill" | "image" | "tag", vitalsId: number) => hashedId("vitals", kind, vitalsId);
-
-/** Sorted keys, the encoding iOS writes (`RowJSON`), so the app's first save of an imported row changes no column. */
-const json = (value: unknown): string =>
-  JSON.stringify(value, (_key, inner) =>
-    inner && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(
-          Object.keys(inner)
-            .toSorted()
-            .map((key) => [key, inner[key]]),
-        )
-      : inner,
-  );
 
 /**
  * A vitals amount, which is text: "2", "1,000", or "100 million". The number leads, and words after it belong to the
@@ -128,8 +117,8 @@ export function rowsOf(vitals: Vitals, now: string): { tags: Row[]; supplements:
         name: pill.name,
         brand: null,
         url: pill.url?.trim() || null,
-        serving: json({ quantity: serving.amount, unit: serving.unit }),
-        components: json(
+        serving: stableJson({ quantity: serving.amount, unit: serving.unit }),
+        components: stableJson(
           vitals.components
             .filter((component) => component.pill_id === pill.id)
             .map((component) => ({
@@ -137,14 +126,14 @@ export function rowsOf(vitals: Vitals, now: string): { tags: Row[]; supplements:
               ...amountOf(component.value, component.unit),
             })),
         ),
-        regimens: json(regimens),
+        regimens: stableJson(regimens),
         note: pill.note?.trim() ?? "",
-        images: json(
+        images: stableJson(
           vitals.images
             .filter((image) => image.pill_id === pill.id)
             .map((image) => id("image", image.id)),
         ),
-        tags: json(tagIds(vitals.pillTags, pill.id)),
+        tags: stableJson(tagIds(vitals.pillTags, pill.id)),
         created_at: now,
         updated_at: now,
       },

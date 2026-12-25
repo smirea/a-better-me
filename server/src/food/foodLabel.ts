@@ -3,11 +3,7 @@ import { printedPackage } from "./find";
 import { generateJson } from "./gemini";
 import type { Printed } from "./identify";
 import { GEMINI_MODEL } from "./mealPhoto";
-import { RAMBLE_MODEL } from "./ramble";
-
-const TIMEOUT_MS = 45_000;
-/** The panel takes about this long too, so the ingredients never hold it up. */
-const INGREDIENTS_TIMEOUT_MS = 8_000;
+import { RAMBLE_MODEL, type RambleModel } from "./ramble";
 
 const LabelImage = z.object({
   image: z.base64().min(1).max(8_000_000),
@@ -112,7 +108,7 @@ const PROMPT = `You read food packaging for a calorie tracker. The photos all sh
 - "parts" are what comes in this package beside the food in a packet or cup of its own, or has a column of its own, so that it can be left out: a salad kit's dressing, a snack pack's dip. Never an ingredient that is mixed in. Empty for nearly every food. For each part: "name" in one or two words ("dressing"); "grams" it weighs in one serving of the whole, when printed; "own" its amounts in one serving of the whole when a panel or column gives the part by itself; "without" the amounts of the column for the food without it, and "withoutGrams" what that serving weighs, when printed; "counted" false only when the panel says its numbers are for the food without it. Null for what isn't printed: never work out or guess a number.
 - Leave everything null that no photo shows. Never guess nutrition for a food whose panel is not in the photos.`;
 
-const nullable = (type: string) => ({ type, nullable: true });
+export const nullable = (type: string) => ({ type, nullable: true });
 const lines = (keys: typeof NUTRIENTS) => ({
   type: "OBJECT",
   nullable: true,
@@ -202,29 +198,55 @@ const INGREDIENTS_SCHEMA = {
   required: ["ingredients", "allergens"],
 };
 
+/** How a request asks: the panel by default. */
+type Asking = RambleModel & { timeoutMs: number };
+const PANEL: Asking = { model: GEMINI_MODEL, thinking: "low", timeoutMs: 45_000 };
+/** The panel takes about this long too, so the ingredients never hold it up. */
+const STATEMENT: Asking = { ...RAMBLE_MODEL, timeoutMs: 8_000 };
+
+/** Gemini's answer about a package's photos, in `responseSchema`'s shape. */
+export function askAboutPhotos<T>(
+  { images }: z.output<typeof LabelPhotos>,
+  prompt: string,
+  responseSchema: object,
+  schema: z.ZodType<T>,
+  apiKey: string,
+  { model, thinking, timeoutMs } = PANEL,
+) {
+  return generateJson(
+    model,
+    {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            ...images.map((image) => ({ inline_data: { mime_type: image.mediaType, data: image.image } })),
+            { text: prompt },
+          ],
+        },
+      ],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema,
+        thinkingConfig: { thinkingLevel: thinking },
+      },
+    },
+    schema,
+    { apiKey, signal: AbortSignal.timeout(timeoutMs) },
+  );
+}
+
 /**
  * The ingredients the photos show. Asked apart from the panel, since Gemini blocks an answer that copies a common
  * statement as a recitation: as numbered data most get through, and one that doesn't costs only itself.
  */
-async function readIngredients(photos: object[], apiKey: string): Promise<string | undefined> {
-  const { ingredients, allergens } = await generateJson(
-    RAMBLE_MODEL.model,
-    {
-      contents: [{ role: "user", parts: [...photos, { text: INGREDIENTS_PROMPT }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: INGREDIENTS_SCHEMA,
-        thinkingConfig: { thinkingLevel: RAMBLE_MODEL.thinking },
-      },
-    },
-    Ingredients,
-    { apiKey, signal: AbortSignal.timeout(INGREDIENTS_TIMEOUT_MS) },
-  );
+async function readIngredients(photos: z.output<typeof LabelPhotos>, apiKey: string): Promise<string | undefined> {
+  const { ingredients, allergens } = await askAboutPhotos(photos, INGREDIENTS_PROMPT, INGREDIENTS_SCHEMA, Ingredients, apiKey, STATEMENT);
   const list = ingredients.map(({ name, of }) => (of?.length ? `${name} (${of.join(", ")})` : name)).join(", ");
   return text(allergens.length && list ? `${list}. Contains: ${allergens.join(", ")}` : list);
 }
 
-const text = (value: string | null | undefined) => value?.trim() || undefined;
+export const text = (value: string | null | undefined) => value?.trim() || undefined;
 const tidy = (value: number) => Number(value.toPrecision(6));
 
 function read(panel: ModelLabel["nutrients"]): Record<string, number> | undefined {
@@ -249,22 +271,9 @@ export async function readFoodLabel(
   request: z.output<typeof FoodLabelRequest>,
   apiKey: string,
 ): Promise<Printed> {
-  const photos = request.images.map((image) => ({ inline_data: { mime_type: image.mediaType, data: image.image } }));
   const [label, ingredients] = await Promise.all([
-    generateJson(
-      GEMINI_MODEL,
-      {
-        contents: [{ role: "user", parts: [...photos, { text: PROMPT }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingLevel: "low" },
-        },
-      },
-      ModelLabel,
-      { apiKey, signal: AbortSignal.timeout(TIMEOUT_MS) },
-    ),
-    readIngredients(photos, apiKey).catch((error: unknown) => {
+    askAboutPhotos(request, PROMPT, RESPONSE_SCHEMA, ModelLabel, apiKey),
+    readIngredients(request, apiKey).catch((error: unknown) => {
       console.warn("food-label: no ingredients", error);
       return undefined;
     }),

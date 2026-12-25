@@ -9,8 +9,9 @@ import { hornPlates, machineSpec, type MachineInstance } from "../machines";
 import { plantBothFeet, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, braceHandOnSurface, keepApart, lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
-import { elbowOutsideWrist, pelvisTilt, torsoLean } from "./_g16-pulldown-shared";
+import { elbowOutsideWrist, pelvisTilt, torsoLean, elbowBelow } from "./_g16-pulldown-shared";
 import { chestOnPad, controlledReturn, offPad, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { feetFlatCheck } from "./_dumbbells";
 
 interface ArmsState {
   pullDeg: number;
@@ -21,13 +22,9 @@ interface ArmsState {
 }
 type Pulldown = (options: Partial<ArmsState> & { drive?: (frame: Frame) => Partial<ArmsState> }) => MachineInstance<ArmsState>;
 
-/** How far an elbow finishes below its shoulder, in metres. */
 /** The front pulldown's chest pad, from its face to its middle and from the midline to its side face. */
 const PAD_HALF_DEPTH = 0.035;
 const PAD_HALF_WIDTH = 0.14;
-
-const elbowBelow = (body: Body, frame: Frame, side: Side) =>
-  frame.pos[body.index[`shoulder_${side}`]].y - frame.pos[body.index[`elbow_${side}`]].y;
 
 /** How far behind the shoulder (and so the torso's side) an elbow sits, in metres. */
 const elbowBehind = (body: Body, frame: Frame, side: Side) =>
@@ -359,18 +356,7 @@ function leverChecks(config: LeverPulldownConfig, body: Body, working: Side[], c
         return { pass: below >= 2, measured: `elbows finish ${below.toFixed(0)} cm below the shoulders` };
       },
     },
-    {
-      id: "feet-flat",
-      label: "Feet stay flat",
-      cue: cues.setup,
-      evaluate: (context) =>
-        everyFrame(
-          context,
-          (frame) => Math.max(...SIDES.flatMap((s) => ["heel", "ballIn", "ballOut", "toe"].map((p) => Math.abs(anchorPoint(body, frame, `${p}_${s}`).y)))) * 1000,
-          12,
-          " mm off the floor",
-        ),
-    },
+    feetFlatCheck(cues.setup),
     controlledReturn(cues.lower),
   ];
   if (cues.scapulae)

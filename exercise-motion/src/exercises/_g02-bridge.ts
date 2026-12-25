@@ -4,20 +4,9 @@ import { everyFrame } from "../checks";
 import { footContact, HEEL_ONLY, palmContact, type Brace, type Contact, type FormCheck, type RequiredContact, type RuleWaiver } from "../exercise";
 import { deg } from "../math";
 import { composeExercise } from "../scene";
-import {
-  angleWithin,
-  braceHandOnSurface,
-  keepAbove,
-  lockAngle,
-  mirrored,
-  pin,
-  plantFootFlat,
-  plantHeel,
-  restOnPlane,
-  within,
-  type Goal,
-} from "../solver";
+import { angleWithin, braceHandOnSurface, keepAbove, lockAngle, mirrored, pin, plantFootFlat, plantHeel, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { onFloor } from "./_g01-lying";
 
 /**
  * Supine floor bridges (dossier g02, "Supine floor bridges"): lying on the back, head toward -Z, the shoulder blades,
@@ -25,12 +14,7 @@ import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
  * until thigh and trunk are in one line and lower until the buttocks lightly touch the floor.
  */
 
-const UP = new Vector3(0, 1, 0);
-const FLOOR = new Vector3();
 const sideName = (side: Side) => (side === "L" ? "Left" : "Right");
-
-/** An anchor resting on the floor wherever it lands, checked on it. */
-const onFloor = (body: Body, anchor: string, weight = 40, sink = 0.004) => restOnPlane(body, anchor, FLOOR, UP, weight, sink);
 
 /** The palms flat on the floor beside the hips, the backs of the upper arms down: arms resting by the sides. */
 const HAND_X = 0.27;

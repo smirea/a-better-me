@@ -1,6 +1,5 @@
 import { clamp, rad } from "../math";
-import { defineMachine, FEET, HANDS, SHINS, slideAlong, slideY, specParam, THIGHS, turnAbout } from "./core";
-import { leverTravel } from "./lever-pulldown";
+import { defineMachine, FEET, HANDS, SHINS, slideAlong, slideY, specParam, THIGHS, turnAbout, pivotRange } from "./core";
 
 export interface LoadedBackExtensionState {
   /** How far the bar has turned up from its rest stop (deg, 0..95). */
@@ -17,7 +16,7 @@ function loadedBackExtension(id: string, stack: boolean) {
     id,
     defaults: { liftDeg: 0, hipPadTravel: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = leverTravel(spec, "lever");
+      const [lo, hi] = pivotRange(spec, "lever");
       const r = spec.anchors.rails!.hip_pad;
       return { liftDeg: clamp(s.liftDeg, lo, hi), hipPadTravel: clamp(s.hipPadTravel, r.minTravel, r.maxTravel) };
     },

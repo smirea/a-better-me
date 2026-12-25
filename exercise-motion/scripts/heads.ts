@@ -34,9 +34,8 @@ if (process.argv.includes("--short")) {
   console.log(`arm: raised ${deg(a["shoulder_L.elev"]).toFixed(0)}°, plane ${deg(a["shoulder_L.plane"]).toFixed(0)}°, turned in ${deg(a["shoulder_L.twist"]).toFixed(0)}°, elbow ${deg(a["elbow_L.flex"]).toFixed(0)}°`);
   console.log(`asked, held still: x ${demands["shoulder_L.x"].toFixed(0)}, y ${demands["shoulder_L.y"].toFixed(0)}, z ${demands["shoulder_L.z"].toFixed(0)} N·m`);
 }
-const at = process.argv.includes("--short") ? null : solved;
 const peak = actuators.map(() => ({ level: 0, frame: 0 }));
-(at ?? solved).forEach(({ levels }, f) =>
+solved.forEach(({ levels }, f) =>
   levels.forEach((level, i) => {
     if (level > peak[i].level) peak[i] = { level, frame: f };
   }),

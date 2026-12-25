@@ -53,45 +53,15 @@ struct StrainDetailView: View {
     }
 
     private func stressZoneBar(_ snapshot: StrainDaySnapshot) -> some View {
-        let total = max(1, snapshot.lowMinutes + snapshot.mediumMinutes + snapshot.highMinutes)
-        return VStack(spacing: 8) {
-            GeometryReader { geo in
-                HStack(spacing: 2) {
-                    if snapshot.lowMinutes > 0 {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color(hex: 0x46AEF0))
-                            .frame(width: geo.size.width * CGFloat(snapshot.lowMinutes) / CGFloat(total))
-                    }
-                    if snapshot.mediumMinutes > 0 {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color(hex: 0x34D399))
-                            .frame(width: geo.size.width * CGFloat(snapshot.mediumMinutes) / CGFloat(total))
-                    }
-                    if snapshot.highMinutes > 0 {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color(hex: 0xF59E0B))
-                            .frame(width: geo.size.width * CGFloat(snapshot.highMinutes) / CGFloat(total))
-                    }
-                }
-            }
-            .frame(height: 6)
-
-            HStack {
-                zoneStat("Low", snapshot.lowMinutes, Color(hex: 0x46AEF0))
-                Spacer()
-                zoneStat("Medium", snapshot.mediumMinutes, Color(hex: 0x34D399))
-                Spacer()
-                zoneStat("High", snapshot.highMinutes, Color(hex: 0xF59E0B))
-            }
-        }
-    }
-
-    private func zoneStat(_ title: String, _ minutes: Int, _ color: Color) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(title).font(AppFont.caption()).foregroundStyle(Theme.textSecondary)
-            Text("\(minutes / 60)h \(minutes % 60)m").font(AppFont.number(12))
-        }
+        let zones = [
+            (title: "Low", minutes: snapshot.lowMinutes, color: Color(hex: 0x46AEF0)),
+            (title: "Medium", minutes: snapshot.mediumMinutes, color: Color(hex: 0x34D399)),
+            (title: "High", minutes: snapshot.highMinutes, color: Color(hex: 0xF59E0B)),
+        ]
+        return ZoneBreakdown(
+            segments: zones.map { ($0.minutes, $0.color) },
+            stats: zones.map { ($0.title, "\($0.minutes / 60)h \($0.minutes % 60)m", $0.color) }
+        )
     }
 
     private func biometricGrid(_ whoop: WhoopDay) -> some View {

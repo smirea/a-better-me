@@ -1,11 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { defineMachine, HANDS, SEAT_PAD, slideY, specParam, THIGHS, turnAbout, type MachineSpec } from "./core";
-
-/** An axle's travel in degrees from its rest stop, read off its pivot anchor. */
-export function leverTravel(spec: MachineSpec, pivot: string): [number, number] {
-  const p = spec.anchors.pivots![pivot];
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-}
+import { clamp, rad } from "../math";
+import { defineMachine, HANDS, SEAT_PAD, slideY, specParam, THIGHS, turnAbout, pivotRange } from "./core";
 
 export interface LeverPulldownState {
   /** How far both arms have turned down from the rest stop (deg, 0..75). */
@@ -26,7 +20,7 @@ function leverPulldown(id: string, stack: boolean) {
     id,
     defaults: { pullDeg: 0, seatOffset: 0, thighPadOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = leverTravel(spec, "arm_L");
+      const [lo, hi] = pivotRange(spec, "arm_L");
       const seat = spec.anchors.rails!.seat;
       const pad = spec.anchors.rails!.thigh_pad;
       return {

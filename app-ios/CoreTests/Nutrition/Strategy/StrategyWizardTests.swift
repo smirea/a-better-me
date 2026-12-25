@@ -11,10 +11,6 @@ private func wizard(_ mode: StrategyWizardModel.Mode = .newGoal, current: Nutrit
     StrategyWizardModel(mode: mode, current: current, today: today, weightKg: weightKg, expenditureKcal: 2210, standardFloorKcal: floor)
 }
 
-private func target(_ energy: Double, _ protein: Double, _ fat: Double, _ carbs: Double) -> DayTarget {
-    DayTarget(energy: energy, protein: protein, fat: fat, carbs: carbs)
-}
-
 struct StrategyWizardTests {
     @Test func theSpecSamplePlansAtTheEnginesDensity() {
         var model = wizard()

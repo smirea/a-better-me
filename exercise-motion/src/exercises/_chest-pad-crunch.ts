@@ -10,6 +10,7 @@ import { checkFeetPlanted, checkNeutralNeck, plantBothFeet } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { spineCurl } from "./_g01-curl-common";
 
 const SEAT = 0;
 /** Stack lift per radian the arm turns forward (`ab-crunch-variants.ts`). */
@@ -41,7 +42,58 @@ function chestOnPad(body: Body, frame: Frame, turn: number) {
   };
 }
 
-const spineCurl = (angles: Record<string, number>) => deg(angles["lumbar.flex"] + angles["thoracic.flex"]);
+/** The start, finish and hips checks every seated machine crunch makes. */
+export function crunchChecks(cues: { arched: string; curl: string; rounded: string }, archedLabel = "Starts with the lower back arched"): FormCheck[] {
+  return [
+    {
+      id: "arched",
+      label: archedLabel,
+      cue: cues.arched,
+      evaluate: ({ angles }) => {
+        const lumbar = deg(angles[0]["lumbar.flex"]);
+        return { pass: lumbar <= -4, measured: `lower back ${(-lumbar).toFixed(0)}° arched at the start` };
+      },
+    },
+    {
+      id: "curled",
+      label: "Finishes with the whole back rounded",
+      cue: cues.curl,
+      evaluate: ({ angles, sequence }) => {
+        const peak = sequence.phases[0].to;
+        const end = spineCurl(angles[peak]);
+        const range = end - spineCurl(angles[0]);
+        return { pass: end >= 35 && range >= 45, measured: `spine curls ${range.toFixed(0)}° to ${end.toFixed(0)}° rounded` };
+      },
+    },
+    {
+      id: "hips-still",
+      label: "The spine curls, the hips barely bend",
+      cue: cues.rounded,
+      evaluate: ({ angles, sequence }) => {
+        const peak = sequence.phases[0].to;
+        const hips = deg(angles[peak]["hip_L.flex"] - angles[0]["hip_L.flex"]);
+        const curl = spineCurl(angles[peak]) - spineCurl(angles[0]);
+        return { pass: Math.abs(hips) <= curl / 3, measured: `the hips bend ${hips.toFixed(0)}° while the spine curls ${curl.toFixed(0)}°` };
+      },
+    },
+  ];
+}
+
+export function armsRideCheck(cue: string): FormCheck {
+  return {
+    id: "arms-still",
+    label: "The arms ride with the torso",
+    cue,
+    evaluate: ({ angles }) => {
+      const span = (key: string) => {
+        const v = angles.map((a) => deg(a[key]));
+        return Math.max(...v) - Math.min(...v);
+      };
+      const worst = Math.max(...SIDES.flatMap((s) => [span(`elbow_${s}.flex`), span(`shoulder_${s}.elev`)]));
+      return { pass: worst <= 15, measured: `shoulders and elbows move ${worst.toFixed(0)}° at most` };
+    },
+  };
+}
 
 const cues = {
   arched: "Sit on the seat with the back of your hip bones snugly against the hip pad as your lower back is comfortably arched.",
@@ -82,50 +134,8 @@ export const chestPadCrunch = (opts: { id: string; catalogId: string; name: stri
       const grasps = SIDES.map((side) => machine.grasp(side, `handle_${side}`));
       const turn = handOnLever(body, grasps[0], pivot, bindHandles.L);
       const checks: FormCheck[] = [
-        {
-          id: "arched",
-          label: "Starts with the lower back arched",
-          cue: cues.arched,
-          evaluate: ({ angles }) => {
-            const lumbar = deg(angles[0]["lumbar.flex"]);
-            return { pass: lumbar <= -4, measured: `lower back ${(-lumbar).toFixed(0)}° arched at the start` };
-          },
-        },
-        {
-          id: "curled",
-          label: "Finishes with the whole back rounded",
-          cue: cues.curl,
-          evaluate: ({ angles, sequence }) => {
-            const peak = sequence.phases[0].to;
-            const end = spineCurl(angles[peak]);
-            const range = end - spineCurl(angles[0]);
-            return { pass: end >= 35 && range >= 45, measured: `spine curls ${range.toFixed(0)}° to ${end.toFixed(0)}° rounded` };
-          },
-        },
-        {
-          id: "hips-still",
-          label: "The spine curls, the hips barely bend",
-          cue: cues.rounded,
-          evaluate: ({ angles, sequence }) => {
-            const peak = sequence.phases[0].to;
-            const hips = deg(angles[peak]["hip_L.flex"] - angles[0]["hip_L.flex"]);
-            const curl = spineCurl(angles[peak]) - spineCurl(angles[0]);
-            return { pass: Math.abs(hips) <= curl / 3, measured: `the hips bend ${hips.toFixed(0)}° while the spine curls ${curl.toFixed(0)}°` };
-          },
-        },
-        {
-          id: "arms-still",
-          label: "The arms ride with the torso",
-          cue: cues.arms,
-          evaluate: ({ angles }) => {
-            const span = (key: string) => {
-              const v = angles.map((a) => deg(a[key]));
-              return Math.max(...v) - Math.min(...v);
-            };
-            const worst = Math.max(...SIDES.flatMap((s) => [span(`elbow_${s}.flex`), span(`shoulder_${s}.elev`)]));
-            return { pass: worst <= 15, measured: `shoulders and elbows move ${worst.toFixed(0)}° at most` };
-          },
-        },
+        ...crunchChecks(cues),
+        armsRideCheck(cues.arms),
         {
           id: "chest-on-pad",
           label: "The chest stays against the pad",

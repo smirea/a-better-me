@@ -9,6 +9,7 @@ import { loadedLog, machineSpec, propHandles } from "../machines";
 import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
+import { soleContacts } from "./_smith";
 
 const LOAD_KG = 63;
 const STANCE_X = 0.16;
@@ -150,13 +151,7 @@ export const spec = composeExercise({
       grasps,
       loads: [{ anchor: "press_L", with: "press_R", share: 1, grip: "press" }],
       support: { kind: "standing", bars: [["press_L", "press_R"]] },
-      required: SIDES.flatMap((side) =>
-        (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-          label: `${side === "L" ? "Left" : "Right"} ${part}`,
-          anchor: `${part}_${side}`,
-          surfaceY: 0,
-        })),
-      ),
+      required: soleContacts(),
       checks,
       cameraHint: { view: "Angle", azimuthDeg: -60, elevationDeg: 8 },
     };

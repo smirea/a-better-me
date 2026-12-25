@@ -8,7 +8,7 @@ import { deg, rad, type Vec3 } from "../math";
 import { hornPlates, lyingLegCurlMachine, lyingLegCurlPlateMachine, machineSpec, type LyingLegCurlState } from "../machines";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
-import { camShare, checkKneesOnAxle, kneeOffAxle, padStop, sideName } from "./_g18-leg-lever";
+import { camShare, checkKneesOnAxle, kneeOffAxle, padStop, sideName, checkAnkleHeld, checkFreeKnees } from "./_g18-leg-lever";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 /** The back of the leg just above the heel, on the Achilles, where the roller sits. */
@@ -92,26 +92,9 @@ export function lyingLegCurl(o: LyingLegCurlOptions) {
           return { pass: flex >= 110, measured: `${flex.toFixed(0)}° of knee bend at the end of the curl` };
         },
       },
-      {
-        id: `ankle-held-${side}`,
-        label: `${sideName(side)} ankle pulled up and held`,
-        cue: o.cues.ankles,
-        evaluate: (context) => {
-          const dorsi = context.angles.map((a) => deg(a[`ankle_${side}.dorsi`]));
-          const lo = Math.min(...dorsi);
-          const hi = Math.max(...dorsi);
-          return { pass: lo >= 8 && hi <= 22 && hi - lo <= 6, measured: `ankle dorsiflexed ${lo.toFixed(0)}° to ${hi.toFixed(0)}°` };
-        },
-      },
+      checkAnkleHeld(side, o.cues.ankles),
     ]),
-    ...free.map(
-      (side): FormCheck => ({
-        id: `free-straight-${side}`,
-        label: `${sideName(side)} knee stays straight`,
-        cue: o.cues.free!,
-        evaluate: (context) => everyFrame(context, (_, a) => deg(a[`knee_${side}.flex`]), 5, "° of knee bend"),
-      }),
-    ),
+    ...checkFreeKnees(free, o.cues.free!),
     {
       id: "hips-down",
       label: "Hips stay on the pad",

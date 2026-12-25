@@ -10,6 +10,8 @@ import { checkFeetPlanted, checkNeutralNeck, plantBothFeet, restBackOnPad } from
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { laserOffKnees } from "./kneeling-cable-crunch";
+import { crunchChecks, armsRideCheck } from "./_chest-pad-crunch";
 
 const LOAD_KG = 40;
 const SEAT = 0;
@@ -57,23 +59,6 @@ function elbowOffPad(body: Body, frame: Frame, side: Side, turn: number) {
   return Math.max(Math.abs(off), Math.abs(across) - PAD_HALF[0], Math.abs(up) - PAD_HALF[1]);
 }
 
-/** How far the spine is curled, lumbar and thoracic together, in degrees: negative is arched. */
-const spineCurl = (angles: Record<string, number>) => deg(angles["lumbar.flex"] + angles["thoracic.flex"]);
-
-const beam = new Vector3();
-const toKnees = new Vector3();
-/** The angle between a line straight out of the middle of the chest and the point between the knees, in degrees. */
-function laserOffKnees(body: Body, frame: Frame) {
-  beam.set(0, 0, 1).applyQuaternion(frame.rot[body.index.thoracic]);
-  const chest = anchorPoint(body, frame, "chestFront");
-  toKnees
-    .addVectors(anchorPoint(body, frame, "kneeFront_L"), anchorPoint(body, frame, "kneeFront_R"))
-    .multiplyScalar(0.5)
-    .sub(chest)
-    .normalize();
-  return deg(Math.acos(Math.max(-1, Math.min(1, beam.dot(toKnees)))));
-}
-
 const cues = {
   arched: "Sit on the seat with your back snugly against the back pad as your lower back is comfortably arched.",
   curl: "Curl your spine as you pull the bottom of your ribs toward the tops of your hip bones in a controlled manner.",
@@ -107,50 +92,8 @@ export const spec = composeExercise({
     const grasps = SIDES.map((side) => machine.grasp(side, `handle_${side}`));
     const turn = handOnLever(body, grasps[0], pivot, bindHandles.L);
     const checks: FormCheck[] = [
-      {
-        id: "arched",
-        label: "Starts with the lower back arched against the pad",
-        cue: cues.arched,
-        evaluate: ({ angles }) => {
-          const lumbar = deg(angles[0]["lumbar.flex"]);
-          return { pass: lumbar <= -4, measured: `lower back ${(-lumbar).toFixed(0)}° arched at the start` };
-        },
-      },
-      {
-        id: "curled",
-        label: "Finishes with the whole back rounded",
-        cue: cues.curl,
-        evaluate: ({ angles, sequence }) => {
-          const peak = sequence.phases[0].to;
-          const end = spineCurl(angles[peak]);
-          const range = end - spineCurl(angles[0]);
-          return { pass: end >= 35 && range >= 45, measured: `spine curls ${range.toFixed(0)}° to ${end.toFixed(0)}° rounded` };
-        },
-      },
-      {
-        id: "hips-still",
-        label: "The spine curls, the hips barely bend",
-        cue: cues.rounded,
-        evaluate: ({ angles, sequence }) => {
-          const peak = sequence.phases[0].to;
-          const hips = deg(angles[peak]["hip_L.flex"] - angles[0]["hip_L.flex"]);
-          const curl = spineCurl(angles[peak]) - spineCurl(angles[0]);
-          return { pass: Math.abs(hips) <= curl / 3, measured: `the hips bend ${hips.toFixed(0)}° while the spine curls ${curl.toFixed(0)}°` };
-        },
-      },
-      {
-        id: "arms-still",
-        label: "The arms ride with the torso",
-        cue: cues.arms,
-        evaluate: ({ angles }) => {
-          const span = (key: string) => {
-            const v = angles.map((a) => deg(a[key]));
-            return Math.max(...v) - Math.min(...v);
-          };
-          const worst = Math.max(...SIDES.flatMap((s) => [span(`elbow_${s}.flex`), span(`shoulder_${s}.elev`)]));
-          return { pass: worst <= 15, measured: `shoulders and elbows move ${worst.toFixed(0)}° at most` };
-        },
-      },
+        ...crunchChecks(cues, "Starts with the lower back arched against the pad"),
+        armsRideCheck(cues.arms),
       {
         id: "laser",
         label: "The chest turns toward the knees",

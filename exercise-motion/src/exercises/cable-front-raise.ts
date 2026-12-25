@@ -9,6 +9,8 @@ import { checkFlatBack, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { torsoLean, feetFlatCheck } from "./_dumbbells";
+import { soleContacts } from "./_smith";
 
 const LOAD_KG = 15;
 /** Shoulder-width heels, this far either side of the midline. */
@@ -28,13 +30,6 @@ const REST_CABLE = 0.4;
 // straight.
 const bar = cableAttachment("bar", "prop-straight-bar");
 const handles = propHandles("prop-straight-bar");
-
-const torsoUp = new Vector3();
-/** How far the torso leans forward from upright, in degrees. */
-function torsoLean(body: Body, frame: Frame) {
-  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(torsoUp.z, torsoUp.y));
-}
 
 /** The arm's angle above straight down, seen from the side, in degrees: 90 points straight ahead. */
 function armRaise(body: Body, frame: Frame, side: Side) {
@@ -140,23 +135,7 @@ const checks: FormCheck[] = [
     "While performing a very small hip hinge motion that results in your knees barely bending, keep your chest up and lower back near a neutral position, like when you are normally standing upright.",
     6,
   ),
-  {
-    id: "feet-flat",
-    label: "Feet stay flat",
-    cue: "In a shoulder width stance, stand with the cable station directly behind your back as the attachment is just in front of your feet, and the pulley is centered between your feet.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.flatMap((side) =>
-              ["heel", "ballIn", "ballOut", "toe"].map((part) => Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y)),
-            ),
-          ) * 1000,
-        12,
-        " mm off the floor",
-      ),
-  },
+  feetFlatCheck("In a shoulder width stance, stand with the cable station directly behind your back as the attachment is just in front of your feet, and the pulley is centered between your feet."),
 ];
 
 export const spec = composeExercise({
@@ -242,13 +221,7 @@ export const spec = composeExercise({
       // A 2:1 pulley: the hand feels the pinned weight times the cable's travel ratio.
       loads: [{ anchor: "grip_L", with: "grip_R", share: machine.pulleys!.pulley.travelRatio ?? 1, grip: "hang", pulley, eye: EYE, rest: REST_CABLE }],
       support: { kind: "standing" },
-      required: SIDES.flatMap((side) =>
-        (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-          label: `${side === "L" ? "Left" : "Right"} ${part}`,
-          anchor: `${part}_${side}`,
-          surfaceY: 0,
-        })),
-      ),
+      required: soleContacts(),
       checks: [...checks, checkControlledLowering("While you do not need to perform an extremely slow lowering phase, avoid letting the cable’s resistance abruptly yank your arms downward.", "toEnd")],
       cameraHint: { view: "Angle", azimuthDeg: -62, elevationDeg: 10 },
     };

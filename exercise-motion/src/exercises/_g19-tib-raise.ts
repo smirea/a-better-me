@@ -11,6 +11,7 @@ import { sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, braceHandOnSurface, keepApart, lockAngle, mirrored, plantFootFlat, plantFootOnToeBreak, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { trunkLean } from "./_g21-seated-rows";
 
 export interface TibRaiseConfig {
   id: string;
@@ -47,11 +48,6 @@ const BOX_HEIGHT = 0.76;
 /** Hips just ahead of the box's centre, so the shins hang clear of its front face (docs/machines). */
 const BOX_HIP_Z = 0.03;
 const BAR_KG = specParam(machineSpec("prop-tib-bar"), "barKg");
-
-function trunkLean(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
-}
 
 function kneeOffPlane(body: Body, frame: Frame, side: Side): number {
   const hip = frame.pos[body.index[`hip_${side}`]];

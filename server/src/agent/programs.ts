@@ -7,7 +7,7 @@ import { plannedMuscleSets } from "./metrics";
 import { scheduleRecovery, type Muscle, type MuscleMap } from "./muscle-model";
 import { assertGym } from "./gyms";
 import * as M from "./models";
-import { flag, route, where, type Condition, type Route } from "./route";
+import { flag, list, route, type Condition, type Route } from "./route";
 import { assertNoLogs } from "./blocks";
 
 type TemplateRow = RowOf<"workout_templates">;
@@ -16,7 +16,7 @@ type ProgramRow = RowOf<"programs">;
 type ProgramDay = z.output<typeof M.ProgramDay>;
 type Config = z.output<typeof M.ProgramConfig>;
 
-function omit<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
+export function omit<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
   const copy = { ...value };
   delete copy[key];
   return copy;
@@ -271,8 +271,7 @@ export const programRoutes: Route[] = [
       const conditions: Condition[] = [];
       if (query.active !== undefined) conditions.push(["active = ?", query.active ? 1 : 0]);
       if (query.archived !== undefined) conditions.push(["archived = ?", query.archived ? 1 : 0]);
-      const [sql, params] = where(conditions);
-      return db.all("programs", `${sql ?? "1"} ORDER BY created_at`, params).map(program);
+      return list(db, "programs", conditions, "created_at").map(program);
     },
   }),
   route({

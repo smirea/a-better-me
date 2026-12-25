@@ -10,10 +10,10 @@ import type { PropDef } from "../equipment";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { torsoTilt, armForward, armRaise, thumbUp, palmForward } from "./_standing-cable";
+import { feetFlatCheck, solesOnFloor } from "./_dumbbells";
 
 const LOAD_KG = 10;
-/** Near chest height. */
-const PULLEY_Y = 1.3;
 /** The lifter has stepped back from the tower until the stack lifts with the arms outstretched. */
 const TOWER_Z = 1.75;
 const REST_CABLE = 0.25;
@@ -27,42 +27,12 @@ const STRAND = 0.5;
 const HUB = 0.38;
 const STANCE_X = 0.12;
 
-const tower = (knot?: PropDef) =>
-  singleCableTowerMachine({
-    pos: [0, 0, TOWER_Z],
-    pulleyY: PULLEY_Y,
-    restCable: REST_CABLE,
-    handle: (_frame, _extras, propStates) => cableEyeAt(knot!, propStates[0]),
-  });
-const PULLEY = new Vector3(...tower().pulleys!.pulley.pos);
 const ROPE = { strand: STRAND, stopper: "thumb" } as const;
-
-const torsoUp = new Vector3();
-/** How far the torso tips from upright, any way, in degrees. */
-function torsoTilt(body: Body, frame: Frame) {
-  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.acos(Math.min(1, torsoUp.y)));
-}
 
 const inChest = new Vector3();
 /** A body point relative to the middle of the chest, in the chest's frame. */
 function fromChest(body: Body, frame: Frame, point: Vector3) {
   return inChest.subVectors(point, frame.pos[body.index.thoracic]).applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-}
-
-const arm = new Vector3();
-/** How far an upper arm points in front of (positive) or behind the chest's side line, in degrees, seen from above. */
-function armForward(body: Body, frame: Frame, side: Side) {
-  arm
-    .subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]])
-    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-  return deg(Math.atan2(arm.z, sideSign(side) * arm.x));
-}
-
-/** How far an upper arm is raised from hanging, in degrees. */
-function armRaise(body: Body, frame: Frame, side: Side) {
-  arm.subVectors(frame.pos[body.index[`elbow_${side}`]], frame.pos[body.index[`shoulder_${side}`]]).normalize();
-  return deg(Math.acos(Math.max(-1, Math.min(1, -arm.y))));
 }
 
 /** How far in front of its elbow a hand sits, in the chest's frame, in metres. */
@@ -80,24 +50,13 @@ function palmDown(body: Body, frame: Frame, side: Side) {
   return -palm.set(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y;
 }
 
-/** How far a palm faces forward, as the cosine of its angle from straight ahead. */
-function palmForward(body: Body, frame: Frame, side: Side) {
-  return palm.set(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).z;
-}
-
-const thumb = new Vector3();
-/** How far a thumb points up, as the cosine of its angle from vertical. */
-function thumbUp(body: Body, frame: Frame, side: Side) {
-  return thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y;
-}
-
 const thumbDir = new Vector3();
 const hubAt = new Vector3();
 const handAt = new Vector3();
-function thumbOffHub(body: Body, rope: CableRope, side: Side, weight: number): Goal {
+function thumbOffHub(body: Body, rope: CableRope, pulley: Vector3, side: Side, weight: number): Goal {
   return ({ frame, push }) => {
     thumbDir.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
-    hubAt.fromArray(rope.states(frame, PULLEY)[0].pos);
+    hubAt.fromArray(rope.states(frame, pulley)[0].pos);
     anchorPoint(body, frame, `grip_${side}`, handAt);
     push(weight * Math.max(0, thumbDir.dot(hubAt.sub(handAt).normalize()) - 0.2));
   };
@@ -105,18 +64,36 @@ function thumbOffHub(body: Body, rope: CableRope, side: Side, weight: number): G
 
 const eyeLevel = (body: Body, frame: Frame) => (anchorPoint(body, frame, "forehead").y + anchorPoint(body, frame, "mouth").y) / 2;
 
-const checks: FormCheck[] = [
+export interface FacePull {
+  id: string;
+  catalogId: string;
+  name: string;
+  pulleyY: number;
+  /** The start position: its label and cue, and the most the upper arms may be raised from hanging, in degrees. */
+  outstretched: { label: string; cue: string; maxRaise?: number };
+  /** How high the upper arms are raised at the start, as a hint, and the lowest the solve lets them ride, in degrees. */
+  startElev: number;
+  lowestRaise: number;
+  eyesCue: string;
+  stanceCue: string;
+  loweringCue: string;
+}
+
+const faceChecks = (o: FacePull): FormCheck[] => [
   {
     id: "outstretched",
-    label: "Starts with straight arms along the cable, palms down, hands together with the stoppers between them",
-    cue: "In this position, your palms should be directed down as your arms are outstretched in front of your torso while you are standing upright with your hands close to each other.",
+    label: o.outstretched.label,
+    cue: o.outstretched.cue,
     evaluate: ({ body, frames, angles, top }) => {
       const elbow = Math.max(deg(angles[top]["elbow_L.flex"]), deg(angles[top]["elbow_R.flex"]));
       const down = Math.min(...SIDES.map((side) => palmDown(body, frames[top], side)));
       const gap = handGap(body, frames[top]) * 100;
+      const raise = Math.max(...SIDES.map((side) => armRaise(body, frames[top], side)));
+      const { maxRaise } = o.outstretched;
+      const arms = maxRaise === undefined ? "" : ` arms ${raise.toFixed(0)}° up from hanging,`;
       return {
-        pass: elbow <= 15 && down >= 0.7 && gap <= 22,
-        measured: `elbows bent ${elbow.toFixed(0)}°, palms ${deg(Math.acos(Math.min(1, down))).toFixed(0)}° off facing down, hands ${gap.toFixed(0)} cm apart`,
+        pass: elbow <= 15 && down >= 0.7 && gap <= 22 && (maxRaise === undefined || raise <= maxRaise),
+        measured: `elbows bent ${elbow.toFixed(0)}°,${arms} palms ${deg(Math.acos(Math.min(1, down))).toFixed(0)}° off facing down, hands ${gap.toFixed(0)} cm apart`,
       };
     },
   },
@@ -160,7 +137,7 @@ const checks: FormCheck[] = [
   {
     id: "to-the-eyes",
     label: "Pulls the rope up toward the eyes",
-    cue: "Simultaneously pull your hands upward and apart from each other as you pull the cable up toward your eyes.",
+    cue: o.eyesCue,
     evaluate: ({ body, frames, bottom }) => {
       const hands = (anchorPoint(body, frames[bottom], "grip_L").y + anchorPoint(body, frames[bottom], "grip_R").y) / 2;
       const off = (hands - eyeLevel(body, frames[bottom])) * 100;
@@ -185,7 +162,7 @@ const checks: FormCheck[] = [
   {
     id: "knees",
     label: "Hip-width stance, knees slightly bent",
-    cue: "With your feet near hip width apart, slightly bend your knees, and adopt a staggered stance with one foot mildly in front of the other, or keep your feet symmetrical with each other.",
+    cue: o.stanceCue,
     evaluate: (context) =>
       everyFrame(
         context,
@@ -197,145 +174,151 @@ const checks: FormCheck[] = [
         "° outside a slight knee bend",
       ),
   },
-  {
-    id: "feet-flat",
-    label: "Feet stay flat",
-    cue: "Utilize whichever stance helps you feel the most stable and balanced.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.flatMap((side) =>
-              ["heel", "ballIn", "ballOut", "toe"].map((part) => Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y)),
-            ),
-          ) * 1000,
-        12,
-        " mm off the floor",
-      ),
-  },
+  feetFlatCheck("Utilize whichever stance helps you feel the most stable and balanced."),
 ];
 
-export const spec = composeExercise({
+/** A rope face pull from a single tower, whatever height its pulley is at. */
+export function facePull(o: FacePull) {
+  const tower = (knot?: PropDef) =>
+    singleCableTowerMachine({
+      pos: [0, 0, TOWER_Z],
+      pulleyY: o.pulleyY,
+      restCable: REST_CABLE,
+      handle: (_frame, _extras, propStates) => cableEyeAt(knot!, propStates[0]),
+    });
+  const PULLEY = new Vector3(...tower().pulleys!.pulley.pos);
+  return composeExercise({
+    id: o.id,
+    catalogId: o.catalogId,
+    name: o.name,
+    defaultLoadKg: LOAD_KG,
+    loadUnit: "total",
+    machines: (body) => tower(cableRope(body, "rope", ROPE).knot),
+    setup(body, ctx) {
+      const machine = ctx.machine!;
+      const pulley = PULLEY;
+      const rope = cableRope(body, "rope", ROPE);
+      const { grasps, props } = rope;
+      const cable = cableTether("cable", machine as unknown as Parameters<typeof cableTether>[1], "pulley", rope.knot, props);
+      const s = POSTURE_HINTS.standing;
+      const reach = {
+        ...s,
+        "hip.flex": 4,
+        "knee.flex": 8,
+        "lumbar.flex": -2,
+        "thoracic.flex": -2,
+        "clavicle.prot": 12,
+        "clavicle.elev": 8,
+        "shoulder.elev": o.startElev,
+        "shoulder.plane": 88,
+        "shoulder.twist": 0,
+        "elbow.flex": 6,
+        "forearm.pron": 80,
+        "wrist.flex": 0,
+      };
+      return {
+        hints: {
+          start: reach,
+          end: { ...reach, "clavicle.prot": -15, "shoulder.elev": 85, "shoulder.plane": 5, "shoulder.twist": -70, "elbow.flex": 100, "forearm.pron": 0 },
+        },
+        goals: [
+          ...plantBothFeet(body, STANCE_X, -0.05, 0.15, 0, 300),
+          mirrored(body, 120),
+          ...SIDES.flatMap((side) => [
+            angleWithin(body, `knee_${side}.flex`, 5, 15, 60),
+            angleWithin(body, `wrist_${side}.flex`, -15, 15, 60),
+            angleWithin(body, `wrist_${side}.dev`, -15, 15, 60),
+            angleWithin(body, `forearm_${side}.pron`, -78, 85, 200),
+            // No thumb convention: the thumbs point forward at the start and back at the finish.
+            ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16 }),
+          ]),
+          // The elbows travel round at about shoulder height, each hand on its own side.
+          ...SIDES.flatMap((side) => [
+            within(({ frame }) => armRaise(body, frame, side) / 57, o.lowestRaise / 57, 100 / 57, 300),
+            within(({ frame }) => sideSign(side) * fromChest(body, frame, anchorPoint(body, frame, `grip_${side}`)).x, 0.03, 2, 300),
+          ]),
+          // The strand leaves each fist on the little-finger side, so the thumb, on the stopper's side, never turns to
+          // the hub.
+          ...SIDES.map((side) => thumbOffHub(body, rope, PULLEY, side, 300)),
+          // The rope's strands only reach so far: the hands can spread no wider than two strands.
+          within(({ frame }) => handGap(body, frame), 0, 2 * STRAND - 0.08, 300),
+          within(({ frame }) => torsoTilt(body, frame) / 57, 0, 7.5 / 57, 300),
+          lockAngle(body, "lumbar.flex", -2, 60),
+          lockAngle(body, "thoracic.flex", -2, 60),
+          lockAngle(body, "neck.flex", 0, 8),
+        ],
+        effort: true,
+        keyGoals: {
+          start: [
+            // Palms down, the stoppers point at each other between the fists, and touch with the grips 20 cm apart.
+            within(({ frame }) => handGap(body, frame), 0.2, 0.215, 300),
+            // The shoulder blades spread forward with the arms along the cable.
+            ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, 4, 18, 200)),
+            ...SIDES.flatMap((side) => [
+              angleWithin(body, `elbow_${side}.flex`, 3, 10, 200),
+              within(({ frame }) => palmDown(body, frame, side), 0.85, 1, 200),
+            ]),
+          ],
+          end: [
+            within(({ frame }) => (anchorPoint(body, frame, "grip_L").y + anchorPoint(body, frame, "grip_R").y) / 2 - eyeLevel(body, frame), -0.06, 0.06, 300),
+            ...SIDES.flatMap((side) => [
+              within(({ frame }) => armRaise(body, frame, side) / 57, 86 / 57, 95 / 57, 300),
+              within(({ frame }) => armForward(body, frame, side) / 57, -8 / 57, 8 / 57, 300),
+              within(({ frame }) => handAheadOfElbow(body, frame, side), -0.05, 0.01, 300),
+              angleWithin(body, `elbow_${side}.flex`, 80, 115, 200),
+              within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).y - frame.pos[body.index[`elbow_${side}`]].y, 0.15, 0.35, 300),
+              angleWithin(body, `clavicle_${side}.prot`, -22, -12, 200),
+              // The double biceps pose: fists thumb up beside the head, palms turned forward, the strands leaving the
+              // bottom of each fist for the hub.
+              within(({ frame }) => palmForward(body, frame, side), -0.2, 1, 200),
+              within(({ frame }) => thumbUp(body, frame, side), 0.4, 1, 200),
+            ]),
+          ],
+        },
+        tempo: hypertrophyTempo("toEnd"),
+        stiffness: { default: 0.3, root: 0.3 },
+        progress: (frame) => -(armForward(body, frame, "L") + armForward(body, frame, "R")),
+        ground: "heel_L",
+        props,
+        propState: (frame) => rope.states(frame, PULLEY),
+        grasps,
+        tethers: [cable.def, ...rope.strands],
+        tetherState: (frame, extras, propStates) => [cable.state(frame, extras, propStates), ...rope.strandStates(frame, propStates[0])],
+        // A 2:1 pulley: the hands feel the pinned weight times the cable's travel ratio. The rope is solved as one
+        // bar between the hands with its hub at a typical distance: strands only pull, as the bar's hands may here.
+        loads: [
+          {
+            anchor: "grip_L",
+            with: "grip_R",
+            share: machine.pulleys!.pulley.travelRatio ?? 1,
+            grip: "hang",
+            pulley: [pulley.x, pulley.y, pulley.z],
+            eye: HUB,
+            rest: REST_CABLE,
+          },
+        ],
+        support: { kind: "standing" },
+        required: solesOnFloor(),
+        checks: [...faceChecks(o), checkControlledLowering(o.loweringCue, "toEnd")],
+        cameraHint: { view: "Side", azimuthDeg: -135, elevationDeg: 15 },
+      };
+    },
+  });
+}
+
+export const spec = facePull({
   id: "cable-face-pull",
   catalogId: "1a15c6f170d88014a710f8ada9a1e94a",
   name: "Cable Face Pull",
-  defaultLoadKg: LOAD_KG,
-  loadUnit: "total",
-  machines: (body) => tower(cableRope(body, "rope", ROPE).knot),
-  setup(body, ctx) {
-    const machine = ctx.machine!;
-    const pulley = PULLEY;
-    const rope = cableRope(body, "rope", ROPE);
-    const { grasps, props } = rope;
-    const cable = cableTether("cable", machine as unknown as Parameters<typeof cableTether>[1], "pulley", rope.knot, props);
-    const s = POSTURE_HINTS.standing;
-    const reach = {
-      ...s,
-      "hip.flex": 4,
-      "knee.flex": 8,
-      "lumbar.flex": -2,
-      "thoracic.flex": -2,
-      "clavicle.prot": 12,
-      "clavicle.elev": 8,
-      "shoulder.elev": 88,
-      "shoulder.plane": 88,
-      "shoulder.twist": 0,
-      "elbow.flex": 6,
-      "forearm.pron": 80,
-      "wrist.flex": 0,
-    };
-    return {
-      hints: {
-        start: reach,
-        end: { ...reach, "clavicle.prot": -15, "shoulder.elev": 85, "shoulder.plane": 5, "shoulder.twist": -70, "elbow.flex": 100, "forearm.pron": 0 },
-      },
-      goals: [
-        ...plantBothFeet(body, STANCE_X, -0.05, 0.15, 0, 300),
-        mirrored(body, 120),
-        ...SIDES.flatMap((side) => [
-          angleWithin(body, `knee_${side}.flex`, 5, 15, 60),
-          angleWithin(body, `wrist_${side}.flex`, -15, 15, 60),
-          angleWithin(body, `wrist_${side}.dev`, -15, 15, 60),
-          angleWithin(body, `forearm_${side}.pron`, -78, 85, 200),
-          // No thumb convention: the thumbs point forward at the start and back at the finish.
-          ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16 }),
-        ]),
-        // The elbows travel round at about shoulder height, each hand on its own side.
-        ...SIDES.flatMap((side) => [
-          within(({ frame }) => armRaise(body, frame, side) / 57, 70 / 57, 100 / 57, 300),
-          within(({ frame }) => sideSign(side) * fromChest(body, frame, anchorPoint(body, frame, `grip_${side}`)).x, 0.03, 2, 300),
-        ]),
-        // The strand leaves each fist on the little-finger side, so the thumb, on the stopper's side, never turns to
-        // the hub.
-        ...SIDES.map((side) => thumbOffHub(body, rope, side, 300)),
-        // The rope's strands only reach so far: the hands can spread no wider than two strands.
-        within(({ frame }) => handGap(body, frame), 0, 2 * STRAND - 0.08, 300),
-        within(({ frame }) => torsoTilt(body, frame) / 57, 0, 7.5 / 57, 300),
-        lockAngle(body, "lumbar.flex", -2, 60),
-        lockAngle(body, "thoracic.flex", -2, 60),
-        lockAngle(body, "neck.flex", 0, 8),
-      ],
-      effort: true,
-      keyGoals: {
-        start: [
-          // Palms down, the stoppers point at each other between the fists, and touch with the grips 20 cm apart.
-          within(({ frame }) => handGap(body, frame), 0.2, 0.215, 300),
-          // The shoulder blades spread forward with the arms along the cable.
-          ...SIDES.map((side) => angleWithin(body, `clavicle_${side}.prot`, 4, 18, 200)),
-          ...SIDES.flatMap((side) => [
-            angleWithin(body, `elbow_${side}.flex`, 3, 10, 200),
-            within(({ frame }) => palmDown(body, frame, side), 0.85, 1, 200),
-          ]),
-        ],
-        end: [
-          within(({ frame }) => (anchorPoint(body, frame, "grip_L").y + anchorPoint(body, frame, "grip_R").y) / 2 - eyeLevel(body, frame), -0.06, 0.06, 300),
-          ...SIDES.flatMap((side) => [
-            within(({ frame }) => armRaise(body, frame, side) / 57, 86 / 57, 95 / 57, 300),
-            within(({ frame }) => armForward(body, frame, side) / 57, -8 / 57, 8 / 57, 300),
-            within(({ frame }) => handAheadOfElbow(body, frame, side), -0.05, 0.01, 300),
-            angleWithin(body, `elbow_${side}.flex`, 80, 115, 200),
-            within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).y - frame.pos[body.index[`elbow_${side}`]].y, 0.15, 0.35, 300),
-            angleWithin(body, `clavicle_${side}.prot`, -22, -12, 200),
-            // The double biceps pose: fists thumb up beside the head, palms turned forward, the strands leaving the
-            // bottom of each fist for the hub.
-            within(({ frame }) => palmForward(body, frame, side), -0.2, 1, 200),
-            within(({ frame }) => thumbUp(body, frame, side), 0.4, 1, 200),
-          ]),
-        ],
-      },
-      tempo: hypertrophyTempo("toEnd"),
-      stiffness: { default: 0.3, root: 0.3 },
-      progress: (frame) => -(armForward(body, frame, "L") + armForward(body, frame, "R")),
-      ground: "heel_L",
-      props,
-      propState: (frame) => rope.states(frame, PULLEY),
-      grasps,
-      tethers: [cable.def, ...rope.strands],
-      tetherState: (frame, extras, propStates) => [cable.state(frame, extras, propStates), ...rope.strandStates(frame, propStates[0])],
-      // A 2:1 pulley: the hands feel the pinned weight times the cable's travel ratio. The rope is solved as one
-      // bar between the hands with its hub at a typical distance: strands only pull, as the bar's hands may here.
-      loads: [
-        {
-          anchor: "grip_L",
-          with: "grip_R",
-          share: machine.pulleys!.pulley.travelRatio ?? 1,
-          grip: "hang",
-          pulley: [pulley.x, pulley.y, pulley.z],
-          eye: HUB,
-          rest: REST_CABLE,
-        },
-      ],
-      support: { kind: "standing" },
-      required: SIDES.flatMap((side) =>
-        (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-          label: `${side === "L" ? "Left" : "Right"} ${part}`,
-          anchor: `${part}_${side}`,
-          surfaceY: 0,
-        })),
-      ),
-      checks: [...checks, checkControlledLowering("You do not have to perform this step with an extremely slow tempo, but you should actively control it the entire time rather than letting the cable abruptly pull your arms forward.", "toEnd")],
-      cameraHint: { view: "Side", azimuthDeg: -135, elevationDeg: 15 },
-    };
+  // Near chest height.
+  pulleyY: 1.3,
+  outstretched: {
+    label: "Starts with straight arms along the cable, palms down, hands together with the stoppers between them",
+    cue: "In this position, your palms should be directed down as your arms are outstretched in front of your torso while you are standing upright with your hands close to each other.",
   },
+  startElev: 88,
+  lowestRaise: 70,
+  eyesCue: "Simultaneously pull your hands upward and apart from each other as you pull the cable up toward your eyes.",
+  stanceCue: "With your feet near hip width apart, slightly bend your knees, and adopt a staggered stance with one foot mildly in front of the other, or keep your feet symmetrical with each other.",
+  loweringCue: "You do not have to perform this step with an extremely slow tempo, but you should actively control it the entire time rather than letting the cable abruptly pull your arms forward.",
 });

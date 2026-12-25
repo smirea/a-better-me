@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import { footContact, type Contact, type FormCheck, type RequiredContact } from "../exercise";
 import { holdGrasp } from "../grasp";
@@ -10,6 +10,7 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, mirrored, plantFootFlat, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { kneeBend } from "./_g19-3d-abduction";
 
 // The catalog has no instructions for this exercise; the cues below are the dossier's, after the Booty Builder and
 // Titan pages (`docs/research/g19-lower-machines-new.md`, "Standing machine hip thrust").
@@ -26,16 +27,6 @@ const SINK = 0.008;
 /** The top of the thigh just below the hip crease, where the pad lies across it in the hinge. */
 const creaseThigh = (s: Side): SkinPoint => ({ joint: `hip_${s}`, local: [0, -0.1, 0.112] });
 let thrust: (frame: Frame) => number = () => 0;
-
-const ka = new Vector3();
-const kb = new Vector3();
-/** The knee's bend from straight, in degrees. */
-function kneeBend(body: Body, frame: Frame, s: Side) {
-  const knee = frame.pos[body.index[`knee_${s}`]];
-  ka.subVectors(frame.pos[body.index[`hip_${s}`]], knee);
-  kb.subVectors(frame.pos[body.index[`ankle_${s}`]], knee);
-  return 180 - deg(ka.angleTo(kb));
-}
 
 const up = new Vector3();
 /** How far the trunk leans forward of vertical, in degrees. */

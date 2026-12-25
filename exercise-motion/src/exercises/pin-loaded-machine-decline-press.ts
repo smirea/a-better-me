@@ -1,9 +1,9 @@
 import { DECLINE_PRESS_LIFT, seatedDeclinePressMachine } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { leverChestPress } from "./_lever-chest-press";
-const SEATED = { ...POSTURE_HINTS.seated, "root.y": 0.46 + 0.04 + 0.085, "root.z": 0.09, "root.pitch": -6, "hip.flex": 84, "knee.flex": 80, "clavicle.prot": -12 };
-const STRETCH = { "shoulder.elev": 62, "shoulder.plane": -10, "shoulder.twist": 40, "elbow.flex": 100, "forearm.pron": 75 };
-const LOCKOUT = { "shoulder.elev": 58, "shoulder.plane": 75, "shoulder.twist": 20, "elbow.flex": 8, "forearm.pron": 75 };
+export const SEATED = { ...POSTURE_HINTS.seated, "root.y": 0.46 + 0.04 + 0.085, "root.z": 0.09, "root.pitch": -6, "hip.flex": 84, "knee.flex": 80, "clavicle.prot": -12 };
+export const STRETCH = { "shoulder.elev": 62, "shoulder.plane": -10, "shoulder.twist": 40, "elbow.flex": 100, "forearm.pron": 75 };
+export const LOCKOUT = { "shoulder.elev": 58, "shoulder.plane": 75, "shoulder.twist": 20, "elbow.flex": 8, "forearm.pron": 75 };
 
 export const spec = leverChestPress({
   id: "pin-loaded-machine-decline-press",

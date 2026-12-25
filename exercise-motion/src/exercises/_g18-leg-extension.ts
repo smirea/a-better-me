@@ -51,7 +51,7 @@ export interface LegExtensionOptions {
 const PART_LABEL = { stretch: "Free leg back", kick: "Kick", off: "Free leg off", lower: "Lower on one leg" } as const;
 
 /** How long the part labelled `label` plays, in seconds. */
-function partSeconds(sequence: { phases: { label?: string; from: number; to: number }[]; fps: number }, label: string) {
+export function partSeconds(sequence: { phases: { label?: string; from: number; to: number }[]; fps: number }, label: string) {
   const phase = sequence.phases.find((p) => p.label === label);
   if (!phase) throw new Error(`no part labelled "${label}"`);
   return (phase.to - phase.from + 1) / sequence.fps;

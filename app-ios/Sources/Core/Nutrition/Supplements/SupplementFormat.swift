@@ -49,11 +49,6 @@ enum SupplementFormat {
         return ([schedule(plan.schedule), plan.timing?.title].compactMap(\.self) + [trailing]).joined(separator: " · ")
     }
 
-    /// "Every Monday · Evening · 2.4 mg": how often, when, and how much.
-    static func plan(_ plan: SupplementRegimen.Plan, of serving: Supplement.Serving) -> String {
-        ([schedule(plan.schedule), plan.timing?.title].compactMap(\.self) + [amount(serving, count: plan.count)]).joined(separator: " · ")
-    }
-
     /// "5 supplements" when unaltered, "4 of 5" when members were removed, or "5 adjusted" when only doses changed.
     static func groupSummary(_ supplement: Supplement, alterations: [SupplementAlteration]? = nil) -> String {
         if let alterations, alterations.isAltered {

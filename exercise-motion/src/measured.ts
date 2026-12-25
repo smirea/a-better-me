@@ -70,6 +70,64 @@ export const SOURCES = {
   sundstrup2012: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3414069",
 } as const;
 
+/** Measured on the barbell lift, which stands for the dumbbell and Smith machine ones. */
+const ROMANIAN_DEADLIFT: MeasuredExercise["muscles"] = {
+  hamstrings: {
+    tier: "prime",
+    lifting: [38, 72],
+    lowering: [0.4, 0.6],
+    sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+  },
+  lower_back: {
+    tier: "prime",
+    lifting: [69, 100],
+    lowering: [0.55, 0.66],
+    sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+  },
+  glutes: {
+    tier: "synergist",
+    lifting: [42, 59],
+    lowering: [0.4, 0.58],
+    sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
+  },
+  upper_back: {
+    tier: "synergist",
+    lifting: [75, 75],
+    lowering: [0.92, 0.92],
+    sources: ["mccurdy2025"],
+    caveat: "One study, with a spread between lifters as large as the mean.",
+  },
+  lats: {
+    tier: "synergist",
+    lifting: [53, 53],
+    lowering: [0.94, 0.94],
+    sources: ["mccurdy2025"],
+    caveat: "One study, with a spread between lifters as large as the mean.",
+  },
+  quads: { tier: "quiet", lifting: [6, 14], sources: ["martinFuentes2020Deadlift"] },
+};
+
+/** Shared by the sled and the pin-loaded press. */
+const LEG_PRESS: MeasuredExercise["muscles"] = {
+  quads: { tier: "prime", lifting: [31, 105], sources: ["martinFuentes2020LegPress", "stien2021"] },
+  glutes: {
+    tier: "synergist",
+    lifting: [88, 88],
+    sources: ["stien2021", "martinFuentes2020LegPress"],
+    caveat:
+      "One study in these units, on one leg at a six-rep maximum. On a 45° sled at 40% load the glutes ran at three quarters of the vasti, each against its own activity at a one-rep maximum.",
+  },
+  hamstrings: { tier: "moderate", lifting: [11, 37], sources: ["martinFuentes2020LegPress", "stien2021"] },
+  calves: { tier: "moderate", lifting: [14, 40], sources: ["martinFuentes2020LegPress"] },
+  adductors: {
+    tier: "quiet",
+    lifting: [7, 7],
+    sources: ["martinFuentes2020LegPress"],
+    caveat: "Adductor longus at a light load, one study. Adductor magnus has not been measured.",
+    oneHead: true,
+  },
+};
+
 /**
  * Muyor et al. (2022): 20 active adults, eight reps at 30% of body mass (about 22 kg) with a bar on a high pulley,
  * standing upright, the bar swept from earlobe height to the navel, at shoulder width and at one and a half times it.
@@ -199,47 +257,11 @@ export const MEASURED: Record<string, MeasuredExercise> = {
   },
   "45-deg-leg-press": {
     load: "40% of a one-rep maximum to a six-rep maximum, mostly on horizontal machines",
-    muscles: {
-      quads: { tier: "prime", lifting: [31, 105], sources: ["martinFuentes2020LegPress", "stien2021"] },
-      glutes: {
-        tier: "synergist",
-        lifting: [88, 88],
-        sources: ["stien2021", "martinFuentes2020LegPress"],
-        caveat:
-          "One study in these units, on one leg at a six-rep maximum. On a 45° sled at 40% load the glutes ran at three quarters of the vasti, each against its own activity at a one-rep maximum.",
-      },
-      hamstrings: { tier: "moderate", lifting: [11, 37], sources: ["martinFuentes2020LegPress", "stien2021"] },
-      calves: { tier: "moderate", lifting: [14, 40], sources: ["martinFuentes2020LegPress"] },
-      adductors: {
-        tier: "quiet",
-        lifting: [7, 7],
-        sources: ["martinFuentes2020LegPress"],
-        caveat: "Adductor longus at a light load, one study. Adductor magnus has not been measured.",
-        oneHead: true,
-      },
-    },
+    muscles: LEG_PRESS,
   },
   "pin-loaded-leg-press": {
     load: "40% of a one-rep maximum to a six-rep maximum, mostly on horizontal machines like this one",
-    muscles: {
-      quads: { tier: "prime", lifting: [31, 105], sources: ["martinFuentes2020LegPress", "stien2021"] },
-      glutes: {
-        tier: "synergist",
-        lifting: [88, 88],
-        sources: ["stien2021", "martinFuentes2020LegPress"],
-        caveat:
-          "One study in these units, on one leg at a six-rep maximum. On a 45° sled at 40% load the glutes ran at three quarters of the vasti, each against its own activity at a one-rep maximum.",
-      },
-      hamstrings: { tier: "moderate", lifting: [11, 37], sources: ["martinFuentes2020LegPress", "stien2021"] },
-      calves: { tier: "moderate", lifting: [14, 40], sources: ["martinFuentes2020LegPress"] },
-      adductors: {
-        tier: "quiet",
-        lifting: [7, 7],
-        sources: ["martinFuentes2020LegPress"],
-        caveat: "Adductor longus at a light load, one study. Adductor magnus has not been measured.",
-        oneHead: true,
-      },
-    },
+    muscles: LEG_PRESS,
   },
   "push-up": {
     load: "Bodyweight",
@@ -264,117 +286,15 @@ export const MEASURED: Record<string, MeasuredExercise> = {
   },
   "dumbbell-romanian-deadlift": {
     load: "Barbell Romanian and stiff-leg deadlifts at an 8 to 12-rep maximum, about 70 kg; nothing measures dumbbells",
-    muscles: {
-      hamstrings: {
-        tier: "prime",
-        lifting: [38, 72],
-        lowering: [0.4, 0.6],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      lower_back: {
-        tier: "prime",
-        lifting: [69, 100],
-        lowering: [0.55, 0.66],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      glutes: {
-        tier: "synergist",
-        lifting: [42, 59],
-        lowering: [0.4, 0.58],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      upper_back: {
-        tier: "synergist",
-        lifting: [75, 75],
-        lowering: [0.92, 0.92],
-        sources: ["mccurdy2025"],
-        caveat: "One study, with a spread between lifters as large as the mean.",
-      },
-      lats: {
-        tier: "synergist",
-        lifting: [53, 53],
-        lowering: [0.94, 0.94],
-        sources: ["mccurdy2025"],
-        caveat: "One study, with a spread between lifters as large as the mean.",
-      },
-      quads: { tier: "quiet", lifting: [6, 14], sources: ["martinFuentes2020Deadlift"] },
-    },
+    muscles: ROMANIAN_DEADLIFT,
   },
   "smith-machine-romanian-deadlift": {
     load: "Barbell Romanian and stiff-leg deadlifts at an 8 to 12-rep maximum, about 70 kg; nothing measures the Smith machine",
-    muscles: {
-      hamstrings: {
-        tier: "prime",
-        lifting: [38, 72],
-        lowering: [0.4, 0.6],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      lower_back: {
-        tier: "prime",
-        lifting: [69, 100],
-        lowering: [0.55, 0.66],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      glutes: {
-        tier: "synergist",
-        lifting: [42, 59],
-        lowering: [0.4, 0.58],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      upper_back: {
-        tier: "synergist",
-        lifting: [75, 75],
-        lowering: [0.92, 0.92],
-        sources: ["mccurdy2025"],
-        caveat: "One study, with a spread between lifters as large as the mean.",
-      },
-      lats: {
-        tier: "synergist",
-        lifting: [53, 53],
-        lowering: [0.94, 0.94],
-        sources: ["mccurdy2025"],
-        caveat: "One study, with a spread between lifters as large as the mean.",
-      },
-      quads: { tier: "quiet", lifting: [6, 14], sources: ["martinFuentes2020Deadlift"] },
-    },
+    muscles: ROMANIAN_DEADLIFT,
   },
   "barbell-romanian-deadlift": {
     load: "Barbell Romanian and stiff-leg deadlifts at an 8 to 12-rep maximum, about 70 kg",
-    muscles: {
-      hamstrings: {
-        tier: "prime",
-        lifting: [38, 72],
-        lowering: [0.4, 0.6],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      lower_back: {
-        tier: "prime",
-        lifting: [69, 100],
-        lowering: [0.55, 0.66],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      glutes: {
-        tier: "synergist",
-        lifting: [42, 59],
-        lowering: [0.4, 0.58],
-        sources: ["mccurdy2025", "martinFuentes2020Deadlift"],
-      },
-      upper_back: {
-        tier: "synergist",
-        lifting: [75, 75],
-        lowering: [0.92, 0.92],
-        sources: ["mccurdy2025"],
-        caveat: "One study, with a spread between lifters as large as the mean.",
-      },
-      lats: {
-        tier: "synergist",
-        lifting: [53, 53],
-        lowering: [0.94, 0.94],
-        sources: ["mccurdy2025"],
-        caveat: "One study, with a spread between lifters as large as the mean.",
-      },
-      quads: { tier: "quiet", lifting: [6, 14], sources: ["martinFuentes2020Deadlift"] },
-    },
+    muscles: ROMANIAN_DEADLIFT,
   },
   "barbell-bench-press": {
     load: "A six-rep maximum and 70% of a one-rep maximum, moderate grip, trained men",

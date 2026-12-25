@@ -1,5 +1,5 @@
 import { clamp, deg, rad } from "../math";
-import { ARMS, defineMachine, FEET, HANDS, rotX, slideAlong, slideY, specParam, type MachineSpec } from "./core";
+import { ARMS, defineMachine, FEET, HANDS, rotX, slideAlong, slideY, specParam, railTravel } from "./core";
 
 export interface GluteKickbackState {
   /** Arm swing from hanging straight down (deg); positive carries the foot bar or plate back (-Z) and up. */
@@ -12,11 +12,6 @@ export interface GluteKickbackState {
 
 /** Stack lift per radian of arm swing on the pin-loaded models. */
 const CAM = 0.12;
-
-const railTravel = (spec: MachineSpec, rail: string, t: number) => {
-  const r = spec.anchors.rails![rail];
-  return clamp(t, r.minTravel, r.maxTravel);
-};
 
 const TRUNK = { chest: 0.03, abdomen: 0.03, girdle: 0.02 };
 

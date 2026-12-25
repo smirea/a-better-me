@@ -1,4 +1,4 @@
-import { parseArgs } from "node:util";
+import { parseArgs, parseEnv } from "node:util";
 import { basename, resolve, join } from "node:path";
 import { mkdir, readdir } from "node:fs/promises";
 import type { SttEngine, SttRun } from "./types";
@@ -68,14 +68,8 @@ async function main() {
   const concurrency = Number(values.concurrency);
   if (!Number.isInteger(concurrency) || concurrency < 1)
     throw new Error("Concurrency must be a positive integer");
-  const keys: Record<string, string> = {};
-  if (engine !== "apple") {
-    const content = await Bun.file(".cache/ramble-lab/keys.env").text();
-    for (const line of content.split("\n")) {
-      const match = line.match(/^\s*(?:export\s+)?([A-Z_]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^#]*))/);
-      if (match) keys[match[1]] = (match[2] ?? match[3] ?? match[4]).trim();
-    }
-  }
+  const keys: NodeJS.Dict<string> =
+    engine === "apple" ? {} : parseEnv(await Bun.file(".cache/ramble-lab/keys.env").text());
   const keyName = {
     xai: "XAI_API_KEY",
     elevenlabs: "ELEVENLABS_API_KEY",

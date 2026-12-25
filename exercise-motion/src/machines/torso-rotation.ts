@@ -1,11 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { ARMS, defineMachine, FEET, HANDS, rotX, rotY, SEAT_PAD, SHINS, slideY, specParam, THIGHS, type MachineSpec } from "./core";
-
-/** A pivot's limits in degrees. */
-const limits = (spec: MachineSpec, pivot: string): [number, number] => {
-  const p = spec.anchors.pivots![pivot];
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-};
+import { clamp, rad } from "../math";
+import { ARMS, defineMachine, FEET, HANDS, rotX, rotY, SEAT_PAD, SHINS, slideY, specParam, THIGHS, type MachineSpec, pivotRange, railTravel } from "./core";
 
 /**
  * A rotation machine's stack rests on its pin with the part at `startDeg` and rises by `stackLiftPerRad` (the cam)
@@ -13,11 +7,6 @@ const limits = (spec: MachineSpec, pivot: string): [number, number] => {
  */
 const rotationLift = (spec: MachineSpec, turnDeg: number, startDeg: number) =>
   clamp(specParam(spec, "stackLiftPerRad") * Math.abs(rad(turnDeg - startDeg)), 0, specParam(spec, "stackTravel"));
-
-const seatTravel = (spec: MachineSpec, offset: number) => {
-  const r = spec.anchors.rails!.seat;
-  return clamp(offset, r.minTravel, r.maxTravel);
-};
 
 const KNEES = { ...THIGHS, ...SHINS };
 const CHEST = { chest: 0.03, abdomen: 0.02, girdle: 0.02 };
@@ -42,8 +31,8 @@ export const torsoRotationChestPadMachine = defineMachine<SeatedTorsoTurnState>(
   id: "torso-rotation-chest-pad",
   defaults: { turnDeg: 0, startDeg: 40, seatOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "column");
-    return { turnDeg: clamp(s.turnDeg, lo, hi), startDeg: clamp(s.startDeg, lo, hi), seatOffset: seatTravel(spec, s.seatOffset) };
+    const [lo, hi] = pivotRange(spec, "column");
+    return { turnDeg: clamp(s.turnDeg, lo, hi), startDeg: clamp(s.startDeg, lo, hi), seatOffset: railTravel(spec, "seat", s.seatOffset) };
   },
   nodes: (s, spec) => ({
     column: rotY(rad(s.turnDeg)),
@@ -68,7 +57,7 @@ export const torsoRotationArmPadsMachine = defineMachine<TorsoTurnState>({
   id: "torso-rotation-arm-pads",
   defaults: { turnDeg: 0, startDeg: 40 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "frame");
+    const [lo, hi] = pivotRange(spec, "frame");
     return { turnDeg: clamp(s.turnDeg, lo, hi), startDeg: clamp(s.startDeg, lo, hi) };
   },
   nodes: (s, spec) => ({ frame: rotY(rad(s.turnDeg)), stack: slideY(rotationLift(spec, s.turnDeg, s.startDeg)) }),
@@ -90,8 +79,8 @@ export const torsoRotationSeatedLowerMachine = defineMachine<SeatedTorsoTurnStat
   id: "torso-rotation-seated-lower",
   defaults: { turnDeg: 0, startDeg: -40, seatOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "turntable");
-    return { turnDeg: clamp(s.turnDeg, lo, hi), startDeg: clamp(s.startDeg, lo, hi), seatOffset: seatTravel(spec, s.seatOffset) };
+    const [lo, hi] = pivotRange(spec, "turntable");
+    return { turnDeg: clamp(s.turnDeg, lo, hi), startDeg: clamp(s.startDeg, lo, hi), seatOffset: railTravel(spec, "seat", s.seatOffset) };
   },
   nodes: (s, spec) => ({
     turntable: rotY(rad(s.turnDeg)),
@@ -121,7 +110,7 @@ export const torsoRotationKneelingMachine = defineMachine<KneelingTorsoTurnState
   id: "torso-rotation-kneeling",
   defaults: { turnDeg: 0, startDeg: -40, padOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "turntable");
+    const [lo, hi] = pivotRange(spec, "turntable");
     const r = spec.anchors.rails!.chest_pad;
     return { turnDeg: clamp(s.turnDeg, lo, hi), startDeg: clamp(s.startDeg, lo, hi), padOffset: clamp(s.padOffset, r.minTravel, r.maxTravel) };
   },
@@ -154,7 +143,7 @@ export const torsoRotationComboTwistMachine = defineMachine<ComboTwistState>({
   id: "torso-rotation-combo-twist",
   defaults: { armDegL: 0, armDegR: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "arm_L");
+    const [lo, hi] = pivotRange(spec, "arm_L");
     return { armDegL: clamp(s.armDegL, lo, hi), armDegR: clamp(s.armDegR, lo, hi) };
   },
   nodes: (s) => ({ arm_L: rotX(rad(s.armDegL)), arm_R: rotX(rad(s.armDegR)) }),

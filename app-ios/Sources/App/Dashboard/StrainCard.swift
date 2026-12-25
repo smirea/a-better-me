@@ -73,7 +73,6 @@ struct StrainTimelineChart: View {
             yMin: 0,
             yMax: 3,
             yTicks: Self.ticks,
-            leftPad: 26,
             maxGap: 15 * 60,
             gradient: Self.stressGradient,
             pointColor: stressColor,

@@ -9,6 +9,8 @@ import { hornPlates, machineSpec, standingCalfMachine, standingCalfPlateMachine 
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, pin, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { partSeconds } from "./_g18-leg-extension";
+import { trunkTilt } from "./_g02-ankle-raise";
 
 export interface StandingCalfConfig {
   id: string;
@@ -35,12 +37,6 @@ const TOE_OUT = 0.12;
  * 0.09 m wide about x ±0.16.
  */
 const shoulderSkin = (side: Side): SkinPoint => ({ joint: "thoracic", local: [sideSign(side) * 0.16, 0.33, 0.01] });
-
-/** How far the trunk tilts off vertical, in degrees, either way. */
-export function trunkTilt(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.acos(Math.min(1, up.y)));
-}
 
 /**
  * Stands a foot with its toe joint over the block's edge and the toes flat on the block, at `ball` under the joint,
@@ -79,13 +75,6 @@ const ballContact = (side: Side): Contact => ({ kind: "rest", anchors: BALL.map(
 
 /** Labels of the accentuated-eccentric rep's parts, which its checks find the parts by. */
 const PART = { raise: "Raise", lower: "Lower on one foot", back: "Free foot back" } as const;
-
-/** How long the part with `label` plays, in seconds. */
-function partSeconds(sequence: { phases: { label?: string; from: number; to: number }[]; fps: number }, label: string) {
-  const phase = sequence.phases.find((p) => p.label === label);
-  if (!phase) throw new Error(`no part labelled "${label}"`);
-  return (phase.to - phase.from + 1) / sequence.fps;
-}
 
 /**
  * `feet` raise the heels and are read at the stretch and the top; `planted` stay on the block every frame (the working

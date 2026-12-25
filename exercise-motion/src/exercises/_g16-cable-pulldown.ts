@@ -12,6 +12,7 @@ import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, pin, plantFoot, restOnPlane, within, type Goal } from "../solver";
 import { controlledReturn, elbowBehind, PULL_PHASES, PULL_TEMPO } from "./_rows";
 import { elbowBelow, elbowOut, elbowOutsideWrist, forearmOffCable, LEANING, pelvisTilt, squareTrunk, torsoLean, upperChest } from "./_g16-pulldown-shared";
+import { feetFlatCheck } from "./_dumbbells";
 
 export { elbowOut, SHARED_CUES } from "./_g16-pulldown-shared";
 
@@ -349,7 +350,7 @@ function alongCable(body: Body, side: Side, pulley: Vec3): Goal {
   };
 }
 
-function gripAt(body: Body, grasp: Grasp, at: number, live: NonNullable<Parameters<typeof holdGrasp>[2]>): Goal {
+export function gripAt(body: Body, grasp: Grasp, at: number, live: NonNullable<Parameters<typeof holdGrasp>[2]>): Goal {
   const centre = new Vector3();
   return ({ frame, q, push }) => {
     const { props, states } = live(frame, q);
@@ -469,18 +470,7 @@ function pulldownChecks(options: CablePulldownOptions, body: Body, pulley: Vec3,
         return { pass: end <= start - 8, measured: `shoulder blades finish ${(start - end).toFixed(0)}° lower than at the top` };
       },
     },
-    {
-      id: "feet-flat",
-      label: "Feet stay flat",
-      cue: cues.feet,
-      evaluate: (context) =>
-        everyFrame(
-          context,
-          (frame) => Math.max(...SIDES.flatMap((s) => ["heel", "ballIn", "ballOut", "toe"].map((p) => Math.abs(anchorPoint(body, frame, `${p}_${s}`).y)))) * 1000,
-          12,
-          " mm off the floor",
-        ),
-    },
+    feetFlatCheck(cues.feet),
     controlledReturn(cues.lower),
   ];
   if (cues.elbowPoint) {

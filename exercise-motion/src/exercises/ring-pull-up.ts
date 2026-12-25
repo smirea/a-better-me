@@ -10,6 +10,7 @@ import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { torsoLean } from "./_g16-pulldown-shared";
 
 /** The rack's hooks and safeties go to the bottom holes, out of the way of the hanging legs. */
 const machine = powerRackMachine({ hookY: 0.35, safetyY: 0.2 });
@@ -78,12 +79,6 @@ function ringAcrossHand(body: Body, side: Side, weight: number): Goal {
  */
 function thumbBack(body: Body, frame: Frame, side: Side): number {
   return -thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).z;
-}
-
-/** How far the torso leans back off vertical, in degrees; negative leans forward. */
-function torsoLeanBack(body: Body, frame: Frame): number {
-  const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.z, up.y));
 }
 
 /** How far each thigh points off straight down, in degrees; positive brings the knees forward. */
@@ -242,7 +237,7 @@ export const spec = composeExercise({
           angleWithin(body, `clavicle_${side}.elev`, -6, 18, 60),
         ]),
         within(({ frame }) => underStraps(body, frame), -0.015, 0.015, 400),
-        within(({ frame }) => torsoLeanBack(body, frame), -4, 22, 3),
+        within(({ frame }) => torsoLean(body, frame), -4, 22, 3),
         mirrored(body, 40),
         // "Mildly arch your middle and upper back": the proud chest held all set.
         angleWithin(body, "thoracic.flex", -12, -2, 40),

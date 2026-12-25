@@ -85,47 +85,6 @@ export function resampleHrMs(
     .map(([time, { sum, count }]) => ({ time, bpm: Math.round(sum / count) }));
 }
 
-/**
- * Streams compact 6-second runs directly into resampled buckets without materializing every raw 6s sample.
- * For `stepSeconds === 6`, decodes matching samples in `[startMs, endMs)`.
- */
-export function decodeResampledHrRuns(
-  runs: readonly Hr6sRun[],
-  stepSeconds: 6 | 60 | 600,
-  startMs?: number,
-  endMs?: number,
-): HrSampleMs[] {
-  if (stepSeconds === 6) return decodeHr6sRuns(runs, startMs, endMs);
-  const bucketMs = stepSeconds * 1000;
-  const buckets = new Map<number, { sum: number; count: number }>();
-  for (const run of runs) {
-    if (!Array.isArray(run) || run.length < 2) continue;
-    const base = run[0];
-    if (typeof base !== "number" || !Number.isFinite(base)) continue;
-    const lastTime = base + (run.length - 2) * STEP_MS;
-    if (startMs !== undefined && lastTime < startMs) continue;
-    if (endMs !== undefined && base >= endMs) continue;
-    for (let i = 1; i < run.length; i++) {
-      const time = base + (i - 1) * STEP_MS;
-      if (startMs !== undefined && time < startMs) continue;
-      if (endMs !== undefined && time >= endMs) continue;
-      const bpm = run[i];
-      if (typeof bpm !== "number" || bpm <= 0) continue;
-      const key = Math.floor(time / bucketMs) * bucketMs;
-      const cur = buckets.get(key);
-      if (cur) {
-        cur.sum += bpm;
-        cur.count += 1;
-      } else {
-        buckets.set(key, { sum: bpm, count: 1 });
-      }
-    }
-  }
-  return [...buckets.entries()]
-    .toSorted((a, b) => a[0] - b[0])
-    .map(([time, { sum, count }]) => ({ time, bpm: Math.round(sum / count) }));
-}
-
 /** Converts millisecond HR samples into compact `[epochSec, bpm]` pairs at the chosen step. */
 export function hrSamplesToSeries(
   samples: readonly HrSampleMs[],

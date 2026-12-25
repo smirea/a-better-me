@@ -366,16 +366,13 @@ struct SlotPicker {
     }
 
     private mutating func pick(from pool: [Exercise], slot: SlotRole, prefer preferred: [Exercise], using rng: inout some RandomNumberGenerator) -> Exercise? {
-        let strict = { (exercise: Exercise) -> Bool in
-            !self.used.contains(exercise.id)
-                && !self.doNotRecommend.contains(exercise.id)
-                && ExerciseAssessment.allows(exercise, profile: self.profile)
-                && (self.gym?.isAvailable(exercise) ?? true)
-                && exercise.selection.map { $0.exclusionGroupings.allSatisfy { !self.usedGroupings.contains($0) } } ?? true
+        func withoutGrouping(_ exercise: Exercise) -> Bool {
+            !used.contains(exercise.id) && !doNotRecommend.contains(exercise.id)
+                && ExerciseAssessment.allows(exercise, profile: profile) && (gym?.isAvailable(exercise) ?? true)
         }
-        let withoutGrouping = { (exercise: Exercise) -> Bool in
-            !self.used.contains(exercise.id) && !self.doNotRecommend.contains(exercise.id)
-                && ExerciseAssessment.allows(exercise, profile: self.profile) && (self.gym?.isAvailable(exercise) ?? true)
+        func strict(_ exercise: Exercise) -> Bool {
+            withoutGrouping(exercise)
+                && exercise.selection.map { $0.exclusionGroupings.allSatisfy { !usedGroupings.contains($0) } } ?? true
         }
         let candidates = [preferred.filter(strict), pool.filter(strict), pool.filter(withoutGrouping)].first { !$0.isEmpty } ?? []
         guard let best = candidates.compactMap({ $0.level(goal: goal, slot: slot) }).min() else { return nil }

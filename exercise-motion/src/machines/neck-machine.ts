@@ -1,5 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { defineMachine, HANDS, rotX, SEAT_PAD, slideAlong, specParam, type MachineSpec } from "./core";
+import { clamp, rad } from "../math";
+import { defineMachine, HANDS, rotX, SEAT_PAD, slideAlong, specParam, pivotRange } from "./core";
 
 export interface NeckMachineState {
   /** Which way the seat faces (deg about +Y): 0 faces the pad, 180 away from it, 90 the pad at his right temple. */
@@ -14,11 +14,6 @@ export interface NeckMachineState {
   padOffset: number;
 }
 
-const leverRange = (spec: MachineSpec): [number, number] => {
-  const p = spec.anchors.pivots!.lever;
-  return [-deg(p.maxAngleRad), -deg(p.minAngleRad)];
-};
-
 /** Stack lift per radian the pad is pushed down from the start pin. */
 const NECK_CAM = 0.12;
 
@@ -27,7 +22,7 @@ function neck(id: string, pin: boolean) {
     id,
     defaults: { seatYawDeg: 0, seatOffset: 0, leverDeg: 0, startDeg: 48, padOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = leverRange(spec);
+      const [lo, hi] = pivotRange(spec, "lever", -1);
       const seat = spec.anchors.rails!.seat;
       const pad = spec.anchors.rails!.pad;
       const startDeg = clamp(s.startDeg, lo, hi);

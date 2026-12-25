@@ -5,7 +5,7 @@ The `arm-machine` catalog cluster: single-joint curl, triceps, lateral-raise, fl
 ## What holds for all of them
 
 - Coordinates are glTF: Y up, the lifter faces +Z, his left is +X. Every lever's axle lines up with the joint it turns, fitted to the 1.78 m lifter in `src/body.ts`. "Fitted" below means no manufacturer publishes that number and it was set so his joint lands on the axle.
-- Each pivot's axis points so that a **positive angle is the working direction** (curl, raise, rotate in, bend). `leverNode`, `clampLever` and `leverRange` in `src/machines/arm-levers.ts` turn a state angle into a node and clamp it to the pivot's limits.
+- Each pivot's axis points so that a **positive angle is the working direction** (curl, raise, rotate in, bend). `leverNode` and `clampLever` in `src/machines/arm-levers.ts` turn a state angle into a node and clamp it to the pivot's limits (`pivotRange` in `core.ts`).
 - Every model comes as a pin version (one id) and a plate version (`-plate`), with the same geometry, except where noted. Pin versions have a `stack` node that rises by `stackLiftPerRad` (0.12 m/rad) times each lever's travel away from its rest pin, capped at `stackTravel`. Plate versions export `horn_X` / `hornTip_X` points on the arm nodes for `hornLoad` and `hornPlates`.
 - Seats are a `seat` surface on a `seat` node with a `seat` rail (Y). `seatOffset` in every factory moves it within the rail's limits.
 - Where both arms ride one cam (pin preacher family, pin side curl and pushdown, pullover), drive both handles from one angle: `leverAngles` in `src/exercises/_arm-lever.ts` takes the mean when the rig is `shared`.

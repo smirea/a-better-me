@@ -3,14 +3,10 @@
  * the incomplete-day screen, the periods dense enough to measure, their adjustment to today, and the prior they are
  * pooled with. See docs/decisions/nutrition.md, "Maintenance estimate".
  */
-import { addDays, eachDay, type Day } from "./engine";
+import { addDays, daysBetween, eachDay, KG_PER_LB, type Day } from "./engine";
 
-const DAY_MS = 86_400_000;
-const KG_PER_LB = 0.45359237;
 const KCAL_PER_KG = 3000 / KG_PER_LB;
 
-const epochDay = (day: Day) => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
-const daysBetween = (start: Day, end: Day) => epochDay(end) - epochDay(start);
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 const mean = (values: number[]) => sum(values) / values.length;
 const median = (values: number[]) => {

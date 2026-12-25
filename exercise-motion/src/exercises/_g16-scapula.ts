@@ -9,7 +9,8 @@ import { plantBothFeet, POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, pin, restOnPlane, within, type Goal } from "../solver";
 import { controlledReturn, PULL_PHASES } from "./_rows";
-import { rowStation, torsoLean } from "./_g16-row-station";
+import { rowStation } from "./_g16-row-station";
+import { torsoLean } from "./_g16-pulldown-shared";
 
 /** A pull's tempo with the half-second hold at the contraction the dossier asks for (g16, family I). */
 const SCAPULA_TEMPO: Tempo = { lower: 1.5, bottom: 0.5, raise: 2.2, top: 0.4 };

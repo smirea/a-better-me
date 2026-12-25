@@ -7,9 +7,10 @@ import { checkFlatBack, checkNeutralNeck, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, pin, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
-import { rowStation, sideName, torsoLean } from "./_g16-row-station";
+import { rowStation, sideName } from "./_g16-row-station";
+import { torsoLean } from "./_g16-pulldown-shared";
 
-const span = (context: CheckContext, key: string) => {
+export const span = (context: CheckContext, key: string) => {
   const v = context.angles.map((a) => deg(a[key]));
   return Math.max(...v) - Math.min(...v);
 };

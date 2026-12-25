@@ -2,7 +2,7 @@ import { Vector3 } from "three";
 import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
-import { gripCenter, holdGrasp, type Grasp } from "../grasp";
+import { holdGrasp, type Grasp } from "../grasp";
 import { handOnLever, leverLoad } from "../levers";
 import { deg } from "../math";
 import { PEC_DECK_LIFT, pecDeckMachine } from "../machines";
@@ -10,6 +10,8 @@ import { checkNeutralNeck, plantBothFeet } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { handGap } from "./_machine-fly";
+import { armsLevel } from "./_pec-deck-fly";
 
 const LOAD_KG = 35;
 const SEAT = -0.02;
@@ -38,13 +40,6 @@ const opening = (body: Body, grasp: Grasp) => {
     return open < 0 ? open + 360 : open;
   };
 };
-
-/** The gap between the two closed hands, in metres (see `pec-deck-fly.ts`). */
-const FINGERS = 0.024;
-function handGap(body: Body, frame: Frame, grasps: Grasp[]) {
-  const [l, r] = grasps.map((g) => gripCenter(body, frame, g.side, g.grip, g.handle.radius));
-  return l.distanceTo(r) - grasps.reduce((sum, g) => sum + g.handle.radius + FINGERS, 0);
-}
 
 export const spec = composeExercise({
   id: "neutral-grip-machine-rear-delt-fly",
@@ -95,18 +90,7 @@ export const spec = composeExercise({
             "° outside a slight bend",
           ),
       },
-      {
-        id: "arms-level",
-        label: "Upper arms level or a little lower",
-        cue: "Adjust the height of the seat so that your upper arms can be parallel with the floor or a little lower while grasping the handles.",
-        evaluate: (context) =>
-          everyFrame(
-            context,
-            (_, a) => Math.max(...SIDES.map((s) => Math.max(0, 70 - deg(a[`shoulder_${s}.elev`]), deg(a[`shoulder_${s}.elev`]) - 92))),
-            0,
-            "° outside level to a little below",
-          ),
-      },
+      armsLevel,
       {
         id: "hands-close",
         label: "Hands start close together",

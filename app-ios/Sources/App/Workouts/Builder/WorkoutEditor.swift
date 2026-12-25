@@ -65,7 +65,7 @@ struct WorkoutEditor: View {
                         blocks: $blocks,
                         program: program,
                         afterDismiss: dismissAndRun,
-                        onOpenTargets: { openTargets(for: item) },
+                        onOpenTargets: { if let next = EditorSheet.targets(item.id, in: program) { self.sheet = next } },
                         onSwap: { self.sheet = .picker(.swap(item.id, item.exerciseID)) },
                         onAddToSuperset: { self.sheet = .picker(.addToSuperset($0)) },
                         onRemoveExercise: { removeExercise(item) },
@@ -153,19 +153,6 @@ struct WorkoutEditor: View {
         }
     }
 
-    private func openTargets(for item: BlockExercise) {
-        if let program {
-            let cards = ProgramEditorRules.cards(of: program.program)
-            if cards.count == 1, let card = cards.first {
-                program.openCard(item.id, card)
-            } else {
-                sheet = .cycleTargets(item.id)
-            }
-        } else {
-            sheet = .targets(item.id)
-        }
-    }
-
     private func removeExercise(_ item: BlockExercise) {
         guard let removed = withAnimation(.snappy, { blocks.removeCapturingUndo(item.id) }) else { return }
         let name = catalog.name(item.exerciseID)
@@ -208,6 +195,15 @@ enum EditorSheet: Hashable, Identifiable {
     case info(ExerciseID)
 
     var id: Self { self }
+
+    /// The sheet an exercise's Targets opens: in a program with one cycle card, none, as the program opens that card itself.
+    @MainActor static func targets(_ id: BlockExercise.ID, in program: ProgramDayContext?) -> EditorSheet? {
+        guard let program else { return .targets(id) }
+        let cards = ProgramEditorRules.cards(of: program.program)
+        guard cards.count == 1, let card = cards.first else { return .cycleTargets(id) }
+        program.openCard(id, card)
+        return nil
+    }
 }
 
 /// One exercise, or a superset grouped by a flush-left bar. A block is one list row, so a reorder moves a superset whole.
@@ -329,26 +325,13 @@ private struct ExerciseRow: View {
             ],
             trailing: [
                 .destructive("Remove") { remove(name: name) },
-                SwipeAction(title: "Targets", systemImage: "scope") { openTargets() },
+                SwipeAction(title: "Targets", systemImage: "scope") { if let next = EditorSheet.targets(item.id, in: program) { sheet = next } },
                 SwipeAction(title: "More", systemImage: "ellipsis") { sheet = .actions(item.id) },
             ],
             fullSwipe: true
         )
         .clipped()
         .feedback(self)
-    }
-
-    private func openTargets() {
-        if let program {
-            let cards = ProgramEditorRules.cards(of: program.program)
-            if cards.count == 1, let card = cards.first {
-                program.openCard(item.id, card)
-            } else {
-                sheet = .cycleTargets(item.id)
-            }
-        } else {
-            sheet = .targets(item.id)
-        }
     }
 
     private func remove(name: String) {
