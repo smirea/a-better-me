@@ -17,9 +17,22 @@ export const SETTINGS_ID = "settings";
 export const WEIGHT_UNITS = ["kg", "lb"] as const;
 /** `healthkit` rows mirror Apple Health: the phone copies them in, rewrites them when Health changes, and deletes them when Health drops them. */
 export const BODY_SOURCES = ["manual", "healthkit"] as const;
-/** Where a food snapshot came from. Only the first three are rows of `foods`; recipes and quick adds are snapshots. */
-const FOOD_SOURCES = ["custom", "usda", "open_food_facts", "recipe", "quick_add"] as const;
-export const FOOD_ROW_SOURCES = ["custom", "usda", "open_food_facts"] as const;
+/**
+ * `plain` is the generic food many packages can be (eggs, olive oil). `product` is one brand's own food, whose label
+ * agrees with no plain one. `dish` is cooked and sold ready to eat, and never merges with a plain food. `recipe` is made
+ * of components. `quick_add` is typed numbers, which search and the library skip.
+ */
+export const FOOD_KINDS = ["plain", "product", "dish", "recipe", "quick_add"] as const;
+/** Where a version's numbers are from. `published` is a restaurant's or store's own nutrition, `owner` typed by hand. */
+export const FOOD_VERSION_SOURCES = [
+  "label",
+  "published",
+  "usda",
+  "open_food_facts",
+  "owner",
+  "estimate",
+  "macrofactor",
+] as const;
 export const PLACE_KINDS = [
   "restaurant",
   "cafe",
@@ -191,39 +204,97 @@ const apiTokens = sqliteTable("api_tokens", {
 });
 
 /**
- * A food the owner made, or a USDA or Open Food Facts food cached the first time it was used. The id is a lowercase
- * UUID for a custom food and `usda-<fdcId>` or `off-<barcode>` for a cached one, so two devices caching one food
- * converge on one row. Nothing references a food by id for its values: entries, favorites, and recipes hold snapshots.
+ * Anything that can be eaten: a plain food, a branded product, a dish, a recipe, or a quick add. It holds what it is
+ * called and how it looks; its numbers are its versions'. `docs/decisions/food-data.md` is the contract for this table
+ * and the next three. The id is `usda-<fdcId>` for a USDA food, `gtin-<14 digits>` for one first met by its barcode, so
+ * two devices saving one food converge on one row, and a lowercase UUID otherwise.
  */
 export const foods = sqliteTable("foods", {
   id: text("id").primaryKey(),
-  source: text("source", { enum: FOOD_ROW_SOURCES }).notNull().default("custom"),
+  kind: text("kind", { enum: FOOD_KINDS }).notNull().default("product"),
   name: text("name").notNull(),
+  /** One or two words for tight rows, when `name` is longer than that. */
+  shortName: text("short_name"),
   brand: text("brand"),
-  barcode: text("barcode"),
   /** The food icon's name, or null for the default. */
   icon: text("icon"),
-  /** `FoodNutrition`: sparse nutrients per base serving and the measures it can be logged in. */
-  nutrition: json("nutrition").notNull().default({}),
-  archived: bool("archived").notNull().default(false),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-  /** The store a store-packed food was bought at; its barcode is the store's item code, which another store may reuse. */
-  store: text("store"),
-  /**
-   * On the owner's correction of a USDA or Open Food Facts food, the search key of the food it stands in for: that
-   * food's id, or `<name>|<brand>` for a logged snapshot without one. Search, scans, and the history show this food
-   * wherever the replaced one would appear.
-   */
-  replaces: text("replaces"),
-  /** The ingredients statement as the package prints it. */
-  ingredients: text("ingredients"),
   /** The picture id (`docs/decisions/images.md`) of the package photo that stands in for the food's icon. */
   image: text("image"),
-  /** The place whose menu item this is. A place's items list on its page, not in the library's Foods. */
+  /** The place whose menu item this is. A place's items list on its page, not in the library. */
   placeId: text("place_id"),
+  /** The version a new log, favorite, or recipe uses. Past entries name their own. */
+  versionId: text("version_id"),
+  /** The food this one turned out to be. It is archived, and the server moves whatever still arrives for it there. */
+  mergedInto: text("merged_into"),
+  /** `[FoodSize]`, the first the one offered first: `{ id, name, grams?, milliliters?, estimated?, hidden? }`. */
+  sizes: json("sizes").notNull().default([]),
+  /** Hidden from the library and search. Foods, versions, and packages are never deleted, so no reference can dangle. */
+  archived: bool("archived").notNull().default(false),
+  notes: text("notes").notNull().default(""),
+  /** A recipe's `IngredientSections`, preparation, and page. Null on everything else. */
+  ingredientSections: json("ingredient_sections"),
+  steps: json("steps"),
+  prepMinutes: integer("prep_minutes"),
+  cookMinutes: integer("cook_minutes"),
+  link: text("link"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
+  source: text("source", { enum: ["custom", "usda", "open_food_facts"] }).notNull().default("custom"),
+  barcode: text("barcode"),
+  nutrition: json("nutrition").notNull().default({}),
+  store: text("store"),
+  replaces: text("replaces"),
+  ingredients: text("ingredients"),
 });
 
+/**
+ * What is known about a food for a stretch of time: `per` of it holds `nutrients` and is made of `components`. A fix
+ * edits the row, so every day, favorite, and recipe using it follows; a change from now on adds a row and moves
+ * `foods.version_id`.
+ */
+export const foodVersions = sqliteTable("food_versions", {
+  id: text("id").primaryKey(),
+  foodId: text("food_id").notNull(),
+  /**
+   * `{ per, nutrients?, estimated?, components?, grams?, sizes? }` (`foodContents`). One column, because the later of two
+   * edits must win whole: numbers for 170 g mean nothing beside a `per` of 100 g.
+   */
+  contents: json("contents").notNull().default({}),
+  /** The ingredients statement as the package prints it. Shown and searched, never counted. */
+  ingredients: text("ingredients"),
+  source: text("source", { enum: FOOD_VERSION_SOURCES }).notNull().default("owner"),
+  /** The page the numbers are from. */
+  sourceUrl: text("source_url"),
+  sourceNote: text("source_note"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+/**
+ * One package on a shelf and the food it is. The id is its barcode as 14 digits, or `<store>-<item code>` for a store's
+ * own label, whose short codes other stores reuse.
+ */
+export const foodProducts = sqliteTable("food_products", {
+  id: text("id").primaryKey(),
+  foodId: text("food_id").notNull(),
+  brand: text("brand"),
+  name: text("name").notNull(),
+  store: text("store"),
+  /** What one whole package holds, which is its `container` size. */
+  grams: real("grams"),
+  milliliters: real("milliliters"),
+  image: text("image"),
+  /**
+   * `{ per, nutrients, ingredients? }` as its own label prints them, when the food's numbers are not this label's. Kept
+   * so that the match can be checked again; never counted.
+   */
+  label: json("label"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+/** Retired: recipes are foods. Read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
 export const recipes = sqliteTable("recipes", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -279,46 +350,43 @@ export const places = sqliteTable("places", {
 });
 
 /**
- * One logged food at a time of a calendar day; MacroFactor's timeline groups entries by hour of a calendar day. `food` is a snapshot taken when it was logged, so
- * editing or deleting the food never rewrites the log. `food` and `serving` are separate columns because a move, a
- * serving change, and a food swap are separate edits; the measure and its quantity share `serving` so a merge never
- * pairs one device's unit with another's amount.
+ * One time something was eaten: which version of which food, from which package, how much, and what was different about
+ * it. It holds no copy of the food, so correcting a version corrects every entry of it.
  */
 export const foodEntries = sqliteTable("food_entries", {
   id: text("id").primaryKey(),
   day: text("day").notNull(),
   /** Minutes since midnight, 0 through 1439. */
   minute: integer("minute").notNull().default(720),
-  /** `FoodSnapshot`. */
-  food: json("food").notNull().default({}),
-  /** `Serving`: `{ measure, quantity }`. */
-  serving: json("serving").notNull().default({}),
+  /**
+   * `{ version, product?, amount, changes? }`: the version eaten, the package it came from when it was scanned (the only
+   * record of what was bought), the amount as it was typed, and what was different. One column, because the later of two
+   * edits must win whole: an amount in one food's sizes means nothing on another's version.
+   */
+  portion: json("portion"),
   /** The `MealSection` id the entry was logged into, kept when the sections change. Null before sections existed. */
   section: text("section"),
-  /**
-   * `[IngredientAlteration]`: a logged recipe's ingredients at one serving with what was changed, removed, or added,
-   * or null when it was eaten as the recipe made it. `food` then holds the altered nutrition.
-   */
-  alterations: json("alterations"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   /** Where it was eaten. Any entry can name a place, a menu item's or not, and the place's visits are these entries. */
   placeId: text("place_id"),
-  /**
-   * The custom food or recipe this entry follows, or null for a copy. Saving that food or recipe rewrites `food` here
-   * (`docs/decisions/nutrition.md`, "Linked entries"), so a corrected menu item corrects every visit it was eaten on.
-   */
+  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
+  food: json("food").notNull().default({}),
+  serving: json("serving").notNull().default({}),
+  alterations: json("alterations"),
   linkedId: text("linked_id"),
 });
 
-/** A saved snapshot of a food at a chosen serving. Several may come from one food. */
+/** A food saved to log again. Several may be of one food. */
 const foodFavorites = sqliteTable("food_favorites", {
   id: text("id").primaryKey(),
+  /** As in `food_entries`, but the version only says which food: a favorite logs that food's current version. */
+  portion: json("portion"),
+  createdAt: text("created_at").notNull(),
+  /** Retired by food versions, read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run. */
   food: json("food").notNull().default({}),
   serving: json("serving").notNull().default({}),
-  /** `[IngredientAlteration]` of the altered recipe entry it was saved from, as `food_entries.alterations`; else null. */
   alterations: json("alterations"),
-  createdAt: text("created_at").notNull(),
 });
 
 /** What the owner said about a day. The id is the day; a day without a row is a plain logged day. */
@@ -400,6 +468,8 @@ const mealNames = sqliteTable("meal_names", {
 });
 
 /**
+ * Retired by `foods.short_name`. Read only by the one-time conversion on the `migrate-food-versions` branch, and dropped once it has run.
+ *
  * The on-device model's one- or two-word name for a food ("Rolled oats"), keyed by a digest of the food's name and
  * brand (`FoodShortName.rowID`), so every snapshot of a food with that name shares it, whatever its id. A logged
  * recipe's tile shows it on each ingredient line.
@@ -703,6 +773,8 @@ export const SYNCED_TABLES = {
   body_weights: bodyWeights,
   api_tokens: apiTokens,
   foods,
+  food_versions: foodVersions,
+  food_products: foodProducts,
   recipes,
   food_entries: foodEntries,
   food_favorites: foodFavorites,
@@ -736,7 +808,9 @@ const count = z.int().min(0);
 const atLeastOne = z.int().min(1);
 const positive = z.number().positive();
 const amount = z.number().nonnegative();
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Years nobody logged in are typos, and reads that go through every day since the first one would take seconds. */
+const day = z.iso.date().refine((value) => value >= "2000-01-01" && value < "2100-01-01", "A day is a real one from 2000 through 2099");
+export const isDay = (value: unknown): value is string => day.safeParse(value).success;
 /** A nutrient registry id: a letter id (`k`, `nc`) or a three-digit USDA number. Not the registry's list itself, so a
  * nutrient a newer app adds needs no server deploy. */
 export const nutrientID = z.string().regex(/^([a-z]{1,2}|\d{3})$/);
@@ -747,33 +821,78 @@ export const nutrientID = z.string().regex(/^([a-z]{1,2}|\d{3})$/);
  * from an app a version ahead passes.
  */
 export const nutrientAmounts = z.record(nutrientID, amount);
-/** `quantity` of this measure is `servings` base servings: `{ name: 'cup', quantity: 1, servings: 2.4 }`. */
-const measure = z.object({ name: z.string().min(1), quantity: positive, servings: positive });
-export const serving = z.object({ measure, quantity: positive });
-export const foodNutrition = z.object({
-  nutrients: nutrientAmounts,
-  baseGrams: positive.optional(),
-  baseMilliliters: positive.optional(),
-  measures: z.array(measure).min(1),
+/** A number and a unit: `g`, `kg`, `oz`, `lb`, `mL`, `fl oz`, a spoon or cup, or the id of one of the food's sizes. */
+export const foodAmount = z.object({ quantity: positive, unit: z.string().min(1) });
+/** What a version's numbers are for. Never one of the food's sizes, so neither a package nor a new size can move them. */
+export const foodPer = z.object({ quantity: positive, unit: z.enum(["g", "mL", "serving"]) });
+/** `id` is what an amount's unit says, so it reads on its own: `scoop`, `container`, `cup-packed`. */
+export const foodSize = z
+  .object({
+    id: z.string().regex(/^(?!(g|kg|oz|lb|ml)$)[a-z0-9]+(-[a-z0-9]+)*$/, "A size id is lowercase words, and not a weight"),
+    name: z.string().min(1),
+    grams: positive.optional(),
+    milliliters: positive.optional(),
+    /** The weight is a guess. */
+    estimated: z.literal(true).optional(),
+    /** Replaced or removed, and still what past amounts mean. */
+    hidden: z.literal(true).optional(),
+  })
+  .refine((size) => size.grams || size.milliliters, "A size has grams or milliliters");
+const once = <T extends { id: string }>(items: T[]) => new Set(items.map((item) => item.id)).size === items.length;
+/** A share of what the food is made with: 0 left it out, 0.5 is half, 1 of an extra added it. */
+export const foodPart = z.strictObject({ id: z.string().min(1), part: amount });
+/**
+ * What was different about a component in one entry: a share, or an amount as it was eaten. With `version` it is a food
+ * in the component's place, or one the version doesn't have, under an `id` of its own.
+ */
+export const foodChange = z.union([
+  foodPart,
+  z.strictObject({
+    id: z.string().min(1),
+    amount: z.object({ quantity: amount, unit: z.string().min(1) }),
+    version: z.string().min(1).optional(),
+    product: z.string().min(1).optional(),
+  }),
+]);
+/** This much of this version of a food, from this package, with these changes: what every row that eats a food says. */
+export const foodPortion = z.object({
+  version: z.string().min(1),
+  product: z.string().min(1).optional(),
+  amount: foodAmount,
+  changes: z.array(foodChange).min(1).refine(once, "One change for each component").optional(),
 });
-export const foodSnapshot = z.object({
-  foodID: z.string().optional(),
-  source: z.enum(FOOD_SOURCES),
-  name: z.string().min(1),
-  brand: z.string().optional(),
-  icon: z.string().optional(),
-  /** The food's picture id, drawn in place of its icon. */
-  image: z.string().min(1).optional(),
-  nutrition: foodNutrition,
-});
-const minute = z.int().min(0).max(1439);
-const recipeIngredient = z.object({
-  id: z.string(),
-  food: foodSnapshot,
-  serving,
+/**
+ * A food inside another, by its exact version. `optional` can be left out with a switch: `included` is in the version's
+ * numbers (a salad's dressing), `extra` is not (added chicken). `id` is the same in every version of the food.
+ */
+export const foodComponent = foodPortion.extend({
+  id: z.string().min(1),
+  changes: z.array(foodPart).min(1).refine(once, "One change for each component").optional(),
+  optional: z.enum(["included", "extra"]).optional(),
+  /** The amount is a guess. */
+  estimated: z.literal(true).optional(),
   section: z.guid().optional(),
   group: z.guid().optional(),
 });
+const sizes = z.array(foodSize).refine(once, "A size id is used once");
+/** What is in a version of a food. */
+export const foodContents = z
+  .object({
+    /** What the numbers and components are for: grams or mL whenever they are known, else servings (a recipe's 4). */
+    per: foodPer,
+    /** Measured or published amounts, sparse. A nutrient missing here is the sum of `components`. */
+    nutrients: nutrientAmounts.optional(),
+    /** Nutrient ids in `nutrients` that are estimates. */
+    estimated: z.array(nutrientID).min(1).optional(),
+    /** What it is made of, in order. */
+    components: z.array(foodComponent).min(1).refine(once, "A component id is used once").optional(),
+    /** What `per` weighs when it is in servings: a recipe's cooked weight. */
+    grams: positive.optional(),
+    /** Sizes that weigh something else in this version than in the food, from before two foods were merged. */
+    sizes: sizes.optional(),
+  })
+  .refine((contents) => contents.nutrients || contents.components, "A version has nutrients, components, or both");
+const minute = z.int().min(0).max(1439);
 const ingredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
 export const ingredientSections = z.object({
   sections: z.array(ingredientSection).min(1),
@@ -781,15 +900,6 @@ export const ingredientSections = z.object({
   grouped: z.boolean(),
   chosen: z.boolean().optional(),
 });
-/** No `original` is an added food, no `serving` a removed one. */
-export const ingredientAlteration = z
-  .object({
-    id: z.string(),
-    food: foodSnapshot,
-    original: serving.optional(),
-    serving: serving.optional(),
-  })
-  .refine((line) => line.original || line.serving, "An alteration keeps an original or a serving");
 const supplementServing = z.object({ quantity: positive, unit: z.string().min(1) });
 /** A label row. A proprietary blend's ingredient has no amount. */
 const supplementComponent = z.object({
@@ -860,216 +970,244 @@ const coachingProgram = z.object({
 });
 
 /**
- * Per-column checks the engine runs before a write lands. A check that related two columns (a session's program with its day and cycle) is gone: two devices can patch them separately, so
+ * What each column holds. An agent's write is refused when it breaks one; a device's lands (`readable`). A check that
+ * related two columns (a session's program with its day and cycle) is gone: two devices can patch them separately, so
  * the reader tolerates a half-set trio, as it already does for `cycles` and `current_cycle`.
  */
+export const rules = {
+  workout_templates: { blocks: array },
+  workout_sessions: { blocks: array, cycle: atLeastOne, pausedSeconds: count },
+  custom_exercises: { id: z.string().startsWith("custom-"), exercise: object },
+  exercise_settings: { restSeconds: count, overrides: object },
+  settings: {
+    id: z.literal("settings"),
+    weightUnit: z.enum(WEIGHT_UNITS),
+    restCompoundUpper: count,
+    restCompoundLower: count,
+    restUpperIsolation: count,
+    restLowerIsolation: count,
+    restCore: count,
+    workout: object,
+    profile: object,
+    dashboard: object,
+    shortcuts: object,
+    nutrition: object,
+  },
+  programs: { cycles: atLeastOne, currentCycle: atLeastOne, config: object, days: array },
+  gym_profiles: { equipment: object },
+  body_weights: {
+    weightKg: z.number().positive(),
+    source: z.enum(BODY_SOURCES),
+    bodyFatPercent: z.number().min(0).max(100),
+  },
+  api_tokens: { tokenHash: z.string().regex(/^[0-9a-f]{64}$/) },
+  foods: {
+    kind: z.enum(FOOD_KINDS),
+    name: z.string().min(1),
+    shortName: z.string().min(1),
+    image: z.string().min(1),
+    placeId: z.string().min(1),
+    versionId: z.string().min(1),
+    mergedInto: z.string().min(1),
+    sizes,
+    ingredientSections,
+    steps: z.array(z.string()),
+    prepMinutes: count,
+    cookMinutes: count,
+  },
+  food_versions: {
+    foodId: z.string().min(1),
+    contents: foodContents,
+    source: z.enum(FOOD_VERSION_SOURCES),
+    sourceUrl: z.url(),
+  },
+  food_products: {
+    id: z.string().regex(/^(\d{14}|[a-z0-9]+(-[a-z0-9]+)*-\d+)$/),
+    foodId: z.string().min(1),
+    name: z.string().min(1),
+    grams: positive,
+    milliliters: positive,
+    image: z.string().min(1),
+    label: z.object({ per: foodPer, nutrients: nutrientAmounts, ingredients: z.string().min(1).optional() }),
+  },
+  food_entries: {
+    day,
+    minute,
+    portion: foodPortion,
+    section: z.string().min(1),
+    placeId: z.string().min(1),
+  },
+  food_favorites: { portion: foodPortion },
+  places: {
+    name: z.string().min(1),
+    kind: z.enum(PLACE_KINDS),
+    image: z.string().min(1),
+    mapsUrl: z.url(),
+    url: z.url(),
+  },
+  nutrition_days: { id: day, status: z.enum(DAY_STATUSES), override: nutrientAmounts },
+  food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },
+  body_metrics: {
+    day,
+    kind: z.enum(BODY_METRIC_KINDS),
+    value: amount,
+    source: z.enum(BODY_SOURCES),
+  },
+  nutrition_plans: {
+    id: day,
+    kind: z.enum(PLAN_KINDS),
+    goal: nutritionGoal,
+    coaching: coachingProgram,
+    targets: z.array(dayTarget).length(7),
+    expenditureKcal: positive,
+    trendWeightKg: positive,
+  },
+  nutrient_goals: {
+    nutrient: nutrientID,
+    startsOn: day,
+    mode: z.enum(NUTRIENT_GOAL_MODES),
+    floor: amount,
+    target: amount,
+    ceiling: amount,
+  },
+  meal_names: { name: z.string().min(1), version: atLeastOne },
+  food_short_names: { name: z.string().min(1) },
+  supplements: {
+    name: z.string().min(1),
+    serving: supplementServing,
+    components: z.array(supplementComponent),
+    regimens: z.array(supplementRegimen),
+    images: ids,
+    tags: ids,
+    members: z.array(supplementMember),
+    notifyMinute: minute,
+  },
+  supplement_doses: {
+    supplementId: z.string().min(1),
+    day,
+    status: z.enum(SUPPLEMENT_DOSE_STATUSES),
+    amount: positive,
+    alterations: z.array(supplementAlteration).min(1),
+  },
+  tags: { name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) },
+  pings: {
+    name: z.string().min(1),
+    icon: z.string().min(1),
+    color: z.enum(PING_COLORS),
+    kind: z.enum(PING_KINDS),
+    symptom: z.string().min(1),
+    steps: z.array(z.string()).max(PING_MAX_STEPS),
+    position: count,
+  },
+  ping_logs: { value: z.number().int().min(0).max(PING_MAX_STEPS), symptom: z.string().min(1) },
+  health_symptoms: {
+    symptom: z.string().min(1),
+    value: z.number().int().min(0).max(4),
+    source: z.string().min(1),
+    sourceBundle: z.string().min(1),
+  },
+  timeline_notes: { text: z.string().min(1) },
+  health_activities: {
+    activityType: z.string().min(1),
+    activeKcal: amount,
+    distanceMeters: amount,
+    averageHeartRate: amount,
+    maxHeartRate: amount,
+    source: z.string().min(1),
+    sourceBundle: z.string().min(1),
+    sources: z.array(z.string().min(1)),
+  },
+  health_sleeps: {
+    asleepSeconds: amount,
+    awakeSeconds: amount,
+    deepSeconds: amount,
+    coreSeconds: amount,
+    remSeconds: amount,
+    source: z.string().min(1),
+    sourceBundle: z.string().min(1),
+    sources: z.array(z.string().min(1)),
+  },
+  health_glucose_days: {
+    id: day,
+    sampleCount: count,
+    avgMgDl: positive,
+    minMgDl: positive,
+    maxMgDl: positive,
+    sources: z.array(z.string().min(1)),
+    readings: array,
+  },
+  whoop_days: {
+    id: day,
+    cycleId: z.int(),
+    strain: amount,
+    rawDayStrain: amount,
+    strainTarget: amount,
+    strainTargetLow: amount,
+    strainTargetHigh: amount,
+    kilojoules: amount,
+    avgHeartRate: count,
+    maxHeartRate: count,
+    recoveryScore: count,
+    restingHeartRate: count,
+    hrvMs: amount,
+    spo2Avg: amount,
+    skinTempC: z.number(),
+    respiratoryRate: amount,
+    sleepScore: count,
+    sleepSeconds: count,
+    deepSeconds: count,
+    lightSeconds: count,
+    remSeconds: count,
+    awakeSeconds: count,
+    sleepEfficiency: amount,
+    sleepConsistency: count,
+    sleepNeedSeconds: count,
+    sleepDebtSeconds: count,
+    steps: count,
+    contributors: object,
+    stressSeries: array,
+    heartRateSeries: array,
+  },
+  whoop_activities: {
+    cycleId: z.int(),
+    day,
+    name: z.string().min(1),
+    activityType: z.string().min(1),
+    sportId: z.int(),
+    durationSeconds: amount,
+    strain: amount,
+    rawIntensityScore: amount,
+    cumulativeWorkoutIntensity: amount,
+    calories: amount,
+    kilojoules: amount,
+    averageHeartRate: amount,
+    maxHeartRate: amount,
+    zoneDurations: object,
+    heartRateSeries: array,
+  },
+} satisfies { [T in SyncedTable]?: { [C in keyof (typeof SYNCED_TABLES)[T]["$inferSelect"]]?: z.ZodType } };
+
+type Issue = z.core.$ZodIssue;
+/** A value of another type, or none where there has to be one, which no reader could go on with. */
+const unreadable = (issue: Issue): boolean =>
+  issue.code === "invalid_type" || (issue.code === "invalid_union" && issue.errors.every((issues) => issues.some(unreadable)));
+/**
+ * The same columns, refusing only what can't be read. The engine drops a refused row from the phone that wrote it: a
+ * workout whose pause the clock made negative, or a version with every meal logged with it. So a unit, a number, or a
+ * name that breaks a rule is kept and counted as the phone counted it, and `server/src/food/keeper.ts` reports it. That
+ * goes for a word no rule knows too: the phone that wrote it reads it, and others do once they are updated.
+ */
+function readable(columns: Record<string, z.ZodType>) {
+  const kept = Object.entries(columns).map(([column, rule]) => [
+    column,
+    z.unknown().superRefine((value, context) => {
+      for (const { message } of (rule.safeParse(value).error?.issues ?? []).filter(unreadable)) context.addIssue(message);
+    }),
+  ]);
+  return Object.fromEntries(kept);
+}
+
 export const schema = defineSchema({
   tables: SYNCED_TABLES,
-  values: {
-    workout_templates: { blocks: array },
-    workout_sessions: { blocks: array, cycle: atLeastOne, pausedSeconds: count },
-    custom_exercises: { id: z.string().startsWith("custom-"), exercise: object },
-    exercise_settings: { restSeconds: count, overrides: object },
-    settings: {
-      id: z.literal("settings"),
-      weightUnit: z.enum(WEIGHT_UNITS),
-      restCompoundUpper: count,
-      restCompoundLower: count,
-      restUpperIsolation: count,
-      restLowerIsolation: count,
-      restCore: count,
-      workout: object,
-      profile: object,
-      dashboard: object,
-      shortcuts: object,
-      nutrition: object,
-    },
-    programs: { cycles: atLeastOne, currentCycle: atLeastOne, config: object, days: array },
-    gym_profiles: { equipment: object },
-    body_weights: {
-      weightKg: z.number().positive(),
-      source: z.enum(BODY_SOURCES),
-      bodyFatPercent: z.number().min(0).max(100),
-    },
-    api_tokens: { tokenHash: z.string().regex(/^[0-9a-f]{64}$/) },
-    foods: {
-      source: z.enum(FOOD_ROW_SOURCES),
-      name: z.string().min(1),
-      nutrition: foodNutrition,
-      image: z.string().min(1),
-      placeId: z.string().min(1),
-    },
-    recipes: {
-      name: z.string().min(1),
-      ingredients: z.array(recipeIngredient),
-      ingredientSections: ingredientSections,
-      servings: positive,
-      cookedGrams: positive,
-      steps: z.array(z.string()),
-      prepMinutes: count,
-      cookMinutes: count,
-      placeId: z.string().min(1),
-    },
-    food_entries: {
-      day,
-      minute,
-      food: foodSnapshot,
-      serving,
-      section: z.string().min(1),
-      alterations: z.array(ingredientAlteration).min(1),
-      placeId: z.string().min(1),
-      linkedId: z.string().min(1),
-    },
-    places: {
-      name: z.string().min(1),
-      kind: z.enum(PLACE_KINDS),
-      image: z.string().min(1),
-      mapsUrl: z.url(),
-      url: z.url(),
-    },
-    food_favorites: {
-      food: foodSnapshot,
-      serving,
-      alterations: z.array(ingredientAlteration).min(1),
-    },
-    nutrition_days: { status: z.enum(DAY_STATUSES), override: nutrientAmounts },
-    food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },
-    body_metrics: {
-      day,
-      kind: z.enum(BODY_METRIC_KINDS),
-      value: amount,
-      source: z.enum(BODY_SOURCES),
-    },
-    nutrition_plans: {
-      kind: z.enum(PLAN_KINDS),
-      goal: nutritionGoal,
-      coaching: coachingProgram,
-      targets: z.array(dayTarget).length(7),
-      expenditureKcal: positive,
-      trendWeightKg: positive,
-    },
-    nutrient_goals: {
-      nutrient: nutrientID,
-      startsOn: day,
-      mode: z.enum(NUTRIENT_GOAL_MODES),
-      floor: amount,
-      target: amount,
-      ceiling: amount,
-    },
-    meal_names: { name: z.string().min(1), version: atLeastOne },
-    food_short_names: { name: z.string().min(1) },
-    supplements: {
-      name: z.string().min(1),
-      serving: supplementServing,
-      components: z.array(supplementComponent),
-      regimens: z.array(supplementRegimen),
-      images: ids,
-      tags: ids,
-      members: z.array(supplementMember),
-      notifyMinute: minute,
-    },
-    supplement_doses: {
-      supplementId: z.string().min(1),
-      day,
-      status: z.enum(SUPPLEMENT_DOSE_STATUSES),
-      amount: positive,
-      alterations: z.array(supplementAlteration).min(1),
-    },
-    tags: { name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) },
-    pings: {
-      name: z.string().min(1),
-      icon: z.string().min(1),
-      color: z.enum(PING_COLORS),
-      kind: z.enum(PING_KINDS),
-      symptom: z.string().min(1),
-      steps: z.array(z.string()).max(PING_MAX_STEPS),
-      position: count,
-    },
-    ping_logs: { value: z.number().int().min(0).max(PING_MAX_STEPS), symptom: z.string().min(1) },
-    health_symptoms: {
-      symptom: z.string().min(1),
-      value: z.number().int().min(0).max(4),
-      source: z.string().min(1),
-      sourceBundle: z.string().min(1),
-    },
-    timeline_notes: { text: z.string().min(1) },
-    health_activities: {
-      activityType: z.string().min(1),
-      activeKcal: amount,
-      distanceMeters: amount,
-      averageHeartRate: amount,
-      maxHeartRate: amount,
-      source: z.string().min(1),
-      sourceBundle: z.string().min(1),
-      sources: z.array(z.string().min(1)),
-    },
-    health_sleeps: {
-      asleepSeconds: amount,
-      awakeSeconds: amount,
-      deepSeconds: amount,
-      coreSeconds: amount,
-      remSeconds: amount,
-      source: z.string().min(1),
-      sourceBundle: z.string().min(1),
-      sources: z.array(z.string().min(1)),
-    },
-    health_glucose_days: {
-      id: day,
-      sampleCount: count,
-      avgMgDl: positive,
-      minMgDl: positive,
-      maxMgDl: positive,
-      sources: z.array(z.string().min(1)),
-      readings: array,
-    },
-    whoop_days: {
-      id: day,
-      cycleId: z.int(),
-      strain: amount,
-      rawDayStrain: amount,
-      strainTarget: amount,
-      strainTargetLow: amount,
-      strainTargetHigh: amount,
-      kilojoules: amount,
-      avgHeartRate: count,
-      maxHeartRate: count,
-      recoveryScore: count,
-      restingHeartRate: count,
-      hrvMs: amount,
-      spo2Avg: amount,
-      skinTempC: z.number(),
-      respiratoryRate: amount,
-      sleepScore: count,
-      sleepSeconds: count,
-      deepSeconds: count,
-      lightSeconds: count,
-      remSeconds: count,
-      awakeSeconds: count,
-      sleepEfficiency: amount,
-      sleepConsistency: count,
-      sleepNeedSeconds: count,
-      sleepDebtSeconds: count,
-      steps: count,
-      contributors: object,
-      stressSeries: array,
-      heartRateSeries: array,
-    },
-    whoop_activities: {
-      cycleId: z.int(),
-      day,
-      name: z.string().min(1),
-      activityType: z.string().min(1),
-      sportId: z.int(),
-      durationSeconds: amount,
-      strain: amount,
-      rawIntensityScore: amount,
-      cumulativeWorkoutIntensity: amount,
-      calories: amount,
-      kilojoules: amount,
-      averageHeartRate: amount,
-      maxHeartRate: amount,
-      zoneDurations: object,
-      heartRateSeries: array,
-    },
-  },
+  values: Object.fromEntries(Object.entries(rules).map(([table, columns]) => [table, readable(columns)])) as typeof rules,
 });

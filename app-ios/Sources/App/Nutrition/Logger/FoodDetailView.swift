@@ -1,79 +1,61 @@
 import Feedback
 import SwiftUI
 
-/// The food detail (`log-03-food-detail.jpg`): a card with the icon, the name, Favorite, the serving's calories and
-/// macros with each macro's share of calories, the icon a tap re-icons, then the impact on the day's targets, every nutrient the
-/// food reports, and the quantity keypad pinned under them. A recipe adds Prepare, Edit, and Duplicate, as the
-/// library's recipe page does, and its ingredients at the typed amount above the nutrients. The owner's own food adds Edit,
-/// which opens Edit Food, and a food with a printed ingredients statement shows it above the nutrients. A food of the meal opens here too, with Update and Remove. The logger's banner stays above it with its Back button, so the
-/// detail has no navigation bar of its own; a Ramble row's detail, which has no banner, keeps the system one. Prepare
-/// pushes onto the logger's stack, so the banner's Back pops it too.
+/// The food detail (`log-03-food-detail.jpg`): a card with the icon a tap re-icons, the name, Favorite, the amount's
+/// calories and macros with each macro's share of calories, and its parts (`PartRows`), then the impact on the day's
+/// targets, every nutrient the food reports, and the quantity keypad pinned under them. Alter and Edit are on every food,
+/// and Prepare and Duplicate on a recipe as on the library's recipe page. What it is made of, at the typed amount, and a printed ingredients statement sit
+/// above the nutrients. A food of the meal opens here too, with Update and Remove. The logger's banner stays above it
+/// with its Back button, so the detail has no navigation bar of its own; a Ramble row's detail, which has no banner,
+/// keeps the system one. Prepare pushes onto the logger's stack, so the banner's Back pops it too.
 struct FoodDetailView: View {
     let session: LoggerSession
     /// The logged entry or ingredient being edited, nil for a food not yet added.
-    let editing: UUID?
+    let editing: IngredientList.Item.ID?
     let pick: LoggerPick
-    let prepare: (Recipe) -> Void
-    /// A Ramble row: Update hands the serving back instead of logging.
+    let prepare: (Helping) -> Void
+    /// A Ramble row: Update hands the amount back instead of logging.
     var ramble: RambleEdit?
     @Environment(\.dismiss) private var dismiss
-    @Observe(AppSettings.current) private var settings
-    @State private var measure: Measure
-    @State private var quantity: QuantityText
+    @State private var amount: TypedAmount
+    @State private var parts: FoodParts
     /// The favorite this sheet saved, which a second tap on the heart removes.
     @State private var favorite: UUID?
-    /// The pick's food, until the owner edits the recipe it is from here.
-    @State private var food: FoodSnapshot
-    /// The recipe the pick is from, as it is now; nil for any other food, or once deleted.
-    @Observe private var recipe: Recipe?
-    /// The stored food the pick is, as it is now: its ingredients, and Edit for the owner's own.
-    @Observe private var stored: Food?
-    @State private var editingFood: Food?
-    @State private var recipeSheet: LibraryEditorSheet?
+    /// The food as it is stored now; nil for one never logged, once deleted, and for a quick add.
+    @Observe private var stored: Helping?
+    @State private var sheet: LibraryEditorSheet?
     @State private var choosingIcon = false
+    @State private var altering = false
 
-    init(session: LoggerSession, editing: UUID?, pick: LoggerPick, prepare: @escaping (Recipe) -> Void, ramble: RambleEdit? = nil) {
+    init(session: LoggerSession, editing: IngredientList.Item.ID?, pick: LoggerPick, prepare: @escaping (Helping) -> Void, ramble: RambleEdit? = nil) {
         self.session = session
         self.editing = editing
         self.pick = pick
         self.prepare = prepare
         self.ramble = ramble
-        _measure = State(initialValue: pick.portion.serving.measure)
-        _quantity = State(initialValue: QuantityText(pick.portion.serving.quantity))
-        _food = State(initialValue: pick.portion.food)
-        // Observed for an altered recipe too, whose lines fall under its sections; its actions stay off
-        // (`actionsRecipe`), since the recipe as stored is the one it was not eaten as.
-        let recipeID = pick.portion.food.source == .recipe ? pick.portion.food.foodID.flatMap(UUID.init(uuidString:)) : nil
-        _recipe = Observe(recipeID.map(Recipe.one) ?? DatabaseQuery(nil) { _ in nil })
-        let foodID = [.custom, .usda, .openFoodFacts].contains(pick.portion.food.source) ? pick.portion.food.foodID : nil
-        _stored = Observe(foodID.map(Food.one) ?? DatabaseQuery(nil) { _ in nil })
+        _amount = State(initialValue: TypedAmount(pick.helping))
+        _parts = State(initialValue: FoodParts(pick.helping))
+        _stored = Observe(pick.helping.food.kind == .quickAdd ? DatabaseQuery(nil) { _ in nil } : Food.one(pick.helping.food.id))
     }
 
-    /// The owner's food the pick is, which Edit opens. USDA and Open Food Facts foods are corrected with Update instead.
-    private var ownFood: Food? { stored?.source == .custom ? stored : nil }
-
-    private var ingredients: String? { (stored ?? pick.uncached)?.ingredients }
-
-    private var serving: Serving { Serving(measure: measure, quantity: quantity.value ?? 0) }
-    private var portion: FoodPortion { FoodPortion(food, serving: serving) }
-    private var amounts: NutrientAmounts { portion.amounts }
-
     var body: some View {
-        let amounts = self.amounts
+        let helping = amount.helping
+        let shown = helping ?? amount.base
+        let amounts = helping?.amounts ?? [:]
         List {
             ThemedSection {
-                header
+                header(helping, amounts)
+                let parts = parts.rows(of: shown)
+                if !parts.isEmpty { PartRows(helping: shown, parts: parts) { amount.base = $0 } }
+                if shown.food.kind != .quickAdd || editing != nil { actions(shown) }
             }
+            .listRowSeparator(.hidden)
             if !session.addsIngredients {
                 let day = ramble?.day ?? session.time.day
-                ImpactGauges(amounts: amounts, day: day, adding: ramble?.others ?? [:], excluding: editing).id(day)
+                ImpactGauges(amounts: amounts, day: day, adding: ramble?.others ?? [:], excluding: editing.flatMap(UUID.init(uuidString:))).id(day)
             }
-            if let alterations = pick.alterations {
-                IngredientsSection(alterations.map { $0.scaled(by: serving.servings) }, of: recipe)
-            } else if let recipe {
-                IngredientsSection(FoodLog.ingredients(serving, of: recipe), sections: recipe.sections)
-            }
-            if let ingredients {
+            if !shown.isAllParts { IngredientsSection(shown) }
+            if let ingredients = shown.version.ingredients {
                 ThemedSection("Ingredients") {
                     Text(ingredients).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                 }
@@ -81,6 +63,7 @@ struct FoodDetailView: View {
             NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                 LabeledContent(nutrient.name, value: NutritionFormat.amount(amounts.amount(of: nutrient.id) ?? 0, nutrient.unit))
             }
+            FoodHistoryRow(food: shown.food.id, inLogger: true).id(shown.food.id)
         }
         .flatList()
         .nutrientTableList()
@@ -88,53 +71,79 @@ struct FoodDetailView: View {
         .contentMargins(.bottom, 12, for: .scrollContent)
         .toolbar(ramble == nil ? .hidden : .automatic, for: .navigationBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            QuantityKeypad(
-                quantity: $quantity, measure: measure,
-                detail: ServingChoices.detail(serving, food.nutrition),
-                choices: ServingChoices(food.nutrition, favorites: settings.nutrition.favoriteMeasures, current: measure),
-                confirmTitle: editing == nil && ramble == nil ? "Add" : "Update",
-                choose: { measure = $0 }, confirm: confirm
-            )
+            QuantityKeypad(amount: $amount, confirmTitle: editing == nil && ramble == nil ? "Add" : "Update") { helping in
+                confirm(helping)
+                dismiss()
+            }
         }
-        .onAppear(perform: preview)
-        .onChange(of: portion, preview)
+        .onAppear { preview(helping) }
+        .onChange(of: helping) { preview(helping) }
+        .onChange(of: amount.base) { parts.follow(amount.base) }
+        .onChange(of: stored) { old, new in
+            // Not once its package became a food of its own.
+            if old != nil, let new, new.food.id == amount.base.food.id { edited(new) }
+        }
         .onDisappear { session.pending = nil }
-        .sheet(item: $recipeSheet) { $0.editor }
-        .sheet(item: $editingFood) { FoodEditor(food: $0, onSave: { snapshotEdited($0.snapshot) }) }
+        .sheet(item: $sheet) { $0.editor }
+        .sheet(isPresented: $altering) {
+            AlterFood(shown, day: session.addsIngredients ? nil : ramble?.day ?? session.time.day, replacing: editing.flatMap(UUID.init(uuidString:))) {
+                amount.base = $0
+            }
+        }
         .sheet(isPresented: $choosingIcon) {
-            FoodIconPicker(selection: Binding(get: { food.icon }, set: setIcon))
+            FoodIconPicker(selection: Binding { amount.base.food.icon } set: { icon in
+                amount.base = amount.base.with(icon: icon)
+                Task { await session.setIcon(icon, of: amount.base.food.id, found: pick.found) }
+            })
         }
         .feedback(self)
     }
 
-    /// The recipe whose Prepare, Edit, and Duplicate the detail offers: none for an altered one.
-    private var actionsRecipe: Recipe? { pick.alterations == nil ? recipe : nil }
-
-    /// The same unit of the edited food or recipe, whose grams per serving may have changed, at the typed quantity. A
-    /// logged food keeps the snapshot it took, as an edit never reaches the log.
-    private func snapshotEdited(_ snapshot: FoodSnapshot) {
-        guard editing == nil else { return }
-        food = snapshot
-        measure = snapshot.nutrition.allMeasures.first { $0.name == measure.name } ?? snapshot.nutrition.measures[0]
+    /// The food was edited: it goes on at the same amount, with what was different about it and from the same package. A
+    /// logged one follows only a fix of its own version.
+    private func edited(_ now: Helping) {
+        guard editing == nil || now.version.id == amount.base.version.id else { return }
+        let next = (amount.helping ?? amount.base).edited(now)
+        // What was typed counted a size that may be gone.
+        if next.amount.quantity == amount.quantity.value { amount.base = next } else { amount = TypedAmount(next) }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    /// Edits the food as this page shows it: a package just scanned, or the version a logged entry ate, which it then
+    /// shows as it was saved.
+    private func edit() {
+        let (logged, portion) = (editing != nil, amount.base.portion)
+        sheet = LibraryEditorSheet(.edit(amount.base, found: pick.found, package: pick.package), saved: { food in
+            Task {
+                let now = try? await session.store.read { db in
+                    // With its package, which a photo may have weighed.
+                    let shown = logged ? portion : FoodPortion(version: food.version.id, product: portion.product, amount: FoodAmount(servings: 1))
+                    let book = try FoodBook.of([shown], in: db)
+                    return logged ? try book.helping(portion) : try book.helping(of: food.food.id, product: portion.product)
+                }
+                if let now { edited(now) }
+            }
+        })
+    }
+
+    private func header(_ helping: Helping?, _ amounts: NutrientAmounts) -> some View {
+        let food = amount.base.food
+        let isRecipe = food.kind == .recipe
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                if food.source == .quickAdd {
+                if food.kind == .quickAdd {
                     FoodIcon(food: food, size: 36)
                 } else {
                     FoodIcon(food: food, size: 36).editsIcon { choosingIcon = true }
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(food.name).font(AppFont.headline(18)).fixedSize(horizontal: false, vertical: true)
-                    if let brand = food.brand, !brand.isEmpty {
-                        Text(brand).font(AppFont.caption()).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    Text(amount.base.name).font(AppFont.headline(18)).accessibilityAddTraits(.isHeader)
+                    if let package = amount.base.packageText {
+                        Text(package).font(AppFont.caption()).foregroundStyle(Theme.textSecondary)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-                if food.source == .recipe {
+                if isRecipe {
                     MealRatingBadge(title: food.name, amounts: amounts)
                 }
                 RoundIconButton(
@@ -144,89 +153,89 @@ struct FoodDetailView: View {
                     if let favorite {
                         self.favorite = nil
                         Task { await session.unfavorite(favorite) }
-                    } else {
+                    } else if let helping {
                         let id = UUID()
                         favorite = id
-                        Task { await session.favorite(portion, alterations: pick.alterations, id: id, uncached: pick.uncached) }
+                        Task { await session.favorite(LoggerPick(helping, found: pick.found), id: id) }
                     }
                 }
-                .disabled(serving.quantity <= 0 && favorite == nil)
+                .disabled(helping == nil && favorite == nil)
                 .sensoryFeedback(.success, trigger: favorite) { _, new in new != nil }
             }
             MacroHeader(amounts: amounts)
-            if actionsRecipe != nil || ownFood != nil || editing != nil {
-                FlowLayout {
-                    if let ownFood {
-                        Button("Edit", systemImage: "pencil") { editingFood = ownFood }
-                    }
-                    if let recipe = actionsRecipe {
-                        RecipeActions(recipe: recipe, session: session, prepare: prepare, present: { recipeSheet = $0 }, edited: snapshotEdited)
-                    }
-                    if let editing {
-                        Button("Remove", systemImage: "trash") {
-                            session.remove(editing, named: food.displayName)
-                            dismiss()
-                        }
-                    }
+        }
+        .padding(.top, 4)
+    }
+
+    private func actions(_ shown: Helping) -> some View {
+        FlowLayout {
+            if shown.food.kind != .quickAdd {
+                Button("Alter", systemImage: "slider.horizontal.3") { altering = true }
+                Button("Edit", systemImage: "pencil", action: edit)
+            }
+            if shown.food.kind == .recipe, let stored {
+                Button("Prepare", systemImage: "frying.pan") { prepare(stored) }
+                // Its Create & Add logs the copy.
+                Button("Duplicate", systemImage: "plus.square.on.square") {
+                    sheet = LibraryEditorSheet(LibraryEditorSheet.duplicate(stored), add: { session.add($0) })
                 }
-                .chipButton()
-                .controlSize(.small)
+            }
+            if let editing {
+                Button("Remove", systemImage: "trash") {
+                    session.remove(editing, named: shown.fullName)
+                    dismiss()
+                }
             }
         }
-        .padding(.vertical, 4)
-    }
-
-    private func setIcon(_ icon: String?) {
-        food.icon = icon
-        Task { await session.setIcon(icon, of: food, uncached: pick.uncached) }
-    }
-
-    private func confirm() {
-        add()
-        dismiss()
+        .chipButton()
+        .controlSize(.small)
+        .padding(.bottom, 4)
     }
 
     /// A food not yet added shows in the banner as if it were.
-    private func preview() {
-        if editing == nil, ramble == nil { session.pending = portion }
+    private func preview(_ helping: Helping?) {
+        if editing == nil, ramble == nil { session.pending = helping }
     }
 
-    private func add() {
+    private func confirm(_ helping: Helping) {
         session.pending = nil
         if let ramble {
-            _ = ramble.update(serving)
+            _ = ramble.update(helping)
         } else if let editing {
-            session.setServing(serving, of: editing)
+            session.set(helping, of: editing)
         } else {
-            session.add(LoggerPick(portion, uncached: pick.uncached, alterations: pick.alterations))
+            var pick = pick
+            pick.helping = helping
+            session.add(pick)
         }
     }
 }
 
 struct RambleEdit {
     /// False when the row's food changed since the detail opened, so the edit was dropped.
-    let update: (Serving) -> Bool
+    let update: (Helping) -> Bool
     /// The row's day, and what the ramble's other rows log there, for the impact gauges.
     let day: CalendarDay
     let others: NutrientAmounts
 }
 
-/// A recipe's Prepare, Edit, and Duplicate in the logger. Duplicate offers Create & Add, which logs it, and an edit
-/// hands the detail the recipe's new snapshot. The detail presents what they open, outside its list.
-private struct RecipeActions: View {
-    let recipe: Recipe
-    let session: LoggerSession
-    let prepare: (Recipe) -> Void
-    let present: (LibraryEditorSheet) -> Void
-    let edited: (FoodSnapshot) -> Void
+/// A food at the amount being typed: the quantity as text, and the food in the unit chosen for it.
+struct TypedAmount {
+    /// The food at the last amount that could be read.
+    var base: Helping
+    var quantity: QuantityText
 
-    var body: some View {
-        Button("Prepare", systemImage: "frying.pan") { prepare(recipe) }
-        Button("Edit", systemImage: "pencil") { present(LibraryEditorSheet(.editRecipe(recipe))) }
-            .onChange(of: recipe.updatedAt) { edited(recipe.snapshot) }
-        Button("Duplicate", systemImage: "plus.square.on.square") {
-            present(LibraryEditorSheet(.newRecipe(RecipeDraft(recipe).duplicate()), add: { session.add(LoggerPick($0)) }))
-        }
+    init(_ helping: Helping) {
+        base = helping
+        quantity = QuantityText(helping.amount.quantity)
+    }
+
+    /// Nil while the quantity is none.
+    var helping: Helping? { quantity.value.flatMap { base.at(FoodAmount($0, base.amount.unit)) } }
+
+    /// The same number of another unit.
+    mutating func choose(_ unit: String) {
+        if let next = base.at(FoodAmount(quantity.value.flatMap { $0 > 0 ? $0 : nil } ?? base.amount.quantity, unit)) { base = next }
     }
 }
 
@@ -234,42 +243,47 @@ private struct RecipeActions: View {
 /// slash, and the space of a mixed number, beside the hide key and Add. The system keyboard has no "/" or " 1/2". The
 /// hide key folds it into a glass button with the quantity, which brings it back, so the nutrients under it can be read.
 struct QuantityKeypad: View {
-    @Binding var quantity: QuantityText
-    let measure: Measure
-    let detail: String
-    let choices: ServingChoices
+    @Binding var amount: TypedAmount
     let confirmTitle: String
-    let choose: (Measure) -> Void
-    let confirm: () -> Void
+    /// Whether what it is for takes the amount typed.
+    var canConfirm = true
+    /// What the hide key does instead of folding the pad, on a sheet that is only the pad.
+    var hide: (() -> Void)?
+    let confirm: (Helping) -> Void
+    @Observe(AppSettings.current) private var settings
     @State private var hidden = false
 
     private static let keyHeight: CGFloat = 46
 
+    private var quantity: QuantityText { amount.quantity }
+
     var body: some View {
+        let helping = amount.helping
         Group {
             if hidden {
                 Button { withAnimation(.snappy) { hidden = false } } label: {
-                    Label("\(quantity.text.isEmpty ? "0" : quantity.text) \(measure.name)", systemImage: "keyboard")
+                    Label(helping?.amountText ?? "No amount", systemImage: "keyboard")
                         .font(AppFont.headline(16))
                         .monospacedDigit()
                 }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
-                .accessibilityLabel("Show keypad, \(quantity.text) \(measure.name)")
+                .accessibilityLabel("Show keypad, \(helping?.amountText ?? "no amount")")
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
                 .transition(.scale(0.6, anchor: .bottomTrailing).combined(with: .opacity))
             } else {
-                pad.transition(.move(edge: .bottom))
+                pad(helping).transition(.move(edge: .bottom))
             }
         }
         .feedback(self)
     }
 
-    private var pad: some View {
-        VStack(spacing: 10) {
+    private func pad(_ helping: Helping?) -> some View {
+        let chips = amount.base.units(favorites: settings.nutrition.favoriteMeasures).chips
+        return VStack(spacing: 10) {
             HStack {
                 Text(quantity.text.isEmpty ? " " : quantity.text)
                     .font(AppFont.number(20))
@@ -277,7 +291,7 @@ struct QuantityKeypad: View {
                     .accessibilityLabel("Quantity")
                     .accessibilityValue(quantity.text)
                 Spacer()
-                Text(detail).font(AppFont.caption()).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                Text((helping ?? amount.base).unitText).font(AppFont.caption()).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
@@ -285,11 +299,10 @@ struct QuantityKeypad: View {
             .overlay { RoundedRectangle(cornerRadius: Theme.smallCornerRadius).strokeBorder(Theme.textSecondary.opacity(0.6)) }
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    ForEach(choices.units, id: \.self) { chip($0) }
-                    if !choices.units.isEmpty, !choices.servings.isEmpty {
-                        Divider().frame(height: 24).overlay(Theme.separator)
+                    ForEach(chips, id: \.self) { group in
+                        if group != chips.first { Divider().frame(height: 24).overlay(Theme.separator) }
+                        ForEach(group) { chip($0) }
                     }
-                    ForEach(choices.servings, id: \.self) { chip($0) }
                 }
             }
             .scrollIndicators(.hidden)
@@ -300,10 +313,10 @@ struct QuantityKeypad: View {
                 GridRow {
                     key(.point, "Point") { Text(".") }
                     digit(0)
-                    keyButton("Hide keypad", action: { withAnimation(.snappy) { hidden = true } }) {
+                    keyButton("Hide keypad", action: hide ?? { withAnimation(.snappy) { hidden = true } }) {
                         Image(systemName: "keyboard.chevron.compact.down")
                     }
-                    confirmButton
+                    confirmButton(helping)
                 }
             }
             .font(AppFont.sectionTitle)
@@ -316,10 +329,10 @@ struct QuantityKeypad: View {
         .background(Theme.header)
     }
 
-    private func chip(_ option: Measure) -> some View {
-        let selected = option == measure
-        return Button { choose(option) } label: {
-            Chip(title: option.name, isActive: selected)
+    private func chip(_ unit: FoodUnit) -> some View {
+        let selected = unit.id == amount.base.amount.unit
+        return Button { amount.choose(unit.id) } label: {
+            Chip(title: unit.name, isActive: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -330,7 +343,7 @@ struct QuantityKeypad: View {
     }
 
     private func key(_ key: QuantityText.Key, _ label: String, @ViewBuilder content: () -> some View) -> some View {
-        keyButton(label, action: { quantity.type(key) }, content: content)
+        keyButton(label, action: { amount.quantity.type(key) }, content: content)
     }
 
     private func keyButton(_ label: String, action: @escaping () -> Void, @ViewBuilder content: () -> some View) -> some View {
@@ -340,12 +353,12 @@ struct QuantityKeypad: View {
             .accessibilityLabel(label)
     }
 
-    private var confirmButton: some View {
-        Button(action: confirm) {
+    private func confirmButton(_ helping: Helping?) -> some View {
+        Button { if let helping { confirm(helping) } } label: {
             Text(confirmTitle).font(AppFont.headline(15))
         }
         .buttonStyle(.keypadKey(Theme.textPrimary, cornerRadius: Theme.tinyCornerRadius))
         .frame(height: Self.keyHeight)
-        .disabled(quantity.value.map { $0 <= 0 } ?? true)
+        .disabled(helping == nil || !canConfirm)
     }
 }

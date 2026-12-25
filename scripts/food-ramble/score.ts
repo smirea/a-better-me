@@ -1,4 +1,5 @@
-import { singular, type RambleItem, type RambleOutline } from "../../server/src/food/ramble";
+import type { RambleItem, RambleOutline } from "../../server/src/food/ramble";
+import { stem } from "../../server/src/food/words";
 import type { Case, Expected } from "./cases";
 
 const UNITS: Record<string, string> = {
@@ -28,8 +29,10 @@ const BASE: Record<string, [string, number]> = {
   l: ["ml", 1000],
 };
 const unit = (u: string) => {
+  // A count without a word is a piece.
+  if (!u) return "piece";
   const lower = u.trim().toLowerCase();
-  return UNITS[lower] ?? singular(lower);
+  return UNITS[lower] ?? stem(lower);
 };
 const words = (s: string) =>
   s
@@ -38,7 +41,7 @@ const words = (s: string) =>
     .split(/[^\p{L}\p{N}%.]+/u)
     .map((w) => w.replace(/^\.+|\.+$/g, ""))
     .filter((w) => w && !["a", "an", "the", "of", "with", "and"].includes(w))
-    .map(singular);
+    .map(stem);
 
 export function nameMatches(accepted: string[], actual: string): boolean {
   const got = new Set(words(actual));
@@ -70,8 +73,9 @@ export function diff(expected: Expected, actual: RambleItem, text: string): stri
     misses.push(`name "${actual.name}"`);
   // Amount 0 logs one usual serving, so with no unit it is the same entry as amount 1 ("a banana"). Not with a ref:
   // there 0 keeps the logged serving ("my usual pancake" is the usual 2) and 1 is one of the default measure.
-  const amount = (a: number, u: string) => (a === 0 && !u && !actual.ref ? 1 : a);
-  const [base, scale] = BASE[unit(actual.unit)] ?? [unit(actual.unit), 1];
+  const got = { quantity: actual.amount?.quantity ?? 0, unit: actual.amount?.unit ?? "" };
+  const amount = (a: number, u: string) => (a === 0 && unit(u) === "piece" && !actual.ref ? 1 : a);
+  const [base, scale] = BASE[unit(got.unit)] ?? [unit(got.unit), 1];
   const wantUnits =
     expected.unit === undefined
       ? []
@@ -82,12 +86,12 @@ export function diff(expected: Expected, actual: RambleItem, text: string): stri
     const [wantBase, wantScale] = BASE[unit(u)] ?? [unit(u), 1];
     const wants = Array.isArray(expected.amount)
       ? expected.amount
-      : [expected.amount ?? actual.amount];
+      : [expected.amount ?? got.quantity];
     return (
       wantBase === base &&
       wants.some(
         (w) =>
-          Math.abs(amount(w, u) * wantScale - amount(actual.amount, actual.unit) * scale) < 0.01,
+          Math.abs(amount(w, u) * wantScale - amount(got.quantity, got.unit) * scale) < 0.01,
       )
     );
   });
@@ -96,20 +100,26 @@ export function diff(expected: Expected, actual: RambleItem, text: string): stri
       expected.amount !== undefined &&
       !anyOf(
         expected.amount,
-        actual.amount,
-        (a, b) => amount(a, actual.unit) === amount(b, actual.unit),
+        got.quantity,
+        (a, b) => amount(a, got.unit) === amount(b, got.unit),
       )
     )
-      misses.push(`amount ${actual.amount}`);
+      misses.push(`amount ${got.quantity}`);
     if (
       expected.unit !== undefined &&
-      !anyOf(expected.unit, actual.unit, (a, b) => unit(a) === unit(b))
+      !anyOf(expected.unit, got.unit, (a, b) => unit(a) === unit(b))
     )
-      misses.push(`unit "${actual.unit}"`);
+      misses.push(`unit "${got.unit}"`);
   }
   if (!anyOf(expected.ref ?? null, actual.ref)) misses.push(`ref ${actual.ref}`);
   if (Math.abs((expected.scale ?? 1) - (actual.scale ?? 1)) > 0.01)
     misses.push(`scale ${actual.scale}`);
+  const changes = expected.changes ?? [];
+  if (
+    actual.changes.length !== changes.length ||
+    !changes.every(({ name, part }) => actual.changes.some((one) => nameMatches([name], one.name) && Math.abs(one.part - part) < 0.01))
+  )
+    misses.push(`changes ${JSON.stringify(actual.changes)}`);
   if ((expected.copy ?? null) !== actual.copy) misses.push(`copy ${actual.copy}`);
   if ((expected.except ?? []).toSorted().join() !== actual.except.toSorted().join())
     misses.push(`except [${actual.except}]`);

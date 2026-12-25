@@ -1,0 +1,36 @@
+/** Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. */
+export const words = (text: string): string[] =>
+  text
+    .normalize("NFKD")
+    .replaceAll(/[\u0300-\u036f'’]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/** The first that fits a plural makes it one: the words whose own "e" the others would take come before them. */
+const PLURALS: [RegExp, string][] = [
+  [/(cook|brown|smooth|vegg|hoag|calor)ies$/, "$1ie"],
+  [/(qui|cevi|brio)ches$/, "$1che"],
+  [/(..)ies$/, "$1y"],
+  [/(o|ch|sh|x|ss)es$/, "$1"],
+  [/([^s])s$/, "$1"],
+];
+/** A word in the singular, which is how names are matched and sizes are called: "eggs" is "egg", "boxes" is "box". */
+export function stem(word: string): string {
+  const plural = word.length > 3 && PLURALS.find(([ending]) => ending.test(word));
+  return plural ? word.replace(...plural) : word;
+}
+
+export const stems = (text: string | null | undefined) => words(text ?? "").map(stem);
+
+/** A readable id out of a name: "Olive Oil, extra virgin" is `olive-oil-extra-virgin`. */
+export const slug = (name: string) => words(name).slice(0, 5).join("-") || "item";
+
+/** `slug`, with a number behind it when it is taken. */
+export function freeSlug(name: string, taken: ReadonlySet<string>) {
+  const base = slug(name);
+  for (let number = 1; ; number += 1) {
+    const id = number === 1 ? base : `${base}-${number}`;
+    if (!taken.has(id)) return id;
+  }
+}

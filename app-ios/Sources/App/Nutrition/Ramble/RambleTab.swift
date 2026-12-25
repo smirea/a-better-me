@@ -4,12 +4,12 @@ import SwiftUI
 /// Ramble: say what you ate and the foods arrive one at a time as the server's model reads the words. It takes the
 /// whole screen, since a lot moves at once: the day's new macros at the top, the foods in the middle under their hours,
 /// the transcript and the mic at the bottom. The words an item was parsed from light up in the transcript and fly into
-/// its row, which shows what was said until the search matches a food. A row's serving is a menu, a swipe removes it,
+/// its row, which shows what was said until the search matches a food. A row's amount is a menu, a swipe removes it,
 /// edits its amount, or swaps it, and a tap lifts it into focus with its other matches below. Nothing is logged until
 /// Add (docs/decisions/nutrition.md, Ramble logging).
 struct RambleTab: View {
     let session: LoggerSession
-    /// Opens a food row's detail, with the serving keyboard.
+    /// Opens a food row's detail, with the amount keyboard.
     let open: (RambleRow) -> Void
     let close: () -> Void
     /// Shows what Add put in the meal.
@@ -171,6 +171,7 @@ struct RambleTab: View {
             } else if let earlier = before[row.key] {
                 // Only words said after the item's own are a correction; a requote of the same words is the model settling.
                 let changed = earlier.item.name != row.item.name || earlier.item.amount != row.item.amount || earlier.item.unit != row.item.unit
+                    || earlier.item.changes != row.item.changes
                 guard changed, let was = capture.words.span(of: earlier.item.said), span.lowerBound > was.lowerBound else { continue }
                 kind = .correction
             } else {
@@ -306,8 +307,8 @@ private struct RambleSummary: View {
 
     var body: some View {
         // A row for another day ("yesterday I had…") logs there, so this day's totals leave it out.
-        let plate = planned.filter { plateOnly || $0.day == day }.reduce(into: NutrientAmounts()) { $0 = $0 + $1.pick.portion.amounts }
-        let kcal = Int(planned.reduce(0) { $0 + ($1.pick.portion.amounts[.energy] ?? 0) }.rounded())
+        let plate = planned.filter { plateOnly || $0.day == day }.map(\.pick.helping.amounts).total
+        let kcal = Int(planned.reduce(0) { $0 + ($1.pick.helping.amounts[.energy] ?? 0) }.rounded())
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 RoundIconButton("Close", systemImage: "xmark", action: close)
@@ -498,7 +499,7 @@ private struct RambleTranscript: View {
     }
 }
 
-/// One food of the ramble, plain like the Food Log's: icon, name, nutrition, and the serving on the right as a menu.
+/// One food of the ramble, plain like the Food Log's: icon, name, nutrition, and the amount on the right as a menu.
 /// It shows what was said until its search matches, then crossfades to the match; a correction lights it and strikes
 /// through a renamed food. Lifted into focus, its other matches list under it to swap to.
 private struct RambleLine: View {
@@ -549,7 +550,9 @@ private struct RambleLine: View {
     /// What the row says; a change to it is a correction worth showing.
     private struct Face: Equatable {
         var title: String
-        var serving: String
+        var amount: String
+        /// "no dressing", on a line of its own: the amount's menu leaves the name too little room to share it.
+        var differences: String?
         var placement: String
         var resolved: Bool
     }
@@ -557,10 +560,11 @@ private struct RambleLine: View {
     private var face: Face {
         let placement = "\(row.day) \(row.minute ?? -1)"
         return switch row.content {
-        case let .food(food): Face(title: food.pick.portion.food.displayName, serving: NutritionFormat.serving(food.pick.portion.serving), placement: placement, resolved: true)
-        case let .copy(copy): Face(title: Self.title(copy), serving: "", placement: placement, resolved: true)
-        case .searching: Face(title: row.item.name, serving: Self.spoken(row.item) ?? "", placement: placement, resolved: false)
-        case .unmatched: Face(title: row.item.name, serving: "", placement: placement, resolved: true)
+        case let .food(food):
+            Face(title: food.pick.helping.name, amount: food.pick.helping.amountText, differences: food.pick.helping.differences, placement: placement, resolved: true)
+        case let .copy(copy): Face(title: Self.title(copy), amount: "", placement: placement, resolved: true)
+        case .searching: Face(title: row.item.name, amount: Self.spoken(row.item) ?? "", placement: placement, resolved: false)
+        case .unmatched: Face(title: row.item.name, amount: "", placement: placement, resolved: true)
         }
     }
 
@@ -658,7 +662,7 @@ private struct RambleLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             .onTapGesture(perform: tap)
-            serving
+            amount
         }
         .padding(.vertical, 10)
         .opacity(landed ? 1 : 0)
@@ -691,7 +695,7 @@ private struct RambleLine: View {
                     .contentTransition(.symbolEffect(.replace))
             } else {
                 switch row.content {
-                case let .food(food): FoodIcon(food: food.pick.portion.food)
+                case let .food(food): FoodIcon(food: food.pick.helping.food)
                 case .copy: Image(systemName: "square.on.square").font(.system(size: 14, weight: .semibold))
                 case .searching, .unmatched:
                     Image(systemName: onlineSearch ? "globe" : "questionmark")
@@ -720,7 +724,12 @@ private struct RambleLine: View {
                     .contentTransition(.opacity)
             } else {
                 switch row.content {
-                case let .food(food): RambleMacros(amounts: food.pick.portion.amounts)
+                case let .food(food):
+                    RambleMacros(amounts: food.pick.helping.amounts)
+                    if let differences = face.differences { Text(differences).foregroundStyle(Theme.textPrimary) }
+                    if !food.missing.isEmpty {
+                        Text("Couldn't find \(food.missing.formatted(.list(type: .or))) in it").foregroundStyle(Theme.coral)
+                    }
                 case let .copy(copy): RambleMacros(amounts: copy.amounts)
                 case .searching, .unmatched: Text(onlineSearch ? "Searching online…" : "Not found. Tap to search for it.")
                 }
@@ -731,30 +740,30 @@ private struct RambleLine: View {
         .lineLimit(1)
     }
 
-    /// The serving, right-aligned: a menu of the food's measures, and Custom for the serving keyboard.
-    @ViewBuilder private var serving: some View {
-        // A new amount rolls its digits to the new serving.
-        let label = Text(face.serving)
+    /// The amount, right-aligned: a menu of the food's sizes, and Custom for the amount keyboard.
+    @ViewBuilder private var amount: some View {
+        // A new amount rolls its digits.
+        let label = Text(face.amount)
             .font(AppFont.chip)
             .monospacedDigit()
             .lineLimit(1)
             .contentTransition(.numericText())
-            .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: face.serving)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: face.amount)
             .padding(.horizontal, 10)
         .frame(minHeight: 32)
         .background(Theme.surfaceRaised, in: .capsule)
         if !parsing, case let .food(food) = row.content {
-            let current = food.pick.portion.serving
+            let current = food.pick.helping
             Menu {
-                ForEach(RambleServing.choices(current, of: food.pick.portion.food.nutrition), id: \.self) { serving in
-                    Toggle(NutritionFormat.serving(serving), isOn: Binding(get: { serving == current }, set: { _ in capture.setServing(serving, of: row) }))
+                ForEach(RambleAmount.choices(current), id: \.self) { choice in
+                    Toggle(choice.amountText, isOn: Binding(get: { choice == current }, set: { _ in capture.set(choice, of: row) }))
                 }
                 Divider()
                 Button("Custom Amount", systemImage: "number", action: open)
             } label: { label }
-            .accessibilityLabel("Serving, \(face.serving)")
-            .accessibilityHint("Changes the serving")
-        } else if !face.serving.isEmpty, row.content != .unmatched {
+            .accessibilityLabel("Amount, \(face.amount)")
+            .accessibilityHint("Changes the amount")
+        } else if !face.amount.isEmpty, row.content != .unmatched {
             label.foregroundStyle(parsing ? Theme.accent : Theme.textSecondary)
         }
     }
@@ -777,7 +786,7 @@ private struct RambleLine: View {
                     HStack(spacing: 10) {
                         Image(systemName: "arrow.left.arrow.right.circle")
                             .foregroundStyle(Theme.textTertiary)
-                        FoodRow(food: option.portion.food, serving: RambleServing.serving(amount: row.item.amount, unit: row.item.unit, food: row.item.name, of: option.portion.food.nutrition, history: option.portion.serving))
+                        FoodRow(helping: RambleAmount.heard(row.item, in: option.helping))
                     }
                     .frame(minHeight: 44)
                     .contentShape(.rect)
@@ -827,7 +836,7 @@ private struct RambleLine: View {
 }
 
 /// A row's calories and macros. When they change, the old values stay a moment struck through above the new ones, then
-/// leave, so a new serving shows what it changed.
+/// leave, so a new amount shows what it changed.
 private struct RambleMacros: View {
     let amounts: NutrientAmounts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

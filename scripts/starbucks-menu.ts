@@ -1,16 +1,15 @@
 #!/usr/bin/env bun
 /**
  * Regenerates the Starbucks US menu the food database searches, `server/src/food/starbucks-menu.json`:
- * `scripts/starbucks-menu.ts`. Each item and size becomes one branded food (`starbucks.ts` serves them beside Open
- * Food Facts). It reads the menu and each item's nutrition from starbucks.com's ordering API, one item every ten seconds
+ * `scripts/starbucks-menu.ts`. Each item and size becomes one dish (`starbucks.ts` serves them beside Open Food Facts). It reads the menu and each item's nutrition from starbucks.com's ordering API, one item every ten seconds
  * because the site blocks an address that asks faster, caching each under `.cache/starbucks/` so a rerun reads only
  * new items; delete the folder to read them all again. A full first read takes about 45 minutes.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { BrandedFood } from "../server/src/food/openFoodFacts";
+import type { MenuItem } from "../server/src/food/starbucks";
+import { volume } from "../shared/food/food";
 
-const BRAND = "Starbucks";
 const SITE = "https://www.starbucks.com/apiproxy/v1/ordering";
 const CACHE = join(import.meta.dir, "../.cache/starbucks");
 export const OUT = join(import.meta.dir, "../server/src/food/starbucks-menu.json");
@@ -87,12 +86,14 @@ function nutrients(size: Size): Record<string, number> | undefined {
   return amounts;
 }
 
+const tenth = (value: number) => Math.round(value * 10) / 10;
+
 /**
  * A beverage size is its own food ("Caffè Latte, Grande"), because Starbucks' sizes do not scale: a Grande latte is
- * 190 kcal, not the 200 a Tall's 150 scaled to 16 fl oz would be. The size names the food's one measure, and its
- * printed volume or weight unlocks mL and g. A size Starbucks lists without nutrition is left out.
+ * 190 kcal, not the 200 a Tall's 150 scaled to 16 fl oz would be. The size names the food's one size, at its printed
+ * volume or weight. A size Starbucks lists without nutrition is left out.
  */
-export function foodsOf(product: Product): BrandedFood[] {
+export function foodsOf(product: Product): MenuItem[] {
   const sizes = product.sizes.flatMap((size) => {
     const amounts = nutrients(size);
     return amounts ? [{ size, amounts }] : [];
@@ -106,33 +107,25 @@ export function foodsOf(product: Product): BrandedFood[] {
     // is the bottle ("1 ct") or a part of it ("8 fl oz" of the 500 mL water).
     const bottle = /^([\d.]+)-Packaged$/.exec(size.sizeCode);
     const bottleMl = bottle && Number(bottle[1]) * (Number(bottle[1]) > 100 ? 1 : ML_PER_FL_OZ);
-    let milliliters = flOz ? Number(flOz[1]) * ML_PER_FL_OZ : undefined;
-    let measure = { name: size.sizeCode, quantity: 1, servings: 1 };
-    if (counted) measure = { name: counted[2]!.toLowerCase(), quantity: Number(counted[1]), servings: 1 };
+    const milliliters = flOz ? Number(flOz[1]) * ML_PER_FL_OZ : (bottleMl ?? undefined);
+    const key = milliliters ? "milliliters" : "grams";
+    const label = milliliters ?? (grams ? Number(grams[1]) : undefined);
+    const word = bottle ? "bottle" : (counted?.[2] ?? size.sizeCode).toLowerCase();
     // A Coffee Traveler is twelve 8 fl oz cups, and its label is one cup.
-    const measures =
-      size.sizeCode === "Traveler" ? [{ ...measure, servings: 12 }, { name: "cup", quantity: 1, servings: 1 }] : [measure];
-    if (bottleMl) {
-      milliliters ??= bottleMl;
-      measures[0] = { name: "bottle", quantity: 1, servings: Math.round((bottleMl / milliliters) * 1000) / 1000 };
-    }
+    const one = bottleMl ?? (label && (size.sizeCode === "Traveler" ? label * 12 : label / Number(counted?.[1] ?? 1)));
     const ingredients = size.ingredients?.filter((item) => !NO_INGREDIENTS.test(item.name.trim())) ?? [];
     const name = clean(product.name);
-    // Not a real barcode: a stable key, so a size logged twice caches to one row.
-    const barcode = `starbucks-${product.productNumber}-${product.formCode}-${size.sizeCode}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     return {
-      id: `off-${barcode}`,
-      source: "open_food_facts",
+      // A stable key, so a size logged twice is one food.
+      code: `${product.productNumber}-${product.formCode}-${size.sizeCode}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       name: sizes.length > 1 ? `${name}, ${size.sizeCode}` : name,
-      brand: BRAND,
-      barcode,
+      per: label ? { quantity: tenth(label), unit: milliliters ? "mL" : "g" } : { quantity: 1, unit: "serving" },
+      sizes: [
+        ...(counted && Number(counted[1]) > 1 && label ? [{ id: "serving", name: "serving", [key]: tenth(label) }] : []),
+        ...(one && !volume(word) ? [{ id: word, name: word, [key]: tenth(one) }] : []),
+      ],
+      nutrients: amounts,
       ...(ingredients.length && { ingredients: statement(ingredients) }),
-      nutrition: {
-        nutrients: amounts,
-        ...(milliliters && { baseMilliliters: Math.round(milliliters * 10) / 10 }),
-        ...(grams && { baseGrams: Number(grams[1]) }),
-        measures,
-      },
     };
   });
 }
@@ -188,7 +181,8 @@ if (import.meta.main) {
   if (repeated.length)
     throw new Error(`Two menu items share a name: ${repeated.map((group) => group[0]!.name).join(", ")}`);
   const skipped = products.filter((product) => !foodsOf(product).length).map((product) => clean(product.name));
-  await Bun.write(OUT, `${JSON.stringify(foods.toSorted((a, b) => a.name.localeCompare(b.name)), null, 1)}\n`);
+  const lines = foods.toSorted((a, b) => a.name.localeCompare(b.name)).map((food) => JSON.stringify(food));
+  await Bun.write(OUT, `[\n${lines.join(",\n")}\n]\n`);
   console.log(
     `Wrote ${foods.length} foods from ${products.length} menu items; ${skipped.length} without nutrition: ${skipped.join(", ")}`,
   );

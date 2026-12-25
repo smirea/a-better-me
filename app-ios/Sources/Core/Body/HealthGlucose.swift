@@ -506,15 +506,15 @@ struct GlucoseDaySnapshot: Equatable, Sendable {
 
     /// Clusters food entries on `day` by actual eating time (`mealClusterGapMinutes`) rather than meal sections.
     static func clusterMeals(
-        _ entries: [FoodEntry],
+        _ entries: [LoggedFood],
         on day: CalendarDay,
         sections: [MealSection],
         calendar: Calendar
     ) -> [MealMark] {
-        let sorted = entries.sorted { ($0.minute, $0.key) < ($1.minute, $1.key) }
+        let sorted = entries.sorted { ($0.minute, $0.entry.key) < ($1.minute, $1.entry.key) }
         guard !sorted.isEmpty else { return [] }
 
-        var clusters: [[FoodEntry]] = []
+        var clusters: [[LoggedFood]] = []
         for entry in sorted {
             if let lastMinute = clusters.last?.last?.minute, entry.minute - lastMinute <= mealClusterGapMinutes {
                 clusters[clusters.count - 1].append(entry)
@@ -572,7 +572,7 @@ struct GlucoseDaySnapshot: Equatable, Sendable {
             let impact = try DayImpactEvents.fetch(on: day, dayStart: dayStart, dayEnd: dayEnd, whoop: whoop, in: db, calendar: calendar)
 
             let settings = try AppSettings.current.fetch(db)
-            let foodEntries = try FoodEntry.filter(Column("day") == day.description).fetchAll(db)
+            let foodEntries = try LoggedFood.on(day).fetch(db)
             let allMeals = clusterMeals(foodEntries, on: day, sections: settings.nutrition.mealSections, calendar: calendar)
 
             let isToday = day == CalendarDay(.now, in: calendar)

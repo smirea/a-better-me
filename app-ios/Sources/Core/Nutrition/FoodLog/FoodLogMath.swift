@@ -3,17 +3,17 @@ import Foundation
 /// An entry on the timeline, and whether the gutter shows its time: only when it differs from the entry above it in
 /// the same group, as MacroFactor writes "2:48" once over three foods logged together.
 struct TimelineRow: Hashable, Identifiable {
-    let entry: FoodEntry
+    let entry: LoggedFood
     let showsTime: Bool
 
     var id: UUID { entry.id }
 }
 
-/// What a logged recipe's tile lists under its totals, with no nutrition, since the tile's totals are the point.
-/// Single-total-serving recipes and generated meals (`.detailed`) list up to five vertical rows with amounts;
+/// What the tile of a logged food made of others lists under its totals, with no nutrition, since the tile's totals are
+/// the point. Single-total-serving recipes and generated meals (`.detailed`) list up to five vertical rows with amounts;
 /// multi-serving recipes (`.compact`) carry every ingredient so the tile wraps icons and short names into two lines
-/// with `+N more` overflow. An altered recipe always puts its alterations first.
-struct RecipeTileIngredients: Hashable, Sendable {
+/// with `+N more` overflow. What was changed always comes first.
+struct TileIngredients: Hashable, Sendable {
     enum Style: Hashable, Sendable {
         case detailed
         case compact
@@ -25,8 +25,8 @@ struct RecipeTileIngredients: Hashable, Sendable {
         let name: String
         /// `FoodIcon`'s emoji, resolved once in the query rather than per render.
         let emoji: String?
-        let source: FoodSource
-        var change = IngredientAlteration.Change.kept
+        let kind: Food.Kind
+        var change = HelpingLine.Change.kept
     }
 
     let lines: [Line]
@@ -40,7 +40,7 @@ struct RecipeTileIngredients: Hashable, Sendable {
         let parts = shown.map { line in
             let food = style == .compact ? line.name : "\(line.amount) \(line.name)"
             return switch line.change {
-            case .kept: food
+            case .kept, .off: food
             case .changed: style == .compact ? "changed \(food)" : "changed to \(food)"
             case .removed: "removed \(food)"
             case .added: "added \(food)"
@@ -72,24 +72,6 @@ struct WrappedFlowPlacement: Equatable, Sendable {
     let lineCount: Int
 }
 
-/// What a tile line draws for a food, read in one query for a day's tiles: the stored short names by
-/// `FoodShortName.rowID`, and the icons of foods whose snapshot has none (an alteration taken before the model's icon
-/// landed), by food id.
-struct IngredientLabels: Sendable {
-    var shortNames: [String: String] = [:]
-    var icons: [String: String] = [:]
-
-    func line(_ line: IngredientAlteration) -> RecipeTileIngredients.Line {
-        let food = line.food
-        let icon = food.icon ?? food.foodID.flatMap { icons[$0] }
-        return RecipeTileIngredients.Line(
-            amount: (line.serving ?? line.original).map(NutritionFormat.shortServing) ?? "",
-            name: shortNames[FoodShortName.rowID(for: food)] ?? FoodShortName.fallback(food),
-            emoji: FoodIconChoice.emoji(icon: icon, name: food.name), source: food.source, change: line.change
-        )
-    }
-}
-
 /// What a timeline group stands for: an hour of the Time display, or a meal section of the Sections display.
 enum TimelineSlot: Hashable {
     case hour(Int)
@@ -119,7 +101,7 @@ struct TimelineGroup: Hashable, Identifiable {
     /// What the meal line shows while the meal has neither a recipe nor a stored name.
     let mealFallbackName: String?
     /// The entries the meal line's Create turns into a recipe.
-    let mealEntries: [FoodEntry]
+    let mealEntries: [LoggedFood]
 
     init(slot: TimelineSlot, rows: [TimelineRow]) {
         self.slot = slot
@@ -127,8 +109,8 @@ struct TimelineGroup: Hashable, Identifiable {
         items = TimelineItem.items(rows, in: slot)
         totals = rows.map(\.entry).totals
         mealEntries = rows.map(\.entry).filter { $0.placeID == nil }
-        meal = if case .section = slot { MealComponents(mealEntries.map(\.food)) } else { nil }
-        mealFallbackName = meal == nil ? nil : MealComponents.fallbackName(mealEntries.map(\.portion))
+        meal = if case .section = slot { MealComponents(mealEntries) } else { nil }
+        mealFallbackName = meal == nil ? nil : MealComponents.fallbackName(mealEntries)
     }
 
     var id: TimelineSlot { slot }
@@ -300,7 +282,7 @@ struct Contributor: Hashable, Identifiable, Sendable {
     let amount: Double
     /// `FoodIcon`'s emoji, resolved once outside view `body`.
     let emoji: String?
-    let source: FoodSource
+    let kind: Food.Kind
     let image: String?
 
     var id: UUID { entryID }
@@ -310,7 +292,7 @@ struct Contributor: Hashable, Identifiable, Sendable {
 enum FoodLog {
     /// The day's timeline in the owner's display: hours or meal sections. `keeping` (today's current slot from
     /// `currentSlot`) stays visible even when empty or outside the configured hour range.
-    static func groups(_ entries: [FoodEntry], settings: NutritionSettings, keeping current: TimelineSlot? = nil) -> [TimelineGroup] {
+    static func groups(_ entries: [LoggedFood], settings: NutritionSettings, keeping current: TimelineSlot? = nil) -> [TimelineGroup] {
         switch settings.timeline.display {
         case .time:
             let currentHour = if case let .hour(hour) = current { hour } else { nil as Int? }
@@ -323,7 +305,7 @@ enum FoodLog {
 
     /// The day's hours: the configured range, unless empty hours hide, plus every hour that has an entry and any kept
     /// hour (today's current hour).
-    static func hours(_ entries: [FoodEntry], timeline: NutritionSettings.Timeline, keeping currentHour: Int? = nil) -> [TimelineGroup] {
+    static func hours(_ entries: [LoggedFood], timeline: NutritionSettings.Timeline, keeping currentHour: Int? = nil) -> [TimelineGroup] {
         let byHour = Dictionary(grouping: entries, by: \.hour)
         var hours = Set(byHour.keys)
         if !timeline.hideEmptyHours, timeline.firstHour <= timeline.lastHour {
@@ -338,8 +320,8 @@ enum FoodLog {
     /// The day's meal sections in order, each with the entries logged into it, or for an entry without one (or whose
     /// section was removed), the section its minute falls in. Empty sections hide with Hide Empty Hours, except any kept
     /// section (today's current section).
-    static func sections(_ entries: [FoodEntry], sections: [MealSection], hideEmpty: Bool, keeping keptID: String? = nil) -> [TimelineGroup] {
-        let bySection = Dictionary(grouping: entries) { sections.section(of: $0).id }
+    static func sections(_ entries: [LoggedFood], sections: [MealSection], hideEmpty: Bool, keeping keptID: String? = nil) -> [TimelineGroup] {
+        let bySection = Dictionary(grouping: entries) { sections.section(of: $0.entry).id }
         return sections.compactMap { section in
             let entries = bySection[section.id] ?? []
             return hideEmpty && entries.isEmpty && section.id != keptID ? nil : TimelineGroup(slot: .section(section), rows: rows(entries))
@@ -354,7 +336,7 @@ enum FoodLog {
         return time.slot(in: sections, showsSections: showsSections, at: now, calendar: calendar)
     }
 
-    private static func rows(_ entries: [FoodEntry]) -> [TimelineRow] {
+    private static func rows(_ entries: [LoggedFood]) -> [TimelineRow] {
         let entries = entries.sorted { ($0.minute, $0.createdAt) < ($1.minute, $1.createdAt) }
         return entries.enumerated().map { index, entry in
             TimelineRow(entry: entry, showsTime: index == 0 || entries[index - 1].minute != entry.minute)
@@ -402,12 +384,12 @@ enum FoodLog {
     }
 
     /// The nutrient's largest contributors on the day, largest first; foods without it are left out.
-    static func contributors(_ entries: [FoodEntry], of nutrient: NutrientID, limit: Int? = nil) -> [Contributor] {
+    static func contributors(_ entries: [LoggedFood], of nutrient: NutrientID, limit: Int? = nil) -> [Contributor] {
         contributors(entries, for: [nutrient], limit: limit)[nutrient] ?? []
     }
 
     /// Each nutrient's largest contributors on the day, resolving each entry's amounts and icon once across the table.
-    static func contributors(_ entries: [FoodEntry], for nutrients: [NutrientID], limit: Int? = nil) -> [NutrientID: [Contributor]] {
+    static func contributors(_ entries: [LoggedFood], for nutrients: [NutrientID], limit: Int? = nil) -> [NutrientID: [Contributor]] {
         let prepared = entries.map { entry in
             (entry: entry, amounts: entry.amounts, emoji: FoodIconChoice.emoji(icon: entry.food.icon, name: entry.food.name))
         }
@@ -419,7 +401,7 @@ enum FoodLog {
                     guard let amount = item.amounts.amount(of: nutrient), amount > 0 else { return nil }
                     return Contributor(
                         entryID: item.entry.id, name: item.entry.food.name, amount: amount,
-                        emoji: item.emoji, source: item.entry.food.source, image: item.entry.food.image
+                        emoji: item.emoji, kind: item.entry.food.kind, image: item.entry.food.image
                     )
                 }
                 .sorted { $0.amount > $1.amount }
@@ -430,28 +412,24 @@ enum FoodLog {
 
     /// The daily average over `days`, counting only days the expenditure algorithm counts (`DayIntake`): logged or
     /// fasted. A partial day and a day with nothing logged are skipped instead of dragging the average down.
-    static func dailyAverage(_ entries: [FoodEntry], rows: [NutritionDay], days: [CalendarDay]) -> NutrientAmounts {
+    static func dailyAverage(_ entries: [LoggedFood], rows: [NutritionDay], days: [CalendarDay]) -> NutrientAmounts {
         let entriesByDay = Dictionary(grouping: entries, by: \.day)
         let rowsByDay = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
-        var sum = NutrientAmounts()
-        var counted = 0
-        for day in days {
+        let counted = days.compactMap { day -> NutrientAmounts? in
             switch DayIntake(entries: entriesByDay[day] ?? [], day: rowsByDay[day]) {
-            case let .logged(amounts):
-                sum = sum + amounts
-                counted += 1
-            case .fasted:
-                counted += 1
-            case .skipped:
-                break
+            case var .logged(amounts):
+                // As the day shows them, or one day's fiber would come off another's carbs.
+                amounts[.netCarbs] = amounts.amount(of: .netCarbs)
+                return amounts
+            case .fasted: return [:]
+            case .skipped: return nil
             }
         }
-        guard counted > 0 else { return [:] }
-        return sum.mapValues { $0 / Double(counted) }
+        return counted.isEmpty ? [:] : counted.total.mapValues { $0 / Double(counted.count) }
     }
 
     /// Groups the entries into the store calls that land them at `target`, seen from `now`.
-    static func relocations(_ entries: [FoodEntry], to target: PasteTarget, now: Date, calendar: Calendar = .current) -> [Relocation] {
+    static func relocations(_ entries: [LoggedFood], to target: PasteTarget, now: Date, calendar: Calendar = .current) -> [Relocation] {
         let today = CalendarDay(now, in: calendar)
         let ids = entries.map(\.id)
         switch target {
@@ -481,54 +459,30 @@ enum FoodLog {
         return "\(verb) \(foods) to \(place)"
     }
 
-    /// A recipe logged at `serving`, as its ingredients at the amounts eaten: half a serving of a one-serving recipe
-    /// halves every ingredient.
-    static func ingredients(_ serving: Serving, of recipe: Recipe) -> [RecipeIngredient] {
-        RecipeMath.scaled(recipe.ingredients, from: recipe.servings, to: serving.servings)
-    }
-
-    /// A logged recipe's ingredients at `serving`, as the tile, the entry editor, and Explode all read them: an altered
-    /// entry's own alterations, else its recipe's ingredients as it is now, each kept. Empty when it has neither.
-    static func ingredients(_ serving: Serving, of entry: FoodEntry, recipe: Recipe?) -> [IngredientAlteration] {
-        if let alterations = entry.alterations {
-            return alterations.map { $0.scaled(by: serving.servings) }
-        }
-        guard let recipe else { return [] }
-        return ingredients(serving, of: recipe).map(IngredientAlteration.init(kept:))
-    }
-
-    static func exploded(_ serving: Serving, of recipe: Recipe) -> [FoodPortion] {
-        ingredients(serving, of: recipe).map { FoodPortion($0.food, serving: $0.serving) }
-    }
-
-    /// Multi-serving recipes (`servings > 1`) wrap compact icon + short name items without servings; generated meals
-    /// (`FoodLog.mealRecipe`, `servings == 1`), single-total-serving recipes, and altered entries whose recipe was
-    /// deleted keep the detailed vertical list.
-    static func tileStyle(for recipe: Recipe?) -> RecipeTileIngredients.Style {
-        (recipe?.servings ?? 1) > 1 ? .compact : .detailed
-    }
-
-    /// A logged recipe's tile lines: its ingredients, most calories first at the amounts eaten. An altered recipe puts
-    /// what changed, was removed, or was added above them, in the recipe's order with additions last, so a limit never
-    /// hides an alteration. `.detailed` caps at `limit` rows and counts `more`; `.compact` keeps every line so the
-    /// 2-line wrapped layout computes its exact `+N more` count at the available width.
-    static func tileIngredients(
-        _ ingredients: [IngredientAlteration],
-        labels: IngredientLabels = IngredientLabels(),
-        style: RecipeTileIngredients.Style = .detailed,
-        limit: Int = 5
-    ) -> RecipeTileIngredients {
-        let alterations = ingredients.filter { $0.change != .kept }
-        let kept = ingredients.filter { $0.change == .kept }
-        let calories = kept.map { line in line.serving.flatMap { line.food.amounts($0)[.energy] } ?? 0 }
+    /// The tile lines of a logged food that is made of others or was changed, nil for any other: its ingredients, most
+    /// calories first at the amounts eaten, with what was changed, left out, or added above them, in the food's order with
+    /// additions last, so a limit never hides a change. Something made for several servings wraps compact icons and short
+    /// names and keeps every line, so the layout computes its exact `+N more`; the rest list up to `limit` rows.
+    static func tileIngredients(_ helping: Helping, limit: Int = 5) -> TileIngredients? {
+        let lines = helping.lines.filter { $0.change != .off }
+        guard !lines.isEmpty else { return nil }
+        let changed = lines.filter { $0.change != .kept }
+        let kept = lines.filter { $0.change == .kept }
+        let calories = kept.map { $0.helping.amounts[.energy] ?? 0 }
         let order = kept.indices.sorted { (calories[$1], $0) < (calories[$0], $1) }
-        let lines = (alterations + order.map { kept[$0] }).map(labels.line)
-        switch style {
-        case .detailed:
-            return RecipeTileIngredients(lines: Array(lines.prefix(limit)), more: max(lines.count - limit, 0), isAltered: !alterations.isEmpty, style: .detailed)
-        case .compact:
-            return RecipeTileIngredients(lines: lines, more: 0, isAltered: !alterations.isEmpty, style: .compact)
+        let drawn = (changed + order.map { kept[$0] }).map { line in
+            let food = line.helping.food
+            return TileIngredients.Line(
+                amount: line.helping.amountText, name: food.shortLabel,
+                emoji: FoodIconChoice.emoji(icon: food.icon, name: food.name), kind: food.kind, change: line.change
+            )
         }
+        let per = helping.version.contents.per
+        let isCompact = per.unit == FoodAmount.servingUnit && per.quantity > 1
+        return TileIngredients(
+            lines: isCompact ? drawn : Array(drawn.prefix(limit)), more: isCompact ? 0 : max(drawn.count - limit, 0),
+            isAltered: !changed.isEmpty, style: isCompact ? .compact : .detailed
+        )
     }
 
     /// Greedily packs `itemWidths` across at most `maxLines` lines within `maxWidth`. If all `totalCount` items fit,
@@ -623,36 +577,42 @@ enum FoodLog {
         }
     }
 
-    /// Create Recipe's starting draft: the selected entries as ingredients at their logged servings.
-    static func recipeDraft(_ entries: [FoodEntry]) -> RecipeDraft {
+    /// Create Recipe's starting draft: the selected entries as ingredients at the amounts logged. One eaten with changes
+    /// becomes the lines that add up to it (`Helping.asLines`).
+    static func recipeDraft(_ entries: [LoggedFood]) -> RecipeDraft {
         var draft = RecipeDraft()
-        draft.ingredients = entries.map { .init(RecipeIngredient($0.portion)) }
+        draft.ingredients = entries.flatMap(ingredients)
         return draft
+    }
+
+    private static func ingredients(_ entry: LoggedFood) -> [RecipeDraft.Ingredient] {
+        do {
+            return try entry.helping.recipeLines().map { RecipeDraft.Ingredient($0) }
+        } catch {
+            LocalStore.log.error("\(entry.entry.key) can't be a recipe's ingredient: \(error)")
+            return []
+        }
     }
 
     /// A meal line's Create: the section's foods as a recipe of one serving at the amounts logged, weighed as the
     /// recipe editor weighs a blank Total Weight. Quick adds stay out, as they stay out of the meal.
-    static func mealRecipe(_ name: String, from entries: [FoodEntry]) -> Recipe {
-        var recipe = Recipe(name: name)
-        recipe.ingredients = entries.filter { $0.food.source != .quickAdd }.map { RecipeIngredient($0.portion) }
-        let grams = RecipeMath.ingredientGrams(recipe.ingredients)
-        recipe.cookedGrams = grams > 0 ? grams : nil
-        return recipe
+    static func mealRecipe(_ name: String, from entries: [LoggedFood]) -> FoundFood? {
+        var draft = recipeDraft(entries.filter { $0.food.kind != .quickAdd })
+        draft.name = name
+        return draft.valid?.newFood()
     }
 
     /// What saving Create Recipe logs in place of the selection: the whole batch, at the earliest selected entry's
     /// day, minute, and section. The selection was the whole recipe, so a recipe made to serve 4 logs 4 servings and
     /// the day's totals stay put; a recipe of 1 serving is the owner's "1 serving of the recipe".
-    static func replacement(for entries: [FoodEntry], with recipe: Recipe) -> FoodEntry? {
+    static func replacement(for entries: [LoggedFood], with recipe: FoundFood) -> FoodEntry? {
         guard let first = entries.min(by: { ($0.day, $0.minute) < ($1.day, $1.minute) }) else { return nil }
-        let measure = recipe.nutrition.measures[0]
-        let batch = Serving(measure: measure, quantity: recipe.servings * measure.quantity / measure.servings)
-        return FoodEntry(FoodPortion(recipe.snapshot, serving: batch), day: first.day, minute: first.minute, section: first.section)
+        return FoodEntry(FoodPortion(version: recipe.version.id, amount: recipe.version.contents.per), day: first.day, minute: first.minute, section: first.section)
     }
 
     /// The entry to bring into view after the day's entries changed: the last one in the timeline that was not there
     /// before. Nil when nothing was added.
-    static func added(from old: [FoodEntry], to new: [FoodEntry]) -> UUID? {
+    static func added(from old: [LoggedFood], to new: [LoggedFood]) -> UUID? {
         let before = Set(old.map(\.id))
         return new.last { !before.contains($0.id) }?.id
     }

@@ -1,0 +1,128 @@
+{
+  "note": "Which foods get a new version when what they are made of has one. Run by shared/food/carry.test.ts and CoreTests/Nutrition/FoodCarryTests.swift. Each version is per 1 `unit`, a serving unless said; `made` is its components, line id to version, one serving each, or `<quantity> <unit> <version>`, with `about` before it for an amount that is a guess, and `extra` before that for one that is not in the food's numbers. A version without `made` has 100 kcal. `sizes` are weights in grams. `carried` lists, in any order, each food that gets a new version and what is in it: `=<food>` is the new version of that food in this case. `ids` are the exact ids of some.",
+  "cases": [
+    {
+      "name": "nothing changed",
+      "foods": { "egg": "egg-1", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "pancake-1": { "made": { "a": "egg-1" } } },
+      "carried": {}
+    },
+    {
+      "name": "one ingredient",
+      "foods": { "egg": "egg-2", "milk": "milk-1", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "milk-1": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
+      "carried": { "pancake": { "a": "egg-2", "b": "milk-1" } },
+      "ids": { "pancake": "e5784445-f250-2670-8bc8-6ebbb73c5830" }
+    },
+    {
+      "name": "a guessed amount stays a guess, also as another weight",
+      "foods": { "dressing": "dressing-2", "whey": { "version": "whey-1", "sizes": { "scoop": 30 } }, "kit": "kit-1" },
+      "versions": {
+        "dressing-1": { "unit": "g" }, "dressing-2": { "unit": "g" }, "whey-1": { "unit": "g" }, "protein-1": { "food": "whey", "unit": "g", "sizes": { "scoop": 25 } },
+        "kit-1": { "made": { "a": "about 15 g dressing-1", "b": "about 2 scoop protein-1" } }
+      },
+      "carried": { "kit": { "a": "about 15 g dressing-2", "b": "about 50 g whey-1" } }
+    },
+    {
+      "name": "two at once make one version",
+      "foods": { "egg": "egg-2", "milk": "milk-2", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "milk-1": {}, "milk-2": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
+      "carried": { "pancake": { "a": "egg-2", "b": "milk-2" } }
+    },
+    {
+      "name": "through a recipe in two others, once each",
+      "foods": { "egg": "egg-2", "mayo": "mayo-1", "salad": "salad-1", "sauce": "sauce-1", "plate": "plate-1" },
+      "versions": {
+        "egg-1": {}, "egg-2": {},
+        "mayo-1": { "made": { "a": "egg-1" } },
+        "salad-1": { "made": { "a": "mayo-1", "b": "egg-1" } },
+        "sauce-1": { "made": { "a": "mayo-1" } },
+        "plate-1": { "made": { "a": "salad-1", "b": "sauce-1" } }
+      },
+      "carried": { "mayo": { "a": "egg-2" }, "salad": { "a": "=mayo", "b": "egg-2" }, "sauce": { "a": "=mayo" }, "plate": { "a": "=salad", "b": "=sauce" } }
+    },
+    {
+      "name": "back to the version before",
+      "foods": { "egg": "egg-1", "pancake": "pancake-2" },
+      "versions": { "egg-1": {}, "egg-2": {}, "pancake-1": { "made": { "a": "egg-1" } }, "pancake-2": { "made": { "a": "egg-2" } } },
+      "carried": { "pancake": { "a": "egg-1" } }
+    },
+    {
+      "name": "an ingredient that turned out to be another food",
+      "foods": { "egg": "egg-3", "eggs": { "version": "eggs-1", "mergedInto": "egg" }, "pancake": "pancake-1" },
+      "versions": { "egg-3": {}, "eggs-1": {}, "pancake-1": { "made": { "a": "eggs-1" } } },
+      "carried": { "pancake": { "a": "egg-3" } }
+    },
+    {
+      "name": "an archived recipe stays, unless a current one is made of it",
+      "foods": { "egg": "egg-2", "old": { "version": "old-1", "archived": true }, "mayo": { "version": "mayo-1", "archived": true }, "salad": "salad-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "old-1": { "made": { "a": "egg-1" } }, "mayo-1": { "made": { "a": "egg-1" } }, "salad-1": { "made": { "a": "mayo-1" } } },
+      "carried": { "mayo": { "a": "egg-2" }, "salad": { "a": "=mayo" } }
+    },
+    {
+      "name": "foods made of each other stay as they are",
+      "foods": { "egg": "egg-2", "a": "a-1", "b": "b-1", "cake": "cake-1" },
+      "versions": { "egg-1": {}, "egg-2": {}, "a-0": {"food": "a"}, "a-1": { "made": { "a": "b-1" } }, "b-1": { "made": { "a": "a-0", "b": "egg-1" } }, "cake-1": { "made": { "a": "egg-1" } } },
+      "carried": { "cake": { "a": "egg-2" } },
+      "stuck": ["a", "b"]
+    },
+    {
+      "name": "a new version its recipe can't measure",
+      "foods": { "egg": "egg-2", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "egg-2": { "unit": "g" }, "pancake-1": { "made": { "a": "egg-1" } } },
+      "carried": {},
+      "stuck": ["pancake"]
+    },
+    {
+      "name": "an extra its recipe can't measure any more",
+      "foods": { "egg": "egg-2", "salad": "salad-1" },
+      "versions": { "leaf-1": {}, "egg-1": {}, "egg-2": { "unit": "g" }, "salad-1": { "made": { "a": "leaf-1", "b": "extra 1 serving egg-1" } } },
+      "carried": {},
+      "stuck": ["salad"]
+    },
+    {
+      "name": "a scoop of a food that was merged into one with another scoop keeps its weight, or stays where that has none",
+      "foods": { "whey": { "version": "whey-1", "sizes": { "scoop": 30 } }, "shake": "shake-1", "milk": { "version": "milk-1", "sizes": { "glass": 200 } }, "latte": "latte-1" },
+      "versions": {
+        "whey-1": { "unit": "g" }, "protein-1": { "food": "whey", "unit": "g", "sizes": { "scoop": 25 } }, "shake-1": { "made": { "a": "2 scoop protein-1" } },
+        "milk-1": { "unit": "mL" }, "cream-1": { "food": "milk", "unit": "g", "sizes": { "glass": 150 } }, "latte-1": { "made": { "a": "1 glass cream-1" } }
+      },
+      "carried": { "shake": { "a": "50 g whey-1" } },
+      "stuck": ["latte"]
+    },
+    {
+      "name": "a scoop that weighs something else from now on is that scoop in recipes too, with or without a new version, and a deleted one stays",
+      "foods": {
+        "whey": { "version": "whey-1", "sizes": { "scoop": -30, "scoop-2": -32, "scoop-3": 34 } }, "oats": { "version": "oats-2", "sizes": { "cup-packed": -90, "scoop": -40, "scoop-2": 50 } },
+        "shake": "shake-1", "bowl": "bowl-1"
+      },
+      "versions": {
+        "whey-1": { "unit": "g" }, "oats-1": { "unit": "g" }, "oats-2": { "unit": "g" }, "protein-1": { "food": "whey", "unit": "g", "sizes": { "scoop": 25 } },
+        "shake-1": { "made": { "a": "2 scoop whey-1", "b": "1 scoop oats-1", "c": "1 scoop protein-1" } }, "bowl-1": { "made": { "a": "1 cup-packed oats-2" } }
+      },
+      "carried": { "shake": { "a": "2 scoop-3 whey-1", "b": "1 scoop-2 oats-2", "c": "25 g whey-1" } }
+    },
+    {
+      "name": "a food pointed at another food's version has none to go to",
+      "foods": { "egg": "milk-2", "milk": "milk-2", "pancake": "pancake-1" },
+      "versions": { "egg-1": {}, "milk-1": {}, "milk-2": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
+      "carried": { "pancake": { "a": "egg-1", "b": "milk-2" } }
+    },
+    {
+      "name": "a drink goes on in mL, also when its grams are known",
+      "foods": { "milk": { "version": "milk-1", "sizes": { "cup": 247.2, "glass": 300 } }, "latte": "latte-1" },
+      "versions": { "milk-1": { "unit": "mL" }, "cream-1": { "food": "milk", "unit": "mL", "sizes": { "glass": 206 } }, "latte-1": { "made": { "a": "1 glass cream-1" } } },
+      "carried": { "latte": { "a": "200 mL milk-1" } }
+    },
+    {
+      "name": "an id whose contents were corrected since is not used again",
+      "foods": { "egg": "egg-2", "milk": "milk-1", "pancake": "pancake-1" },
+      "versions": {
+        "egg-1": {}, "egg-2": {}, "milk-1": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } },
+        "e5784445-f250-2670-8bc8-6ebbb73c5830": { "food": "pancake", "made": { "a": "egg-2", "b": "2 serving milk-1" } }
+      },
+      "carried": { "pancake": { "a": "egg-2", "b": "milk-1" } },
+      "ids": { "pancake": "585f2195-2f0d-3f12-9caa-b715ec20233e" }
+    }
+  ]
+}

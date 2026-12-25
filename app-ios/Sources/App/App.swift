@@ -37,7 +37,6 @@ struct BetterMeApp: App {
         NutritionHealth.shared.start(store: store)
         SupplementNotifications.shared.start(store: store)
         FoodIconInference.shared.start(store: store)
-        FoodShortNaming.shared.start(store: store)
         WidgetPublisher.shared.start(store: store, health: health)
         QuickActionInbox.shared.install()
         Feedback.enable()

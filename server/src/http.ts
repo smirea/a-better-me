@@ -1,8 +1,10 @@
-/** A request the route refuses, answered as `{ ok: false, error }` with its status. */
+/** A request the route refuses, answered as `{ ok: false, error, ...details }` with its status. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** What a caller can act on besides the text, such as the days a change would move. */
+    readonly details: Record<string, unknown> = {},
   ) {
     super(message);
   }

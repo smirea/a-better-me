@@ -7,7 +7,9 @@ import Testing
 @MainActor
 struct LegacySupplementImagesTests {
     @Test func keepsEveryStoredPictureAsAFileAndQueuesOnlyTheOnesTheServerNeverReceived() throws {
-        let pool = try LegacyImportTests.freshPool()
+        let directory = FileManager.default.temporaryDirectory.appending(path: "supplement-images-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let pool = try DatabasePool(path: directory.appending(path: "a.sqlite").path)
         let client = SyncClient(database: pool, schema: syncSchema, endpoint: URL(string: "http://localhost")!, token: { nil })
         try client.migrate()
         let folder = URL(filePath: pool.path).deletingLastPathComponent()

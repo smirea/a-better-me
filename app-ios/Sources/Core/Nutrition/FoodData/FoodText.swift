@@ -1,19 +1,25 @@
 import Foundation
 
-/// A food's name as search reads it: case and accents folded, split into words, and stemmed so "Bananas" matches
-/// "banana" and "cookie" matches "Cookies". Names keep USDA's comma structure ("Chicken, broilers or fryers, breast"),
-/// whose first part names the food and the rest describe it, so `score` weighs a match there most.
+/// What a food is called as search reads it: its name and any others people type for it, each with case and accents
+/// folded, split into words, and stemmed so "Bananas" matches "banana" and "cookie" matches "Cookies". Names keep USDA's
+/// comma structure ("Chicken, broilers or fryers, breast"), whose first part names the food and the rest describe it, so
+/// `score` weighs a match there most.
 struct FoodText: Sendable {
-    let words: [String]
-    /// The words of the first two comma-separated parts.
-    private let head: [String]
-    private let second: [String]
+    private struct Name: Sendable {
+        let words: [String]
+        /// The words of the first two comma-separated parts.
+        let head: [String]
+        let second: [String]
+    }
 
-    init(_ name: String, brand: String? = nil) {
-        let parts = name.split(separator: ",", omittingEmptySubsequences: false)
-        head = parts.first.map { Self.terms(String($0)) } ?? []
-        second = parts.dropFirst().first.map { Self.terms(String($0)) } ?? []
-        words = Self.terms(name) + Self.terms(brand ?? "")
+    private let names: [Name]
+
+    init(_ name: String, brand: String? = nil, aliases: [String] = []) {
+        let brand = Self.terms(brand ?? "")
+        names = ([name] + aliases).map { name in
+            let parts = name.split(separator: ",", omittingEmptySubsequences: false).map { Self.terms(String($0)) }
+            return Name(words: parts.flatMap(\.self) + brand, head: parts.first ?? [], second: parts.dropFirst().first ?? [])
+        }
     }
 
     /// The query's search terms, stemmed the same way as names.
@@ -62,28 +68,46 @@ struct FoodText: Sendable {
         return word
     }
 
-    /// Whether every term is one of the name's words, not just the start of one: a spoken name is said whole, so "oat"
-    /// is not "Oatmeal".
+    /// Whether every term is one of a name's words, not just the start of one: a spoken name is said whole, so "oat" is
+    /// not "Oatmeal".
     func holds(_ terms: [String]) -> Bool {
-        !terms.isEmpty && terms.allSatisfy(words.contains)
+        !terms.isEmpty && names.contains { terms.allSatisfy($0.words.contains) }
     }
 
-    /// How well `terms` name this food, or nil when one of them matches no word. Covering the first part outweighs
-    /// everything ("Bananas, raw" for "banana"); a match in the second part counts for less ("Fish, salmon"), whole
-    /// words beat prefixes ("Egg" over "Eggplant" for "egg"), and a shorter, plainer name beats a longer one.
+    /// How well `terms` name this food, by the name they fit best, or nil when no name has them all. Covering the first
+    /// part outweighs everything ("Bananas, raw" for "banana"); a match in the second part counts for less ("Fish,
+    /// salmon"), whole words beat prefixes ("Egg white" over "Eggplant" for "egg"), and a shorter, plainer name beats a
+    /// longer one.
     func score(_ terms: [String]) -> Double? {
         guard !terms.isEmpty else { return nil }
+        return names.lazy.compactMap { Self.score(terms, $0) }.max()
+    }
+
+    private static func score(_ terms: [String], _ name: Name) -> Double? {
         var exact = 0
         for term in terms {
-            if words.contains(term) {
+            if name.words.contains(term) {
                 exact += 1
-            } else if !words.contains(where: { $0.hasPrefix(term) }) {
+            } else if !name.words.contains(where: { $0.hasPrefix(term) }) {
                 return nil
             }
         }
-        func coverage(_ part: [String]) -> Double {
-            part.isEmpty ? 0 : Double(part.count { word in terms.contains { word.hasPrefix($0) } }) / Double(part.count)
-        }
-        return 10 * max(coverage(head), 0.6 * coverage(second)) + 3 * Double(exact) / Double(terms.count) - 0.5 * Double(words.count)
+        return 10 * max(coverage(terms, name.head), 0.6 * coverage(terms, name.second)) + 3 * Double(exact) / Double(terms.count) - 0.5 * Double(name.words.count)
+    }
+
+    /// Whether the first part of a name has every one of `terms`.
+    func opens(with terms: [String]) -> Bool {
+        names.contains { terms.allSatisfy($0.head.contains) }
+    }
+
+    /// How much of the first part of the name `terms` cover, from 0 to 1.
+    func headCoverage(_ terms: [String]) -> Double {
+        names.first.map { Self.coverage(terms, $0.head) } ?? 0
+    }
+
+    private static func coverage(_ terms: [String], _ part: [String]) -> Double {
+        guard !part.isEmpty else { return 0 }
+        let covered = part.reduce(0.0) { sum, word in sum + (terms.contains(word) ? 1 : terms.contains(where: word.hasPrefix) ? 0.5 : 0) }
+        return covered / Double(part.count)
     }
 }

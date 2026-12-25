@@ -1,68 +1,136 @@
 import Foundation
 
-/// Alter's ingredients as the owner edits them: each typed quantity, whether it was removed, and what the recipe held.
+/// Alter's ingredients as the owner edits them: each typed amount, whether it was left out, and what the food holds of it
+/// as it is made. Amounts are what is in this portion.
 struct AlterDraft: Equatable {
     struct Row: Identifiable, Equatable {
         var ingredient: RecipeDraft.Ingredient
-        /// The recipe's amount at one serving; nil for a food the owner added.
-        let original: Serving?
+        /// What the food holds of it as it is made; nil for a food the owner added.
+        fileprivate(set) var usual: Helping?
+        /// An extra starts left out.
         var isRemoved = false
+        /// An extra's usual amount is none, so having it at all is a change.
+        var isExtra = false
+        /// What the entry said of it, which stands until the owner changes the row: a share stays a share.
+        fileprivate var said: Said?
 
-        var id: UUID { ingredient.id }
+        fileprivate struct Said: Equatable {
+            let change: FoodChange?
+            let portion: FoodPortion
+            let isRemoved: Bool
+        }
 
-        var alteration: IngredientAlteration {
-            let eaten = ingredient.value.serving
-            let serving: Serving? = isRemoved ? nil : original.map { IngredientAlteration.same($0, eaten) ? $0 : eaten } ?? eaten
-            return IngredientAlteration(id: id, food: ingredient.value.food, original: original, serving: serving)
+        var id: String { ingredient.id }
+        /// Eaten and not one of the food's own, or an extra switched on.
+        var isAdded: Bool { usual == nil || isExtra && !isRemoved }
+        /// The food's own that another food is in place of.
+        var swapped: Food? { usual.flatMap { $0.food.id == ingredient.helping.food.id ? nil : $0.food } }
+
+        fileprivate init(_ line: HelpingLine, change: FoodChange?) {
+            ingredient = RecipeDraft.Ingredient(line.helping, id: line.id)
+            usual = line.usual
+            isRemoved = line.eaten == nil
+            isExtra = line.component?.optional == .extra
+            said = Said(change: change, portion: line.helping.portion, isRemoved: isRemoved)
+        }
+
+        fileprivate init(added ingredient: RecipeDraft.Ingredient) {
+            self.ingredient = ingredient
+            usual = nil
+        }
+
+        var change: FoodChange? {
+            let portion = ingredient.helping.portion
+            if let said, said.portion == portion, said.isRemoved == isRemoved { return said.change }
+            guard let usual else { return .amount(id: id, portion.amount, version: portion.version, product: portion.product) }
+            if isRemoved { return isExtra ? nil : .part(id: id, 0) }
+            if portion == usual.portion { return isExtra ? .part(id: id, 1) : nil }
+            guard portion.version == usual.portion.version, portion.changes == usual.portion.changes else {
+                return .amount(id: id, portion.amount, version: portion.version, product: portion.product)
+            }
+            return .amount(id: id, portion.amount, product: portion.product == usual.portion.product ? nil : portion.product)
         }
     }
 
-    var rows: [Row]
-
-    init(_ alterations: [IngredientAlteration]) {
-        rows = alterations.compactMap { line in
-            guard let serving = line.serving ?? line.original else { return nil }
-            var ingredient = RecipeIngredient(FoodPortion(line.food, serving: serving))
-            ingredient.id = line.id
-            return Row(ingredient: RecipeDraft.Ingredient(ingredient), original: line.original, isRemoved: line.serving == nil)
+    private let opened: Helping
+    /// The portion as the rows say, or as they last said while they don't add up to a plate that was weighed.
+    private(set) var altered: Helping
+    private var addsUp = true
+    var rows: [Row] {
+        didSet {
+            let next = opened.with(changes, eating: rows.map(\.ingredient.helping))
+            addsUp = next != nil
+            guard let next else { return }
+            altered = next
+            // The rest of a weighed plate makes up for what changed, so the rows nobody measured move with it.
+            guard opened.amount.isWeighed else { return }
+            let lines = Dictionary(altered.lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for index in rows.indices {
+                guard let line = lines[rows[index].id] else { continue }
+                let change = rows[index].change
+                rows[index].usual = line.usual
+                let isAsSaid = rows[index].ingredient.helping.portion == line.helping.portion && rows[index].isRemoved == (line.eaten == nil)
+                guard change?.isPart != false, !isAsSaid else { continue }
+                rows[index] = Row(line, change: change)
+            }
         }
     }
 
-    var alterations: [IngredientAlteration] { rows.map(\.alteration) }
-    var isValid: Bool { rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
+    init(_ helping: Helping) {
+        opened = helping
+        altered = helping
+        let changes = Dictionary(helping.portion.changes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        rows = helping.lines.map { Row($0, change: changes[$0.id]) }
+    }
 
-    /// An added food goes; one of the recipe's stays, struck through, so Restore can bring it back.
-    mutating func remove(_ id: UUID) {
+    var changes: [FoodChange] { rows.compactMap(\.change) }
+    var isValid: Bool { addsUp && rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
+    /// Why there is no answer: nothing is left to grow or shrink to what the plate weighed, or it is outweighed already.
+    var problem: String? {
+        if addsUp { return nil }
+        // A food made of nothing makes up for it itself.
+        let canMakeUp = !rows.contains { $0.usual != nil } || rows.contains { $0.usual != nil && !$0.isRemoved && $0.change?.isPart != false }
+        return canMakeUp ? "These amounts weigh more than \(opened.tightAmountText)" : "These amounts don't add up to \(opened.tightAmountText)"
+    }
+
+    /// An added food goes; one of the food's own stays, struck through, so Restore can bring it back.
+    mutating func remove(_ id: String) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
-        if rows[index].original == nil { rows.remove(at: index) } else { rows[index].isRemoved = true }
+        if rows[index].usual == nil { rows.remove(at: index) } else { rows[index].isRemoved = true }
     }
 
-    /// Back to what the recipe holds.
-    mutating func restore(_ id: UUID) {
-        guard let index = rows.firstIndex(where: { $0.id == id }), let original = rows[index].original else { return }
-        var ingredient = rows[index].ingredient.value
-        ingredient.serving = original
-        rows[index] = Row(ingredient: RecipeDraft.Ingredient(ingredient), original: original)
+    /// Another food in its place at the same amount, as it is made: a change names only a food and an amount.
+    mutating func swap(_ id: String, for picked: Helping) {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        rows[index].ingredient.replace(with: picked.unchanged)
     }
 
+    /// Back to what the food holds, or an extra switched on.
+    mutating func restore(_ id: String) {
+        guard let index = rows.firstIndex(where: { $0.id == id }), let usual = rows[index].usual else { return }
+        // Nobody left out a share the plate only has no room for, so it comes back by itself, as it was.
+        if case let .part(_, share)? = rows[index].change, share > 0 { return }
+        rows[index].ingredient = RecipeDraft.Ingredient(usual, id: id)
+        rows[index].isRemoved = false
+    }
 }
 
 extension AlterDraft {
-    /// What the logger lists: every ingredient not removed.
+    /// What the logger lists: every ingredient not left out.
     var ingredientList: IngredientList {
-        IngredientList(rows.filter { !$0.isRemoved }.map(\.ingredient.listItem))
+        IngredientList(rows.filter { !$0.isRemoved }.map(\.ingredient.listItem), holdsShares: false)
     }
 
-    /// The logger's list applied back. A row it dropped is removed as Remove does, so one of the recipe's stays struck
+    /// The logger's list applied back. A row it dropped is removed as Remove does, so one of the food's own stays struck
     /// through for Restore; a row whose amount it changed takes the new amount; a new item is an added food.
     mutating func setIngredients(_ list: IngredientList) {
-        let listed = Dictionary(list.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for row in rows where !row.isRemoved && listed[row.id] == nil { remove(row.id) }
+        let listed = Set(list.items.map(\.id))
+        for row in rows where !row.isRemoved && !listed.contains(row.id) { remove(row.id) }
         for item in list.items {
             if let index = rows.firstIndex(where: { $0.id == item.id }) {
                 if rows[index].ingredient.listItem != item { rows[index].ingredient = RecipeDraft.Ingredient(item) }
             } else {
-                rows.append(Row(ingredient: RecipeDraft.Ingredient(item), original: nil))
+                rows.append(Row(added: RecipeDraft.Ingredient(item)))
             }
         }
     }

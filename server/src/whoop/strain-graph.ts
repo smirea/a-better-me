@@ -67,7 +67,7 @@ function readResampledHrForCycle(
   const utcDays = utcDaysCovering(startMs, endMs).map(({ day }) => day);
   if (utcDays.length === 0) return [];
   const placeholders = utcDays.map(() => "?").join(", ");
-  const rows = db.select(
+  const rows = db.exec(
     `SELECT day, runs FROM _whoop_hr_6s WHERE day IN (${placeholders}) ORDER BY day`,
     utcDays,
   );

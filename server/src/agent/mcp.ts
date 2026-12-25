@@ -10,6 +10,7 @@ import { drain, errorResponse } from "../http";
 import { jsonSchema } from "./openapi";
 import type { Route } from "./route";
 
+/** Runs an operation as whoever sent the request. */
 type Execute = (
   route: Route,
   args: Record<string, unknown>,
@@ -27,11 +28,11 @@ function tool(route: Route): Tool {
 }
 
 /** Only the catalog is shared. Each exchange gets a fresh protocol server, behind the same bearer check as REST. */
-export function mcpApi(routes: Route[], execute: Execute, report: Report) {
+export function mcpApi(routes: Route[], report: Report) {
   const operations = new Map(routes.map((route) => [route.operationId, route]));
   if (operations.size !== routes.length) throw new Error("Duplicate agent operation ID");
   let tools: Tool[] | undefined;
-  return async (request: Request) => {
+  return async (request: Request, execute: Execute) => {
     const origin = request.headers.get("Origin");
     if (origin !== null && origin !== new URL(request.url).origin) {
       await drain(request);
@@ -47,7 +48,7 @@ export function mcpApi(routes: Route[], execute: Execute, report: Report) {
           {
             capabilities: { tools: {} },
             instructions:
-              "Start with getOverview using the owner's IANA time zone (tz). Weights are in kg. Writes sync to the phone. PATCH replaces any supplied arrays in full.",
+              "Start with getOverview using the owner's IANA time zone (tz). Weights are in kg. Writes sync to the phone. PATCH replaces any supplied arrays in full. Find a food with getFoods or postFoods before logging it with postFoodEntries; its lastPortion logs it as it was last eaten. A food change that would move logged days answers 409 with what moves; dryRun previews one, and postFoodChangesByIdUndo takes back the change id a write answered with.",
           },
         );
         server.setRequestHandler("tools/list", () => ({ tools: (tools ??= routes.map(tool)) }));

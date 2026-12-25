@@ -57,7 +57,7 @@ enum ShopALotl {
     }
 
     /// `source` is the recipe, which ShopALotl shows beside each item it adds.
-    static func add(_ items: [Item], to destination: Destination, recipeID: UUID, recipeName: String) async throws -> Added {
+    static func add(_ items: [Item], to destination: Destination, recipeID: String, recipeName: String) async throws -> Added {
         struct Body: Encodable {
             let list: [String: String]
             let source: [String: String]
@@ -68,7 +68,7 @@ enum ShopALotl {
         case let .new(name): ["name": name]
         }
         let body = Body(
-            list: list, source: ["app": "a-better-me", "id": recipeID.uuidString.lowercased(), "title": recipeName], items: items
+            list: list, source: ["app": "a-better-me", "id": recipeID, "title": recipeName], items: items
         )
         return try await request("POST", "api/add-items", body: body, as: Added.self)
     }

@@ -30,7 +30,13 @@ struct ScannedBarcode: Hashable, Sendable {
                 guard let parsed = Self.elementString(digits) else { return nil }
                 fields = parsed
             } else {
-                guard (8...14).contains(digits.count), digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+                guard digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+                // A store item's own code, as `code` keeps it and Create Food shows it.
+                if (6...7).contains(digits.count), digits.hasPrefix("2") {
+                    self.init(code: digits, isStoreItem: true, grams: nil)
+                    return
+                }
+                guard (8...14).contains(digits.count) else { return nil }
                 self.init(gtin: digits, grams: nil)
                 return
             }
@@ -130,10 +136,39 @@ struct ScannedBarcode: Hashable, Sendable {
 }
 
 extension ScannedBarcode {
-    /// The food at the package's weight when the barcode carries one and the food can be weighed, else its default.
-    func portion(of food: Food) -> FoodPortion {
-        guard let grams, food.nutrition.baseGrams != nil,
-              let measure = food.nutrition.allMeasures.first(where: { $0.name == SizeUnit.g.rawValue }) else { return FoodPortion(food.snapshot) }
-        return FoodPortion(food.snapshot, serving: Serving(measure: measure, quantity: grams.rounded()))
+    /// The `food_products` id: the 14-digit barcode, or `<store>-<item code>` for a store's own label, whose codes mean
+    /// nothing in another store.
+    func productID(store: String? = nil) -> String? {
+        guard isStoreItem else { return String(repeating: "0", count: 14 - code.count) + code }
+        return store.map { "\(FoodSize.id($0))-\(code)" }
+    }
+
+    /// The food at the package's weight when the barcode carries one and the food can be weighed, else as it is.
+    func helping(_ found: Helping) -> Helping {
+        grams.flatMap { found.at(FoodAmount($0.rounded(), .g)) } ?? found
+    }
+}
+
+/// What a barcode lookup found. The scanner and the manual entry both end here.
+enum BarcodeOutcome: Hashable, Sendable {
+    /// The food, at the package's weight when the barcode carries one.
+    case found(LoggerPick)
+    /// A store item code that the owner's foods from several stores share, by store.
+    case stores([LoggerPick], ScannedBarcode)
+    /// Nobody knows it, or what is known of it has no numbers to trust, for the answer's `problem`.
+    case unknown(ScannedBarcode, FoodAnswer? = nil)
+    /// Neither 8 to 14 digits once spaces and dashes are gone nor a GS1 element string with a GTIN.
+    case invalid
+    case unreachable
+}
+
+extension Helping {
+    /// The package it is from, under the food's name: "Fage, 1 container (907 g)". The food's own brand is in its name.
+    var packageText: String? {
+        guard let product else { return nil }
+        let brand = product.brand ?? product.name
+        let weight = product.grams.map { AmountText.text($0, SizeUnit.g.rawValue) } ?? product.milliliters.map { AmountText.text($0, SizeUnit.mL.rawValue) }
+        let text = [brand == food.shownBrand ? nil : brand, weight.map { "1 container (\($0))" }].compactMap(\.self).joined(separator: ", ")
+        return text.isEmpty ? nil : text
     }
 }

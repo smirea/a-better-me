@@ -19,34 +19,26 @@ final class StubMealNameModel: MealNameModel, @unchecked Sendable {
     }
 }
 
-private func food(_ id: String, _ name: String) -> FoodSnapshot {
-    var food = yogurt
-    food.foodID = id
-    food.source = .custom
-    food.name = name
-    return food
-}
+private let granola = food("Granola", id: "granola", yogurt.version.contents.nutrients, sizes: yogurt.food.sizes)
+private let milk = food("Oat milk", id: "milk", yogurt.version.contents.nutrients, sizes: yogurt.food.sizes)
 
-private let granola = food("granola", "Granola")
-private let milk = food("milk", "Oat milk")
-
-private func portion(_ food: FoodSnapshot, _ quantity: Double) -> FoodPortion {
-    FoodPortion(food, serving: Serving(measure: food.nutrition.measures[0], quantity: quantity))
+private func meal(_ foods: FoundFood...) -> MealComponents? {
+    MealComponents(foods.map { LoggedFood($0, day: calendarDay("2026-10-26"), minute: 480) })
 }
 
 struct MealComponentsTests {
-    @Test func aMealIsItsDistinctFoodsInAnyOrderAtAnyServing() throws {
-        let meal = try #require(MealComponents([granola, yogurt, milk, yogurt]))
-        #expect(meal.keys == ["granola", "milk", "usda-171304"])
-        #expect(meal.hash == "63e148afdf56fd5963fb803e94e94a5a")
-        #expect(MealComponents([milk, yogurt, granola]) == meal)
+    @Test func aMealIsItsDistinctFoodsInAnyOrderAtAnyAmount() throws {
+        let breakfast = try #require(meal(granola, yogurt, milk, yogurt))
+        #expect(breakfast.keys == ["granola", "milk", "usda-171304"])
+        #expect(breakfast.hash == "63e148afdf56fd5963fb803e94e94a5a")
+        #expect(meal(milk, yogurt, granola) == breakfast)
     }
 
     @Test func twoFoodsMakeAMealAndQuickAddsDoNotCount() {
-        #expect(MealComponents([granola, granola]) == nil)
-        #expect(MealComponents([granola, .quickAdd([.energy: 300])]) == nil)
-        #expect(MealComponents([granola, yogurt, yogurt])?.keys == ["granola", "usda-171304"])
-        #expect(MealComponents([granola, yogurt, milk, .quickAdd([.energy: 300])])?.keys == ["granola", "milk", "usda-171304"])
+        #expect(meal(granola, granola) == nil)
+        #expect(meal(granola, .quickAdd([.energy: 300])) == nil)
+        #expect(meal(granola, yogurt, yogurt)?.keys == ["granola", "usda-171304"])
+        #expect(meal(granola, yogurt, milk, .quickAdd([.energy: 300]))?.keys == ["granola", "milk", "usda-171304"])
     }
 }
 
@@ -60,14 +52,15 @@ struct MealCatalogTests {
         store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "meals-\(UUID().uuidString)/a.sqlite"))
     }
 
-    func breakfast(on day: CalendarDay) async throws -> (MealComponents, [FoodEntry]) {
-        try await store.write { _ in }.value
-        let entries = try store.readBlocking { try FoodEntry.fetchAll($0) }.filter { $0.day == day }
-        return (try #require(MealComponents(entries.map(\.food))), entries)
+    func breakfast(on day: CalendarDay) async throws -> (MealComponents, [LoggedFood]) {
+        let entries = try await store.logged(on: day)
+        return (try #require(MealComponents(entries)), entries)
     }
 
     @Test func aNewMealIsNamedOnceStoredAndCreatedAsARecipeThatCountsLaterDays() async throws {
-        store.log([portion(granola, 1), portion(yogurt, 1), portion(milk, 1)], on: monday, minute: 8 * 60)
+        store.log(granola, granola.portion(1), on: monday, minute: 8 * 60)
+        store.log(yogurt, yogurt.portion(1), on: monday, minute: 8 * 60)
+        store.log(milk, milk.portion(1), on: monday, minute: 8 * 60)
         let model = StubMealNameModel(answer: "Yogurt Granola Bowl.")
         let catalog = MealCatalog(model: model)
         catalog.start(store: store)
@@ -75,7 +68,7 @@ struct MealCatalogTests {
 
         catalog.suggest(meal, from: entries)
         await catalog.idle()
-        #expect(model.asked.map { $0.sorted() } == [["Granola, 1 container (150 g)", "Oat milk, 1 container (150 g)", "Yogurt, 1 container (150 g)"]])
+        #expect(model.asked.map { $0.sorted() } == [["Granola, 1 container, 150 g", "Oat milk, 1 container, 150 g", "Yogurt, 1 container, 150 g"]])
         #expect(catalog.index.line(for: meal, fallback: "") == .suggested("Yogurt Granola Bowl"))
         let search = try await FoodSearch.load(store: store, catalog: try fixtureCatalog([]), branded: StubBranded())
         #expect(try search.local("Yogurt Granola Bowl").isEmpty)
@@ -87,26 +80,45 @@ struct MealCatalogTests {
         #expect(model.asked.count == 1)
         #expect(relaunched.index.line(for: meal, fallback: "") == .suggested("Yogurt Granola Bowl"))
 
-        let recipe = FoodLog.mealRecipe("Yogurt Granola Bowl", from: entries)
-        store.saveRecipe(recipe)
+        let recipe = try #require(FoodLog.mealRecipe("Yogurt Granola Bowl", from: entries))
+        store.keep([recipe])
         await catalog.idle()
-        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.id, name: "Yogurt Granola Bowl"), count: 1))
-        #expect(recipe.servings == 1)
-        #expect(recipe.cookedGrams == 450)
+        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Yogurt Granola Bowl"), count: 1))
+        #expect(recipe.version.contents.per == FoodAmount(servings: 1))
+        #expect(recipe.version.contents.grams == 450)
 
-        store.log([portion(milk, 2), portion(granola, 0.5), portion(yogurt, 1)], on: tuesday, minute: 9 * 60)
+        store.log(milk, milk.portion(2), on: tuesday, minute: 9 * 60)
+        store.log(granola, granola.portion(0.5), on: tuesday, minute: 9 * 60)
+        store.log(yogurt, yogurt.portion(1), on: tuesday, minute: 9 * 60)
         await catalog.idle()
         #expect(try await breakfast(on: tuesday).0 == meal)
-        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.id, name: "Yogurt Granola Bowl"), count: 2))
+        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Yogurt Granola Bowl"), count: 2))
 
-        store.log([FoodPortion(recipe.snapshot)], on: tuesday, minute: 19 * 60)
+        store.log(recipe, on: tuesday, minute: 19 * 60)
         await catalog.idle()
-        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.id, name: "Yogurt Granola Bowl"), count: 3))
+        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Yogurt Granola Bowl"), count: 3))
+    }
+
+    @Test func aSavedMealIsWhatItsRecipeIsMadeOfWithoutExtrasAndUnderTheFoodsAMergeLeft() async throws {
+        let oats = food("Oats", id: "oats", yogurt.version.contents.nutrients, sizes: yogurt.food.sizes)
+        var bowl = recipe("Bowl", [granola.portion(), yogurt.portion(), milk.portion()])
+        bowl.version.contents.components[2].optional = .extra
+        store.keep([granola, yogurt, milk, oats, bowl])
+        // The recipe still names granola's version, and the day logs the food granola turned out to be.
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'oats', archived = 1 WHERE id = 'granola'") }.value
+        store.log(oats, on: monday, minute: 8 * 60)
+        store.log(yogurt, on: monday, minute: 8 * 60)
+        try await store.settled()
+        let index = try store.readBlocking(MealIndex.read)
+        let (meal, _) = try await breakfast(on: monday)
+        #expect(index.line(for: meal, fallback: "") == .saved(.init(id: bowl.food.id, name: "Bowl"), count: 1))
     }
 
     @Test func createReplacesTheFoodsWithOneServingOfTheMealAndUndoTakesItAllBack() async throws {
-        store.log([portion(granola, 1), portion(yogurt, 2), portion(milk, 1)], on: monday, minute: 8 * 60)
-        store.log([FoodPortion(.quickAdd([.energy: 50]))], on: monday, minute: 8 * 60 + 5)
+        store.log(granola, granola.portion(1), on: monday, minute: 8 * 60)
+        store.log(yogurt, yogurt.portion(2), on: monday, minute: 8 * 60)
+        store.log(milk, milk.portion(1), on: monday, minute: 8 * 60)
+        store.log(.quickAdd([.energy: 50]), on: monday, minute: 8 * 60 + 5)
         let catalog = MealCatalog(model: StubMealNameModel(answer: "Yogurt Granola Bowl"))
         catalog.start(store: store)
         let (meal, entries) = try await breakfast(on: monday)
@@ -114,41 +126,42 @@ struct MealCatalogTests {
 
         await state.createMeal("Yogurt Granola Bowl", from: entries, in: store).value
         await catalog.idle()
-        let replaced = try store.readBlocking(FoodEntry.on(monday).fetch)
+        let replaced = try await store.logged(on: monday)
         #expect(replaced.map(\.food.name) == ["Yogurt Granola Bowl", "Quick Add"])
         #expect(replaced.map(\.minute) == [8 * 60, 8 * 60 + 5])
         #expect(replaced.totals[.energy] == entries.totals[.energy])
-        #expect(replaced[0].serving.servings == 1)
-        let recipe = try #require(try store.readBlocking { try Recipe.fetchAll($0) }.first)
-        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.id, name: "Yogurt Granola Bowl"), count: 1))
-        let lines = try #require(try store.readBlocking(FoodEntry.recipeIngredients(on: monday).fetch)[replaced[0].id]).lines
+        #expect(replaced[0].helping.amount == FoodAmount(servings: 1))
+        let recipe = replaced[0]
+        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Yogurt Granola Bowl"), count: 1))
+        let lines = try #require(FoodLog.tileIngredients(replaced[0].helping)).lines
         #expect(lines.first?.name == "Yogurt")
         #expect(Set(lines.dropFirst().map(\.name)) == ["Granola", "Oat milk"])
 
         state.toasts.undo()
-        try await store.write { _ in }.value
-        let restored = try store.readBlocking(FoodEntry.on(monday).fetch)
+        let restored = try await store.logged(on: monday)
         #expect(restored.map(\.food.name).sorted() == ["Granola", "Oat milk", "Quick Add", "Yogurt"])
         #expect(restored.totals[.energy] == entries.totals[.energy])
-        #expect(try store.readBlocking { try Recipe.fetchCount($0) } == 0)
+        #expect(!(try store.readBlocking(Food.library.fetch).contains { $0.food.kind == .recipe }))
     }
 
     @Test func aMealShownWhileItsRecipeIsDeletedIsNamedThen() async throws {
         let model = StubMealNameModel(answer: "Yogurt Granola Bowl")
         let catalog = MealCatalog(model: model)
         catalog.start(store: store)
-        store.log([portion(granola, 1), portion(yogurt, 1), portion(milk, 1)], on: monday, minute: 8 * 60)
+        store.log(granola, granola.portion(1), on: monday, minute: 8 * 60)
+        store.log(yogurt, yogurt.portion(1), on: monday, minute: 8 * 60)
+        store.log(milk, milk.portion(1), on: monday, minute: 8 * 60)
         let (meal, entries) = try await breakfast(on: monday)
-        let recipe = FoodLog.mealRecipe("Breakfast Bowl", from: entries)
-        store.saveRecipe(recipe)
+        let recipe = try #require(FoodLog.mealRecipe("Breakfast Bowl", from: entries))
+        store.keep([recipe])
         await catalog.idle()
 
         catalog.suggest(meal, from: entries)
         await catalog.idle()
         #expect(model.asked.isEmpty)
-        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.id, name: "Breakfast Bowl"), count: 1))
+        #expect(catalog.index.line(for: meal, fallback: "") == .saved(.init(id: recipe.food.id, name: "Breakfast Bowl"), count: 1))
 
-        store.deleteRecipe(recipe.id)
+        store.archive(recipe.food.id)
         await catalog.idle()
         #expect(model.asked.count == 1)
         #expect(catalog.index.line(for: meal, fallback: "") == .suggested("Yogurt Granola Bowl"))

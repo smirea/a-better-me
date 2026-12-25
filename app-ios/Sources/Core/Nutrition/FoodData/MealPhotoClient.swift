@@ -1,11 +1,11 @@
 import Foundation
 
-/// One food the server's photo model saw: what to call it, the generic name to search the food database for, and its
-/// edible weight. The model never estimates nutrition; the logger matches `search` and scales by `grams`.
-struct RecognizedFood: Codable, Hashable, Sendable {
+/// One food the server's photo model saw: what to call it, the generic name to search the food database for, and how much
+/// of it there is to eat. The model never estimates nutrition; the logger matches `search` and takes that `amount` of it.
+struct RecognizedFood: Decodable, Hashable, Sendable {
     var name: String
     var search: String
-    var grams: Double
+    var amount: SpokenAmount
     var confidence: Double
 }
 

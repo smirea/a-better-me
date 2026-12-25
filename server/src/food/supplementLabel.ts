@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { askAboutPhotos, FoodLabelRequest, nullable, text } from "./foodLabel";
+import { askAboutPhotos, LabelPhotos, nullable, text } from "./foodLabel";
 
-export const SupplementLabelRequest = FoodLabelRequest;
+export const SupplementLabelRequest = LabelPhotos;
 
 /** What the photos say about one supplement, in the app's `Supplement` shapes. A field no photo shows is left out. */
 export const SupplementLabel = z

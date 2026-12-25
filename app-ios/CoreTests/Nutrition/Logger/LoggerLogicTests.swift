@@ -2,17 +2,9 @@ import Foundation
 import Testing
 @testable import Core
 
-private let banana = FoodSnapshot(
-    foodID: "usda-173944", source: .usda, name: "Bananas, raw",
-    nutrition: FoodNutrition(
-        nutrients: [.energy: 89, .protein: 1.1, .fat: 0.3, .carbs: 22.8], baseGrams: 100,
-        measures: [Measure(name: "medium", quantity: 1, servings: 1.18), Measure(name: "large", quantity: 1, servings: 1.36)]
-    )
-)
-
-private let milk = FoodSnapshot(
-    source: .custom, name: "Milk",
-    nutrition: FoodNutrition(nutrients: [.energy: 42], baseGrams: 100, baseMilliliters: 97, measures: [Measure(name: "glass", quantity: 1, servings: 2.5)])
+private let banana = food(
+    "Bananas, raw", id: "usda-173944", [.energy: 89, .protein: 1.1, .fat: 0.3, .carbs: 22.8],
+    sizes: [FoodSize("medium", grams: 118), FoodSize("large", grams: 136)], source: .usda
 )
 
 struct QuantityTextTests {
@@ -52,35 +44,39 @@ struct QuantityTextTests {
     }
 }
 
-struct ServingChoicesTests {
-    @Test func volumeUnitsNeedTheFoodsMilliliters() {
-        let choices = ServingChoices(milk.nutrition, favorites: ["g", "oz", "mL", "cup"])
-        #expect(choices.units.map(\.name) == ["g", "kg", "oz", "lb", "mL", "cup"])
+struct UnitChoicesTests {
+    func units(_ food: FoundFood, _ favorites: [String]) -> [String] {
+        food.helping()!.units(favorites: favorites).chips.map { $0.map(\.name) }.joined(separator: ["|"]).map(\.self)
     }
 
-    @Test func aPoundTypedAsOneIsAPoundOfTheFood() {
-        let pound = ServingChoices(banana.nutrition, favorites: ["oz"]).units.first { $0.name == "lb" }!
-        let portion = FoodPortion(banana, serving: Serving(measure: pound, quantity: 1))
-        #expect(abs(portion.amounts[.energy]! - 89 * 4.5359237) < 1e-9)
+    @Test func theKeypadOffersTheFavoritesThenTheFoodsOwnSizesThenEveryOtherMeasureItTakes() {
+        #expect(units(banana, ["oz", "mL", "cup"]) == ["oz", "|", "medium", "large", "|", "g", "kg", "lb"])
+        let oil = food("Olive oil", [.energy: 884], sizes: [FoodSize("tbsp", grams: 13.5)])
+        #expect(units(oil, ["tsp"]) == ["tsp", "|", "tbsp", "|", "g", "kg", "oz", "lb", "mL", "fl oz", "cup"])
+        let drink = food("Drink", per: FoodAmount(100, .mL), [.energy: 40])
+        #expect(units(drink, []) == ["mL", "fl oz", "tsp", "tbsp", "cup"])
+        let meal = food("Pad thai", kind: .dish, per: FoodAmount(servings: 1), [.energy: 900])
+        #expect(units(meal, ["g"]) == ["serving"])
     }
 
-    @Test func scalesNutritionByTheServing() {
-        let twoMedium = FoodPortion(banana, serving: Serving(measure: banana.nutrition.measures[0], quantity: 2))
-        #expect(twoMedium.amounts[.energy] == 89 * 2.36)
-        #expect(ServingChoices.detail(twoMedium.serving, banana.nutrition) == "medium • 236 g")
-        #expect(NutritionFormat.serving(twoMedium.serving) == "2 medium")
+    @Test func anAmountReadsWithItsWeight() throws {
+        let two = try #require(banana.helping(FoodAmount(2, "medium")))
+        #expect(two.amounts[.energy] == 89 * 2.36)
+        #expect(two.unitText == "medium • 236 g")
+        #expect(two.typed == "2 medium")
+        #expect(try #require(two.at(FoodAmount(100, .g))).unitText == "g")
     }
 }
 
 struct IngredientListTests {
-    @Test func totalsEveryItemAtItsServing() {
+    @Test func totalsEveryItemAtItsAmount() {
         var plate = IngredientList()
-        let first = plate.add(LoggerPick(FoodPortion(banana)))
-        plate.add(LoggerPick(FoodPortion(.quickAdd([.energy: 250, .protein: 20]))))
+        let first = plate.add(LoggerPick(banana.helping()!))
+        plate.add(LoggerPick(.quickAdd([.energy: 250, .protein: 20]))!)
         #expect(plate.totals[.energy] == 89 * 1.18 + 250)
         #expect(plate.totals[.protein] == 1.1 * 1.18 + 20)
 
-        plate.setServing(Serving(measure: banana.nutrition.measures[1], quantity: 2), of: first)
+        plate.set(banana.helping(FoodAmount(2, "large"))!, of: first)
         #expect(plate.totals[.energy] == 89 * 2.72 + 250)
 
         plate.remove(first)
@@ -97,7 +93,7 @@ struct IngredientListTests {
     }
 
     @Test func aDaysOverrideReplacesOnlyTheNutrientsItSets() {
-        let entry = FoodEntry(FoodPortion(.quickAdd([.energy: 500, .protein: 30])), day: calendarDay("2026-10-26"), minute: 600)
+        let entry = LoggedFood(.quickAdd([.energy: 500, .protein: 30]), day: calendarDay("2026-10-26"), minute: 600)
         var day = NutritionDay(id: calendarDay("2026-10-26"))
         #expect(day.totals([entry, entry]) == [.energy: 1000, .protein: 60])
         day.override = [.energy: 1800]
@@ -149,14 +145,14 @@ struct QuickAddDraftTests {
         let draft = QuickAddDraft(energy: "250", protein: "20", fat: "10", carbs: "20", name: " Shake ")
         #expect(draft.macroSum == 250)
         #expect(draft.amounts == [.energy: 250, .protein: 20, .fat: 10, .carbs: 20])
-        #expect(draft.portion?.food.name == "Shake")
-        #expect(draft.portion?.food.source == .quickAdd)
+        #expect(draft.food?.food.name == "Shake")
+        #expect(draft.food?.food.kind == .quickAdd)
     }
 
     @Test func energyDefaultsToTheMacroSum() {
         let draft = QuickAddDraft(protein: "10", alcohol: "14")
         #expect(draft.amounts == [.energy: 138, .protein: 10, .alcohol: 14])
-        #expect(draft.portion?.food.name == "Quick Add")
+        #expect(draft.food?.food.name == "Quick Add")
     }
 
     @Test func storesKilojoulesAsKcal() {
@@ -167,7 +163,7 @@ struct QuickAddDraftTests {
 }
 
 struct SearchPolicyTests {
-    @Test func asksOpenFoodFactsOnlyAfterAPauseAndTwoLetters() {
+    @Test func asksTheServerOnlyAfterAPauseAndTwoLetters() {
         #expect(SearchPolicy.remoteDelay(for: "ba", branded: true) != nil)
         #expect(SearchPolicy.remoteDelay(for: " b ", branded: true) == nil)
         #expect(SearchPolicy.remoteDelay(for: "", branded: true) == nil)

@@ -1,5 +1,9 @@
 import { z } from "zod";
+import type { Report } from "../api";
 import { ApiError } from "../http";
+
+/** What a route that asks Gemini needs from its host. */
+export type GeminiHost = { geminiApiKey: string | null; report: Report };
 
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -9,11 +13,12 @@ const GeminiAnswer = z.object({
       z.object({
         content: z
           .object({
-            parts: z.array(
-              z.object({ text: z.string().optional(), thought: z.boolean().optional() }),
-            ),
+            parts: z
+              .array(z.object({ text: z.string().optional(), thought: z.boolean().optional() }))
+              .optional(),
           })
           .optional(),
+        finishReason: z.string().optional(),
       }),
     )
     .optional(),
@@ -31,6 +36,7 @@ export async function generateJson<T>(
   { apiKey, signal }: { apiKey: string; signal: AbortSignal },
 ): Promise<T> {
   let response: Response;
+  let body: string;
   try {
     response = await fetch(`${GEMINI_URL}/${model}:generateContent`, {
       method: "POST",
@@ -38,12 +44,13 @@ export async function generateJson<T>(
       body: JSON.stringify(request),
       signal,
     });
+    // The time can run out here too.
+    body = await response.text();
   } catch (error) {
     throw new ApiError(502, `Gemini is unreachable: ${String(error)}`);
   }
   if (!response.ok)
-    throw new ApiError(502, `Gemini answered ${response.status}: ${await response.text()}`);
-  const body = await response.text();
+    throw new ApiError(502, `Gemini answered ${response.status}: ${body}`);
   let answer: z.output<typeof GeminiAnswer>;
   try {
     answer = GeminiAnswer.parse(JSON.parse(body));
@@ -57,10 +64,10 @@ export async function generateJson<T>(
     throw new ApiError(422, `Gemini declined the request: ${answer.promptFeedback.blockReason}`);
   }
   const text = answer.candidates?.[0]?.content?.parts
-    .filter((part) => !part.thought)
+    ?.filter((part) => !part.thought)
     .map((part) => part.text ?? "")
     .join("");
-  if (!text) throw new ApiError(502, "Gemini returned no answer");
+  if (!text) throw new ApiError(502, `Gemini returned no answer: ${answer.candidates?.[0]?.finishReason ?? "no candidate"}`);
   let json: unknown;
   try {
     json = JSON.parse(text);

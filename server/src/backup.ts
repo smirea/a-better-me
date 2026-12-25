@@ -1,4 +1,5 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
+import type { Space, SqlDriver, Values } from "sync-engine/core";
 
 export const BACKUP_CRON = "0 9 * * *";
 const BACKUP_PREFIX = "sqlite/";
@@ -6,6 +7,33 @@ const BACKUPS_KEPT = 30;
 
 /** `sqlite/2026-10-23.json`, so a lexicographic listing is oldest first and a rerun the same day overwrites. */
 const backupKey = (at: Date) => `${BACKUP_PREFIX}${at.toISOString().slice(0, 10)}.json`;
+
+type Tables = Record<string, Values[]>;
+/**
+ * The one server-only table a backup has: the food history can't be made again, and without it an undo is lost and its
+ * change ids are given out twice.
+ */
+const HISTORY = "_food_changes";
+
+export const dump = (space: Pick<Space, "dump">, driver: SqlDriver): Tables => ({
+  ...space.dump(),
+  [HISTORY]: driver.exec(`SELECT * FROM ${HISTORY}`) as Values[],
+});
+
+/** Puts a dump into an empty space as rows any device pulls, and answers how many of each table. */
+export function restore({ [HISTORY]: history = [], ...tables }: Tables, space: Pick<Space, "change">, driver: SqlDriver): string[] {
+  const counts = space.change((server) =>
+    Object.entries(tables).map(([table, rows]) => {
+      for (const { id, ...values } of rows) server.put(table, String(id), values);
+      return `${table} ${rows.length}`;
+    }),
+  );
+  for (const row of history) {
+    const columns = Object.keys(row);
+    driver.exec(`INSERT INTO ${HISTORY} (${columns.map((name) => `"${name}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, Object.values(row));
+  }
+  return [...counts, `${HISTORY} ${history.length}`];
+}
 
 /**
  * Writes the space's tables as one JSON document, then deletes all but the newest `BACKUPS_KEPT`. Pruning by count

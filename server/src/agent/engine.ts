@@ -43,6 +43,18 @@ export const dayIn = (instant: string | Date, timeZone: string): Day =>
     day: "2-digit",
   }).format(new Date(instant));
 
+/** The instant a calendar day starts in `timeZone`, to the minute. */
+export function dayStart(day: Day, timeZone: string): string {
+  const [minute, half] = [60_000, 15 * 60];
+  let [before, from] = [Date.parse(day) - half * minute, Date.parse(day) + half * minute];
+  while (from - before > minute) {
+    const middle = before + Math.floor((from - before) / 2 / minute) * minute;
+    if (dayIn(new Date(middle), timeZone) < day) before = middle;
+    else from = middle;
+  }
+  return new Date(from).toISOString();
+}
+
 /** `DailyCombine.mean`: one value per day, several on a day averaged, oldest first. */
 function dailyMean(points: DayValue[]): DayValue[] {
   const byDay = new Map<Day, number[]>();

@@ -3,7 +3,7 @@ import Foundation
 
 /// Compact `FeedbackRepresentable` summaries for large internal caches and dictionary-heavy models.
 /// Feedback's `Describer` maps every element of a collection or dictionary before truncating to 10, so reflecting
-/// full memo caches, `FoodNutrition` dictionaries, or whole-table observations stalled the main thread on shake.
+/// full memo caches, food books, or whole-table observations stalled the main thread on shake.
 enum FeedbackSummary {
     private static let limit = 10
 
@@ -29,16 +29,9 @@ extension ViewMemo: FeedbackRepresentable {
     var feedbackValue: Any { { () -> Void in } }
 }
 
-extension FoodNutrition: FeedbackRepresentable {
-    var feedbackValue: Any {
-        (
-            kcal: nutrients[.energy],
-            protein: nutrients[.protein],
-            fat: nutrients[.fat],
-            carbs: nutrients[.carbs],
-            nutrients: nutrients.count
-        )
-    }
+/// Each food on screen holds the whole book it was read from.
+extension Helping: FeedbackRepresentable {
+    var feedbackValue: Any { (food: food.id, name: fullName, amount: amountText, changes: portion.changes.count, kcal: amounts[.energy]) }
 }
 
 extension NutritionData: FeedbackRepresentable {

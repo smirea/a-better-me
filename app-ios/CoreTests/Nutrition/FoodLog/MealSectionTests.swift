@@ -8,8 +8,8 @@ struct MealSectionTests {
     let sections = MealSection.defaults
     let monday = calendarDay("2026-10-26")
 
-    func entry(minute: Int, section: String? = nil, loggedAt seconds: TimeInterval = 0) -> FoodEntry {
-        FoodEntry(FoodPortion(yogurt), day: monday, minute: minute, section: section, at: Date(timeIntervalSince1970: 1_800_000_000 + seconds))
+    func entry(minute: Int, section: String? = nil, loggedAt seconds: TimeInterval = 0) -> LoggedFood {
+        LoggedFood(yogurt, day: monday, minute: minute, section: section, at: Date(timeIntervalSince1970: 1_800_000_000 + seconds))
     }
 
     @Test func aMinuteFallsInTheLastSectionStartedByThenAndBeforeTheFirstInTheLast() {
@@ -136,9 +136,9 @@ struct MealSectionTests {
         let old = entry(minute: 11 * 60 + 50)
 
         let today = FoodLog.relocations([early, old], to: .today, now: now, calendar: utc)
-        #expect(today.flatMap { relocation in [early, old].map { relocation.section(for: $0, in: sections) } } == ["lunch", "am-snack"])
+        #expect(today.flatMap { relocation in [early, old].map { relocation.section(for: $0.entry, in: sections) } } == ["lunch", "am-snack"])
         let atNine = FoodLog.relocations([early], to: .hour(monday, hour: 9), now: now, calendar: utc)
-        #expect(atNine.map { $0.section(for: early, in: sections) } == ["breakfast"])
+        #expect(atNine.map { $0.section(for: early.entry, in: sections) } == ["breakfast"])
         let toLunch = FoodLog.relocations([old], to: .section(monday, sections[2], minute: 810), now: now, calendar: utc)
         #expect(toLunch == [Relocation(ids: [old.id], day: monday, minute: 810, section: .chosen("lunch"))])
         #expect(FoodLog.confirmation(.move, count: 2, to: .section(monday, sections[2], minute: 810), now: now, calendar: utc) == "Moved 2 foods to Lunch, Today")

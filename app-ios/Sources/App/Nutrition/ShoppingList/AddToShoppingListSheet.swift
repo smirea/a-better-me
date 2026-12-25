@@ -4,11 +4,9 @@ import SwiftUI
 /// Puts a recipe's ingredients on a ShopALotl list: pick the list (the last one used, the first list until then, or a
 /// new one), untick what is already in the pantry, and add. ShopALotl merges what is already on the list.
 struct AddToShoppingListSheet: View {
-    let recipe: Recipe
-    /// The ingredients at the amounts being cooked, which Prepare scales.
-    let ingredients: [RecipeIngredient]
+    /// As much of it as is being cooked.
+    let recipe: Helping
 
-    @Environment(LocalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @AppStorage("shoppingList.lastListID") private var lastListID = ShopALotl.mainListID
@@ -32,7 +30,7 @@ struct AddToShoppingListSheet: View {
             Group {
                 if let added { result(added) } else { form }
             }
-            .detailTitle("Add to Shopping List", subtitle: recipe.name)
+            .detailTitle("Add to Shopping List", subtitle: recipe.food.name)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { dismiss() }
@@ -151,11 +149,7 @@ struct AddToShoppingListSheet: View {
     }
 
     private func load() async {
-        let ingredients = ingredients
-        if lines.isEmpty {
-            let names = (try? await store.read { try ShoppingLines.shortNames($0, for: ingredients) }) ?? [:]
-            lines = ShoppingLines.lines(ingredients, shortNames: names)
-        }
+        if lines.isEmpty { lines = ShoppingLines.lines(recipe.lines.compactMap(\.eaten)) }
         problem = nil
         do {
             let fetched = try await ShopALotl.lists()
@@ -177,7 +171,7 @@ struct AddToShoppingListSheet: View {
         problem = nil
         do {
             let items = chosenLines.map { ShopALotl.Item(name: $0.name, quantity: $0.quantity) }
-            let result = try await ShopALotl.add(items, to: destination, recipeID: recipe.id, recipeName: recipe.name)
+            let result = try await ShopALotl.add(items, to: destination, recipeID: recipe.food.id, recipeName: recipe.food.name)
             lastListID = result.list.id
             added = result
         } catch {

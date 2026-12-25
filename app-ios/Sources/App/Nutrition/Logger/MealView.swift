@@ -2,18 +2,18 @@ import Feedback
 import SwiftUI
 
 /// The meal the logger adds to (`log-04-your-plate.jpg`): every food already logged in this day's section, or the
-/// recipe's ingredients, each with its quantity chip, their nutrition alone or with the day's as four tiles, and every
+/// recipe's ingredients, each with its amount's chip, their nutrition alone or with the day's as four tiles, and every
 /// nutrient on request. A row opens its food detail; its chip edits the amount in place with the quantity keypad, as
 /// MacroFactor's does; a swipe left removes it, with Undo.
 struct MealView: View {
     let session: LoggerSession
     let open: (IngredientList.Item) -> Void
     private var targets = OwnerTargets()
-    @Observe<[FoodEntry]> private var entries: [FoodEntry]
+    @Observe<[LoggedFood]> private var entries: [LoggedFood]
     @Observe<NutritionDay> private var dayRow: NutritionDay
     @AppStorage("plate.withDay") private var withDay = false
     @AppStorage("plate.allNutrients") private var allNutrients = false
-    @State private var editing: UUID?
+    @State private var editing: IngredientList.Item.ID?
     @Environment(\.summaryNutrients) private var columns
     private var settings: AppSettings { targets.settings }
     /// A recipe's ingredients are never logged, so they never count with the day.
@@ -22,26 +22,25 @@ struct MealView: View {
     init(session: LoggerSession, open: @escaping (IngredientList.Item) -> Void) {
         self.session = session
         self.open = open
-        _entries = Observe(FoodEntry.on(session.time.day))
+        _entries = Observe(LoggedFood.on(session.time.day))
         _dayRow = Observe(NutritionDay.one(session.time.day))
     }
 
     /// The meal's foods: the section's entries in the order they were eaten, or the ingredients.
     private var items: [IngredientList.Item] {
         if session.addsIngredients { return session.ingredients.items }
-        let section = session.section.id
-        return entries.filter { $0.section == section }.sorted { $0.minute < $1.minute }.map { entry in
-            IngredientList.Item(id: entry.id, pick: LoggerPick(FoodPortion(entry.food, serving: entry.serving), alterations: entry.alterations))
+        return session.meal(of: entries).map { entry in
+            IngredientList.Item(id: entry.entry.key, pick: LoggerPick(entry.helping))
         }
     }
 
     var body: some View {
         let items = self.items
-        let meal = items.reduce(into: NutrientAmounts()) { $0 = $0 + $1.pick.portion.amounts }
+        let meal = items.map(\.pick.helping.amounts).total
         let ids = Set(items.map(\.id))
-        let rest = dayRow.totals(entries.filter { !ids.contains($0.id) })
+        let counted = showsDay ? NutritionDay.counted(dayRow, entries.filter { !ids.contains($0.entry.key) }, plate: meal) : (logged: [:], plate: meal)
         let lines = targets.on(session.time.day).summary(
-            showsDay ? rest : [:], plate: meal, columns: columns, showOverages: settings.nutrition.showOverages
+            counted.logged, plate: counted.plate, columns: columns, showOverages: settings.nutrition.showOverages
         )
         List {
             Section {
@@ -50,7 +49,7 @@ struct MealView: View {
                         .swipeActions {
                             Button("Remove", systemImage: "trash") {
                                 if editing == item.id { editing = nil }
-                                session.remove(item.id, named: item.pick.portion.food.displayName)
+                                session.remove(item.id, named: item.pick.helping.fullName)
                             }
                             .tint(Theme.destructive)
                         }
@@ -93,7 +92,7 @@ struct MealView: View {
             ThemedSection {
                 Toggle("All Nutrients", isOn: $allNutrients).tint(Theme.accent)
                 if allNutrients {
-                    let total = showsDay ? rest + meal : meal
+                    let total = showsDay ? dayRow.totals(entries) : meal
                     ForEach(NutrientSection.allCases.flatMap(\.nutrients).filter { !columns.contains($0.id) && total.amount(of: $0.id) != nil }) { nutrient in
                         LabeledContent(nutrient.name, value: NutritionFormat.amount(total.amount(of: nutrient.id) ?? 0, nutrient.unit))
                     }
@@ -112,7 +111,7 @@ struct MealView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let editing, let item = items.first(where: { $0.id == editing }) {
-                MealServingEditor(session: session, item: item, done: { self.editing = nil })
+                MealAmountEditor(session: session, item: item, done: { self.editing = nil })
                     .id(editing)
             }
         }
@@ -122,28 +121,34 @@ struct MealView: View {
     }
 
     private func row(_ item: IngredientList.Item) -> some View {
-        let portion = item.pick.portion
+        let helping = item.pick.helping
         return HStack(spacing: 12) {
             Button {
                 editing = nil
                 open(item)
             } label: {
                 HStack(spacing: 12) {
-                    FoodIcon(food: portion.food)
-                    RowLabel(title: portion.food.displayName, detail: Text(macroLine: portion.amounts, columns: columns))
-                        .lineLimit(2)
+                    FoodIcon(food: helping.food)
+                    RowLabel(title: helping.name, detail: detail(helping))
+                        .lineLimit(helping.differences == nil ? 2 : 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             Button { editing = editing == item.id ? nil : item.id } label: {
-                QuantityChip(serving: portion.serving, isActive: editing == item.id)
+                AmountChip(text: helping.amountText, isActive: editing == item.id)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(portion.food.name) amount")
-            .accessibilityValue(NutritionFormat.serving(portion.serving))
+            .accessibilityLabel("\(helping.food.name) amount")
+            .accessibilityValue(helping.amountText)
         }
+    }
+
+    /// The amount is the chip's, so what is different leads the numbers.
+    private func detail(_ helping: Helping) -> Text {
+        let macros = Text(macroLine: helping.amounts, columns: columns)
+        return helping.differences.map { Text("\($0)\n\(macros)") } ?? macros
     }
 
     private func tile(_ line: MacroLine) -> some View {
@@ -162,55 +167,51 @@ struct MealView: View {
     }
 }
 
-/// A meal row's amount, "100" over "g", which edits it.
-private struct QuantityChip: View {
-    let serving: Serving
+/// A meal row's amount, which edits it.
+private struct AmountChip: View {
+    let text: String
     let isActive: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text(NumberText.plain(serving.quantity)).font(AppFont.headline(14)).monospacedDigit()
-            Text(serving.measure.name).font(AppFont.caption(11)).lineLimit(1)
-        }
-        .foregroundStyle(isActive ? Theme.onPrimary : Theme.textPrimary)
-        .padding(.horizontal, 10)
-        .frame(minWidth: 62, maxWidth: 96, minHeight: 40)
-        .background(isActive ? Theme.textPrimary : Theme.surfaceRaised, in: .rect(cornerRadius: Theme.smallCornerRadius))
+        Text(text)
+            .font(AppFont.headline(14))
+            .monospacedDigit()
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(isActive ? Theme.onPrimary : Theme.textPrimary)
+            .padding(.horizontal, 10)
+            .frame(minWidth: 62, maxWidth: 110, minHeight: 40)
+            .background(isActive ? Theme.textPrimary : Theme.surfaceRaised, in: .rect(cornerRadius: Theme.smallCornerRadius))
     }
 }
 
 /// The quantity keypad over the meal for one food: Update sets its amount.
-private struct MealServingEditor: View {
+private struct MealAmountEditor: View {
     let session: LoggerSession
     let item: IngredientList.Item
     let done: () -> Void
-    @Observe(AppSettings.current) private var settings
-    @State private var measure: Measure
-    @State private var quantity: QuantityText
+    @State private var amount: TypedAmount
 
     init(session: LoggerSession, item: IngredientList.Item, done: @escaping () -> Void) {
         self.session = session
         self.item = item
         self.done = done
-        _measure = State(initialValue: item.pick.portion.serving.measure)
-        _quantity = State(initialValue: QuantityText(item.pick.portion.serving.quantity))
+        _amount = State(initialValue: TypedAmount(item.pick.helping))
     }
 
-    private var nutrition: FoodNutrition { item.pick.portion.food.nutrition }
-    private var serving: Serving { Serving(measure: measure, quantity: quantity.value ?? 0) }
-
     var body: some View {
-        QuantityKeypad(
-            quantity: $quantity, measure: measure,
-            detail: ServingChoices.detail(serving, nutrition),
-            choices: ServingChoices(nutrition, favorites: settings.nutrition.favoriteMeasures, current: measure),
-            confirmTitle: "Update",
-            choose: { measure = $0 },
-            confirm: {
-                session.setServing(serving, of: item.id)
-                done()
-            }
-        )
+        QuantityKeypad(amount: $amount, confirmTitle: "Update") { helping in
+            session.set(helping, of: item.id)
+            done()
+        }
         .feedback(self)
+    }
+}
+
+extension LoggerSession {
+    /// The day's entries in the meal an add lands in, as the Food Log's sections gather and order them.
+    func meal(of entries: [LoggedFood]) -> [LoggedFood] {
+        entries.filter { sections.section(of: $0.entry).id == section.id }
     }
 }

@@ -1,32 +1,34 @@
 import Foundation
 
-/// A food picked in the logger: the snapshot at a serving, plus the USDA or Open Food Facts food a log must cache first (`FoodSearch.cache`), nil for the owner's own foods and foods already cached.
+/// A food picked in the logger, with the rows logging it stores first when it was found in a database or on a label.
 struct LoggerPick: Hashable, Sendable {
-    var portion: FoodPortion
-    var uncached: Food?
-    /// An altered recipe logged again (Ramble's copy or ref of an entry, a favorite saved from one): its changes at one
-    /// serving, as `FoodEntry.alterations` holds them, so the new entry is the same altered recipe and not the recipe as
-    /// made with the altered nutrition. A serving change keeps them; another food must not.
-    var alterations: [IngredientAlteration]?
+    var helping: Helping
+    var found: FoundFood?
+    /// The package just scanned, which an edit is then about. Any other pick is of the food, whatever package was eaten last.
+    var package: String?
     /// Where it is eaten, for a pick from a place's last visit that is no menu item of it. A menu item needs none: a log
-    /// of one is eaten at its place (`LocalStore.placed`).
+    /// of one is eaten at its place (`LocalStore.log`).
     var placeID: UUID?
 
-    init(_ portion: FoodPortion, uncached: Food? = nil, alterations: [IngredientAlteration]? = nil, placeID: UUID? = nil) {
-        self.portion = portion
-        self.uncached = uncached
-        self.alterations = alterations
+    init(_ helping: Helping, found: FoundFood? = nil, placeID: UUID? = nil) {
+        self.helping = helping
+        self.found = found
         self.placeID = placeID
     }
 
     init(_ result: FoodSearchResult) {
-        self.init(result.portion, uncached: result.food, alterations: result.alterations)
+        self.init(result.helping, found: result.found)
     }
 
-    /// The entry logging this pick. It is the only way a pick becomes an entry, so no log drops `alterations`.
+    /// A food just made: a quick add, or one Create saved.
+    init?(_ found: FoundFood) {
+        guard let helping = found.helping() else { return nil }
+        self.init(helping, found: found)
+    }
+
+    /// The entry logging this pick.
     func entry(day: CalendarDay, minute: Int, section: String?) -> FoodEntry {
-        var entry = FoodEntry(portion, day: day, minute: minute, section: section)
-        entry.alterations = alterations
+        var entry = FoodEntry(helping.portion, day: day, minute: minute, section: section)
         entry.placeID = placeID
         return entry
     }
@@ -36,43 +38,55 @@ struct LoggerPick: Hashable, Sendable {
 /// Food Log needs no list of its own: an add there is logged at once.
 struct IngredientList: Hashable, Sendable {
     struct Item: Identifiable, Hashable, Sendable {
-        let id: UUID
+        let id: String
         var pick: LoggerPick
     }
 
     private(set) var items: [Item]
+    /// Whether one can be eaten with a part of it left out. A recipe's can; a food Alter adds is a food and an amount.
+    private let holdsShares: Bool
 
-    init(_ items: [Item] = []) {
+    init(_ items: [Item] = [], holdsShares: Bool = true) {
         self.items = items
+        self.holdsShares = holdsShares
     }
 
     var isEmpty: Bool { items.isEmpty }
-    var totals: NutrientAmounts { items.reduce(into: NutrientAmounts()) { $0 = $0 + $1.pick.portion.amounts } }
+    var totals: NutrientAmounts { items.map(\.pick.helping.amounts).total }
 
     @discardableResult
-    mutating func add(_ pick: LoggerPick) -> UUID {
-        let item = Item(id: UUID(), pick: pick)
-        items.append(item)
-        return item.id
+    mutating func add(_ pick: LoggerPick) -> String {
+        let id = UUID().uuidString.lowercased()
+        items.append(Item(id: id, pick: LoggerPick(pick.helping.unchanged, found: pick.found)))
+        set(pick.helping, of: id)
+        return id
     }
 
-    mutating func setServing(_ serving: Serving, of id: UUID) {
+    /// What was different about it and can't be said of an ingredient becomes ingredients of its own, after it. One with
+    /// everything left out is none.
+    mutating func set(_ helping: Helping, of id: String) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        items[index].pick.portion.serving = serving
+        let lines = if holdsShares {
+            (try? helping.recipeLines()) ?? [helping]
+        } else {
+            helping.portion.changes == items[index].pick.helping.portion.changes ? [helping] : helping.plainLines
+        }
+        guard let first = lines.first else { return remove(id) }
+        items[index].pick.helping = first
+        items.insert(contentsOf: lines.dropFirst().map { Item(id: UUID().uuidString.lowercased(), pick: LoggerPick($0)) }, at: index + 1)
     }
 
-    mutating func setIcon(_ icon: String?, of food: FoodSnapshot) {
-        let key = FoodSearchResult.key(food)
-        for index in items.indices where FoodSearchResult.key(items[index].pick.portion.food) == key {
-            items[index].pick.portion.food.icon = icon
+    mutating func setIcon(_ icon: String?, of food: String) {
+        for index in items.indices where items[index].pick.helping.food.id == food {
+            items[index].pick.helping = items[index].pick.helping.with(icon: icon)
         }
     }
 
-    mutating func remove(_ id: UUID) {
+    mutating func remove(_ id: String) {
         items.removeAll { $0.id == id }
     }
 
-    func item(_ id: UUID) -> Item? { items.first { $0.id == id } }
+    func item(_ id: String) -> Item? { items.first { $0.id == id } }
 }
 
 /// When an add is logged: a calendar day and an hour, MacroFactor's hour-granular time chip. The minute comes from the

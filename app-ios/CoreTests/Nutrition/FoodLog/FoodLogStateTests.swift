@@ -12,19 +12,19 @@ struct FoodLogStateTests {
         store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "foodlog-\(UUID().uuidString)/a.sqlite"))
     }
 
-    func entry(minute: Int, quantity: Double = 1) -> FoodEntry {
-        FoodEntry(FoodPortion(yogurt, serving: Serving(measure: yogurt.nutrition.measures[0], quantity: quantity)), day: monday, minute: minute)
+    func entry(minute: Int, quantity: Double = 1) -> LoggedFood {
+        LoggedFood(yogurt, yogurt.portion(quantity), day: monday, minute: minute)
     }
 
-    func entries(on day: CalendarDay) async throws -> [FoodEntry] {
-        try await store.write { _ in }.value
-        return try store.readBlocking(FoodEntry.on(day).fetch)
+    func entries(on day: CalendarDay) async throws -> [LoggedFood] {
+        try await store.logged(on: day)
     }
 
-    func log(_ entries: [FoodEntry]) async throws {
+    func log(_ entries: [LoggedFood]) async throws {
+        store.keep([yogurt])
         try await store.write { db in
             for entry in entries {
-                try entry.insert(db)
+                try entry.entry.insert(db)
             }
         }.value
     }
@@ -39,7 +39,7 @@ struct FoodLogStateTests {
         #expect(!state.selecting)
         #expect(state.action == nil)
         #expect(try await entries(on: monday).map(\.minute) == [482, 485, 960, 960])
-        #expect(try await entries(on: monday).map(\.serving.quantity) == [1, 2, 1, 2])
+        #expect(try await entries(on: monday).map(\.helping.amount.quantity) == [1, 2, 1, 2])
 
         state.toasts.undo()
         #expect(try await entries(on: monday).map(\.id) == breakfast.map(\.id))
@@ -102,7 +102,7 @@ struct FoodLogStateTests {
 
     @Test func anEntryRemovedFromItsDayLeavesTheSelection() {
         let breakfast = [entry(minute: 482), entry(minute: 485)]
-        let other = FoodEntry(breakfast[0].portion, day: monday.adding(days: 1), minute: 600)
+        let other = LoggedFood(yogurt, day: monday.adding(days: 1), minute: 600)
         let state = FoodLogState()
         state.select(breakfast + [other])
         state.shown([breakfast[1]], on: monday)
@@ -123,7 +123,7 @@ struct FoodLogStateTests {
 
         state.toasts.undo()
         #expect(try await entries(on: monday).map(\.minute) == [482, 540])
-        #expect(try await entries(on: monday).map(\.serving.quantity) == [1, 2])
+        #expect(try await entries(on: monday).map(\.helping.amount.quantity) == [1, 2])
     }
 
     @Test func undoingAMovePutsEachEntryBackAtItsOwnTime() async throws {
@@ -178,21 +178,38 @@ struct FoodLogStateTests {
     }
 
     @Test func explodeReplacesALoggedRecipeWithItsIngredientsAtTheSameTime() async throws {
-        var recipe = Recipe(name: "Parfait", servings: 2)
-        recipe.ingredients = [RecipeIngredient(FoodPortion(yogurt, serving: Serving(measure: yogurt.nutrition.measures[0], quantity: 4)))]
-        let half = FoodEntry(FoodPortion(recipe.snapshot, serving: Serving(measure: recipe.nutrition.measures[0], quantity: 0.5)), day: monday, minute: 615)
-        let orphan = FoodEntry(
-            FoodPortion(FoodSnapshot(foodID: UUID().uuidString.lowercased(), source: .recipe, name: "Gone", nutrition: recipe.nutrition)),
-            day: monday, minute: 700
-        )
-        try await store.write { [recipe] db in try recipe.insert(db) }.value
-        try await log([half, orphan])
+        let parfait = recipe("Parfait", servings: 2, [yogurt.portion(4)])
+        store.keep([yogurt])
+        store.log(parfait, parfait.portion(0.5), on: monday, minute: 615)
+        store.log(yogurt, on: monday, minute: 700)
+        let logged = try await entries(on: monday)
 
-        #expect(try await store.explode(half.id).value)
-        #expect(try await store.explode(orphan.id).value == false)
+        #expect(try await store.explode(logged[0].id).value)
+        #expect(try await store.explode(logged[1].id).value == false)
         let exploded = try await entries(on: monday)
-        #expect(exploded.map(\.food.name) == ["Yogurt", "Gone"])
+        #expect(exploded.map(\.food.name) == ["Yogurt", "Yogurt"])
         #expect(exploded.map(\.minute) == [615, 700])
-        #expect(exploded.first?.serving.quantity == 1)
+        #expect(exploded[0].helping.amount == FoodAmount(1, "container"))
+        #expect(exploded[0].id != logged[0].id)
+    }
+
+    @Test func correctingACopyOfAQuickAddLeavesTheOneItWasCopiedFrom() async throws {
+        let shake = FoundFood.quickAdd([.energy: 300, .protein: 30], name: "Shake")
+        store.log(shake, on: monday, minute: 480)
+        let first = try #require(try await entries(on: monday).first)
+        _ = store.relocate([first], .copy, to: .hour(monday, hour: 15))
+        let copy = try #require(try await entries(on: monday).last)
+        #expect(copy.amounts == first.amounts)
+
+        store.editQuickAdd(copy.id, name: "Big shake", amounts: [.energy: 450])
+        var logged = try await entries(on: monday)
+        #expect(logged.map(\.food.name) == ["Shake", "Big shake"])
+        #expect(logged.map { $0.amounts[.energy] } == [300, 450])
+
+        // Alone now, it is corrected in place.
+        store.editQuickAdd(copy.id, name: "Big shake", amounts: [.energy: 460])
+        logged = try await entries(on: monday)
+        #expect(logged.map { $0.amounts[.energy] } == [300, 460])
+        #expect(try store.readBlocking { try Food.fetchCount($0) } == 2)
     }
 }

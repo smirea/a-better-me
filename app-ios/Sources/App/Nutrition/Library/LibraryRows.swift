@@ -2,35 +2,42 @@ import Feedback
 import SwiftUI
 
 /// A food everywhere one is listed (the timeline, search, the library, a recipe's ingredients), one line each like
-/// MacroFactor's 47 pt rows: its icon, "Name By Brand" with the words a search matched in bold, and under it "1 large"
-/// at `serving` on the left with the summary's columns as a table's cells on the right, so the numbers line up from row
-/// to row (2026-11-18). The serving truncates before the columns do.
+/// MacroFactor's 47 pt rows: its icon, its name with the words a search matched in bold, and under it the amount with what
+/// was different about it on the left with the summary's columns as a table's cells on the right, so the numbers line
+/// up from row to row (2026-11-18). The amount truncates before the columns do, except that what was different is never
+/// cut: without room beside the columns it gets a line of its own.
 struct FoodRow: View {
-    let food: FoodSnapshot
-    let serving: Serving
+    let helping: Helping
     var showsDetail = true
+    /// Off where the lines under the row already show each one.
+    var showsDifferences = true
     var titleColor = Theme.textPrimary
-    /// An altered recipe's changed amount, which draws yellow as the Food Log's tile draws it.
-    var servingColor = Theme.textSecondary
+    /// A changed ingredient's amount, which draws yellow as the Food Log's tile draws it.
+    var amountColor = Theme.textSecondary
     /// The search's terms (`FoodText.terms`), whose matches draw bold.
     var matching: [String] = []
     @Environment(\.summaryNutrients) private var columns
 
     var body: some View {
         HStack(spacing: 12) {
-            FoodIcon(food: food)
+            FoodIcon(food: helping.food)
             VStack(alignment: .leading, spacing: 2) {
                 title.font(AppFont.rowTitle).foregroundStyle(titleColor)
                 if showsDetail {
-                    let amount = Text(NutritionFormat.listed(serving, of: food)).foregroundStyle(servingColor)
-                    let macros = MacroColumns(amounts: food.amounts(serving), columns: columns)
+                    let isDifferent = showsDifferences && helping.differences != nil
+                    let amount = amount.foregroundStyle(amountColor)
+                    let macros = MacroColumns(amounts: helping.amounts, columns: columns)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
-                            amount.frame(idealWidth: 44, maxWidth: .infinity, alignment: .leading)
+                            if isDifferent {
+                                Text(helping.tightEatenText).foregroundStyle(amountColor).frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                amount.frame(idealWidth: 44, maxWidth: .infinity, alignment: .leading)
+                            }
                             macros.layoutPriority(1)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            amount
+                            amount.lineLimit(isDifferent ? nil : 2)
                             macros.frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     }
@@ -46,8 +53,21 @@ struct FoodRow: View {
         .feedback(self)
     }
 
+    /// On a tile a recipe's weight often has no room, and half of it would read as another number.
+    @ViewBuilder private var amount: some View {
+        let (text, tight) = showsDifferences ? (helping.eatenText, helping.tightEatenText) : (helping.amountText, helping.tightAmountText)
+        if text == tight {
+            Text(text)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(text)
+                Text(tight)
+            }
+        }
+    }
+
     private var title: Text {
-        let name = food.displayName
+        let name = helping.name
         let ranges = FoodText.matches(in: name, terms: matching)
         guard !ranges.isEmpty else { return Text(name) }
         var title = AttributedString(name)

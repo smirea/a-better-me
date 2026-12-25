@@ -10,6 +10,7 @@ import { ASSETS_DIR, assetRoutes } from "./assets";
 import { parseConfig } from "./config";
 import { DATA_FILE } from "./data-file";
 import { ABM_SERVER_MIGRATION } from "./db-migration";
+import { foodKeeper } from "./food/keeper";
 import { serveLiveRamble, type LiveRambleSetup } from "./food/ramble-live";
 import { handleWhoopRequest } from "./whoop/http";
 import { WhoopSyncer } from "./whoop/sync";
@@ -26,10 +27,12 @@ if (config.sentry)
 
 mkdirSync(dirname(DATA_FILE), { recursive: true });
 const driver = bunSqlite(DATA_FILE);
+const keeper = foodKeeper(() => driver, Sentry);
 let publishHead: ((head: number) => void) | null = null;
 const space = createSpace(driver, schema, {
   ...config.space,
   serverMigration: ABM_SERVER_MIGRATION,
+  hooks: keeper.hooks,
   onHead: (head) => publishHead?.(head),
 });
 space.migrate();
@@ -41,6 +44,7 @@ const agent = agentApi({
   report: Sentry,
   space,
   driver,
+  keeper,
   ownerToken: config.ownerToken,
   geminiApiKey: config.geminiApiKey,
   publish,

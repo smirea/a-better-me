@@ -8,8 +8,9 @@ enum LoggerRoute: Hashable {
     case meal
     /// The row as it was when its detail opened, so an edit never lands on a food a later read put in its place.
     case rambleRow(RambleRow)
-    case prepare(Recipe)
+    case prepare(Helping)
     case place(UUID)
+    case history(food: String)
 }
 
 /// MacroFactor's logger (research spec §5): one full-height sheet with the banner (exit, time chip, the day's totals,
@@ -68,7 +69,7 @@ private struct LoggerContent: View {
                     .id(session.time.day)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            // Above the stack, so the Library's own navigation bar (title, sort, create, filter) sits under the tabs;
+            // Above the stack, so the Library's own row (segments, sort, create) sits under the tabs;
             // a pushed detail or the meal covers them, as in MacroFactor.
             if path.isEmpty, !rambling {
                 Picker("Logger tab", selection: $session.tab) {
@@ -110,7 +111,7 @@ private struct LoggerContent: View {
     }
 
     @ViewBuilder private func destination(_ route: LoggerRoute) -> some View {
-        let prepare: (Recipe) -> Void = { path.append(.prepare($0)) }
+        let prepare: (Helping) -> Void = { path.append(.prepare($0)) }
         switch route {
         case let .food(pick): FoodDetailView(session: session, editing: nil, pick: pick, prepare: prepare)
         case let .mealItem(item): FoodDetailView(session: session, editing: item.id, pick: item.pick, prepare: prepare)
@@ -118,12 +119,13 @@ private struct LoggerContent: View {
         case let .rambleRow(row):
             if case let .food(food) = row.content {
                 FoodDetailView(session: session, editing: nil, pick: food.pick, prepare: prepare, ramble: RambleEdit(
-                    update: { session.ramble.setServing($0, of: row) },
+                    update: { session.ramble.set($0, of: row) },
                     day: row.day,
                     others: session.ramble.others(than: row)
                 ))
             }
         case let .prepare(recipe): RecipePrepareView(recipe: recipe)
+        case let .history(food): FoodHistoryView(food: food)
         case let .place(id):
             PlaceDetailView(placeID: id, session: session, open: { pick in if path.last != .food(pick) { path.append(.food(pick)) } })
         }
@@ -149,7 +151,7 @@ private struct LoggerContent: View {
         case .search: SearchTab(session: session, open: open).toolbar(.hidden, for: .navigationBar)
         case .quickAdd: QuickAddTab(session: session).toolbar(.hidden, for: .navigationBar)
         case .library:
-            FoodLibraryView(session: session, onOpen: { open($0.pick) }, onPrepare: { path.append(.prepare($0)) }, onOpenPlace: { path.append(.place($0)) })
+            FoodLibraryView(session: session, onOpen: open, onPrepare: { path.append(.prepare($0)) }, onOpenPlace: { path.append(.place($0)) })
         }
     }
 
@@ -218,16 +220,16 @@ private struct LoggerBanner: View {
 private struct MealButton: View {
     let session: LoggerSession
     let open: () -> Void
-    @Observe<[FoodEntry]> private var entries: [FoodEntry]
+    @Observe<[LoggedFood]> private var entries: [LoggedFood]
 
     init(session: LoggerSession, open: @escaping () -> Void) {
         self.session = session
         self.open = open
-        _entries = Observe(FoodEntry.on(session.time.day))
+        _entries = Observe(LoggedFood.on(session.time.day))
     }
 
     var body: some View {
-        let count = session.addsIngredients ? session.ingredients.items.count : entries.filter { $0.section == session.section.id }.count
+        let count = session.addsIngredients ? session.ingredients.items.count : session.meal(of: entries).count
         Button(action: open) {
             HStack(spacing: 6) {
                 Image(systemName: "fork.knife")
@@ -251,19 +253,7 @@ extension LoggerSession {
     /// What the banner counts on top of the day: the food detail's amount or the Quick Add being typed, and in a recipe
     /// its ingredients.
     var adding: NutrientAmounts {
-        let base = addsIngredients ? ingredients.totals : NutrientAmounts()
-        return pending.map { base + $0.amounts } ?? base
-    }
-}
-
-extension FoodLibraryView.Item {
-    /// A food or recipe at its default serving, a favorite at its saved one, with the changes of an altered recipe.
-    var pick: LoggerPick {
-        switch self {
-        case let .food(food): LoggerPick(FoodPortion(food.snapshot))
-        case let .recipe(recipe): LoggerPick(FoodPortion(recipe.snapshot))
-        case let .favorite(favorite): LoggerPick(favorite.portion, alterations: favorite.alterations)
-        }
+        ((addsIngredients ? ingredients.items.map(\.pick.helping.amounts) : []) + [pending?.amounts].compactMap(\.self)).total
     }
 }
 

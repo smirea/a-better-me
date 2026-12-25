@@ -7,11 +7,7 @@ const BENCH = "19f5c6f170d8808bb424e98de4472a7e";
 const REAR_DELT_FLY = "2a15c6f170d88066b38fd65f8757716f";
 
 const set = (log: object, type = "standard") => ({ type, log });
-const quick = (kcal: number) => ({
-  source: "quick_add",
-  name: "Quick Add",
-  nutrition: { nutrients: { k: kcal }, measures: [{ name: "serving", quantity: 1, servings: 1 }] },
-});
+const quick = (kcal: number) => ({ quickAdd: { nutrients: { k: kcal } } });
 
 describe("agent API insights", () => {
   test("sessions carry the stats the app derives, and the summary adds them up over a range", async () => {
@@ -229,14 +225,15 @@ describe("agent API insights", () => {
     }));
     const goal = { kind: "lose", ratePercentPerWeek: -0.5, startedOn: "2026-10-01" };
     await ok("PUT", "/nutrition-plans/2026-10-01", { goal, targets });
-    const oats = await ok("POST", "/foods", {
+    const amount = { quantity: 100, unit: "g" };
+    const { food: oats } = await ok("POST", "/foods", {
+      kind: "plain",
       name: "Oats",
-      nutrition: { nutrients: { k: 380 }, measures: [{ name: "cup", quantity: 1, servings: 1 }] },
+      version: { per: amount, nutrients: { k: 380 }, source: "label" },
     });
-    await ok("POST", "/food-entries", { day: "2026-10-19", foodId: oats.id });
-    await ok("POST", "/food-entries", { day: "2026-10-19", food: quick(1200) });
+    await ok("POST", "/food-entries", { day: "2026-10-19", items: [{ foodId: oats.id, amount }, quick(1200)] });
     await ok("PUT", "/nutrition-days/2026-10-20", { status: "fasted" });
-    await ok("POST", "/food-entries", { day: "2026-10-21", food: quick(900) });
+    await ok("POST", "/food-entries", { day: "2026-10-21", items: [quick(900)] });
     await ok("PUT", "/nutrition-days/2026-10-21", { status: "partial" });
 
     const log = await ok("GET", "/food-log?from=2026-10-19&to=2026-10-21");
@@ -244,7 +241,7 @@ describe("agent API insights", () => {
       log.map((day: any) => [
         day.day,
         day.entryCount,
-        day.consumed.k ?? 0,
+        (day.consumed ?? day.totals).k ?? 0,
         day.countedKcal,
         day.target?.energy,
       ]),
@@ -256,7 +253,7 @@ describe("agent API insights", () => {
     expect((await ok("GET", "/food-log/2026-10-19")).planId).toBe("2026-10-01");
     expect((await ok("GET", "/nutrition-plans/on/2026-10-25")).target.energy).toBe(2006);
     expect((await call("GET", "/nutrition-plans/on/2026-09-30")).status).toBe(404);
-    expect((await ok("GET", `/food-entries?foodId=${oats.id.toUpperCase()}`)).total).toBe(1);
+    expect((await ok("GET", `/food-entries?foodId=${oats.id.toUpperCase()}`)).items).toHaveLength(1);
   });
 
   test("trend weight and expenditure come from the weigh-ins and the log, on the owner calendar", async () => {
@@ -301,6 +298,31 @@ describe("agent API insights", () => {
     expect(typeof root.state.trendWeightKg).toBe("number");
     expect(root.state.nutritionToday.planId).toBe("2026-10-01");
     expect((await call("GET", "?tz=nowhere")).status).toBe(400);
+  });
+
+  test("a meal on a day that isn't one is named and changes nothing that is worked out from the days", async () => {
+    const at = "2026-10-22T12:00:00.000Z";
+    const server = testServer({ clock: () => new Date(at) });
+    await server.ok("PATCH", "/settings", { nutrition: { expenditure: { initialKcal: 2500 } } });
+    for (const day of ["2026-10-19", "2026-10-20"]) {
+      await server.ok("POST", "/body-weights", { measuredAt: `${day}T07:00:00Z`, weightKg: 90 });
+      await server.ok("POST", "/food-entries", { day, minute: 600, items: [quick(2000)] });
+    }
+    const derived = async () => {
+      const { unresolved: _, ...expenditure } = await server.ok("GET", "/expenditure");
+      return [expenditure, (await server.ok("GET", "/maintenance")).estimate];
+    };
+    const before = await derived();
+    const [entry] = (await server.phone("food_entries")) as Record<string, unknown>[];
+    for (const [index, day] of ["", "2025-bad", "2026-02-31", "0001-01-01"].entries()) {
+      const { rejected } = await server.phoneWrites([
+        { seq: index + 1, table: "food_entries", id: `bad-${index}`, op: "put", values: { day, portion: entry!.portion, created_at: at, updated_at: at } },
+      ]);
+      expect(rejected).toEqual([]);
+      expect([day, await derived()]).toEqual([day, before]);
+    }
+    const named = await server.ok("GET", "/food-health?kind=broken_rule");
+    expect(named.flatMap((issue: any) => issue.entryIds).toSorted()).toEqual(["bad-0", "bad-1", "bad-2", "bad-3"]);
   });
 
   test("the export holds every table but the tokens", async () => {

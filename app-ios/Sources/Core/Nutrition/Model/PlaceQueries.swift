@@ -16,17 +16,17 @@ struct PlaceListing: Hashable, Identifiable, Sendable {
 struct PlaceVisit: Hashable, Identifiable, Sendable {
     let day: CalendarDay
     let section: MealSection
-    let entries: [FoodEntry]
+    let entries: [LoggedFood]
     let totals: NutrientAmounts
 
     var id: String { "\(day)/\(section.id)" }
 
     /// The entries grouped by day and the section each shows in, the newest visit first, each in the order eaten.
-    static func visits(_ entries: [FoodEntry], sections: [MealSection]) -> [PlaceVisit] {
-        let grouped = Dictionary(grouping: entries) { VisitKey(day: $0.day, section: sections.section(of: $0).id) }
+    static func visits(_ entries: [LoggedFood], sections: [MealSection]) -> [PlaceVisit] {
+        let grouped = Dictionary(grouping: entries) { VisitKey(day: $0.day, section: sections.section(of: $0.entry).id) }
         return grouped.map { key, entries in
             let ordered = entries.sorted { ($0.minute, $0.createdAt) < ($1.minute, $1.createdAt) }
-            return PlaceVisit(day: key.day, section: sections.section(of: ordered[0]), entries: ordered, totals: ordered.totals)
+            return PlaceVisit(day: key.day, section: sections.section(of: ordered[0].entry), entries: ordered, totals: ordered.totals)
         }
         .sorted { ($0.day, $0.entries[0].minute) > ($1.day, $1.entries[0].minute) }
     }
@@ -37,43 +37,17 @@ struct PlaceVisit: Hashable, Identifiable, Sendable {
     }
 }
 
-/// A menu item: a custom food or recipe of the place, with how many times it was eaten.
+/// A menu item: a food of the place as it was last eaten, with how many times it was eaten there.
 struct PlaceMenuItem: Hashable, Identifiable, Sendable {
-    enum Item: Hashable, Sendable {
-        case food(Food), recipe(Recipe)
-    }
-
-    let item: Item
+    let helping: Helping
     let timesLogged: Int
 
-    var id: String { key }
-    var key: String {
-        switch item {
-        case let .food(food): food.id
-        case let .recipe(recipe): recipe.key
-        }
-    }
-
-    var snapshot: FoodSnapshot {
-        switch item {
-        case let .food(food): food.snapshot
-        case let .recipe(recipe): recipe.snapshot
-        }
-    }
+    var id: String { helping.food.id }
 
     /// Most eaten first, then by name, so the usual order is at the top.
-    static func menu(foods: [Food], recipes: [Recipe], entries: [FoodEntry]) -> [PlaceMenuItem] {
-        var counts: [String: Int] = [:]
-        for entry in entries {
-            guard let key = entry.linkedID ?? entry.food.foodID else { continue }
-            counts[key, default: 0] += 1
-        }
-        let items = foods.map { Item.food($0) } + recipes.map { Item.recipe($0) }
-        return items.map { item in
-            let menuItem = PlaceMenuItem(item: item, timesLogged: 0)
-            return PlaceMenuItem(item: item, timesLogged: counts[menuItem.key] ?? 0)
-        }
-        .sorted { ($1.timesLogged, $0.snapshot.name.lowercased()) < ($0.timesLogged, $1.snapshot.name.lowercased()) }
+    static func menu(_ foods: [Helping], timesLogged: [String: Int]) -> [PlaceMenuItem] {
+        foods.map { PlaceMenuItem(helping: $0, timesLogged: timesLogged[$0.food.id] ?? 0) }
+            .sorted { ($1.timesLogged, $0.helping.food.name.lowercased()) < ($0.timesLogged, $1.helping.food.name.lowercased()) }
     }
 }
 
@@ -108,10 +82,8 @@ extension Place {
             visits[row["place_id"]] = (row["days"], row["last"])
         }
         var items: [String: Int] = [:]
-        for table in [Food.table, Recipe.table] {
-            for row in try Row.fetchAll(db, sql: "SELECT place_id, COUNT(*) AS n FROM \(table) WHERE place_id IS NOT NULL AND archived = 0 GROUP BY place_id") {
-                items[row["place_id"], default: 0] += row["n"] as Int
-            }
+        for row in try Row.fetchAll(db, sql: "SELECT place_id, COUNT(*) AS n FROM foods WHERE place_id IS NOT NULL AND archived = 0 GROUP BY place_id") {
+            items[row["place_id"]] = row["n"]
         }
         return places.map { place in
             let visit = visits[place.key]
@@ -127,12 +99,20 @@ extension Place {
         DatabaseQuery(nil) { db in
             guard let place = try Place.fetchOne(db, key: Place.key(id)) else { return nil }
             let key = Place.key(id)
-            let entries = try FoodEntry.filter(Column("place_id") == key).fetchAll(db)
-            let foods = try Food.filter(Column("place_id") == key && Column("archived") == false).fetchAll(db)
-            let recipes = try Recipe.filter(Column("place_id") == key && Column("archived") == false).fetchAll(db)
+            let eaten = try FoodEntry.readable(db, FoodEntry.filter(Column("place_id") == key))
+            let items = try Food.readable(db, Food.filter(Column("place_id") == key && Column("archived") == false))
+            let menu = items.compactMap(\.versionID).map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) }
+            // Wherever it was eaten, as everything else that offers the food again.
+            let last = try FoodEntry.last(db, of: items.map(\.id)).map(\.portion)
+            let book = try FoodBook.now(eaten.map(\.portion) + last + menu, in: db)
+            let entries = book.logged(eaten)
+            let again = Dictionary(last.compactMap { portion in book.food(ofVersion: portion.version).map { ($0.id, portion) } }) { first, _ in first }
             return PlacePage(
                 place: place,
-                menu: PlaceMenuItem.menu(foods: foods, recipes: recipes, entries: entries),
+                menu: PlaceMenuItem.menu(
+                    items.compactMap { food in again[food.id].flatMap { book.now($0) } ?? (try? book.helping(of: food.id)) },
+                    timesLogged: Dictionary(entries.map { ($0.food.id, 1) }, uniquingKeysWith: +)
+                ),
                 visits: PlaceVisit.visits(entries, sections: try MealSection.current(db))
             )
         }

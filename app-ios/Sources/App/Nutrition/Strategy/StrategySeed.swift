@@ -29,7 +29,9 @@ enum StrategySeed {
                 if offset % 11 != 0 {
                     let kcal = 2150 + 150 * cos(Double(offset) * 1.7)
                     let amounts: NutrientAmounts = [.energy: kcal.rounded(), .protein: 160, .fat: 70, .carbs: ((kcal - 640 - 630) / 4).rounded()]
-                    try FoodEntry(FoodPortion(.quickAdd(amounts)), day: day, minute: 12 * 60).insert(db)
+                    let found = FoundFood.quickAdd(amounts)
+                    try LocalStore.keep(found, in: db)
+                    try FoodEntry(found.portion(), day: day, minute: 12 * 60).insert(db)
                 }
             }
             let first = today.adding(days: -70)

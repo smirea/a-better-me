@@ -15,11 +15,10 @@ import {
   format,
   pool,
   readExport,
-  splitUnit,
   stableId,
   toDay,
   type Counts,
-} from "./import-macrofactor";
+} from "./macrofactor";
 import type { Cell, Sheet } from "./xlsx";
 
 const KG_PER = { lb: 0.45359237, kg: 1 } as const;
@@ -55,6 +54,11 @@ const SHEETS: Record<string, Metric> = {
 type DayTotals = Partial<Record<Metric, number>> & { unit: Unit };
 /** One set as logged: weight in the export's unit. */
 type RebuiltSet = { weight?: number; reps?: number; durationSeconds?: number };
+
+const splitUnit = (header: string) => {
+  const match = /^(.*?) \(([^()]*)\)$/.exec(header);
+  return match ? { name: match[1]!, unit: match[2]! } : { name: header, unit: "" };
+};
 
 /** `day -> exercise name -> totals`, merged over every file given. */
 function parseWorkoutDays(workbooks: Map<string, Sheet>[]): Map<string, Map<string, DayTotals>> {

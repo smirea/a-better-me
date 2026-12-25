@@ -1,13 +1,16 @@
 import { z } from "zod";
 import { SETTINGS_ID } from "../../../shared/db/schema";
+import { allShown } from "../../../shared/food/nutrients";
 import { bodyRoutes } from "./body";
 import type { Db } from "./db";
 import { planOn } from "./engine";
 import { exerciseRoutes } from "./exercises";
+import { foodsRoutes } from "./foods";
 import { gymRoutes } from "./gyms";
 import { expenditureFor, insightRoutes } from "./insights";
 import { muscleRoutes } from "./muscles";
-import { logDays, nutritionRoutes } from "./nutrition";
+import { foodNames } from "../food/lookup";
+import { logDays, nutritionRoutes, wholeLog } from "./nutrition";
 import { omit, programDetail, programRoutes } from "./programs";
 import * as M from "./models";
 import { flag, route, type Route } from "./route";
@@ -15,10 +18,11 @@ import { settingsRoutes } from "./settings";
 import { placeRoutes } from "./places";
 import { supplementRoutes } from "./supplements";
 import { workoutRoutes } from "./workouts";
+import type { GeminiHost } from "../food/gemini";
 import { foodRoutes } from "../food/routes";
 
 /** The complete REST, OpenAPI and MCP operation registry. */
-export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string): Route[] => [
+export const agentRoutes = (host: GeminiHost, guide: string): Route[] => [
   route({
     method: "GET",
     path: "/overview",
@@ -44,11 +48,12 @@ export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string
   ...gymRoutes,
   ...settingsRoutes,
   ...bodyRoutes,
+  ...foodsRoutes(host),
   ...nutritionRoutes,
   ...placeRoutes,
   ...supplementRoutes,
   ...insightRoutes,
-  ...foodRoutes(keys),
+  ...foodRoutes(host),
 ];
 
 /** What the authenticated root returns besides the docs: enough state that an agent knows where things stand. */
@@ -67,7 +72,7 @@ export function snapshot(db: Db, timeZone: string, now: string) {
   const settingsRow = db.get("settings", SETTINGS_ID);
   const bodyWeights = db.all("body_weights");
   const plans = db.all("nutrition_plans");
-  const logSummaries = logDays(db, {}, { plans });
+  const logSummaries = wholeLog(db, plans);
   const foodEntriesCount = logSummaries.reduce((sum, day) => sum + day.entryCount, 0);
   const lastFoodLogDay = logSummaries.findLast((day) => day.entryCount > 0)?.day ?? null;
   let latestWeighInRow = bodyWeights[0];
@@ -75,13 +80,15 @@ export function snapshot(db: Db, timeZone: string, now: string) {
     if (latestWeighInRow && row.measuredAt > latestWeighInRow.measuredAt) latestWeighInRow = row;
   }
 
+  const kinds = Object.groupBy(foodNames(db).filter((food) => !food.mergedInto && !food.archived), (food) => food.kind);
+
   const { today, trend, result } = expenditureFor(db, timeZone, now, {
     bodyWeights,
     logSummaries,
     plans,
     settingsRow,
   });
-  const logToday = logSummaries.find((day) => day.day === today);
+  const logToday = logDays(db, { from: today, to: today })[0];
   const placed = planOn(plans, today);
 
   return {
@@ -101,8 +108,10 @@ export function snapshot(db: Db, timeZone: string, now: string) {
       gyms: count("gym_profiles"),
       customExercises: count("custom_exercises"),
       bodyWeights: bodyWeights.length,
-      foods: count("foods"),
-      recipes: count("recipes"),
+      plainFoods: kinds.plain?.length ?? 0,
+      products: kinds.product?.length ?? 0,
+      dishes: kinds.dish?.length ?? 0,
+      recipes: kinds.recipe?.length ?? 0,
       foodEntries: foodEntriesCount,
       nutritionPlans: plans.length,
     },
@@ -119,8 +128,9 @@ export function snapshot(db: Db, timeZone: string, now: string) {
     nutritionToday: {
       planId: placed?.plan.id ?? null,
       target: placed?.target ?? null,
-      consumed: logToday?.consumed ?? {},
+      consumed: allShown(logToday?.consumed ?? {}),
       entryCount: logToday?.entryCount ?? 0,
+      unresolved: logToday?.unresolved ?? [],
     },
   };
 }

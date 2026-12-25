@@ -65,12 +65,12 @@ private struct OverviewList: View {
     private struct AmountsKey: Equatable {
         let day: CalendarDay
         let period: NutritionOverview.Period
-        let entries: [FoodEntry]
+        let entries: [LoggedFood]
         let rows: [NutritionDay]
     }
 
     private struct ContributorsKey: Equatable {
-        let entries: [FoodEntry]
+        let entries: [LoggedFood]
         let hideAdditional: Bool
     }
 
@@ -79,7 +79,7 @@ private struct OverviewList: View {
     let contributors: Bool
 
     private var owner = OwnerTargets()
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @Observe private var rows: [NutritionDay]
     @State private var cachedAmounts = ViewMemo<AmountsKey, NutrientAmounts>()
     @State private var cachedContributors = ViewMemo<ContributorsKey, [NutrientID: [Contributor]]>()
@@ -89,8 +89,9 @@ private struct OverviewList: View {
         self.period = period
         self.contributors = contributors
         let start = day.adding(days: 1 - period.rawValue)
-        _entries = Observe(FoodEntry.between(start, day))
-        _rows = Observe(NutritionDay.between(start, day))
+        // A day is read before the first frame; a year of them would hold it up.
+        _entries = Observe(LoggedFood.between(start, day), async: period != .today)
+        _rows = Observe(NutritionDay.between(start, day), async: period != .today)
     }
 
     var body: some View {
@@ -133,20 +134,20 @@ private struct OverviewList: View {
 /// Every food that gave the day some of a nutrient, largest first.
 struct ContributorsView: View {
     private struct Key: Equatable {
-        let entries: [FoodEntry]
+        let entries: [LoggedFood]
         let nutrient: NutrientID
     }
 
     let day: CalendarDay
     let nutrient: NutrientID
 
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @State private var cached = ViewMemo<Key, [Contributor]>()
 
     init(day: CalendarDay, nutrient: NutrientID) {
         self.day = day
         self.nutrient = nutrient
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
     }
 
     var body: some View {

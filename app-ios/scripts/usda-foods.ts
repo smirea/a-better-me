@@ -3,8 +3,11 @@
  * Regenerates the bundled USDA generic foods, `Sources/CoreResources/Nutrition/usda-foods.sqlite`:
  * `bun app-ios/scripts/usda-foods.ts`. It downloads the pinned FoodData Central release once into `.cache/usda/`,
  * checks its sha256, and writes a read-only SQLite file the app's `FoodSearch` opens. Each row holds a food's name, a
- * ranking prior, and its `FoodNutrition` JSON exactly as Swift decodes it, so a search reads names into memory and
- * decodes nutrition only for the rows it shows. `usda-foods.test.ts` fails when the file is older than this script.
+ * ranking prior, its nutrients per 100 g, and its sizes as `foods.sizes` holds them (`docs/decisions/food-data.md`), so a
+ * search reads names into memory and decodes the rest only for the rows it shows. The foods in
+ * `shared/food/plain-foods.json` take their names and sizes from there and keep USDA's description beside them. A row
+ * that is one of the others to anyone but a lab is only a `twins` row, its description and the food it is.
+ * `scripts/check-generated.ts` fails when the file is older than this script or that list.
  */
 import { $ } from 'bun';
 import { Database } from 'bun:sqlite';
@@ -23,10 +26,11 @@ export const OUT = resolve(import.meta.dir, '../Sources/CoreResources/Nutrition/
 const REGISTRY = resolve(import.meta.dir, '../Sources/CoreResources/Nutrition/nutrients.json');
 const CACHE = resolve(import.meta.dir, '../../.cache/usda');
 
-/** The script's own text: any change to the mapping, the staples, or the priors makes the bundled file stale. */
+/** This script and the plain foods: a change to either makes the bundled file stale. */
 export const generatorHash = () =>
 	createHash('sha256')
 		.update(readFileSync(import.meta.path))
+		.update(readFileSync(PLAIN_FOODS))
 		.digest('hex');
 
 /** Infant foods and the regional Alaska Native foods only crowd an adult's search. */
@@ -40,111 +44,78 @@ const CATEGORY_PRIOR: Record<string, number> = {
 };
 
 /**
- * MacroFactor's Common tab is a curated set; ours is these SR Legacy descriptions, the entry an owner typing the
- * plain name expects first ("banana", "egg", "chicken breast", "rice cooked"). The generator fails on a description
- * the dataset lacks.
+ * The foods people eat, by USDA id, with the names and sizes a person uses (`docs/decisions/food-data.md`). The server
+ * reads the same file, so both save one row for one food.
  */
-const STAPLES = [
-	'Bananas, raw',
-	'Apples, raw, with skin',
-	'Oranges, raw, all commercial varieties',
-	'Strawberries, raw',
-	'Blueberries, raw',
-	'Grapes, red or green (European type, such as Thompson seedless), raw',
-	'Avocados, raw, all commercial varieties',
-	'Pineapple, raw, all varieties',
-	'Mangos, raw',
-	'Raspberries, raw',
-	'Lemons, raw, without peel',
-	'Watermelon, raw',
-	'Peaches, yellow, raw',
-	'Pears, raw',
-	'Egg, whole, raw, fresh',
-	'Milk, whole, 3.25% milkfat, with added vitamin D',
-	'Yogurt, Greek, plain, nonfat',
-	'Yogurt, plain, whole milk',
-	'Cheese, cheddar',
-	'Butter, salted',
-	'Chicken, broilers or fryers, breast, meat only, cooked, roasted',
-	'Chicken, broilers or fryers, thigh, meat only, cooked, roasted',
-	'Turkey, whole, breast, meat only, cooked, roasted',
-	'Beef, ground, 85% lean meat / 15% fat, patty, cooked, broiled',
-	'Pork, fresh, loin, tenderloin, separable lean only, cooked, roasted',
-	'Pork, cured, bacon, cooked, baked',
-	'Fish, salmon, Atlantic, farmed, cooked, dry heat',
-	'Fish, tuna, light, canned in water, drained solids',
-	'Fish, cod, Atlantic, cooked, dry heat',
-	'Crustaceans, shrimp, cooked',
-	'Rice, white, long-grain, regular, enriched, cooked',
-	'Pasta, cooked, enriched, without added salt',
-	'Cereals, oats, regular and quick, not fortified, dry',
-	'Bread, whole-wheat, commercially prepared',
-	'Potatoes, baked, flesh and skin, without salt',
-	'Sweet potato, cooked, baked in skin, flesh, without salt',
-	'Broccoli, raw',
-	'Spinach, raw',
-	'Carrots, raw',
-	'Tomatoes, red, ripe, raw, year round average',
-	'Onions, raw',
-	'Cucumber, with peel, raw',
-	'Squash, summer, zucchini, includes skin, raw',
-	'Lettuce, cos or romaine, raw',
-	'Peppers, sweet, red, raw',
-	'Mushrooms, white, raw',
-	'Corn, sweet, yellow, raw',
-	'Beans, black, mature seeds, cooked, boiled, without salt',
-	'Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt',
-	'Lentils, mature seeds, cooked, boiled, without salt',
-	'Tofu, raw, firm, prepared with calcium sulfate',
-	'Nuts, almonds',
-	'Nuts, walnuts, english',
-	'Peanut butter, smooth style, without salt',
-	'Oil, olive, salad or cooking',
-	'Sugars, granulated',
-	'Honey',
-	'Beverages, coffee, brewed, prepared with tap water',
-	'Beverages, tea, black, brewed, prepared with tap water',
-	'Water, bottled, generic',
-];
-/** Common foods that are not the first answer to their name: egg whites, raw chicken, brown rice. */
-const ALTERNATES = [
-	'Egg, white, raw, fresh',
-	'Egg, whole, cooked, hard-boiled',
-	'Egg, whole, cooked, scrambled',
-	'Egg, whole, cooked, fried',
-	'Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D',
-	'Cheese, mozzarella, whole milk',
-	'Cheese, parmesan, grated',
-	'Cheese, cottage, lowfat, 2% milkfat',
-	'Cheese, cream',
-	'Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw',
-	'Chicken, broilers or fryers, dark meat, thigh, meat only, raw',
-	'Beef, ground, 85% lean meat / 15% fat, raw',
-	'Fish, salmon, Atlantic, farmed, raw',
-	'Rice, white, long-grain, regular, raw, enriched',
-	'Rice, brown, long-grain, cooked',
-	'Pasta, dry, enriched',
-	'Bread, white, commercially prepared (includes soft bread crumbs)',
-	'Potatoes, flesh and skin, raw',
-];
-/**
- * Whole-item weights SR Legacy lacks, so "2 shallots" counts shallots, not its only measure, 2 tbsp chopped. Shallots
- * are America's Test Kitchen's sizes (small 14 g, medium 28 g, large 42 g); FNDDS and Foundation Foods list none.
- */
-const ADDED_PORTIONS: Record<string, Measure[]> = {
-	'Shallots, raw': [
-		{ name: 'medium', quantity: 1, servings: 0.28 },
-		{ name: 'small', quantity: 1, servings: 0.14 },
-		{ name: 'large', quantity: 1, servings: 0.42 },
-	],
+const PLAIN_FOODS = resolve(import.meta.dir, '../../shared/food/plain-foods.json');
+type PlainFood = {
+	id: string;
+	name: string;
+	shortName?: string;
+	aliases: string[];
+	sizes: Size[];
+	nutrients: Record<string, number>;
 };
-const STAPLE_PRIOR = 8;
-const ALTERNATE_PRIOR = 5;
+const PLAIN_PRIOR = 8;
+
 /** A note on 57 SR Legacy names that says nothing about the food. */
 const NOISE = " (Includes foods for USDA's Food Distribution Program)";
 /** A brand or chain in capitals ("KELLOGG'S", "McDONALD'S"): branded products rank below generic ones. */
 const BRAND = /\b[A-Z][A-Z'&.-]{2,}\b/;
 const BRAND_PRIOR = -3;
+
+/**
+ * What tells two SR Legacy rows apart only in a lab: enrichment, vitamins added by law, where and when it was grown, the
+ * grade and trim of a cut, and the salt in the cooking water, which is its own food in a log. "With salt added" on nuts
+ * or butter is another product and stays.
+ */
+const LAB_WORDS = [
+	/\b(un)?enriched\b/g,
+	/\b(un)?bleached\b/g,
+	/\bwith(out)? added (vitamin [ad]\b( and (vitamin )?[ad]\b)?|ascorbic acid)( and (with|without) added vitamin [ad]\b)?/g,
+	/\bwith(out)? calcium propionate\b/g,
+	/\b(calcium-fortified|exposed to ultraviolet light)\b/g,
+	/\ball (commercial varieties|varieties|areas|grades|classes)\b/g,
+	/\b(california|florida|arizona|year round average|(november|june) through (may|october) average)\b/g,
+	/\b(choice|select|prime)\b/g,
+	/\btrimmed to [\d/]+" fat\b/g,
+];
+const COOKED = /\b(cooked|boiled|baked|steamed|microwaved)\b/;
+const COOKING_SALT = /\bwith(out)? (added )?salt\b(?! added)/g;
+
+/** Rows that are a plain food in other words, with that food: its aliases already say "navel orange" and "vodka". */
+const TWINS: Record<string, string> = {
+	'Alcoholic beverage, distilled, rum, 80 proof': 'usda-174815',
+	'Alcoholic beverage, distilled, vodka, 80 proof': 'usda-174815',
+	'Butter, Clarified butter (ghee)': 'usda-173412',
+	'Cereals, oats, regular and quick and instant, unenriched, cooked with water (includes boiling and microwaving), with salt':
+		'usda-173905',
+	'Milk, fluid, 1% fat, without added vitamin A and vitamin D': 'usda-170872',
+	'Oranges, raw, navels': 'usda-169097',
+	'Peanut Butter, smooth': 'usda-172470',
+	'Pears, raw, bartlett': 'usda-169118',
+	'Squash, summer, all varieties, raw': 'usda-168464',
+};
+
+/** The same for descriptions of one food: its words without the lab's, in any order. */
+function foodKey(description: string): string {
+	let text = description.toLowerCase();
+	for (const pattern of LAB_WORDS) text = text.replace(pattern, ' ');
+	if (COOKED.test(text)) text = text.replace(COOKING_SALT, ' ');
+	return text
+		.split(/[^a-z0-9%]+/)
+		.filter(Boolean)
+		.toSorted()
+		.join(' ');
+}
+
+/** Whether a person would log either for the other: calories within a tenth, and each macro within a tenth or a gram. */
+const agree = (a: Record<string, number>, b: Record<string, number>) =>
+	Math.abs(a.k! - b.k!) <= Math.max(5, 0.1 * Math.max(a.k!, b.k!)) &&
+	['p', 'c', 'f'].every(id => {
+		const [one, other] = [a[id] ?? 0, b[id] ?? 0];
+		return Math.abs(one - other) <= Math.max(1, 0.1 * Math.max(one, other));
+	});
 
 /**
  * The USDA numbers a registry id reads, the first one a food reports winning. A USDA nutrient number is the registry's
@@ -169,12 +140,10 @@ const SUMS: Record<string, string[][]> = {
 /** The registry stores water in mL; USDA in grams, which is the same amount. */
 const UNITS: Record<string, string> = { KCAL: 'kcal', G: 'g', MG: 'mg', UG: 'mcg' };
 const WATER = '255';
-/** Weights the app derives from the base serving's grams (`FoodNutrition.allMeasures`). */
-const DERIVED_MEASURES = new Set(['g', 'oz', 'lb']);
-/** The default serving, in order: MacroFactor's "1 medium" banana, then a large, then the label's serving. */
-const DEFAULT_MEASURES = [/^medium\b/, /^large\b/, /\bserving\b/];
+/** The size offered first: MacroFactor's "1 medium" banana, then a large, then the label's serving. */
+const DEFAULT_SIZES = [/^medium\b/, /^large\b/, /^serving$/];
 
-type Measure = { name: string; quantity: number; servings: number };
+type Size = { id: string; name: string; grams: number };
 type Row = Record<string, string>;
 
 /** FoodData Central's CSVs quote every field and escape a quote by doubling it. */
@@ -226,22 +195,84 @@ async function download(): Promise<string> {
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
-function measures(portions: Row[], added: Measure[] = []): Measure[] {
-	const seen = new Set(added.map(measure => measure.name));
-	const all: Measure[] = [...added];
-	for (const portion of portions.toSorted((a, b) => Number(a.seq_num) - Number(b.seq_num))) {
-		const name = (portion.modifier || portion.portion_description || '').trim();
-		const grams = Number(portion.gram_weight);
-		if (!name || !(grams > 0) || DERIVED_MEASURES.has(name.toLowerCase()) || seen.has(name)) continue;
-		seen.add(name);
-		all.push({ name, quantity: Number(portion.amount) || 1, servings: grams / 100 });
+const SPOONS: Record<string, number> = { tsp: 1, tbsp: 3, cup: 48 };
+/** In teaspoons too, and offered as a cup. */
+const POURED: Record<string, number> = { 'fl oz': 6, ml: 1 / 5 };
+const SPOON = /^(tsp|teaspoon|tbsp|tablespoon|cup)s?\b/;
+/** Weights are calculated, so a portion that is only a weight ("oz, boneless", "3 oz") is no size. */
+const WEIGHT = /^(g|gram|kg|oz|ounce|lb|pound)s?\b/;
+const HOW_BIG = /\b(extra large|extra small|small|medium|large|jumbo|miniature|mini|thin|thick)\b/;
+const FILLERS = new Set(['and', 'or', 'of', 'in', 'the', 'a', 'not', 'with', 'without', 'approx', 'about', 'nlea', 'serving', 'yield', 'yields']);
+const PLURALS: Record<string, string> = { leaves: 'leaf', loaves: 'loaf', halves: 'half', berries: 'berry', cherries: 'cherry' };
+const singular = (word: string) => PLURALS[word] ?? (/[^su]s$/.test(word) ? word.slice(0, -1) : word);
+
+/**
+ * USDA's portion as one or two plain words: "medium (7" to 7-7/8" long)" is a medium, "slice, thin" a thin slice, and
+ * "piece, cooked, excluding refuse" a piece. A spoon or cup keeps what was done to the food in it ("cup, chopped"),
+ * which decides what it weighs. Nothing for a weight, or for what a pound of raw meat yields.
+ */
+function readable(portion: string): { spoon?: string; name: string } | undefined {
+	if (/\byields?,? from [\d/ ]+ ?lb/i.test(portion) || /to make/i.test(portion)) return undefined;
+	const text = portion
+		.toLowerCase()
+		.replace(/\([^)]*\)?/g, ' ')
+		.replace(/[\d/.-]*\d[\d/.-]*("| ?fl oz| ?oz| ?dia)?/g, ' ')
+		.replace(/[^a-z, ]/g, ' ')
+		.replace(/ or .*/, '')
+		.trim();
+	const poured = /^(fl oz|ml)\b/.exec(text)?.[1];
+	if (poured) return { spoon: poured, name: '' };
+	if (!text || WEIGHT.test(text)) return undefined;
+	const words = (part: string) => part.split(/[ ,]+/).filter(word => word && !FILLERS.has(word));
+	const spoon = SPOON.exec(text);
+	if (spoon) {
+		const unit = { teaspoon: 'tsp', tablespoon: 'tbsp' }[spoon[1]!] ?? spoon[1]!;
+		return { spoon: unit, name: words(text.slice(spoon[0].length)).slice(0, 2).join(' ') };
 	}
-	for (const pattern of DEFAULT_MEASURES) {
-		const index = all.findIndex(measure => pattern.test(measure.name));
-		if (index > 0) all.unshift(...all.splice(index, 1));
+	const big = HOW_BIG.exec(text)?.[1];
+	const [head = ''] = text.replace(HOW_BIG, ' ').split(/,| with | without | excluding /);
+	const name = [big, ...words(head).slice(0, 2).map(singular)].filter(Boolean).join(' ');
+	return { name: name || 'serving' };
+}
+
+/**
+ * The sizes a food is offered in, the usual one first. Spoons and cups of one state ("chopped") become the one listed
+ * first, weighed by the largest, whose rounding matters least: the app calculates the others from it.
+ */
+function sizes(portions: Row[]): Size[] {
+	const all = new Map<string, Size>();
+	const states = new Map<string, { size: Size; unit: string; weighed: number }>();
+	const listed = portions
+		.toSorted((a, b) => Number(a.seq_num) - Number(b.seq_num))
+		.map(row => ({ name: row.modifier || row.portion_description || '', grams: Number(row.gram_weight) / (Number(row.amount) || 1) }));
+	for (const { name: portion, grams } of listed) {
+		const read = grams > 0 ? readable(portion) : undefined;
+		if (!read) continue;
+		if (!read.spoon) {
+			const id = read.name.replaceAll(' ', '-');
+			if (!all.has(id)) all.set(id, { id, name: read.name, grams: round(grams) });
+			continue;
+		}
+		const unit = read.spoon in POURED ? 'cup' : read.spoon;
+		const teaspoons = POURED[read.spoon] ?? SPOONS[unit]!;
+		const known = states.get(read.name);
+		if (!known) {
+			const id = [unit, ...read.name.split(' ').filter(Boolean)].join('-');
+			const size = { id, name: [unit, read.name].filter(Boolean).join(', '), grams: round((grams / teaspoons) * SPOONS[unit]!) };
+			states.set(read.name, { size, unit, weighed: teaspoons });
+			all.set(id, size);
+		} else if (teaspoons > known.weighed) {
+			known.size.grams = round((grams / teaspoons) * SPOONS[known.unit]!);
+			known.weighed = teaspoons;
+		}
+	}
+	const found = [...all.values()];
+	for (const pattern of DEFAULT_SIZES) {
+		const index = found.findIndex(size => pattern.test(size.name));
+		if (index > 0) found.unshift(...found.splice(index, 1));
 		if (index >= 0) break;
 	}
-	return all.length ? all : [{ name: 'g', quantity: 100, servings: 1 }];
+	return found;
 }
 
 async function generate() {
@@ -276,8 +307,9 @@ async function generate() {
 		}
 	}
 
-	const missing = new Set([...STAPLES, ...ALTERNATES, ...Object.keys(ADDED_PORTIONS)]);
-	const rows = foods!
+	const list: PlainFood[] = await Bun.file(PLAIN_FOODS).json();
+	const plain = new Map(list.map(food => [food.id, food]));
+	const all = foods!
 		.filter(food => !DROPPED_CATEGORIES.has(categoryName.get(food.food_category_id!) ?? ''))
 		.toSorted((a, b) => Number(a.fdc_id) - Number(b.fdc_id))
 		.map(food => {
@@ -298,20 +330,57 @@ async function generate() {
 					.find(amount => amount !== undefined);
 				if (value !== undefined) nutrition[id] = value;
 			}
-			const name = food.description!.replace(NOISE, '');
-			missing.delete(name);
-			const prior =
-				(STAPLES.includes(name) ? STAPLE_PRIOR : ALTERNATES.includes(name) ? ALTERNATE_PRIOR : 0) +
-				(CATEGORY_PRIOR[categoryName.get(food.food_category_id!)!] ?? 0) +
-				(BRAND.test(name) ? BRAND_PRIOR : 0);
-			const json = JSON.stringify({
-				nutrients: nutrition,
-				baseGrams: 100,
-				measures: measures(portionsByFood.get(food.fdc_id!) ?? [], ADDED_PORTIONS[name]),
-			});
-			return [Number(food.fdc_id), name, prior, json] as const;
+			const description = food.description!.replace(NOISE, '');
+			const listed = plain.get(`usda-${food.fdc_id}`);
+			plain.delete(`usda-${food.fdc_id}`);
+			// The server saves the list's numbers and a phone the bundled ones, as the same row.
+			if (listed && !Bun.deepEquals(listed.nutrients, nutrition))
+				throw new Error(`${listed.id} ${listed.name}: plain-foods.json and ${DATASET.name} disagree on its nutrients`);
+			return {
+				id: Number(food.fdc_id),
+				description,
+				listed,
+				nutrition,
+				prior: listed
+					? PLAIN_PRIOR
+					: (CATEGORY_PRIOR[categoryName.get(food.food_category_id!)!] ?? 0) + (BRAND.test(description) ? BRAND_PRIOR : 0),
+				sizes: listed?.sizes ?? sizes(portionsByFood.get(food.fdc_id!) ?? []),
+			};
 		});
-	if (missing.size) throw new Error(`Hand-picked foods missing from ${DATASET.name}: ${[...missing].join('; ')}`);
+	if (plain.size) throw new Error(`Plain foods missing from ${DATASET.name}: ${[...plain.keys()].join(', ')}`);
+
+	// A listed food speaks for its twins, else the plainest row: cooked without salt, in the fewest letters.
+	const describes = new Map(all.map(food => [`usda-${food.id}`, food.description]));
+	const sameAs = new Map(Object.entries(TWINS).map(([description, id]) => [description, describes.get(id)!]));
+	const twins: [string, number][] = [];
+	const kept: typeof all = [];
+	const salted = (food: { description: string }) => Number(/\bwith (added )?salt\b/.test(food.description));
+	for (const group of Map.groupBy(all, food => foodKey(sameAs.get(food.description) ?? food.description)).values()) {
+		const shown: typeof all = [];
+		for (const food of group.toSorted(
+			(a, b) => Number(!!b.listed) - Number(!!a.listed) || salted(a) - salted(b) || a.description.length - b.description.length || a.id - b.id,
+		)) {
+			const same = food.listed ? undefined : shown.find(other => agree(other.nutrition, food.nutrition));
+			if (same) twins.push([food.description, same.id]);
+			else shown.push(food);
+		}
+		kept.push(...shown);
+	}
+	const found = new Set(twins.map(([description]) => description));
+	const apart = Object.keys(TWINS).filter(description => !found.has(description));
+	if (apart.length) throw new Error(`Not in ${DATASET.name}, or not the same food by its numbers: ${apart.join('; ')}`);
+	const rows = kept
+		.toSorted((a, b) => a.id - b.id)
+		.map(({ id, description, listed, nutrition, prior, sizes }) => [
+			id,
+			listed?.name ?? description,
+			listed?.shortName ?? null,
+			listed ? JSON.stringify(listed.aliases) : null,
+			listed ? description : null,
+			prior,
+			JSON.stringify(nutrition),
+			JSON.stringify(sizes),
+		]);
 
 	const temporary = `${OUT}.tmp`;
 	rmSync(temporary, { force: true });
@@ -319,10 +388,12 @@ async function generate() {
 	db.run('PRAGMA journal_mode = DELETE');
 	db.run('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID');
 	db.run(
-		'CREATE TABLE foods (fdc_id INTEGER PRIMARY KEY, name TEXT NOT NULL, prior REAL NOT NULL, nutrition TEXT NOT NULL)',
+		'CREATE TABLE foods (fdc_id INTEGER PRIMARY KEY, name TEXT NOT NULL, short_name TEXT, aliases TEXT, description TEXT, prior REAL NOT NULL, nutrients TEXT NOT NULL, sizes TEXT NOT NULL)',
 	);
+	db.run('CREATE TABLE twins (description TEXT NOT NULL, fdc_id INTEGER NOT NULL)');
 	const meta = db.prepare('INSERT INTO meta VALUES (?, ?)');
-	const insert = db.prepare('INSERT INTO foods VALUES (?, ?, ?, ?)');
+	const insert = db.prepare('INSERT INTO foods VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+	const twin = db.prepare('INSERT INTO twins VALUES (?, ?)');
 	db.transaction(() => {
 		for (const [key, value] of Object.entries({
 			dataset: DATASET.name,
@@ -334,11 +405,12 @@ async function generate() {
 			meta.run(key, value);
 		}
 		for (const row of rows) insert.run(...row);
+		for (const row of twins) twin.run(...row);
 	})();
 	db.run('VACUUM');
 	db.close();
 	renameSync(temporary, OUT);
-	console.log(`Wrote ${rows.length} foods to ${OUT} (${(Bun.file(OUT).size / 1e6).toFixed(1)} MB)`);
+	console.log(`Wrote ${rows.length} foods and ${twins.length} twins to ${OUT} (${(Bun.file(OUT).size / 1e6).toFixed(1)} MB)`);
 }
 
 if (import.meta.main) await generate();

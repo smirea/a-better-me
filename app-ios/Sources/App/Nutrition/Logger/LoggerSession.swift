@@ -1,18 +1,6 @@
 import Foundation
 import Observation
 
-/// What a barcode lookup found. The scanner and the manual entry both end here.
-enum BarcodeOutcome: Hashable, Sendable {
-    /// The food, at the package's weight when the barcode carries one.
-    case found(FoodPortion)
-    /// A store item code that the owner's foods from several stores share, newest first.
-    case stores([Food], ScannedBarcode)
-    case notFound(ScannedBarcode)
-    /// Neither 8 to 14 digits once spaces and dashes are gone nor a GS1 element string with a GTIN.
-    case invalid
-    case unreachable
-}
-
 /// What a meal photo added, and the foods it named that nothing in the search matched.
 struct PhotoOutcome: Hashable, Sendable {
     var added: Int
@@ -60,9 +48,9 @@ final class LoggerSession {
     }
     /// The recipe's ingredients, empty in the Food Log. Every change reaches the recipe's draft at once.
     private(set) var ingredients = IngredientList()
-    /// The food detail's serving before it is added, or the Quick Add being typed, so the banner shows what adding it
+    /// The food detail's amount before it is added, or the Quick Add being typed, so the banner shows what adding it
     /// would leave.
-    var pending: FoodPortion?
+    var pending: Helping?
     private(set) var query = ""
     /// Whether the last query asked Open Food Facts, so re-ranking for a new section asks the same.
     @ObservationIgnored private var branded = false
@@ -163,27 +151,21 @@ final class LoggerSession {
         }
     }
 
-    /// Caches each USDA or Open Food Facts food first, so it joins the history and an ingredient's food works offline,
-    /// then logs `entries` or adds the picks to the recipe. No toast: the meal button's count is the confirmation, and a
+    /// Stores each food found in a database first, so it joins the history and an ingredient's food works offline, then
+    /// logs `entries` or adds the picks to the recipe. No toast: the meal button's count is the confirmation, and a
     /// mis-add is removed from the meal.
     private func deliver(_ picks: [LoggerPick], entries: () -> [FoodEntry]) {
         pending = nil
-        for pick in picks {
-            if let food = pick.uncached { store.saveFood(food) }
-        }
-        let added: [UUID]
+        let found = picks.compactMap(\.found)
         switch destination {
         case .foodLog:
-            let logged = entries()
-            store.log(logged, placing: true)
-            added = logged.map(\.id)
+            store.log(entries(), keeping: found, placing: true)
         case let .ingredients(_, recipe, _):
-            let kept = picks.filter { recipe == nil || $0.portion.food.foodID != recipe }
-            var ids: [UUID] = []
-            changeIngredients { list in ids = kept.map { list.add($0) } }
-            added = ids
+            let kept = picks.filter { pick in recipe.map { !pick.helping.holds($0) } ?? true }
+            guard !kept.isEmpty else { return }
+            store.keep(found)
+            changeIngredients { list in for pick in kept { list.add(LoggerPick(pick.helping)) } }
         }
-        guard !added.isEmpty else { return }
         adds += 1
     }
 
@@ -203,20 +185,24 @@ final class LoggerSession {
 
     /// The meal's Remove. A logged food is a delete, so it confirms with Undo (docs/decisions/design.md); an ingredient
     /// is a draft edit, which the recipe editor's own Delete doesn't toast either.
-    func remove(_ id: UUID, named name: String) {
+    func remove(_ id: IngredientList.Item.ID, named name: String) {
         switch destination {
         case .foodLog:
-            let undo = store.remove([id])
+            guard let entry = UUID(uuidString: id) else { return }
+            let undo = store.remove([entry])
             Toasts.shared.show("Removed \(name)") { [store] in store.undo(undo) }
         case .ingredients: changeIngredients { $0.remove(id) }
         }
     }
 
     /// A new amount for a logged entry or an ingredient.
-    func setServing(_ serving: Serving, of id: UUID) {
+    func set(_ helping: Helping, of id: IngredientList.Item.ID) {
         switch destination {
-        case .foodLog: store.edit(FoodEntry.self, id: id) { $0.serving = serving }
-        case .ingredients: changeIngredients { $0.setServing(serving, of: id) }
+        case .foodLog:
+            guard let entry = UUID(uuidString: id) else { return }
+            store.edit(FoodEntry.self, id: entry) { $0.portion = helping.portion }
+        case .ingredients:
+            changeIngredients { $0.set(helping, of: id) }
         }
     }
 
@@ -250,8 +236,8 @@ final class LoggerSession {
         }
     }
 
-    func hidePick(_ food: FoodSnapshot, from slot: TimelineSlot) async {
-        let key = FoodSearchResult.key(food)
+    func hidePick(_ food: Food, from slot: TimelineSlot) async {
+        let key = food.id
         switch slot {
         case let .hour(hour): store.updateSettings { $0.nutrition.hiddenPicks[hour, default: []].insert(key) }
         case let .section(section): store.updateSettings { $0.nutrition.hiddenSectionPicks[section.id, default: []].insert(key) }
@@ -259,23 +245,22 @@ final class LoggerSession {
         await reloadSearch()
     }
 
-    func hideFromHistory(_ food: FoodSnapshot, at date: Date = .now) async {
-        store.updateSettings { $0.nutrition.hiddenHistory[FoodSearchResult.key(food)] = date }
+    func hideFromHistory(_ food: Food, at date: Date = .now) async {
+        store.updateSettings { $0.nutrition.hiddenHistory[food.id] = date }
         await reloadSearch()
     }
 
-    /// The owner's icon for a food (`LocalStore.setIcon`). A search result is cached first, so the icon has a food to live
-    /// on, and the recipe's ingredients of the food take it too.
-    func setIcon(_ icon: String?, of food: FoodSnapshot, uncached: Food?) async {
-        if let uncached { store.saveFood(uncached) }
+    /// The owner's icon for a food (`LocalStore.setIcon`). One found in a database is stored first, so the icon has a food
+    /// to live on, and the recipe's ingredients of the food take it too.
+    func setIcon(_ icon: String?, of food: String, found: FoundFood?) async {
+        if let found { store.keep([found]) }
         store.setIcon(icon, of: food)
         if addsIngredients { changeIngredients { $0.setIcon(icon, of: food) } }
         await reloadSearch()
     }
 
-    func favorite(_ portion: FoodPortion, alterations: [IngredientAlteration]? = nil, id: UUID = UUID(), uncached: Food?) async {
-        if let uncached { store.saveFood(uncached) }
-        store.addFavorite(portion, alterations: alterations, id: id)
+    func favorite(_ pick: LoggerPick, id: UUID) async {
+        store.addFavorite(pick.helping.portion, keeping: pick.found, id: id)
         await reloadSearch()
     }
 
@@ -285,8 +270,8 @@ final class LoggerSession {
     }
 
     /// Adds the foods a meal photo shows, in one transaction: each name the server's model gives is matched against the
-    /// local search (history first, then the owner's foods and USDA) and weighed at the model's grams, or left at the
-    /// food's default serving when it has no weight. Throws when the server cannot be reached or refuses the photo.
+    /// local search (history first, then the owner's foods and USDA) and taken at the model's amount, as Ramble takes a
+    /// spoken one. Throws when the server cannot be reached or refuses the photo.
     func addPhoto(jpeg: Data, note: String?) async throws -> PhotoOutcome {
         let foods = try await recognizer.recognize(jpeg: jpeg, note: note)
         // Each name scans the 7,300 USDA names a few times and reads their nutrition, too much for one frame.
@@ -300,9 +285,7 @@ final class LoggerSession {
                 continue
             }
             var pick = LoggerPick(result)
-            if let grams = pick.portion.food.nutrition.allMeasures.first(where: { $0.name == SizeUnit.g.rawValue }) {
-                pick.portion.serving = Serving(measure: grams, quantity: food.grams)
-            }
+            pick.helping = RambleAmount.heard(RambleItem(name: food.search, amount: food.amount.quantity, unit: food.amount.word), in: pick.helping)
             picks.append(pick)
             outcome.added += 1
         }
@@ -327,18 +310,10 @@ final class LoggerSession {
         }
     }
 
-    /// A typed or scanned barcode: a custom or cached food first, then Open Food Facts. A store item is only ever the
-    /// owner's own food.
+    /// `FoodSearch.lookup`, whose failure is a server that can't be reached.
     func lookup(barcode text: String) async -> BarcodeOutcome {
-        guard let barcode = ScannedBarcode(text) else { return .invalid }
         do {
-            if barcode.isStoreItem {
-                let foods = try await search.foods(storeItem: barcode.code)
-                if foods.count > 1 { return .stores(foods, barcode) }
-                return foods.first.map { .found(barcode.portion(of: $0)) } ?? .notFound(barcode)
-            }
-            guard let food = try await search.lookup(barcode: barcode.code) else { return .notFound(barcode) }
-            return .found(barcode.portion(of: food))
+            return try await search.lookup(text)
         } catch {
             FoodSearch.log.info("Barcode lookup failed: \(String(describing: error))")
             return .unreachable

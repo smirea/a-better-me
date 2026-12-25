@@ -96,18 +96,18 @@ struct MiniStackedBars: View {
 
 struct NutrientTodaySection: View {
     private struct ContributorsKey: Equatable {
-        let entries: [FoodEntry]
+        let entries: [LoggedFood]
         let nutrient: NutrientID
     }
 
     let summary: NutrientSummary
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @State private var showingAbout = false
     @State private var cachedContributors = ViewMemo<ContributorsKey, [Contributor]>()
 
     init(summary: NutrientSummary) {
         self.summary = summary
-        _entries = Observe(FoodEntry.on(summary.today))
+        _entries = Observe(LoggedFood.on(summary.today))
     }
 
     var body: some View {

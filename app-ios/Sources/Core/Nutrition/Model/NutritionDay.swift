@@ -57,10 +57,11 @@ struct NutritionDay: SyncedRecord {
     }
 
     /// The day's totals everywhere they show: the entries' sum with the override's amounts in place of the logged
-    /// ones. A nutrient the override leaves out keeps its logged amount, so a calorie-only edit never zeroes protein.
-    func totals(_ entries: [FoodEntry]) -> NutrientAmounts {
-        entries.totals.merging(override ?? [:]) { $1 }
-    }
+    /// ones. A nutrient the override leaves out keeps its logged amount, so a calorie-only edit never zeroes protein; net
+    /// carbs follow the carbs it gives.
+    func totals(_ entries: [LoggedFood]) -> NutrientAmounts { totals(entries.map(\.amounts)) }
+
+    func totals(_ eaten: [NutrientAmounts]) -> NutrientAmounts { (override ?? [:]).filled(from: eaten.total) }
 }
 
 /// A day as the expenditure algorithm reads it (docs/research/macrofactor/algorithms.md).
@@ -71,7 +72,7 @@ enum DayIntake: Equatable, Sendable {
     case skipped
 
     /// An override wins over everything, then a partial mark; a fasted day counts as zero only while nothing is logged.
-    init(entries: [FoodEntry], day: NutritionDay?) {
+    init(entries: [LoggedFood], day: NutritionDay?) {
         if let day, day.override != nil {
             self = .logged(day.totals(entries))
         } else if day?.status == .partial {

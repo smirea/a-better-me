@@ -191,7 +191,7 @@ struct ImpactGauges: View {
     let adding: NutrientAmounts
     let excluding: UUID?
     private var targets = OwnerTargets()
-    @Observe<[FoodEntry]> private var entries: [FoodEntry]
+    @Observe<[LoggedFood]> private var entries: [LoggedFood]
     @Observe<NutritionDay> private var row: NutritionDay
 
     init(amounts: NutrientAmounts, day: CalendarDay, adding: NutrientAmounts = [:], excluding: UUID? = nil) {
@@ -199,13 +199,13 @@ struct ImpactGauges: View {
         self.day = day
         self.adding = adding
         self.excluding = excluding
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
         _row = Observe(NutritionDay.one(day))
     }
 
     var body: some View {
-        let rest = row.totals(entries.filter { $0.id != excluding }) + adding
-        let lines = targets.on(day).summary(rest, plate: amounts, settings: targets.settings)
+        let counted = NutritionDay.counted(row, entries.filter { $0.id != excluding }, adding: adding, plate: amounts)
+        let lines = targets.on(day).summary(counted.logged, plate: counted.plate, settings: targets.settings)
         let targeted = lines.contains { $0.target != nil }
         ThemedSection(
             targeted ? "Impact on Targets" : "Share of the Day",

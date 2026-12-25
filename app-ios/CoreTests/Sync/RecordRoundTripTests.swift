@@ -31,6 +31,12 @@ struct RecordRoundTripTests {
         gym.createdAt = Self.at
         gym.updatedAt = Self.at
         let weight = BodyWeight(weightKg: 80, measuredAt: Self.at)
+        var bowl = Food(.recipe, name: "Bowl", sizes: [FoodSize("bowl", grams: 300, isEstimated: true)], at: Self.at)
+        bowl.steps = ["Mix"]
+        let version = FoodVersion(of: bowl.id, FoodContents(per: FoodAmount(servings: 2), components: [FoodComponent(yogurt.portion(), optional: .extra)]), at: Self.at)
+        var product = FoodProduct(id: "00017077001328", of: bowl.id, name: "Bowl", at: Self.at)
+        product.label = .init(per: FoodAmount(100, .g), nutrients: [.energy: 50])
+        let entry = FoodEntry(FoodPortion(version: version.id, product: product.id, amount: FoodAmount(1, "bowl"), changes: [.part(id: "a", 0.5)]), day: calendarDay("2026-10-26"), minute: 480, at: Self.at)
         try pool.write { db in
             try template.insert(db)
             try session.insert(db)
@@ -39,6 +45,10 @@ struct RecordRoundTripTests {
             try program.insert(db)
             try gym.insert(db)
             try weight.insert(db)
+            try bowl.insert(db)
+            try version.insert(db)
+            try product.insert(db)
+            try entry.insert(db)
         }
         try pool.read { db in
             #expect(try WorkoutTemplate.fetchOne(db, key: template.key) == template)
@@ -47,11 +57,15 @@ struct RecordRoundTripTests {
             #expect(try Program.fetchOne(db, key: program.key) == program)
             #expect(try GymProfile.fetchOne(db, key: gym.key) == gym)
             #expect(try BodyWeight.fetchOne(db, key: weight.key) == weight)
+            #expect(try Food.fetchOne(db, key: bowl.id) == bowl)
+            #expect(try FoodVersion.fetchOne(db, key: version.id) == version)
+            #expect(try FoodProduct.fetchOne(db, key: product.id) == product)
+            #expect(try FoodEntry.fetchOne(db, key: entry.key) == entry)
             let settings = try #require(try AppSettings.fetchOne(db, key: AppSettings.rowID))
             let fresh = AppSettings()
             #expect(settings.weightUnit == fresh.weightUnit)
             #expect(RestCategory.allCases.map(settings.restSeconds) == RestCategory.allCases.map(fresh.restSeconds))
-            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM _outbox WHERE op = 'insert'") == 7)
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM _outbox WHERE op = 'insert'") == 11)
         }
     }
 

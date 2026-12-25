@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SETTINGS_ID, SYNCED_TABLES, type SyncedTable } from "../../../shared/db/schema";
+import { isDay, SETTINGS_ID, SYNCED_TABLES, type SyncedTable } from "../../../shared/db/schema";
 import { exerciseLookup } from "./catalog";
 import type { Db, RowOf } from "./db";
 import {
@@ -15,7 +15,7 @@ import {
 import { maintenance, screenIntake, type CountedDay } from "./maintenance";
 import { sessionStats } from "./metrics";
 import * as M from "./models";
-import { logDays } from "./nutrition";
+import { wholeLog } from "./nutrition";
 import { route, type Route } from "./route";
 
 const range = z.object({
@@ -26,15 +26,29 @@ const range = z.object({
 const within = (day: Day, query: { from?: Day; to?: Day }) =>
   (!query.from || day >= query.from) && (!query.to || day <= query.to);
 
+/*
+ * What is worked out here goes through every day there is. A phone's row on a day that isn't one, which is kept
+ * (`docs/decisions/sync.md`), is left out on the way in.
+ */
+
 function nutritionInputs(db: Db, row?: RowOf<"settings">) {
   const settingsRow = row ?? db.get("settings", SETTINGS_ID);
-  const nutrition = (settingsRow?.nutrition ?? {}) as { expenditure?: ExpenditureSettings };
-  return { settings: nutrition.expenditure ?? {}, profile: (settingsRow?.profile ?? {}) as Profile };
+  const settings = ((settingsRow?.nutrition ?? {}) as { expenditure?: ExpenditureSettings }).expenditure ?? {};
+  return {
+    settings: isDay(settings.calculationStart) ? settings : { ...settings, calculationStart: null },
+    profile: (settingsRow?.profile ?? {}) as Profile,
+  };
+}
+
+/** The day an instant falls on, as a list of none when the instant or its day isn't a real one. */
+function realDay(instant: string, timeZone: string): Day[] {
+  const day = Number.isNaN(Date.parse(instant)) ? undefined : dayIn(instant, timeZone);
+  return isDay(day) ? [day] : [];
 }
 
 /** Every weigh-in on the owner's calendar, the phone's copies of Apple Health's among them. */
 function weighIns(rows: RowOf<"body_weights">[], timeZone: string) {
-  return rows.map((row) => ({ day: dayIn(row.measuredAt, timeZone), value: row.weightKg }));
+  return rows.flatMap((row) => realDay(row.measuredAt, timeZone).map((day) => ({ day, value: row.weightKg })));
 }
 
 function trendFor(
@@ -49,9 +63,9 @@ function trendFor(
 }
 
 /** `NutritionExpenditure.countedDays`: the days `DayIntake` counts, with what the incomplete-day screen compares. */
-function countedDaysFrom(days: ReturnType<typeof logDays>): CountedDay[] {
+function countedDaysFrom(days: ReturnType<typeof wholeLog>): CountedDay[] {
   return days.flatMap((day) =>
-    day.countedKcal === null
+    day.countedKcal === null || !isDay(day.day)
       ? []
       : [
           {
@@ -68,12 +82,12 @@ function countedDaysFrom(days: ReturnType<typeof logDays>): CountedDay[] {
 function stepsOf(db: Db) {
   return db
     .all("body_metrics", "kind = ?", ["steps"])
-    .map((row) => ({ day: row.day, value: row.value }));
+    .flatMap((row) => (isDay(row.day) ? [{ day: row.day, value: row.value }] : []));
 }
 
 export type ExpenditurePreload = {
   bodyWeights?: RowOf<"body_weights">[];
-  logSummaries?: ReturnType<typeof logDays>;
+  logSummaries?: ReturnType<typeof wholeLog>;
   plans?: RowOf<"nutrition_plans">[];
   settingsRow?: RowOf<"settings">;
 };
@@ -86,13 +100,14 @@ export function expenditureFor(
 ) {
   const { today, points, trend } = trendFor(db, timeZone, now, preloaded?.bodyWeights);
   const plans = preloaded?.plans ?? db.all("nutrition_plans");
-  const summaries = preloaded?.logSummaries ?? logDays(db, {}, { plans });
+  const summaries = preloaded?.logSummaries ?? wholeLog(db, plans);
   const { counted: intake } = screenIntake(
     countedDaysFrom(summaries).filter((day) => day.day <= today),
   );
   return {
     today,
     trend,
+    unresolved: summaries.flatMap((day) => day.unresolved),
     result: expenditure({
       intake,
       weighIns: points,
@@ -109,7 +124,9 @@ export function expenditureFor(
 export function maintenanceFor(db: Db, timeZone: string, now: string) {
   const { today, points, trend } = trendFor(db, timeZone, now);
   const weightKg = trend.at(-1)?.trendKg;
-  if (weightKg === undefined) return { today, result: null };
+  const summaries = wholeLog(db);
+  const unresolved = summaries.flatMap((day) => day.unresolved);
+  if (weightKg === undefined) return { today, unresolved, result: null };
   const { settings, profile } = nutritionInputs(db);
   const bmr = initialEstimate(profile, settings, weightKg, today);
   const prior = settings.initialKcal
@@ -117,16 +134,18 @@ export function maintenanceFor(db: Db, timeZone: string, now: string) {
     : bmr === null
       ? null
       : { kcal: bmr, source: "bmr" as const };
-  const workouts = db.all("workout_sessions", "ended_at IS NOT NULL").map((session) => ({
-    day: dayIn(session.startedAt, timeZone),
-    minutes:
-      Math.max(
-        0,
-        Date.parse(session.endedAt!) - Date.parse(session.startedAt) - session.pausedSeconds * 1000,
-      ) / 60_000,
-  }));
+  const workouts = db.all("workout_sessions", "ended_at IS NOT NULL").flatMap((session) =>
+    realDay(session.startedAt, timeZone).map((day) => ({
+      day,
+      minutes:
+        Math.max(
+          0,
+          Date.parse(session.endedAt!) - Date.parse(session.startedAt) - session.pausedSeconds * 1000,
+        ) / 60_000,
+    })),
+  );
   const result = maintenance({
-    days: countedDaysFrom(logDays(db, {})),
+    days: countedDaysFrom(summaries),
     weighIns: points,
     weightKg,
     steps: stepsOf(db),
@@ -135,14 +154,14 @@ export function maintenanceFor(db: Db, timeZone: string, now: string) {
     from: settings.calculationStart,
     today,
   });
-  return { today, result };
+  return { today, unresolved, result };
 }
 
 const best = (a: number | null, b: number | null) =>
   a === null ? b : b === null ? a : Math.max(a, b);
 
-/** Every synced table but the token hashes, decoded as the API returns rows. */
-const UNEXPORTED = new Set<SyncedTable>(["api_tokens"]);
+/** Every synced table but the token hashes and the retired ones, decoded as the API returns rows. */
+const UNEXPORTED = new Set<SyncedTable>(["api_tokens", "recipes", "food_short_names", "food_log_notes"]);
 const EXPORTED = (Object.keys(SYNCED_TABLES) as SyncedTable[]).filter(
   (table) => !UNEXPORTED.has(table),
 );
@@ -174,7 +193,7 @@ export const insightRoutes: Route[] = [
     query: range,
     response: M.ExpenditureSeries,
     run({ db, query, now }) {
-      const { today, result } = expenditureFor(db, query.tz, now);
+      const { today, unresolved, result } = expenditureFor(db, query.tz, now);
       if (!result.strategy) {
         return {
           today,
@@ -184,6 +203,7 @@ export const insightRoutes: Route[] = [
           initialKcal: null,
           currentKcal: null,
           days: [],
+          unresolved,
         };
       }
       return {
@@ -194,6 +214,7 @@ export const insightRoutes: Route[] = [
         initialKcal: result.initialKcal,
         currentKcal: result.days.at(-1)?.kcal ?? null,
         days: result.days.filter((day) => within(day.day, query)),
+        unresolved,
       };
     },
   }),
@@ -207,8 +228,8 @@ export const insightRoutes: Route[] = [
     query: z.object({ tz: M.timeZone }),
     response: M.MaintenanceEstimate,
     run({ db, query, now }) {
-      const { today, result } = maintenanceFor(db, query.tz, now);
-      return { today, estimate: result };
+      const { today, unresolved, result } = maintenanceFor(db, query.tz, now);
+      return { today, unresolved, estimate: result };
     },
   }),
   route({

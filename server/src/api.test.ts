@@ -140,12 +140,12 @@ test("a template put by one client reaches another client as a full row", async 
   });
 });
 
-test("a value the validator refuses is rejected and the server row comes back", async () => {
+test("a value that can't be read is refused and the server row comes back", async () => {
   await synced("a", 1, [
     { seq: 2, table: "settings", id: "settings", op: "put", values: { weight_unit: "lb" } },
   ]);
   const response = await synced("b", 1, [
-    { seq: 1, table: "settings", id: "settings", op: "patch", values: { weight_unit: "stone" } },
+    { seq: 1, table: "settings", id: "settings", op: "patch", values: { weight_unit: "kg", workout: "[]" } },
   ]);
   expect(response.acked).toBe(1);
   expect(response.rejected.map((r) => [r.seq, r.id])).toEqual([[1, "settings"]]);
@@ -154,19 +154,20 @@ test("a value the validator refuses is rejected and the server row comes back", 
   );
 });
 
-test("a custom exercise id needs the custom- prefix and settings has the one id", async () => {
-  const response = await synced("ids", 0, [
-    { seq: 1, table: "custom_exercises", id: "x1", op: "put", values: { exercise: "{}" } },
-    { seq: 2, table: "custom_exercises", id: "custom-x1", op: "put", values: { exercise: "{}" } },
-    { seq: 3, table: "settings", id: "other", op: "put", values: { weight_unit: "kg" } },
+test("a phone's row that breaks a rule is kept and reported, and an agent's is refused", async () => {
+  const reported: string[] = [];
+  const server = testServer({ report: { captureMessage: (message) => reported.push(message), captureException: () => undefined } });
+  const at = "2026-12-20T12:00:00.000Z";
+  const place = { name: "Bar", kind: "restaurant", url: "https://example.com:99999/menu", created_at: at, updated_at: at };
+  // The clock was set back during the pause.
+  const workout = { name: "Push", blocks: "[]", started_at: at, ended_at: at, paused_seconds: -60, notes: "" };
+  const { rejected } = await server.phoneWrites([
+    { seq: 1, table: "places", id: "bar", op: "put", values: place },
+    { seq: 2, table: "workout_sessions", id: "push", op: "put", values: workout },
   ]);
-  expect(response.rejected.map((r) => r.id)).toEqual(["x1", "other"]);
-  const mine = new Set(["custom-x1", "x1", "other"]);
-  expect(
-    response.rows.filter((r) => mine.has(r.id)).map((r) => [r.table, r.id, r.deleted]),
-  ).toEqual([
-    ["custom_exercises", "custom-x1", 0],
-    ["custom_exercises", "x1", 1],
-    ["settings", "other", 1],
-  ]);
+  expect(rejected).toEqual([]);
+  expect((await server.phone("places"))[0]!.url).toBe(place.url);
+  expect((await server.phone("workout_sessions"))[0]!.paused_seconds).toBe(-60);
+  expect(reported.length).toBe(2);
+  expect((await server.call("PATCH", "/places/bar", { url: place.url })).status).toBeGreaterThanOrEqual(400);
 });

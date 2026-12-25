@@ -26,12 +26,12 @@ final class NutritionHealth {
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private var store: LocalStore?
     @ObservationIgnored private var observation: AnyDatabaseCancellable?
-    @ObservationIgnored private var digests: [String: String]?
+    @ObservationIgnored private var digests: [CalendarDay: Int]?
     @ObservationIgnored private var pending: Set<CalendarDay> = []
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var listing: Task<Void, Never>?
 
-    init(target: any DietaryStore, defaults: UserDefaults = .standard, calendar: Calendar = .current) {
+    init(target: any DietaryStore, defaults: UserDefaults = .standard, calendar: Calendar = .autoupdatingCurrent) {
         self.target = target
         self.defaults = defaults
         self.calendar = calendar
@@ -73,35 +73,18 @@ final class NutritionHealth {
         while let task = listing ?? worker { await task.value }
     }
 
-    /// One text per day that changes whenever an entry of the day is added, edited, moved, or deleted, or its override
-    /// changes, so a change re-writes only its days. Every entry is in it, so an edit that syncs in with an older
-    /// timestamp than another entry's still shows. A copy's snapshot is left out: it never changes without
-    /// `updated_at`, except for an inferred icon, which Health never sees. A linked entry's nutrients are in, since
-    /// saving the item it follows rewrites them and leaves `updated_at` (`LocalStore.relink`).
-    static let dayDigests: @Sendable (Database) throws -> [String: String] = { db in
-        var digests: [String: String] = [:]
-        let entries = """
-            SELECT day, group_concat(
-                id || ' ' || minute || ' ' || updated_at || ' ' || serving
-                    || CASE WHEN linked_id IS NULL THEN '' ELSE ' ' || json_extract(food, '$.nutrition.nutrients') END,
-                char(10)
-            ) AS digest
-            FROM (SELECT * FROM food_entries ORDER BY day, id) GROUP BY day
-            """
-        for row in try Row.fetchAll(db, sql: entries) {
-            digests[row["day"] as String] = row["digest"] as String
-        }
-        for row in try Row.fetchAll(db, sql: "SELECT id, override FROM nutrition_days WHERE override IS NOT NULL") {
-            digests[row["id"] as String, default: ""] += " \(row["override"] as String)"
-        }
-        return digests
+    /// One number per day that changes with what Health would hold for it: an entry added, edited, moved, or deleted, the
+    /// override, and a corrected food, which moves the days that ate it without touching their entries. Only the days
+    /// whose number changed are written again.
+    static let dayDigests: @Sendable (Database) throws -> [CalendarDay: Int] = { db in
+        try FoodLogDays.read(db).filter(\.value.log.isLogged).mapValues(\.digest)
     }
 
-    private func receive(_ next: [String: String]) {
+    private func receive(_ next: [CalendarDay: Int]) {
         defer { digests = next }
         guard let digests else { return syncRecent() }
         let changed = Set(next.keys).union(digests.keys).filter { next[$0] != digests[$0] }
-        enqueue(changed.compactMap(CalendarDay.init))
+        enqueue(Array(changed))
     }
 
     private func enqueue(_ days: [CalendarDay]) {
@@ -122,9 +105,12 @@ final class NutritionHealth {
     private func write(_ day: CalendarDay) async {
         guard isEnabled, let store else { return }
         do {
-            let (entries, override) = try await store.read { db in
-                (try FoodEntry.on(day).fetch(db), try NutritionDay.fetchOne(db, key: NutritionDay.key(day))?.override)
+            let (entries, override, logged) = try await store.read { db in
+                (try LoggedFood.on(day).fetch(db), try NutritionDay.fetchOne(db, key: NutritionDay.key(day))?.override,
+                 try FoodEntry.filter(Column("day") == day.description).fetchCount(db))
             }
+            // What can't be read was still eaten. Its samples stay until the rows it needs are here, which moves the digest.
+            guard entries.count == logged else { return Self.log.error("\(logged - entries.count) entries of \(day) can't be read, so Health keeps what it has") }
             try await DietaryHealth.sync(day, entries: entries, override: override, today: CalendarDay(.now, in: calendar), calendar: calendar, in: target)
             let samples = try await target.samples(on: day).count
             if samples > 0 || lastWrite?.day == day { lastWrite = (day, samples) }

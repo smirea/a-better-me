@@ -58,7 +58,7 @@ struct PlaceIcon: View {
 }
 
 /// A place in the library: its logo, its name, and under it its kind and visits on the left and the last visit on the
-/// right, the way a food row puts its serving left and its numbers right.
+/// right, the way a food row puts its amount left and its numbers right.
 struct PlaceRow: View {
     let listing: PlaceListing
 

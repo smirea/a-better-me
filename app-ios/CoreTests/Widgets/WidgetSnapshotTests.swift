@@ -22,7 +22,7 @@ struct WidgetSnapshotTests {
             from: monday, kind: .setup, goal: goal, coaching: CoachingProgram(),
             targets: WeekTargets(every: DayTarget(energy: 2200, protein: 160, fat: 70, carbs: 230))
         ))
-        store.log([FoodPortion(yogurt, serving: Serving(measure: yogurt.nutrition.measures[0], quantity: 1))], on: monday, minute: 8 * 60)
+        store.log(yogurt, on: monday, minute: 8 * 60)
 
         let snapshot = try await snapshot()
         #expect(snapshot.days.map(\.day) == ["2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01"])

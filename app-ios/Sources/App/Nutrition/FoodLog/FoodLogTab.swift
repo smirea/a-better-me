@@ -12,7 +12,6 @@ struct FoodLogTab: View {
             DayPager(day: $state.day) { DayPage(day: $0) }
                 .overlay(alignment: .top) { FoodLogHeader() }
                 .background(Theme.background)
-                .background { ShownDayEntries(day: state.day).id(state.day) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { FoodLogBottomBar() }
                 // The header row replaces the bar; the title still names the day for VoiceOver and pushed screens' back button.
                 .navigationTitle(NutritionFormat.dayTitle(state.day, today: today))
@@ -22,7 +21,7 @@ struct FoodLogTab: View {
                     case .overview: NutritionOverview(day: state.day)
                     case let .contributors(nutrient): ContributorsView(day: state.day, nutrient: nutrient).id(state.day)
                     case .strategy: StrategyView()
-                    case let .recipe(id): RecipeDetailView(recipeID: id)
+                    case let .recipe(id): FoodPage(food: id)
                     case let .place(id): PlaceDetailView(placeID: id)
                     }
                 }
@@ -95,7 +94,7 @@ private struct CaloriePill: View {
     let isSelected: Bool
     let action: () -> Void
 
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @Observe private var row: NutritionDay
 
     init(day: CalendarDay, plans: [NutritionPlan], isSelected: Bool, action: @escaping () -> Void) {
@@ -103,7 +102,7 @@ private struct CaloriePill: View {
         self.plans = plans
         self.isSelected = isSelected
         self.action = action
-        _entries = Observe(FoodEntry.on(day), async: true)
+        _entries = Observe(LoggedFood.on(day), async: true)
         _row = Observe(NutritionDay.one(day), async: true)
     }
 
@@ -121,13 +120,15 @@ private struct CaloriePill: View {
 /// The day's four summary columns show eaten and remaining together, or on separate pages in a narrow window.
 /// A day no plan covers has nothing to fill a bar against, so it shows what was eaten and a link to set targets.
 /// Tapping the lines opens the Nutrition Overview. The day's status and edited totals sit beside the page dots.
+/// It also hands the shown day's entries to the menu and the selection (`FoodLogState.shown`), since it sits outside the
+/// pager: a page reading `state.day` would re-render every loaded page on each swipe.
 private struct DaySummary: View {
     let day: CalendarDay
     let showsBoth: Bool
 
     @Environment(FoodLogState.self) private var state
     private var owner = OwnerTargets()
-    @Observe private var entries: [FoodEntry]
+    @Observe private var entries: [LoggedFood]
     @Observe private var row: NutritionDay
     /// Per-device view state, as the Workout tab's collapsed cards are, so the page survives a relaunch and a day change.
     @AppStorage("nutrition.foodLog.summaryPage") private var page = MacroLine.Page.eaten
@@ -135,7 +136,7 @@ private struct DaySummary: View {
     init(day: CalendarDay, showsBoth: Bool) {
         self.day = day
         self.showsBoth = showsBoth
-        _entries = Observe(FoodEntry.on(day))
+        _entries = Observe(LoggedFood.on(day))
         _row = Observe(NutritionDay.one(day))
     }
 
@@ -209,6 +210,7 @@ private struct DaySummary: View {
             }
         }
         .padding(.horizontal, Theme.margin)
+        .onChange(of: entries, initial: true) { state.shown(entries, on: day) }
         .feedback(self)
     }
 }

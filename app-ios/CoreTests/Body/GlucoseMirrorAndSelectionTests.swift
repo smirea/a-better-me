@@ -6,15 +6,8 @@ import Testing
 struct GlucoseMirrorAndSelectionTests {
     private let base = Date(timeIntervalSince1970: 1_700_000_000)
 
-    private func sampleFood(_ name: String, kcal: Double, carbs: Double) -> FoodSnapshot {
-        FoodSnapshot(
-            source: .custom,
-            name: name,
-            nutrition: FoodNutrition(
-                nutrients: [.energy: kcal, .carbs: carbs, .protein: 20, .fat: 10],
-                measures: [Measure(name: "serving", quantity: 1, servings: 1)]
-            )
-        )
+    private func sampleFood(_ name: String, kcal: Double, carbs: Double) -> FoundFood {
+        food(name, per: FoodAmount(servings: 1), [.energy: kcal, .carbs: carbs, .protein: 20, .fat: 10])
     }
 
     @Test("Grouping glucose suppresses overlapping secondary sources within 5 minutes while keeping non-overlapping sensor handoffs")
@@ -150,13 +143,8 @@ struct GlucoseMirrorAndSelectionTests {
     @Test("Meal markers cluster by eating time so separate meals in one section and late-night snacks keep their real times")
     func mealMarkersClusterByTimeNotSection() {
         let dayValue = calendarDay("2026-12-23")
-        func entry(minute: Int, name: String, kcal: Double, carbs: Double, section: String) -> FoodEntry {
-            var e = FoodEntry(
-                FoodPortion(sampleFood(name, kcal: kcal, carbs: carbs), serving: Serving(measure: Measure(name: "serving", quantity: 1, servings: 1), quantity: 1)),
-                day: dayValue, minute: minute, at: dayValue.date(atMinute: minute, in: utc)
-            )
-            e.section = section
-            return e
+        func entry(minute: Int, name: String, kcal: Double, carbs: Double, section: String) -> LoggedFood {
+            LoggedFood(sampleFood(name, kcal: kcal, carbs: carbs), day: dayValue, minute: minute, section: section, at: dayValue.date(atMinute: minute, in: utc))
         }
 
         let entries = [
@@ -196,18 +184,9 @@ struct GlucoseMirrorAndSelectionTests {
         // Skip assertion only in the last 2 hours of the local day when +120m wraps past 23:55.
         guard futureMin > nowMin + 5 else { return }
 
-        try await store.write { db in
-            let past = FoodEntry(
-                FoodPortion(sampleFood("Past Meal", kcal: 400, carbs: 40), serving: Serving(measure: Measure(name: "serving", quantity: 1, servings: 1), quantity: 1)),
-                day: today, minute: pastMin, at: today.date(atMinute: pastMin)
-            )
-            let future = FoodEntry(
-                FoodPortion(sampleFood("Future Dinner", kcal: 700, carbs: 60), serving: Serving(measure: Measure(name: "serving", quantity: 1, servings: 1), quantity: 1)),
-                day: today, minute: futureMin, at: today.date(atMinute: futureMin)
-            )
-            try past.insert(db)
-            try future.insert(db)
-        }.value
+        store.log(sampleFood("Past Meal", kcal: 400, carbs: 40), on: today, minute: pastMin)
+        store.log(sampleFood("Future Dinner", kcal: 700, carbs: 60), on: today, minute: futureMin)
+        try await store.settled()
 
         let snap = try store.readBlocking { try GlucoseDaySnapshot.query(for: today).fetch($0) }
         #expect(snap.meals.allSatisfy { $0.at <= snap.windowEnd })

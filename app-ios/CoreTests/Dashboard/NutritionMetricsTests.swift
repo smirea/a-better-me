@@ -6,7 +6,7 @@ private func start(_ text: String) -> Date { utc.startOfDay(for: day(text)) }
 
 private func logDay(_ text: String, kcal: [Double] = [], row: NutritionDay? = nil) -> NutritionLogDay {
     let calendarDay = CalendarDay(text)!
-    let entries = kcal.map { FoodEntry(FoodPortion(.quickAdd([.energy: $0, .protein: $0 / 20])), day: calendarDay, minute: 720) }
+    let entries = kcal.map { LoggedFood(.quickAdd([.energy: $0, .protein: $0 / 20]), day: calendarDay, minute: 720) }
     return NutritionLogDay(day: calendarDay, entries: entries, row: row)
 }
 

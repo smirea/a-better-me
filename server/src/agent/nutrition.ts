@@ -1,80 +1,23 @@
 import { z } from "zod";
 import { nutrientID, SETTINGS_ID } from "../../../shared/db/schema";
+import { FoodError, type Portion } from "../../../shared/food/food";
+import { allShown, shown, total, type Nutrients } from "../../../shared/food/nutrients";
+import { checked, comesBack, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
+import { keepDays, keptDays, type DaySum } from "../food/lookup";
+import { entriesEating, foodReader, holding, refs, versionsOf, type FoodReader } from "../food/reader";
+import { newVersion, repointed } from "../food/rows";
 import { ApiError } from "../http";
-import { stableJson, type Db, type RowOf } from "./db";
-import * as M from "./models";
+import { stableJson, type Change, type Db, type RowOf } from "./db";
 import { countedKcal, planOn } from "./engine";
-import {
-  dayRange,
-  days,
-  flag,
-  fresh,
-  list,
-  page,
-  paged,
-  pagedList,
-  route,
-  dayParam,
-  type Condition,
-  type Route,
-} from "./route";
+import * as M from "./models";
+import { dayParam, dayRange, days, list, page, route, where, type Route } from "./route";
 
-type Amounts = Record<string, number>;
-type Snapshot = z.output<typeof M.FoodSnapshot>;
-type Serving = z.output<typeof M.Serving>;
-type Nutrition = z.output<typeof M.FoodNutrition>;
-type Portion = { food?: Snapshot; foodId?: string; recipeId?: string; serving?: Serving };
-type Linkable = { id: string; placeId: string | null };
+type Entry = RowOf<"food_entries">;
+type EntryView = z.output<typeof M.FoodEntry>;
+type Unresolved = z.output<typeof M.Unresolved>;
 
 /** The app's cap, `FoodFavorite.limit`. */
 const FAVORITES = 50;
-
-/** `Serving.servings`: the base servings eaten, the one factor every amount scales by. */
-const servings = (serving: Serving) =>
-  (serving.measure.servings * serving.quantity) / serving.measure.quantity;
-const scaled = (amounts: Amounts, factor: number) =>
-  Object.fromEntries(Object.entries(amounts).map(([key, value]) => [key, value * factor]));
-/** `NutrientAmounts.sugarAlcoholTotal`: the total, else the single sugar alcohols listed summed. */
-const sugarAlcohols = (amounts: Amounts) => {
-  if (amounts.sa !== undefined) return amounts.sa;
-  const listed = ["er", "xy", "ma", "so"].flatMap((id) => amounts[id] ?? []);
-  return listed.length ? listed.reduce((sum, value) => sum + value, 0) : undefined;
-};
-/** `NutrientAmounts.amount(of: .netCarbs)`: carbs less fiber, sugar alcohols, and allulose. */
-const netCarbs = (amounts: Amounts) => {
-  if (amounts.nc !== undefined) return amounts.nc;
-  if (amounts.c === undefined) return undefined;
-  return Math.max(
-    0,
-    amounts.c - (amounts["291"] ?? 0) - (sugarAlcohols(amounts) ?? 0) - (amounts.au ?? 0),
-  );
-};
-
-/** `NutrientAmounts +`: once either side reports net carbs, the sum carries them, the other side's derived. */
-function add(left: Amounts, right: Amounts): Amounts {
-  const sum = { ...left };
-  for (const [key, value] of Object.entries(right)) sum[key] = (sum[key] ?? 0) + value;
-  if (left.nc !== undefined || right.nc !== undefined)
-    sum.nc = (netCarbs(left) ?? 0) + (netCarbs(right) ?? 0);
-  if (sugarAlcohols(left) !== undefined || sugarAlcohols(right) !== undefined)
-    sum.sa = (sugarAlcohols(left) ?? 0) + (sugarAlcohols(right) ?? 0);
-  return sum;
-}
-
-const amounts = (food: Snapshot, serving: Serving) =>
-  scaled(food.nutrition.nutrients, servings(serving));
-export const total = (portions: { food: Snapshot; serving: Serving }[]) =>
-  portions.reduce<Amounts>((sum, eaten) => add(sum, amounts(eaten.food, eaten.serving)), {});
-
-/** `Recipe.nutrition`: per serving of the yield, weighable when the cooked weight is known. */
-export function recipeNutrition(row: RowOf<"recipes">): Nutrition {
-  const ingredients = row.ingredients as z.output<typeof M.RecipeIngredient>[];
-  return {
-    nutrients: scaled(total(ingredients), 1 / row.servings),
-    ...(row.cookedGrams && { baseGrams: row.cookedGrams / row.servings }),
-    measures: [{ name: "serving", quantity: 1, servings: 1 }],
-  };
-}
 
 /** The owner's meal sections, as the app reads them: the stored list, else the defaults. */
 export function mealSections(db: Db) {
@@ -125,375 +68,262 @@ function entrySection(db: Db, minute: number, asked: string | undefined) {
   return asked;
 }
 
-const recipe = (row: RowOf<"recipes">) => ({ ...row, nutrition: recipeNutrition(row) });
-export const entry = (row: RowOf<"food_entries">) => ({
-  ...row,
-  amounts: amounts(row.food as Snapshot, row.serving as Serving),
+/** What a portion is of and holds, as entries and favorites answer it. */
+function eaten(reader: FoodReader, portion: Portion | null) {
+  const food = portion && reader.foodOf(portion.version);
+  const read = reader.read(portion);
+  return {
+    food: food ? { id: food.id, kind: food.kind, name: food.name, brand: food.brand, icon: food.icon } : null,
+    portion,
+    ...(read.error === undefined
+      ? { amounts: read.nutrients, grams: read.grams, milliliters: read.milliliters }
+      : { amounts: null, error: read.error }),
+  };
+}
+
+/** Logged entries with exactly what each holds, to add up. One that can't be has an `error` in place of its amounts. */
+export function readEntries(db: Db, rows: Entry[]): EntryView[] {
+  const reader = foodReader(db);
+  reader.loadPortions(rows.map((row) => row.portion));
+  return rows.map(({ portion, ...row }) => ({ ...row, ...eaten(reader, portion) }));
+}
+
+type Amounts = { amounts: Nutrients | null; grams?: number; milliliters?: number };
+/** Rounded, as an answer shows it. */
+export const shownAmounts = <T extends Amounts>(eaten: T): T => ({
+  ...eaten,
+  amounts: eaten.amounts && allShown(eaten.amounts),
+  ...(eaten.grams !== undefined && { grams: shown(eaten.grams) }),
+  ...(eaten.milliliters !== undefined && { milliliters: shown(eaten.milliliters) }),
 });
+const entryViews = (db: Db, rows: Entry[]) => readEntries(db, rows).map(shownAmounts);
 
-/** Snapshots leave out absent strings: the validators take a missing `brand`, not a null one. */
-function snapshot(
-  foodID: string,
-  source: Snapshot["source"],
-  name: string,
-  nutrition: Nutrition,
-  extra: object,
-) {
-  const optional = Object.entries(extra).filter(
-    ([, value]) => value !== null && value !== undefined,
-  );
-  return { foodID, source, name, nutrition, ...Object.fromEntries(optional) } as Snapshot;
-}
-
-const foodSnapshot = (row: RowOf<"foods">) =>
-  snapshot(row.id, row.source, row.name, row.nutrition as Nutrition, {
-    brand: row.brand,
-    icon: row.icon,
-    image: row.image,
-  });
-const recipeSnapshot = (row: RowOf<"recipes">) =>
-  snapshot(row.id, "recipe", row.name, recipeNutrition(row), { icon: row.icon });
-
-/** The stored food or recipe a portion was taken from, which an entry can follow: a custom food or a recipe. A cached
- * USDA or Open Food Facts food is refreshed from its database, never edited, so there is nothing to follow. */
-function source(db: Db, input: Portion): Linkable | undefined {
-  if (input.recipeId) return db.find("recipes", input.recipeId, "recipe");
-  if (input.foodId) {
-    const row = db.find("foods", input.foodId, "food");
-    return row.source === "custom" ? row : undefined;
-  }
-  return undefined;
-}
-
-/** A portion input as stored: the given snapshot or one taken from a stored food or recipe, at its default serving. */
-function portion(db: Db, input: Portion) {
-  let food = input.food;
-  if (input.foodId) food = foodSnapshot(db.find("foods", input.foodId, "food"));
-  if (input.recipeId) food = recipeSnapshot(db.find("recipes", input.recipeId, "recipe"));
-  const [first] = food!.nutrition.measures;
-  return { food: food!, serving: input.serving ?? { measure: first!, quantity: first!.quantity } };
-}
-
-/** `SizeUnit`: the weight and volume measures every food with a base weight or volume can be logged in. */
-const SIZES: Record<string, { size: number; volume: boolean }> = {
-  g: { size: 1, volume: false },
-  kg: { size: 1000, volume: false },
-  oz: { size: 28.349523125, volume: false },
-  lb: { size: 453.59237, volume: false },
-  mL: { size: 1, volume: true },
-  "fl oz": { size: 29.5735295625, volume: true },
-  cup: { size: 236.5882365, volume: true },
-};
-
-/** `Serving.kept(in:)`: the same quantity in the new nutrition's measure of that name, else as many base servings of its
- * default measure, so a linked entry keeps what was eaten when its item drops or renames a measure. */
-function kept(serving: Serving, nutrition: Nutrition): Serving {
-  const named = nutrition.measures.find((measure) => measure.name === serving.measure.name);
-  if (named) return { measure: named, quantity: serving.quantity };
-  const unit = SIZES[serving.measure.name];
-  const base = unit && (unit.volume ? nutrition.baseMilliliters : nutrition.baseGrams);
-  if (unit && base)
-    return { measure: { name: serving.measure.name, quantity: 1, servings: unit.size / base }, quantity: serving.quantity };
-  const [first] = nutrition.measures;
-  return { measure: first!, quantity: (servings(serving) * first!.quantity) / first!.servings };
-}
-
-/** Rewrites every entry that follows `id` to `food`, as `LocalStore.relink` does. `updated_at` stays, as the app's
- * snapshot updates leave it, so the history's order doesn't move. */
-export function relinked(db: Db, id: string, before: Snapshot, food: Snapshot) {
-  // An edit of what no snapshot holds (archiving, notes, steps, its place) rewrites nothing.
-  if (stableJson(before) === stableJson(food)) return [];
-  return db.all("food_entries", "linked_id = ?", [id]).map((row) =>
-    db.patch("food_entries", row.id, { food, serving: kept(row.serving as Serving, food.nutrition) }),
-  );
-}
+/** What these entries hold together, with the ones that had to be left out. */
+export const totals = (entries: EntryView[]): { totals: Nutrients; unresolved: Unresolved } => ({
+  totals: total(entries.flatMap(({ amounts }) => (amounts ? [amounts] : []))),
+  unresolved: entries.flatMap(({ id, day, error }) => (error === undefined ? [] : [{ entryId: id, day, error }])),
+});
 
 export function checkPlace(db: Db, id: string | null | undefined) {
   if (id && !db.get("places", id)) throw new ApiError(422, `No place with id ${id}`);
 }
 
-type EntryInput = Portion & {
-  id?: string;
-  day: string;
-  minute: number;
-  section?: string;
-  placeId?: string | null;
-  linked?: boolean;
-};
-
-/** A new entry as stored. A place's menu item is followed and eaten at its place unless the input says otherwise. */
-export function newEntry(db: Db, input: EntryInput, now: string): RowOf<"food_entries"> {
-  const { id, day, minute, section, placeId, linked, ...rest } = input;
-  const from = source(db, rest);
-  const follows = linked ?? Boolean(from?.placeId);
-  if (follows && !from)
-    throw new ApiError(400, "Only an entry logged by `recipeId` or a custom food's `foodId` can be linked");
-  const place = placeId === undefined ? (from?.placeId ?? null) : placeId;
-  checkPlace(db, place);
+type QuickAdd = z.output<typeof M.QuickAdd>;
+/** A quick add is a food of its own, with typed numbers for the one serving that was eaten. */
+function quickAdd(db: Db, { name, nutrients }: QuickAdd, now: string): { portion: Portion; changes: Change[] } {
+  const [id, versionId] = [M.newId(), M.newId()];
   return {
-    id: fresh(db, "food_entries", id),
-    day,
-    minute,
-    section: entrySection(db, minute, section),
-    alterations: null,
-    ...portion(db, rest),
-    placeId: place,
-    linkedId: follows ? from!.id : null,
-    createdAt: now,
-    updatedAt: now,
+    portion: { version: versionId, amount: { quantity: 1, unit: "serving" } },
+    changes: [
+      db.put("foods", newFood({ id, kind: "quick_add", name, versionId }, now)),
+      db.put("food_versions", newVersion({ id: versionId, foodId: id, contents: { per: { quantity: 1, unit: "serving" }, nutrients } }, now)),
+    ],
   };
 }
 
-/** A recipe ingredient input as stored, its section ids kept. */
-function storedIngredient(
-  db: Db,
-  { id, section, group, ...input }: Portion & { id: string; section?: string; group?: string },
-) {
-  return { id, ...portion(db, input), ...(section && { section }), ...(group && { group }) };
+type Item = z.output<typeof M.FoodLogCreate>["items"][number];
+
+/**
+ * How an entry differs from what an item with its id asks for: nothing when it is the same request again. The food may
+ * have a newer version by now, and is the same food, unless the request names a version itself.
+ */
+function differing(db: Db, old: Entry, asked: Omit<Entry, "portion">, item: Item, portion: Portion | undefined): string[] {
+  const says = (key: string, was: unknown, now: unknown) => (stableJson(was) === stableJson(now) ? [] : [`\`${key}\` is ${stableJson(was)}, not ${stableJson(now)}`]);
+  const found = (["day", "minute", "section", "placeId"] as const).flatMap((key) => says(key, old[key], asked[key]));
+  const exact = new Set([item, ...(item.changes ?? [])].flatMap((ref) => ("version" in ref && ref.version ? [ref.version] : [])));
+  const plainly = (all: Portion | null | undefined) =>
+    all &&
+    repointed(all, ({ version }) => {
+      const row = version && !exact.has(version) ? db.get("food_versions", version) : undefined;
+      return row && { version: live(db, row.foodId).id };
+    });
+  const [was, now] = [plainly(old.portion), plainly(portion)];
+  if (!item.quickAdd)
+    return [
+      ...found,
+      ...(was?.version === now!.version ? [] : ["it is another food or version"]),
+      ...says("barcode", was?.product ?? null, now!.product ?? null),
+      ...says("amount", was?.amount, now!.amount),
+      ...(stableJson(was?.changes ?? []) === stableJson(now!.changes ?? []) ? [] : ["its `changes` are others"]),
+    ];
+  const version = old.portion ? db.get("food_versions", old.portion.version) : undefined;
+  const food = version && db.get("foods", version.foodId);
+  if (food?.kind !== "quick_add") return [...found, "it is a food, not a quick add"];
+  return [
+    ...found,
+    ...says("quickAdd.name", food.name, item.quickAdd.name),
+    ...says("quickAdd.nutrients", version!.contents.nutrients, item.quickAdd.nutrients),
+    ...says("amount", old.portion!.amount, { quantity: 1, unit: "serving" }),
+    ...(old.portion!.changes ? ["it has `changes`"] : []),
+  ];
 }
 
-const FOOD_IDS: Record<RowOf<"foods">["source"], [RegExp, string]> = {
-  custom: [/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "a UUID"],
-  usda: [/^usda-\d+$/, "`usda-<fdcId>`"],
-  open_food_facts: [/^off-\S+$/, "`off-<barcode>`"],
-};
+/** `POST /food-entries`: every item as an entry of one meal, all or none. */
+function log(db: Db, body: z.output<typeof M.FoodLogCreate>, now: string): Entry[] {
+  const { day, minute, items } = body;
+  checkPlace(db, body.placeId);
+  const section = entrySection(db, minute, body.section);
+  const changes: Change[] = [];
+  const rows = items.map((item): Entry => {
+    const old = item.id ? db.get("food_entries", item.id) : undefined;
+    const portion = item.quickAdd ? undefined : portionOf(db, item, now, old?.portion);
+    const food = portion && live(db, db.get("food_versions", portion.version)!.foodId);
+    const asked = {
+      id: item.id ?? M.newId(),
+      day,
+      minute,
+      section,
+      placeId: body.placeId === undefined ? (food?.placeId ?? null) : body.placeId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (old) {
+      const differs = differing(db, old, asked, item, portion);
+      if (!differs.length) return old;
+      throw new ApiError(409, `Entry ${old.id} is already logged and isn't this one: ${differs.join("; ")}. PATCH it, or log this one under another \`id\``, { differs });
+    }
+    if (food) comesBack(db, food, now);
+    const quick = item.quickAdd && quickAdd(db, item.quickAdd, now);
+    const row: Entry = { ...asked, portion: portion ?? quick!.portion };
+    changes.push(...(quick?.changes ?? []), db.put("food_entries", row));
+    return row;
+  });
+  db.commit(...changes);
+  return rows;
+}
+
+/** The portion at another amount, what was measured in it growing along. */
+function rescaled(reader: FoodReader, portion: Portion, amount: Portion["amount"]): Portion {
+  reader.loadPortions([portion]);
+  try {
+    return checked(reader, reader.math.rescaled(portion, amount), portion);
+  } catch (error) {
+    if (!(error instanceof FoodError)) throw error;
+    // Said better by what is wrong with the new amount alone, when something is.
+    checked(reader, { ...portion, amount }, portion);
+    throw new ApiError(422, `The amount can't change to ${amount.unit}, since what was measured in \`changes\` can't follow. Send \`changes\` too`);
+  }
+}
+
+/** Whether a version is in more than one entry, or in a recipe or a favorite. */
+const isShared = (db: Db, version: string) =>
+  holding(db, [version]).size > 1 ||
+  entriesEating(db, new Set([version])).length > 1 ||
+  db.all("food_favorites").some(({ portion }) => portion && refs(portion).some((ref) => ref.version === version));
+
+/** The portion an edit asks for, with the rows a quick add needs. */
+function editedPortion(
+  db: Db,
+  current: Entry,
+  { foodId, version, barcode, quickAdd: quick, amount, changes }: z.output<typeof M.FoodEntryPatch>,
+  now: string,
+): { portion?: Portion; changes: Change[] } {
+  const row = current.portion && db.get("food_versions", current.portion.version);
+  if (quick) {
+    const food = row && db.get("foods", row.foodId);
+    // Edited in place, unless something else is made with it or logs it too.
+    if (food?.kind !== "quick_add" || isShared(db, row!.id)) return quickAdd(db, quick, now);
+    return {
+      changes: [
+        db.patch("foods", food.id, { name: quick.name, updatedAt: now }),
+        db.patch("food_versions", row!.id, { contents: { per: { quantity: 1, unit: "serving" }, nutrients: quick.nutrients }, updatedAt: now }),
+      ],
+      portion: { version: row!.id, amount: { quantity: 1, unit: "serving" } },
+    };
+  }
+  if (foodId || version || barcode) {
+    const portion = portionOf(db, { foodId, version, barcode, amount, changes }, now, current.portion);
+    comesBack(db, live(db, db.get("food_versions", portion.version)!.foodId), now);
+    return { portion, changes: [] };
+  }
+  if (!amount && !changes) return { changes: [] };
+  if (!current.portion) throw new ApiError(422, "This entry has no portion. Say which food it is, too");
+  if (!changes) return { portion: rescaled(foodReader(db), current.portion, amount!), changes: [] };
+  return { portion: withChanges(db, { ...current.portion, ...(amount && { amount }) }, changes, now), changes: [] };
+}
 
 type Plans = RowOf<"nutrition_plans">[];
 
 /** A day as the Dashboard reads it (`NutritionLogDay`), with the target of the plan in force. */
 function logSummary(
   day: string,
-  entries: ReturnType<typeof entry>[],
+  { entryCount, totals: sum, unresolved }: DaySum,
   row: RowOf<"nutrition_days"> | undefined,
   plans: Plans,
 ) {
-  const totals = total(entries as { food: Snapshot; serving: Serving }[]);
+  // A day none of whose entries can be added up says nothing about what was eaten.
+  const known = entryCount > unresolved.length;
   const status = row?.status ?? "none";
-  const override = (row?.override as Amounts | null | undefined) ?? null;
+  const override = (row?.override as Nutrients | null | undefined) ?? null;
   const placed = planOn(plans, day);
   return {
     day,
     status,
     override,
-    entryCount: entries.length,
-    totals,
-    consumed: override ? { ...totals, ...override } : totals,
-    countedKcal: countedKcal(entries.length ? (totals.k ?? 0) : null, status, override),
+    entryCount,
+    totals: sum,
+    consumed: override ? { ...sum, ...override } : sum,
+    countedKcal: countedKcal(known ? (sum.k ?? 0) : null, status, override),
     planId: placed?.plan.id ?? null,
     target: placed?.target ?? null,
+    unresolved,
   };
 }
 
+/** The same, rounded, and with what counts as eaten only where that isn't what was logged. */
+const shownDay = ({ consumed, totals: sum, countedKcal: kcal, ...day }: ReturnType<typeof logSummary>) => ({
+  ...day,
+  totals: allShown(sum),
+  ...(day.override && { consumed: allShown(consumed) }),
+  countedKcal: kcal === null ? null : shown(kcal),
+});
+
+const summed = (entries: EntryView[]): DaySum => ({ entryCount: entries.length, ...totals(entries) });
+const byDay = (db: Db, rows: Entry[]) =>
+  new Map([...Map.groupBy(readEntries(db, rows), (entry) => entry.day)].map(([day, entries]) => [day, summed(entries)]));
+
 /** Every day in the range with entries or a day row, oldest first. */
-export function logDays(
-  db: Db,
-  range: { from?: string; to?: string },
-  preloaded?: { plans?: Plans },
-) {
-  const entries = Map.groupBy(
-    list(db, "food_entries", dayRange("day", range), "day").map(entry),
-    (e) => e.day,
-  );
+export const logDays = (db: Db, range: { from: string; to?: string }) =>
+  summaries(db, byDay(db, db.all("food_entries", ...where(dayRange("day", range)))), range);
+
+/** The words are what the index matches. */
+export const ON_DAYS = "day IN (SELECT value FROM json_each(?))";
+/**
+ * Every day of the whole log, with only its energy and protein: what expenditure is worked out from. A day is added up
+ * again only once something it holds has changed, so this doesn't read every entry each time.
+ */
+export function wholeLog(db: Db, plans?: Plans) {
+  const kept = keptDays(db);
+  const stale = Object.entries(kept ?? {}).flatMap(([day, sum]) => (sum ? [] : [day]));
+  if (!kept || stale.length) {
+    const fresh = byDay(db, kept ? db.all("food_entries", ON_DAYS, [JSON.stringify(stale)]) : db.all("food_entries"));
+    const small = [...fresh].map(([day, { totals: { k, p }, ...sum }]) => [day, { ...sum, totals: { ...(k !== undefined && { k }), ...(p !== undefined && { p }) } }]);
+    const known = Object.entries(kept ?? {}).filter(([, sum]) => sum);
+    keepDays(db, Object.fromEntries([...known, ...small]));
+  }
+  return summaries(db, new Map(Object.entries(keptDays(db)!) as [string, DaySum][]), {}, plans);
+}
+
+function summaries(db: Db, entries: Map<string, DaySum>, range: { from?: string; to?: string }, plans = db.all("nutrition_plans")) {
   const rows = new Map(
     list(db, "nutrition_days", dayRange("id", range), "id").map((row) => [row.id, row]),
   );
-  const plans = preloaded?.plans ?? db.all("nutrition_plans");
+  const none: DaySum = { entryCount: 0, totals: {}, unresolved: [] };
   return [...new Set([...entries.keys(), ...rows.keys()])]
     .toSorted()
-    .map((day) => logSummary(day, entries.get(day) ?? [], rows.get(day), plans));
+    .map((day) => logSummary(day, entries.get(day) ?? none, rows.get(day), plans));
 }
 
-/** Links an entry to the custom food or recipe its snapshot names, taking its current snapshot, or unlinks it. */
-function linkTo(db: Db, linked: boolean, food: Snapshot, serving: Serving) {
-  if (!linked) return { linkedId: null };
-  const id = food.foodID?.toLowerCase();
-  const recipeRow = id ? db.get("recipes", id) : undefined;
-  const foodRow = id && !recipeRow ? db.get("foods", id) : undefined;
-  const current = recipeRow ? recipeSnapshot(recipeRow) : foodRow?.source === "custom" ? foodSnapshot(foodRow) : undefined;
-  if (!current) throw new ApiError(422, "Only an entry of a stored recipe or custom food can be linked");
-  return { linkedId: id!, alterations: null, food: current, serving: kept(serving, current.nutrition) };
-}
+const favoriteViews = (db: Db, rows: RowOf<"food_favorites">[]) => {
+  const reader = foodReader(db);
+  reader.loadNow(rows.map((row) => row.portion));
+  return rows.map(({ id, createdAt, portion }) => {
+    const { portion: now, error } = portion ? reader.now(portion) : { portion, error: undefined };
+    return { id, ...shownAmounts(eaten(reader, now)), ...(error !== undefined && { amounts: null, error }), createdAt };
+  });
+};
 
 export const nutritionRoutes: Route[] = [
-  route({
-    method: "GET",
-    path: "/foods",
-    tag: "Foods",
-    summary: "List the owner's custom foods and the cached USDA and Open Food Facts foods",
-    query: z.object({
-      q: z
-        .string()
-        .optional()
-        .meta({ description: "Matches the name or brand, case-insensitively." }),
-      source: z.enum(["custom", "usda", "open_food_facts"]).optional(),
-      archived: flag.optional(),
-      placeId: M.ref.optional().meta({ description: "Only this place's menu items." }),
-      ...page,
-    }),
-    response: paged(M.Food),
-    run({ db, query }) {
-      const conditions: Condition[] = [];
-      if (query.q)
-        conditions.push([
-          "(instr(lower(name), ?) > 0 OR instr(lower(brand), ?) > 0)",
-          ...Array(2).fill(query.q.toLowerCase()),
-        ]);
-      if (query.source) conditions.push(["source = ?", query.source]);
-      if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
-      if (query.archived !== undefined) conditions.push(["archived = ?", query.archived ? 1 : 0]);
-      return pagedList(db, "foods", conditions, "name, id", query);
-    },
-  }),
-  route({
-    method: "GET",
-    path: "/foods/{id}",
-    tag: "Foods",
-    summary: "Get a food",
-    response: M.Food,
-    run: ({ db, params }) => db.find("foods", params.id!, "food"),
-  }),
-  route({
-    method: "POST",
-    path: "/foods",
-    tag: "Foods",
-    summary: "Create a custom food, or cache a USDA or Open Food Facts one",
-    description: "Logging it is a separate POST /food-entries with `foodId`.",
-    body: M.FoodCreate,
-    response: M.Food,
-    run({ db, body, now }) {
-      const [pattern, shape] = FOOD_IDS[body.source];
-      if (body.id ? !pattern.test(body.id) : body.source !== "custom")
-        throw new ApiError(400, `A ${body.source} food's id is ${shape}`);
-      checkPlace(db, body.placeId);
-      const row: RowOf<"foods"> = {
-        ...body,
-        image: null,
-        id: fresh(db, "foods", body.id),
-        createdAt: now,
-        updatedAt: now,
-      };
-      db.commit(db.put("foods", row));
-      return row;
-    },
-  }),
-  route({
-    method: "PATCH",
-    path: "/foods/{id}",
-    tag: "Foods",
-    summary: "Edit or archive a food",
-    description:
-      "Entries linked to it (`linkedId`) take its new values; favorites, recipe ingredients, and copied entries keep the snapshot they took.",
-    body: M.FoodPatch,
-    response: M.Food,
-    run({ db, params, body, now }) {
-      const current = db.find("foods", params.id!, "food");
-      checkPlace(db, body.placeId);
-      const next = { ...current, ...body, updatedAt: now };
-      db.commit(
-        db.patch("foods", current.id, { ...body, updatedAt: now }),
-        ...relinked(db, current.id, foodSnapshot(current), foodSnapshot(next)),
-      );
-      return db.find("foods", current.id, "food");
-    },
-  }),
-  route({
-    method: "DELETE",
-    path: "/foods/{id}",
-    tag: "Foods",
-    summary: "Delete a food",
-    description: "The log keeps every entry of it. Prefer archiving.",
-    response: M.Deleted,
-    run({ db, params }) {
-      db.find("foods", params.id!, "food");
-      db.commit(db.delete("foods", params.id!));
-      return { deleted: params.id! };
-    },
-  }),
-
-  route({
-    method: "GET",
-    path: "/recipes",
-    tag: "Recipes",
-    summary: "List recipes, with the nutrition each derives from its ingredients",
-    query: z.object({
-      q: z.string().optional(),
-      archived: flag.optional(),
-      placeId: M.ref.optional().meta({ description: "Only this place's menu items." }),
-      ...page,
-    }),
-    response: paged(M.Recipe),
-    run({ db, query }) {
-      const conditions: Condition[] = [];
-      if (query.q) conditions.push(["instr(lower(name), ?) > 0", query.q.toLowerCase()]);
-      if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
-      if (query.archived !== undefined) conditions.push(["archived = ?", query.archived ? 1 : 0]);
-      return pagedList(db, "recipes", conditions, "name, id", query, recipe);
-    },
-  }),
-  route({
-    method: "GET",
-    path: "/recipes/{id}",
-    tag: "Recipes",
-    summary: "Get a recipe",
-    response: M.Recipe,
-    run: ({ db, params }) => recipe(db.find("recipes", params.id!, "recipe")),
-  }),
-  route({
-    method: "POST",
-    path: "/recipes",
-    tag: "Recipes",
-    summary: "Create a recipe",
-    description:
-      "Each ingredient is a food snapshot at a serving, or a stored food or recipe by id.",
-    body: M.RecipeCreate,
-    response: M.Recipe,
-    run({ db, body, now }) {
-      checkPlace(db, body.placeId);
-      const row: RowOf<"recipes"> = {
-        ...body,
-        id: fresh(db, "recipes", body.id),
-        ingredients: body.ingredients.map((input) => storedIngredient(db, input)),
-        createdAt: now,
-        updatedAt: now,
-      };
-      db.commit(db.put("recipes", row));
-      return recipe(row);
-    },
-  }),
-  route({
-    method: "PATCH",
-    path: "/recipes/{id}",
-    tag: "Recipes",
-    summary: "Edit or archive a recipe",
-    description:
-      "`ingredients` and `steps` replace the whole list. Entries linked to it (`linkedId`) take its new nutrition; copied entries keep their snapshot.",
-    body: M.RecipePatch,
-    response: M.Recipe,
-    run({ db, params, body, now }) {
-      const current = db.find("recipes", params.id!, "recipe");
-      checkPlace(db, body.placeId);
-      const ingredients = body.ingredients?.map((input) => storedIngredient(db, input));
-      const values = { ...body, ...(ingredients && { ingredients }), updatedAt: now };
-      db.commit(
-        db.patch("recipes", current.id, values),
-        ...relinked(db, current.id, recipeSnapshot(current), recipeSnapshot({ ...current, ...values })),
-      );
-      return recipe(db.find("recipes", current.id, "recipe"));
-    },
-  }),
-  route({
-    method: "DELETE",
-    path: "/recipes/{id}",
-    tag: "Recipes",
-    summary: "Delete a recipe",
-    response: M.Deleted,
-    run({ db, params }) {
-      const id = db.find("recipes", params.id!, "recipe").id;
-      db.commit(db.delete("recipes", id));
-      return { deleted: id };
-    },
-  }),
-
   route({
     method: "GET",
     path: "/food-log/{day}",
@@ -502,16 +332,9 @@ export const nutritionRoutes: Route[] = [
     response: M.FoodLogDay,
     run({ db, params }) {
       const day = dayParam(params);
-      const entries = db
-        .all("food_entries", "day = ? ORDER BY minute, created_at, id", [day])
-        .map(entry);
-      const { entryCount: _, ...summary } = logSummary(
-        day,
-        entries,
-        db.get("nutrition_days", day),
-        db.all("nutrition_plans"),
-      );
-      return { ...summary, entries };
+      const entries = readEntries(db, db.all("food_entries", "day = ? ORDER BY minute, created_at, id", [day]));
+      const { entryCount: _, ...summary } = shownDay(logSummary(day, summed(entries), db.get("nutrition_days", day), db.all("nutrition_plans")));
+      return { ...summary, entries: entries.map(shownAmounts) };
     },
   }),
   route({
@@ -521,9 +344,9 @@ export const nutritionRoutes: Route[] = [
     summary: "Each day of a range with its totals, status, and target, without the entries",
     description:
       "One call for intake against targets over weeks or months. A day missing from the list has no entries and no day row: nothing was logged.",
-    query: days,
+    query: days.extend({ from: M.day.meta({ description: "The first day, inclusive." }) }),
     response: z.array(M.FoodLogSummary),
-    run: ({ db, query }) => logDays(db, query),
+    run: ({ db, query }) => logDays(db, query).map(shownDay),
   }),
   route({
     method: "GET",
@@ -531,17 +354,28 @@ export const nutritionRoutes: Route[] = [
     tag: "Food log",
     summary: "List logged foods, oldest first",
     query: days.extend({
-      foodId: M.foodRef.optional().meta({ description: "Only entries of this food or recipe." }),
+      foodId: M.foodRef.optional().meta({
+        description: "Only entries of this food, in any version of it, or that added it to another. Foods made with it don't count.",
+      }),
       placeId: M.ref.optional().meta({ description: "Only entries eaten at this place." }),
       ...page,
     }),
-    response: paged(M.FoodEntry),
+    response: z.object({
+      more: z.boolean().meta({ description: "Whether there are more after these: ask again with a higher `offset`, or a later `from`." }),
+      items: z.array(M.FoodEntry),
+    }),
     run({ db, query }) {
       const conditions = dayRange("day", query);
       if (query.placeId) conditions.push(["place_id = ?", query.placeId]);
-      if (query.foodId)
-        conditions.push(["lower(json_extract(food, '$.foodID')) = ?", query.foodId]);
-      return pagedList(db, "food_entries", conditions, "day, minute, created_at, id", query, entry);
+      if (query.foodId) {
+        // A plain food nobody used has no row, and no entry either.
+        const id = PLAIN.has(query.foodId) && !db.get("foods", query.foodId) ? query.foodId : live(db, query.foodId).id;
+        const ids = entriesEating(db, new Set(versionsOf(db, [id]).map((row) => row.id))).map((row) => row.id);
+        conditions.push(["id IN (SELECT value FROM json_each(?))", JSON.stringify(ids)]);
+      }
+      const [sql, params] = where(conditions);
+      const rows = db.all("food_entries", `${sql ?? "1"} ORDER BY day, minute, created_at, id LIMIT ? OFFSET ?`, [...params, query.limit + 1, query.offset]);
+      return { more: rows.length > query.limit, items: entryViews(db, rows.slice(0, query.limit)) };
     },
   }),
   route({
@@ -550,46 +384,49 @@ export const nutritionRoutes: Route[] = [
     tag: "Food log",
     summary: "Get a logged food",
     response: M.FoodEntry,
-    run: ({ db, params }) => entry(db.find("food_entries", params.id!, "food entry")),
+    run: ({ db, params }) => entryViews(db, [db.find("food_entries", params.id!, "food entry")])[0],
   }),
   route({
     method: "POST",
     path: "/food-entries",
     tag: "Food log",
-    summary: "Log a food",
+    summary: "Log what was eaten: one or more foods at one time",
     description:
-      "Give the food as a snapshot (`food`), or a stored one by `foodId` or `recipeId`. A quick add is a snapshot with the source `quick_add` and one `serving` measure. Eaten out? Log the whole order with `POST /places/{id}/visits` instead.",
-    body: M.FoodEntryCreate,
-    response: M.FoodEntry,
+      "Name each food by `foodId`, `version`, or `barcode` with an `amount` in any unit it takes, or type its numbers as a `quickAdd`. `changes` says what was different: `{ \"id\": \"dressing\", \"part\": 0 }` left it out, and `{ \"foodId\", \"amount\" }` added a food. `lastPortion` of a food is an item that logs it as it was last eaten. All items are logged or none.",
+    body: M.FoodLogCreate,
+    response: M.FoodLogged,
+    atomic: true,
     run({ db, body, now }) {
-      const row = newEntry(db, body, now);
-      db.commit(db.put("food_entries", row));
-      return entry(row);
+      const entries = entryViews(db, log(db, body, now));
+      return { change: db.change(), entries };
     },
   }),
   route({
     method: "PATCH",
     path: "/food-entries/{id}",
     tag: "Food log",
-    summary: "Move a logged food, change its serving, or swap its food",
+    summary: "Move a logged food, or change its amount, what was different, or which food it was",
     body: M.FoodEntryPatch,
-    response: M.FoodEntry,
+    response: M.FoodEntryEdited,
+    atomic: true,
     run({ db, params, body, now }) {
       const current = db.find("food_entries", params.id!, "food entry");
-      const { linked, ...values } = body;
-      checkPlace(db, values.placeId);
-      const moved =
-        values.section !== undefined || (values.minute !== undefined && values.minute !== current.minute);
-      const section = moved
-        ? { section: entrySection(db, values.minute ?? current.minute, values.section) }
-        : {};
-      // Alterations describe the recipe the entry was; another food leaves nothing for them to alter, or to follow.
-      const swapped = values.food ? { alterations: null, linkedId: null } : {};
-      const link = linked === undefined ? {} : linkTo(db, linked, values.food ?? (current.food as Snapshot), values.serving ?? (current.serving as Serving));
+      const { day, minute, section, placeId } = body;
+      checkPlace(db, placeId);
+      const moved = section !== undefined || (minute !== undefined && minute !== current.minute);
+      const { portion, changes } = editedPortion(db, current, body, now);
       db.commit(
-        db.patch("food_entries", current.id, { ...values, ...section, ...swapped, ...link, updatedAt: now }),
+        ...changes,
+        db.patch("food_entries", current.id, {
+          ...(day && { day }),
+          ...(minute !== undefined && { minute }),
+          ...(moved && { section: entrySection(db, minute ?? current.minute, section) }),
+          ...(placeId !== undefined && { placeId }),
+          ...(portion && { portion }),
+          updatedAt: now,
+        }),
       );
-      return entry(db.find("food_entries", current.id, "food entry"));
+      return { change: db.change(), entry: entryViews(db, [db.find("food_entries", current.id, "food entry")])[0] };
     },
   }),
   route({
@@ -597,11 +434,12 @@ export const nutritionRoutes: Route[] = [
     path: "/food-entries/{id}",
     tag: "Food log",
     summary: "Delete a logged food",
-    response: M.Deleted,
+    description: "`POST /food-changes/{id}/undo` brings it back.",
+    response: M.FoodDeleted,
     run({ db, params }) {
       const id = db.find("food_entries", params.id!, "food entry").id;
       db.commit(db.delete("food_entries", id));
-      return { deleted: id };
+      return { deleted: id, change: db.change() };
     },
   }),
 
@@ -648,39 +486,35 @@ export const nutritionRoutes: Route[] = [
     tag: "Foods",
     summary: "List favorites, oldest first",
     response: z.array(M.FoodFavorite),
-    run: ({ db }) => db.all("food_favorites", "1 ORDER BY created_at, id"),
-  }),
-  route({
-    method: "GET",
-    path: "/food-favorites/{id}",
-    tag: "Foods",
-    summary: "Get a favorite",
-    response: M.FoodFavorite,
-    run: ({ db, params }) => db.find("food_favorites", params.id!, "favorite"),
+    run: ({ db }) => favoriteViews(db, db.all("food_favorites", "1 ORDER BY created_at, id")),
   }),
   route({
     method: "POST",
     path: "/food-favorites",
     tag: "Foods",
-    summary: "Save a food at a serving as a favorite",
-    description: `At ${FAVORITES} favorites, saving another deletes the oldest, as the app does.`,
+    summary: "Save a food at an amount as a favorite",
+    description: `The same food at the same amount answers the favorite there is. At ${FAVORITES} favorites, saving another deletes the oldest, as the app does.`,
     body: M.FoodFavoriteCreate,
-    response: M.FoodFavorite,
+    response: M.FoodFavoriteSaved,
+    atomic: true,
     run({ db, body, now }) {
-      const { id, ...input } = body;
-      const row: RowOf<"food_favorites"> = {
-        id: fresh(db, "food_favorites", id),
-        ...portion(db, input),
-        alterations: null,
-        createdAt: now,
-      };
+      const { id, reason: _, ...input } = body;
+      const portion = portionOf(db, input, now);
       const existing = db.all("food_favorites", "1 ORDER BY created_at, id");
-      const evicted = existing.slice(0, Math.max(0, existing.length - FAVORITES + 1));
-      db.commit(
-        ...evicted.map((old) => db.delete("food_favorites", old.id)),
-        db.put("food_favorites", row),
+      const views = favoriteViews(db, existing);
+      const food = foodReader(db);
+      food.load([portion.version]);
+      const same = views.find(
+        (one) =>
+          one.food?.id === food.foodOf(portion.version)?.id &&
+          stableJson({ ...one.portion, version: "" }) === stableJson({ ...portion, version: "" }),
       );
-      return row;
+      if (same) return { change: db.change(), favorite: same };
+      if (id && existing.some((row) => row.id === id)) throw new ApiError(409, `food_favorites ${id} already exists with something else in it`);
+      const row = { id: id ?? M.newId(), portion, createdAt: now };
+      const evicted = existing.slice(0, Math.max(0, existing.length - FAVORITES + 1));
+      db.commit(...evicted.map((old) => db.delete("food_favorites", old.id)), db.put("food_favorites", row));
+      return { change: db.change(), favorite: favoriteViews(db, [row])[0] };
     },
   }),
   route({
@@ -688,11 +522,11 @@ export const nutritionRoutes: Route[] = [
     path: "/food-favorites/{id}",
     tag: "Foods",
     summary: "Delete a favorite",
-    response: M.Deleted,
+    response: M.FoodDeleted,
     run({ db, params }) {
       const id = db.find("food_favorites", params.id!, "favorite").id;
       db.commit(db.delete("food_favorites", id));
-      return { deleted: id };
+      return { deleted: id, change: db.change() };
     },
   }),
 

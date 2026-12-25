@@ -10,14 +10,12 @@ enum PlaceSeed {
         return place
     }
 
-    private static func item(_ place: Place, _ key: String, _ name: String, _ icon: String?, _ nutrients: NutrientAmounts, measure: String) -> Food {
-        var food = Food(name: name, nutrition: FoodNutrition(nutrients: nutrients, measures: [Measure(name: measure, quantity: 1, servings: 1)]))
-        food.id = DevSeed.id("place/item/\(key)").uuidString.lowercased()
-        food.icon = icon
-        food.placeID = place.id
-        food.createdAt = place.createdAt
-        food.updatedAt = place.createdAt
-        return food
+    private static func item(_ place: Place, _ key: String, _ name: String, _ icon: String?, _ nutrients: NutrientAmounts, size: String, _ grams: Double, extra: FoodPortion? = nil) -> FoundFood {
+        var contents = FoodContents(per: FoodAmount(grams, .g), nutrients: nutrients)
+        if let extra { contents.components = [FoodComponent(id: DevSeed.key("place/item/\(key)/extra"), extra, optional: .extra)] }
+        var found = FoundFood.seed("place/item/\(key)", .dish, name, icon, source: .published, contents, sizes: [FoodSize(size, grams: grams)], age: 20)
+        found.food.placeID = place.id
+        return found
     }
 
     static let taqueria = place("taqueria", "Taquería La Esquina", .restaurant, icon: "taco", maps: "https://maps.google.com/?q=Taquer%C3%ADa+La+Esquina")
@@ -33,18 +31,20 @@ enum PlaceSeed {
         ("Balsamic Brussels Sprouts", 130), ("Kale Caesar Salad", 180), ("Vegetable Samosa", 150),
         ("Wild Rice Pilaf", 210), ("Black Bean Chili", 230), ("Teriyaki Chicken", 260), ("Mashed Potatoes", 200),
     ].map { name, energy in
-        item(hotBar, name, name, nil, [.energy: Double(energy)], measure: "portion")
+        item(hotBar, name, name, nil, [.energy: Double(energy)], size: "portion", 120)
     }
 
-    static let pastor = item(taqueria, "pastor", "Al Pastor Taco", "taco", [.energy: 210, .protein: 12, .fat: 9, .carbs: 20], measure: "taco")
-    static let burrito = item(taqueria, "burrito", "Carne Asada Burrito", "burrito", [.energy: 890, .protein: 46, .fat: 34, .carbs: 96, .fiber: 9], measure: "burrito")
-    static let horchata = item(taqueria, "horchata", "Horchata", "milk", [.energy: 240, .protein: 2, .fat: 3, .carbs: 52], measure: "glass")
-    static let bratwurst = item(market, "bratwurst", "Bratwurst in a Roll", "hot-dog", [.energy: 480, .protein: 19, .fat: 29, .carbs: 35], measure: "roll")
-    static let mulledWine = item(market, "mulled-wine", "Mulled Wine", "wine", [.energy: 220, .carbs: 28], measure: "mug")
-    static let croissant = item(cafe, "croissant", "Butter Croissant", "croissant", [.energy: 270, .protein: 5, .fat: 15, .carbs: 30], measure: "croissant")
+    static let pastor = item(taqueria, "pastor", "Al Pastor Taco", "taco", [.energy: 210, .protein: 12, .fat: 9, .carbs: 20], size: "taco", 95)
+    static let guacamole = FoundFood.usda("Guacamole", "avocado", [.energy: 45, .protein: 0.6, .fat: 4, .carbs: 2.5, .fiber: 1.9], grams: 30)
+    /// Guacamole can be added to it.
+    static let burrito = item(taqueria, "burrito", "Carne Asada Burrito", "burrito", [.energy: 890, .protein: 46, .fat: 34, .carbs: 96, .fiber: 9], size: "burrito", 480, extra: guacamole.portion(60, "g"))
+    static let horchata = item(taqueria, "horchata", "Horchata", "milk", [.energy: 240, .protein: 2, .fat: 3, .carbs: 52], size: "glass", 350)
+    static let bratwurst = item(market, "bratwurst", "Bratwurst in a Roll", "hot-dog", [.energy: 480, .protein: 19, .fat: 29, .carbs: 35], size: "roll", 210)
+    static let mulledWine = item(market, "mulled-wine", "Mulled Wine", "wine", [.energy: 220, .carbs: 28], size: "mug", 240)
+    static let croissant = item(cafe, "croissant", "Butter Croissant", "croissant", [.energy: 270, .protein: 5, .fat: 15, .carbs: 30], size: "croissant", 60)
 
     /// Visits: (days ago, minute, item, quantity).
-    static let visits: [(Int, Int, Food, Double)] = [
+    static let visits: [(Int, Int, FoundFood, Double)] = [
         (1, 19 * 60 + 30, pastor, 3), (1, 19 * 60 + 30, horchata, 1),
         (2, 17 * 60 + 40, bratwurst, 1), (2, 17 * 60 + 40, mulledWine, 2),
         (4, 12 * 60 + 40, burrito, 1), (4, 12 * 60 + 40, horchata, 1),
@@ -53,19 +53,12 @@ enum PlaceSeed {
 
     static func insert(in db: Database) throws {
         for place in [taqueria, market, cafe, hotBar] { try place.insert(db) }
-        for food in [pastor, burrito, horchata, bratwurst, mulledWine, croissant] + dishes { try food.insert(db) }
-        let today = CalendarDay.today
-        for (index, (offset, minute, food, quantity)) in visits.enumerated() {
-            let day = today.adding(days: -offset)
-            let snapshot = food.snapshot
-            var entry = FoodEntry(
-                FoodPortion(snapshot, serving: Serving(measure: snapshot.nutrition.measures[0], quantity: quantity)), day: day, minute: minute,
-                at: Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day.date)!
-            )
-            entry.id = DevSeed.id("place/visit/\(index)")
-            entry.section = MealSection.defaults.section(at: minute).id
-            entry.placeID = food.placeID
-            entry.linkedID = food.id
+        for found in [guacamole, pastor, burrito, horchata, bratwurst, mulledWine, croissant] + dishes {
+            try LocalStore.keep(found, in: db, at: found.food.createdAt)
+        }
+        for (index, (offset, minute, found, quantity)) in visits.enumerated() {
+            var entry = FoodEntry.seed("place/visit/\(index)", found.portion(quantity), day: CalendarDay.today.adding(days: -offset), minute: minute)
+            entry.placeID = found.food.placeID
             try entry.insert(db)
         }
     }

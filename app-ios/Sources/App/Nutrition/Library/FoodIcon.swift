@@ -2,31 +2,31 @@ import Feedback
 import SwiftUI
 
 /// A food's icon everywhere it shows: its picture (a package photo the owner picked) in a circle, else its emoji
-/// (`FoodIconChoice.emoji`), else a symbol for where the food came from on a round tile.
+/// (`FoodIconChoice.emoji`), else a symbol for the kind of food on a round tile.
 struct FoodIcon: View {
     let emoji: String?
-    let source: FoodSource
+    let kind: Food.Kind
     var picture: UUID?
     var size: CGFloat = 28
 
-    init(food: FoodSnapshot, size: CGFloat = 28) {
-        self.init(icon: food.icon, name: food.name, source: food.source, image: food.image, size: size)
+    init(food: Food, size: CGFloat = 28) {
+        self.init(icon: food.icon, name: food.name, kind: food.kind, image: food.image, size: size)
     }
 
-    init(icon: String?, name: String? = nil, source: FoodSource, image: String? = nil, size: CGFloat = 28) {
-        self.init(emoji: FoodIconChoice.emoji(icon: icon, name: name), source: source, image: image, size: size)
+    init(icon: String?, name: String? = nil, kind: Food.Kind, image: String? = nil, size: CGFloat = 28) {
+        self.init(emoji: FoodIconChoice.emoji(icon: icon, name: name), kind: kind, image: image, size: size)
     }
 
     /// An emoji already resolved by `FoodIconChoice.emoji`, for a row that resolves it once outside `body`.
-    init(emoji: String?, source: FoodSource, image: String? = nil, size: CGFloat = 28) {
+    init(emoji: String?, kind: Food.Kind, image: String? = nil, size: CGFloat = 28) {
         self.emoji = emoji
-        self.source = source
+        self.kind = kind
         picture = image.flatMap(UUID.init(uuidString:))
         self.size = size
     }
 
     init(contributor: Contributor, size: CGFloat = 28) {
-        self.init(emoji: contributor.emoji, source: contributor.source, image: contributor.image, size: size)
+        self.init(emoji: contributor.emoji, kind: contributor.kind, image: contributor.image, size: size)
     }
 
     var body: some View {
@@ -48,12 +48,12 @@ struct FoodIcon: View {
     }
 
     private var symbol: String {
-        switch source {
+        switch kind {
         case .recipe: "frying.pan"
         case .quickAdd: "bolt.fill"
-        case .openFoodFacts: "barcode"
-        case .custom: "fork.knife"
-        case .usda: "leaf"
+        case .product: "barcode"
+        case .dish: "fork.knife"
+        case .plain: "leaf"
         }
     }
 }
