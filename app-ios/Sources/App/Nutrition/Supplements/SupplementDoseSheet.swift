@@ -31,7 +31,7 @@ struct SupplementDoseSheet: View {
         let servings = DoseField.servings(text, of: supplement.serving)
         NavigationStack {
             VStack(spacing: 20) {
-                DoseField(serving: supplement.serving, text: $text, stepHints: true)
+                DoseField(serving: supplement.serving, text: $text)
                 Text("Plan: \(SupplementFormat.plan(supplement.plan(on: from), of: supplement))")
                     .font(AppFont.rowDetail)
                     .foregroundStyle(Theme.textSecondary)
@@ -130,8 +130,6 @@ struct SupplementMemberDoseSheet: View {
 private struct DoseField: View {
     let serving: Supplement.Serving
     @Binding var text: String
-    /// Whether − and + tell VoiceOver the step they take.
-    var stepHints = false
 
     @State private var stepTicks = 0
     @FocusState private var focused: Bool
@@ -157,7 +155,7 @@ private struct DoseField: View {
                 if let decremented { applyStep(decremented) }
             }
             .disabled(decremented == nil)
-            .accessibilityHint(stepHints ? "Decreases by \(stepLabel)" : "")
+            .accessibilityHint("Decreases by \(stepLabel)")
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(text.isEmpty ? "0" : text)
@@ -189,7 +187,7 @@ private struct DoseField: View {
                 if let incremented { applyStep(incremented) }
             }
             .disabled(incremented == nil)
-            .accessibilityHint(stepHints ? "Increases by \(stepLabel)" : "")
+            .accessibilityHint("Increases by \(stepLabel)")
         }
         .sensoryFeedback(.selection, trigger: stepTicks)
         .onAppear { focused = true }
