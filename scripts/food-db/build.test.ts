@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAIN } from "../../server/src/food/find";
 import { isWeighed } from "./clean";
-import { buildProducts, CURATION_HEADER, loadCuration, parseCuration, type InternalProduct } from "./build";
+import { buildProducts, CURATION_HEADER, hasNutrients, loadCuration, parseCuration, type InternalProduct } from "./build";
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
   return {
@@ -153,6 +153,12 @@ test("a serving in mL is a weight when the package says so", () => {
   const weighed = (text: string, quantity: number, name: string) => isWeighed(text, quantity, name, "", "");
   expect([weighed("1/2 cup (127 g)", 127, "Peaches in Juice"), weighed("1/4 cup", 28, "Pecans"), weighed("6 pieces", 30, "Smoked Oysters"), weighed("1 can", 85, "Sardines in Olive Oil")]).toEqual([true, true, true, true]);
   expect([weighed("1 cup", 240, "Milk"), weighed("1 can (355 g)", 355, "Cola"), weighed("1 tbsp", 15, "Olive Oil")]).toEqual([false, false, false]);
+});
+
+test("nothing but zeros is a label only where there can be nothing", () => {
+  const says = (name: string, serving: number, unit: "g" | "mL") => hasNutrients({ k: 0, p: 0, f: 0, c: 0 }, unit, serving, name);
+  expect([says("Lime Seltzer", 355, "mL"), says("Creatine", 100, "g"), says("Olive Oil Spray", 0.25, "g"), says("Red Wine Vinegar", 15, "mL")]).toEqual([true, true, true, true]);
+  expect([says("Rice Noodles", 45, "g"), says("Olive Oil", 15, "mL"), says("Spiced Rum", 44, "mL")]).toEqual([false, false, false]);
 });
 
 test("a missing curation file stops the build", () => {

@@ -189,12 +189,17 @@ const usdaToSource = (r: UsdaRow, brand: string): SourceRecord => {
   };
 };
 
-const ZERO_CAL_OK_RE = /\b(water|sparkling|seltzer|club\s+soda|tonic|coffee|espresso|tea\b|matcha|diet|zero\s+sugar|sugar\s+free|unsweetened|vinegar|salt|pepper|spice|seasoning|herb|cinnamon|garlic\s+powder|onion\s+powder|paprika|cumin|oregano|basil|thyme|turmeric|ginger|stevia|monk\s+fruit|splenda|sweetener|sucralose|aspartame|erythritol|allulose|extract|mustard|hot\s+sauce|cooking\s+spray|la\s*croix|bubly|waterloo|spindrift|perrier|topo\s+chico|san\s+pellegrino|liquid\s+death|poland\s+spring|dasani|aquafina|smartwater|evian|fiji|folgers|maxwell|starbucks|dunkin|lavazza|peet'?s|nescafe|lipton|twining|celestial|tazo|bigelow|yogi|harney)\b/i;
-const hasNutrients = (n: Nutrients, serv: number | null, name = "", brand = "") => {
-  const vals = Object.values(n);
+const ZERO_CAL_OK_RE = /\b(water|sparkling|seltzer|club\s+soda|tonic|coffee|espresso|tea\b|matcha|diet|zero\s+sugar|sugar\s+free|unsweetened|vinegar|salt|pepper|spice|seasoning|herb|cinnamon|garlic\s+powder|onion\s+powder|paprika|cumin|oregano|basil|thyme|turmeric|ginger|stevia|monk\s+fruit|splenda|sweetener|sucralose|aspartame|erythritol|allulose|extract|mustard|hot\s+sauce|cooking\s+spray|la\s*croix|bubly|waterloo|spindrift|perrier|topo\s+chico|san\s+pellegrino|liquid\s+death|poland\s+spring|dasani|aquafina|smartwater|evian|fiji|folgers|maxwell|starbucks|dunkin|lavazza|peet'?s|nescafe|lipton|twining|celestial|tazo|bigelow|yogi|harney|zero|calorie\s+free|no\s+calorie|cola|soda|root\s+beer|energy|electrolyte|hydration|creatine|amino|aminos|bcaa|eaa|glutamine|carnitine|pre-?workout|ketone|skinny|walden|pickles?|gherkins?|relish|sauerkraut|kimchi|radish(?:es)?|cucumbers?|celery|lettuce|konjac|shirataki|gelatin)\b/i;
+/** What has calories, so that nothing but zeros is an empty form, except where it says that it has none. */
+const FEEDS_RE = /\b(oil|milk|juice|smoothie|shake|soup|syrup|wine|beer|ale|lager|ipa|stout|cider|sake|vodka|rum|gin|tequila|mezcal|whiske?y|bourbon|liqueur|brandy|cognac)\b/i;
+const NOTHING_IN_IT_RE = /\b(vinegar|spray|bitters|seltzer|diet|na|zero|0\.0|0\s+cal|calorie[\s-]+free|sugar[\s-]+free|skinny|walden|non-?\s*alcoholic|alcohol[\s-]+free|root\s+beer|ginger\s+(?:ale|beer)|soda|sparkling|water|tea)\b/i;
+/** Whether these are a label's numbers. Nothing but zeros is one only for a pinch, a drink with nothing in it, or a food that has next to none. */
+export const hasNutrients = (n: Nutrients, unit: "g" | "mL", serv: number | null, name = "", brand = "") => {
+  const vals = Object.values(n), text = `${brand} ${name}`;
   if (!vals.length) return false;
-  if (Boolean(serv) || vals.some((v) => v > 0)) return true;
-  return n.k === 0 && n.p === 0 && n.f === 0 && n.c === 0 && ZERO_CAL_OK_RE.test(`${brand} ${name}`);
+  if (vals.some((v) => v > 0) || (serv && serv < 15)) return true;
+  if (n.k === undefined) return Boolean(serv);
+  return NOTHING_IN_IT_RE.test(text) || (unit === "mL" ? !FEEDS_RE.test(text) : ZERO_CAL_OK_RE.test(text));
 };
 
 function pickPackage(off: OffRow | null, usda: UsdaRow | null, unit: "g" | "mL", serv: number | null): { grams?: number; milliliters?: number } | undefined {
@@ -624,7 +629,7 @@ export function buildProducts(
       c = contradiction({ per, nutrients });
       if (c) { nutrients = undefined; per = { quantity: 100, unit: p.perUnit }; finalStrippedNutrients++; }
     }
-    if (!nutrients && !p.ingredients) { drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand }); continue; }
+    if (!nutrients && !p.ingredients && !PLAIN.has(p.plainCand ?? "")) { drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand }); continue; }
 
     const exactOk = p.scans === 0 && Boolean(nutrients) && !NON_PLAIN_BRAND_RE.test(p.brand ?? "");
     const plainCand = p.plainCand ?? nameDecisions.get(decisionKey(p.name, p.brand)) ?? (exactOk ? exactPlainId(p.name, p.brand, p.ingredients) : undefined);
@@ -702,6 +707,8 @@ async function main() {
 
   const allBarcodes = [...new Set([...offMap.keys(), ...usdaMap.keys()])].sort();
   const singleProducts: InternalProduct[] = [];
+  /** A plain food has numbers, so a package of one needs none. */
+  const readAsPlain = new Set(curation.flatMap((c) => (c.plain && c.plain !== "none" ? c.barcode : [])));
 
   for (const bc of allBarcodes) {
     const off = offMap.get(bc) ?? null, usdaRevs = usdaMap.get(bc) ?? [], usda = usdaRevs[0] ?? null;
@@ -720,8 +727,8 @@ async function main() {
     if (!hasUsableName(name, brand ?? "")) { drop("no_usable_name", { barcode: bc, rawName: off?.name || usda?.description }); continue; }
     if (isNonFood(name, brand ?? "", off?.categories ?? "", usda?.category ?? "", usda?.ingredients || off?.ingredients || "")) { drop("non_food", { barcode: bc, name, brand }); continue; }
     if (isSupplement(name, off?.categories ?? "", usda?.category ?? "", brand ?? "", merged.nutrients, merged.servingQty)) { drop("supplement", { barcode: bc, name, brand }); continue; }
-    const usableN = hasNutrients(merged.nutrients, merged.servingQty, name, brand ?? ""), ingredients = pickCleanIngredients(off?.ingredients, usda?.ingredients);
-    if (!usableN && !ingredients) { drop("no_numbers_and_no_ingredients", { barcode: bc, name, brand }); continue; }
+    const usableN = hasNutrients(merged.nutrients, merged.perUnit, merged.servingQty, name, brand ?? ""), ingredients = pickCleanIngredients(off?.ingredients, usda?.ingredients);
+    if (!usableN && !ingredients && !readAsPlain.has(bc)) { drop("no_numbers_and_no_ingredients", { barcode: bc, name, brand }); continue; }
     const fallbackServOk = merged.servingQty != null && (merged.primarySource === "off"
       ? (usda?.serving_size != null && Math.abs(usda.serving_size - merged.servingQty) <= 0.05 * merged.servingQty)
       : (off?.serving_quantity != null && Math.abs(off.serving_quantity - merged.servingQty) <= 0.05 * merged.servingQty));
