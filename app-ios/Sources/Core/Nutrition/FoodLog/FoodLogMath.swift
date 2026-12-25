@@ -591,7 +591,7 @@ enum FoodLog {
 
     private static func ingredients(_ entry: LoggedFood) -> [RecipeDraft.Ingredient] {
         do {
-            return try entry.helping.asLines().map { RecipeDraft.Ingredient(try entry.helping.book.helping($0)) }
+            return try entry.helping.recipeLines().map { RecipeDraft.Ingredient($0) }
         } catch {
             LocalStore.log.error("\(entry.entry.key) can't be a recipe's ingredient: \(error)")
             return []

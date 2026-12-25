@@ -2,11 +2,11 @@ import Feedback
 import SwiftUI
 
 /// The sheet over the timeline: the entry's icon, full name, and meal rating and its calories and macros flat on the
-/// sheet, then one card with its amount, day and time, its section in the Sections display, and Remove, Favorite,
-/// Duplicate, and Edit for a food or Explode for a recipe, then where it was eaten, the share of the day's targets it
-/// uses, what it is made of, and its nutrients. A quick add's name is a field and it has no amount, since its one
-/// "serving" is all it is. Done saves the amount, a quick add's name, the day, time, section, and place; Edit saves the
-/// food at once.
+/// sheet, then one card with its amount and its parts (`PartRows`), day and time, its section in the Sections display, and
+/// Remove, Favorite, Duplicate, Alter, Edit, and Explode for a recipe, then where it was eaten, the share of the day's
+/// targets it uses, what it is made of, and its nutrients. A quick add's name is a field and it has no amount, since its
+/// one "serving" is all it is. Done saves what was eaten, a quick add's name, the day, time, section, and place; Edit
+/// saves the food at once.
 struct EntryEditor: View {
     let entry: LoggedFood
 
@@ -16,6 +16,7 @@ struct EntryEditor: View {
     private var owner = OwnerTargets()
     /// What was eaten, at the last amount that could be read.
     @State private var helping: Helping
+    @State private var parts: FoodParts
     @State private var quantity: String
     @State private var time: Date
     /// The section it is in; changing the time moves it to the section the new minute falls in.
@@ -26,12 +27,14 @@ struct EntryEditor: View {
     @State private var title: String
     @FocusState private var naming: Bool
     @State private var choosingIcon = false
+    @State private var altering = false
     @State private var sheet: LibraryEditorSheet?
     @State private var placeID: UUID?
 
     init(entry: LoggedFood) {
         self.entry = entry
         _helping = State(initialValue: entry.helping)
+        _parts = State(initialValue: FoodParts(entry.helping))
         _quantity = State(initialValue: NumberText.text(entry.helping.amount.quantity))
         _time = State(initialValue: entry.day.date(atMinute: entry.minute))
         _section = State(initialValue: entry.section)
@@ -54,6 +57,7 @@ struct EntryEditor: View {
         let amounts = helping.amounts
         let units = helping.units().all
         let targets = owner.on(CalendarDay(time))
+        let parts = parts.rows(of: helping)
         NavigationStack {
             Form {
                 Section {
@@ -83,6 +87,8 @@ struct EntryEditor: View {
                             }
                             .labelsHidden()
                         }
+                        .listRowSeparator(parts.isEmpty ? .automatic : .hidden, edges: .bottom)
+                        if !parts.isEmpty { PartRows(helping: helping, parts: parts) { helping = $0 } }
                     }
                     if settings.nutrition.timeline.display == .sections {
                         // The day, time, and section share a row while they fit, since each says which it is.
@@ -104,13 +110,14 @@ struct EntryEditor: View {
                 }
                 ThemedSection { PlacePicker(selection: $placeID) }
                 ImpactGauges(amounts: amounts, day: CalendarDay(time), excluding: entry.id).id(CalendarDay(time))
-                IngredientsSection(helping)
+                if !helping.isAllParts { IngredientsSection(helping) }
                 NutrientList(title: "Nutrients", amounts: amounts) { nutrient in
                     NutrientRow(nutrient: nutrient, value: amounts.amount(of: nutrient.id) ?? 0, range: targets.range(nutrient.id))
                 }
             }
             .flatList()
             .nutrientTableList()
+            .onChange(of: helping) { self.parts.follow(helping) }
             .onChange(of: minute) { _, minute in section = sections.section(at: minute).id }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -132,6 +139,9 @@ struct EntryEditor: View {
             })
         }
         .sheet(item: $sheet) { $0.editor }
+        .sheet(isPresented: $altering) {
+            AlterFood(helping, day: CalendarDay(time), replacing: entry.id) { helping = $0 }
+        }
         .feedback(self)
     }
 
@@ -177,7 +187,22 @@ struct EntryEditor: View {
     }
 
     private var actions: some View {
-        HStack {
+        // Six fit side by side until the text grows.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                keep
+                change
+            }
+            VStack(spacing: 12) {
+                HStack { keep }
+                HStack { change }
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private var keep: some View {
+        Group {
             action("Remove", systemImage: "minus.circle") {
                 state.remove([entry], in: store)
                 dismiss()
@@ -202,20 +227,21 @@ struct EntryEditor: View {
                 store.log([copy], keeping: [pick.found].compactMap(\.self))
                 dismiss()
             }
-            switch food.kind {
-            case .recipe:
-                action("Explode", systemImage: "square.grid.3x3.square") {
-                    if isValid { write() }
-                    state.explode(entry.id, in: store)
-                    dismiss()
-                }
-            case .plain, .product, .dish:
-                action("Edit", systemImage: "pencil", run: edit)
-            case .quickAdd:
-                EmptyView()
+        }
+    }
+
+    @ViewBuilder private var change: some View {
+        if !isQuickAdd {
+            action("Alter", systemImage: "slider.horizontal.3") { altering = true }
+            action("Edit", systemImage: "pencil", run: edit)
+        }
+        if food.kind == .recipe {
+            action("Explode", systemImage: "square.grid.3x3.square") {
+                if isValid { write() }
+                state.explode(entry.id, in: store)
+                dismiss()
             }
         }
-        .buttonStyle(.borderless)
     }
 
     private func action(_ title: String, systemImage: String, tint: Color? = nil, run: @escaping () -> Void) -> some View {
@@ -237,8 +263,8 @@ struct EntryEditor: View {
             sheet = LibraryEditorSheet(.edit(now), saved: { _ in
                 Task {
                     guard let eaten = try? await store.read({ try LoggedFood.read($0, logged).first })?.helping else { return }
-                    helping = eaten.at(helping.amount) ?? eaten
-                    quantity = NumberText.text(helping.amount.quantity)
+                    helping = helping.edited(eaten)
+                    if NumberText.parse(quantity) != helping.amount.quantity { quantity = NumberText.text(helping.amount.quantity) }
                 }
             })
         }

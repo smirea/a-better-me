@@ -1,30 +1,44 @@
 import Feedback
-import GRDB
 import SwiftUI
 
-/// Alter: a logged recipe or dish with what it is made of out on the table, to change, remove, or add to. The top holds
-/// its name and macros as altered, and the day's bars with it counted in, as the logger's banner counts a plate. Saving
-/// keeps the entry the food's, with the changes on it (`LocalStore.alter`); the food itself is never edited.
-struct AlterEntry: View {
-    let entry: LoggedFood
+/// Alter: a food with what this portion of it is made of out on the table, to change, leave out, swap, or add to. The top
+/// holds its name and macros as altered, and the day's bars with it counted in, as the logger's banner counts a plate.
+/// Done hands the portion back with the changes on it; the food itself is never edited. It opens on a logged entry from
+/// its tile and its editor, and on a food about to be logged from its page.
+struct AlterFood: View {
+    private enum Opened: Identifiable {
+        case add
+        case swap(String, Food)
 
-    @Environment(LocalStore.self) private var store
+        var id: String { if case let .swap(id, _) = self { id } else { "add" } }
+    }
+
+    let helping: Helping
+    /// The day it counts on; nil for a recipe's ingredient, which counts on none.
+    let day: CalendarDay?
+    /// The entry it is, which the day's bars leave out.
+    let entry: UUID?
+    let save: (Helping) -> Void
+
     @Environment(\.dismiss) private var dismiss
     private let opened: AlterDraft
     @State private var draft: AlterDraft
-    @State private var adding = false
+    @State private var picker: Opened?
     @FocusState private var focus: RecipeDraft.Field?
 
-    init(entry: LoggedFood) {
+    init(_ helping: Helping, day: CalendarDay?, replacing entry: UUID?, save: @escaping (Helping) -> Void) {
+        self.helping = helping
+        self.day = day
         self.entry = entry
-        opened = AlterDraft(entry.helping)
+        self.save = save
+        opened = AlterDraft(helping)
         _draft = State(initialValue: opened)
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                summary(entry.helping.with(draft.changes) ?? entry.helping)
+                summary
                 ingredients
             }
             .flatList()
@@ -37,32 +51,38 @@ struct AlterEntry: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) {
-                        store.alter(entry.id, to: draft.changes)
+                        if let altered = draft.altered { save(altered) }
                         dismiss()
                     }
                     .disabled(!draft.isValid)
                 }
             }
-            .sheet(isPresented: $adding) {
-                LoggerSheet(start: LoggerStart(), destination: .ingredients(
-                    draft.ingredientList, recipe: entry.food.id, update: { draft.setIngredients($0) }
-                ))
+            .sheet(item: $picker) { picker in
+                switch picker {
+                case .add:
+                    LoggerSheet(start: LoggerStart(), destination: .ingredients(
+                        draft.ingredientList, recipe: helping.food.id, update: { draft.setIngredients($0) }
+                    ))
+                case let .swap(id, food):
+                    IngredientSwap(recipeID: helping.food.id, swapping: food) { draft.swap(id, for: $0) }
+                }
             }
         }
         .interactiveDismissDisabled(draft != opened)
         .feedback(self)
     }
 
-    private func summary(_ altered: Helping) -> some View {
-        ThemedSection {
+    private var summary: some View {
+        let altered = draft.altered ?? helping
+        return ThemedSection {
             HStack(spacing: 12) {
                 FoodIcon(food: altered.food, size: 36)
                 Text(altered.name).font(AppFont.rowTitle).foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 MealRatingBadge(title: altered.name, amounts: altered.amounts)
             }
-            MacroSummary(amounts: altered.amounts, caption: altered.amountText)
-            PlateDayTotals(day: entry.day, plate: altered.amounts, replacing: entry.id)
+            MacroSummary(amounts: altered.amounts, caption: draft.altered == nil ? "These amounts weigh more than \(helping.tightAmountText)" : altered.amountText)
+            PlateDayTotals(day: day ?? .today, plate: altered.amounts, replacing: entry, plateOnly: day == nil)
                 .padding(.vertical, 4)
         }
     }
@@ -83,11 +103,16 @@ struct AlterEntry: View {
                             if row.isAdded {
                                 Text("Added").font(AppFont.rowDetail).foregroundStyle(Theme.ratingGreen)
                                     .padding(.leading, 38)
+                            } else if let swapped = row.swapped {
+                                Text("Instead of \(swapped.shortLabel)").font(AppFont.rowDetail).foregroundStyle(Theme.ratingYellow)
+                                    .padding(.leading, 38)
                             }
                         }
                         .swipeActions {
                             Button("Remove", systemImage: "trash") { draft.remove(row.id) }
                                 .tint(Theme.destructive)
+                            Button("Swap", systemImage: "arrow.left.arrow.right") { picker = .swap(row.id, row.ingredient.helping.food) }
+                                .tint(Theme.surfaceRaised)
                             if !row.isAdded, row.change != nil {
                                 Button("Reset", systemImage: "arrow.uturn.backward") { draft.restore(row.id) }
                                     .tint(Theme.surfaceRaised)
@@ -98,7 +123,7 @@ struct AlterEntry: View {
                 .ingredientListRow()
             }
         } actions: {
-            Button("Add") { adding = true }
+            Button("Add") { picker = .add }
                 .chipButton()
                 .underline(false)
                 .accessibilityLabel("Add Food")

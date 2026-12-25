@@ -37,7 +37,7 @@ struct PlaceVisit: Hashable, Identifiable, Sendable {
     }
 }
 
-/// A menu item: a food of the place, with how many times it was eaten there.
+/// A menu item: a food of the place as it was last eaten, with how many times it was eaten there.
 struct PlaceMenuItem: Hashable, Identifiable, Sendable {
     let helping: Helping
     let timesLogged: Int
@@ -100,10 +100,13 @@ extension Place {
             guard let place = try Place.fetchOne(db, key: Place.key(id)) else { return nil }
             let key = Place.key(id)
             let entries = try LoggedFood.read(db, FoodEntry.filter(Column("place_id") == key))
+            let book = try FoodBook.all(db)
+            let last = Dictionary(entries.map { ($0.food.id, $0.entry) }) { $0.updatedAt > $1.updatedAt ? $0 : $1 }
             return PlacePage(
                 place: place,
                 menu: PlaceMenuItem.menu(
-                    try Food.helpings(db, Food.filter(Column("place_id") == key && Column("archived") == false)),
+                    try Food.helpings(db, Food.filter(Column("place_id") == key && Column("archived") == false))
+                        .map { item in last[item.food.id].flatMap { book.now($0.portion) } ?? item },
                     timesLogged: Dictionary(entries.map { ($0.food.id, 1) }, uniquingKeysWith: +)
                 ),
                 visits: PlaceVisit.visits(entries, sections: try MealSection.current(db))

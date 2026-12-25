@@ -2,9 +2,9 @@ import Feedback
 import SwiftUI
 
 /// The food detail (`log-03-food-detail.jpg`): a card with the icon a tap re-icons, the name, Favorite, the amount's
-/// calories and macros with each macro's share of calories, then the impact on the day's targets, every nutrient the
-/// food reports, and the quantity keypad pinned under them. A stored food adds Edit, and a recipe Prepare and Duplicate
-/// as the library's recipe page does. What it is made of, at the typed amount, and a printed ingredients statement sit
+/// calories and macros with each macro's share of calories, and its parts (`PartRows`), then the impact on the day's
+/// targets, every nutrient the food reports, and the quantity keypad pinned under them. Alter and Edit are on every food,
+/// and Prepare and Duplicate on a recipe as on the library's recipe page. What it is made of, at the typed amount, and a printed ingredients statement sit
 /// above the nutrients. A food of the meal opens here too, with Update and Remove. The logger's banner stays above it
 /// with its Back button, so the detail has no navigation bar of its own; a Ramble row's detail, which has no banner,
 /// keeps the system one. Prepare pushes onto the logger's stack, so the banner's Back pops it too.
@@ -18,12 +18,14 @@ struct FoodDetailView: View {
     var ramble: RambleEdit?
     @Environment(\.dismiss) private var dismiss
     @State private var amount: TypedAmount
+    @State private var parts: FoodParts
     /// The favorite this sheet saved, which a second tap on the heart removes.
     @State private var favorite: UUID?
     /// The food as it is stored now; nil for one never logged, once deleted, and for a quick add.
     @Observe private var stored: Helping?
     @State private var sheet: LibraryEditorSheet?
     @State private var choosingIcon = false
+    @State private var altering = false
 
     init(session: LoggerSession, editing: IngredientList.Item.ID?, pick: LoggerPick, prepare: @escaping (Helping) -> Void, ramble: RambleEdit? = nil) {
         self.session = session
@@ -32,6 +34,7 @@ struct FoodDetailView: View {
         self.prepare = prepare
         self.ramble = ramble
         _amount = State(initialValue: TypedAmount(pick.helping))
+        _parts = State(initialValue: FoodParts(pick.helping))
         _stored = Observe(pick.helping.food.kind == .quickAdd ? DatabaseQuery(nil) { _ in nil } : Food.one(pick.helping.food.id))
     }
 
@@ -42,12 +45,16 @@ struct FoodDetailView: View {
         List {
             ThemedSection {
                 header(helping, amounts)
+                let parts = parts.rows(of: shown)
+                if !parts.isEmpty { PartRows(helping: shown, parts: parts) { amount.base = $0 } }
+                if shown.food.kind != .quickAdd || editing != nil { actions(shown) }
             }
+            .listRowSeparator(.hidden)
             if !session.addsIngredients {
                 let day = ramble?.day ?? session.time.day
                 ImpactGauges(amounts: amounts, day: day, adding: ramble?.others ?? [:], excluding: editing.flatMap(UUID.init(uuidString:))).id(day)
             }
-            IngredientsSection(shown)
+            if !shown.isAllParts { IngredientsSection(shown) }
             if let ingredients = shown.version.ingredients {
                 ThemedSection("Ingredients") {
                     Text(ingredients).font(AppFont.body(15)).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
@@ -70,9 +77,15 @@ struct FoodDetailView: View {
         }
         .onAppear { preview(helping) }
         .onChange(of: helping) { preview(helping) }
+        .onChange(of: amount.base) { parts.follow(amount.base) }
         .onChange(of: stored) { old, new in if old != nil, let new { edited(new) } }
         .onDisappear { session.pending = nil }
         .sheet(item: $sheet) { $0.editor }
+        .sheet(isPresented: $altering) {
+            AlterFood(shown, day: session.addsIngredients ? nil : ramble?.day ?? session.time.day, replacing: editing.flatMap(UUID.init(uuidString:))) {
+                amount.base = $0
+            }
+        }
         .sheet(isPresented: $choosingIcon) {
             FoodIconPicker(selection: Binding { amount.base.food.icon } set: { icon in
                 amount.base = amount.base.with(icon: icon)
@@ -82,12 +95,17 @@ struct FoodDetailView: View {
         .feedback(self)
     }
 
-    /// The food was edited: it goes on at the same amount, with what was left out of it. A logged one follows only a fix of
-    /// its own version.
+    /// The food was edited: it goes on at the same amount, with what was different about it and from the same package. A
+    /// logged one follows only a fix of its own version.
     private func edited(_ now: Helping) {
         guard editing == nil || now.version.id == amount.base.version.id else { return }
-        let same = now.with(amount.base.portion.changes) ?? now.with(amount.base.portion.changes.filter(\.isPart)) ?? now
-        amount.base = same.at(amount.base.amount) ?? same
+        amount.base = amount.base.edited(now)
+    }
+
+    /// A food just found is stored first, so it can be corrected before it is logged.
+    private func edit() {
+        if stored == nil, let found = pick.found { session.store.keep([found]) }
+        sheet = LibraryEditorSheet(.edit(stored ?? amount.base.asMade))
     }
 
     private func header(_ helping: Helping?, _ amounts: NutrientAmounts) -> some View {
@@ -125,30 +143,33 @@ struct FoodDetailView: View {
                 .sensoryFeedback(.success, trigger: favorite) { _, new in new != nil }
             }
             MacroHeader(amounts: amounts)
-            if stored != nil || editing != nil {
-                FlowLayout {
-                    if let stored {
-                        if isRecipe { Button("Prepare", systemImage: "frying.pan") { prepare(stored) } }
-                        Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(stored)) }
-                        if isRecipe {
-                            // Its Create & Add logs the copy.
-                            Button("Duplicate", systemImage: "plus.square.on.square") {
-                                sheet = LibraryEditorSheet(LibraryEditorSheet.duplicate(stored), add: { session.add($0) })
-                            }
-                        }
-                    }
-                    if let editing {
-                        Button("Remove", systemImage: "trash") {
-                            session.remove(editing, named: amount.base.name)
-                            dismiss()
-                        }
-                    }
+        }
+        .padding(.top, 4)
+    }
+
+    private func actions(_ shown: Helping) -> some View {
+        FlowLayout {
+            if shown.food.kind != .quickAdd {
+                Button("Alter", systemImage: "slider.horizontal.3") { altering = true }
+                Button("Edit", systemImage: "pencil", action: edit)
+            }
+            if shown.food.kind == .recipe, let stored {
+                Button("Prepare", systemImage: "frying.pan") { prepare(stored) }
+                // Its Create & Add logs the copy.
+                Button("Duplicate", systemImage: "plus.square.on.square") {
+                    sheet = LibraryEditorSheet(LibraryEditorSheet.duplicate(stored), add: { session.add($0) })
                 }
-                .chipButton()
-                .controlSize(.small)
+            }
+            if let editing {
+                Button("Remove", systemImage: "trash") {
+                    session.remove(editing, named: shown.fullName)
+                    dismiss()
+                }
             }
         }
-        .padding(.vertical, 4)
+        .chipButton()
+        .controlSize(.small)
+        .padding(.bottom, 4)
     }
 
     /// A food not yet added shows in the banner as if it were.
@@ -159,7 +180,7 @@ struct FoodDetailView: View {
     private func confirm(_ helping: Helping) {
         session.pending = nil
         if let ramble {
-            _ = ramble.update(helping.amount)
+            _ = ramble.update(helping)
         } else if let editing {
             session.set(helping, of: editing)
         } else {
@@ -172,7 +193,7 @@ struct FoodDetailView: View {
 
 struct RambleEdit {
     /// False when the row's food changed since the detail opened, so the edit was dropped.
-    let update: (FoodAmount) -> Bool
+    let update: (Helping) -> Bool
     /// The row's day, and what the ramble's other rows log there, for the impact gauges.
     let day: CalendarDay
     let others: NutrientAmounts
@@ -204,6 +225,8 @@ struct TypedAmount {
 struct QuantityKeypad: View {
     @Binding var amount: TypedAmount
     let confirmTitle: String
+    /// What the hide key does instead of folding the pad, on a sheet that is only the pad.
+    var hide: (() -> Void)?
     let confirm: (Helping) -> Void
     @Observe(AppSettings.current) private var settings
     @State private var hidden = false
@@ -269,7 +292,7 @@ struct QuantityKeypad: View {
                 GridRow {
                     key(.point, "Point") { Text(".") }
                     digit(0)
-                    keyButton("Hide keypad", action: { withAnimation(.snappy) { hidden = true } }) {
+                    keyButton("Hide keypad", action: hide ?? { withAnimation(.snappy) { hidden = true } }) {
                         Image(systemName: "keyboard.chevron.compact.down")
                     }
                     confirmButton(helping)

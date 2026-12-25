@@ -79,7 +79,7 @@ struct FoodLibrary: Sendable {
         var order: [(food: Food, written: Date?)] = []
         for row in latest {
             guard let food = offered(row["version"]), library.latest[food.id] == nil,
-                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion, measured: false) else { continue }
+                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion) else { continue }
             library.latest[food.id] = helping
             // `latest` leads with the entry's updated_at, a fixed-width instant.
             order.append((food, Instant.parse(String((row["latest"] as String).prefix(24)))))
@@ -95,7 +95,7 @@ struct FoodLibrary: Sendable {
         let sections = settings.mealSections
         func section(_ entry: HourPicks.Entry) -> String { sections.section(of: entry.section, minute: entry.minute).id }
         func results(_ picks: [FoodPortion]) -> [FoodSearchResult] {
-            picks.compactMap { book.now($0, measured: false).map { FoodSearchResult(group: .picks, helping: $0) } }
+            picks.compactMap { book.now($0).map { FoodSearchResult(group: .picks, helping: $0) } }
         }
         library.picks = HourPicks.picks(recent, today: today, by: { $0.minute / 60 }, hidden: settings.hiddenPicks).mapValues(results)
         library.sectionPicks = HourPicks.picks(recent, today: today, by: section, hidden: settings.hiddenSectionPicks).mapValues(results)

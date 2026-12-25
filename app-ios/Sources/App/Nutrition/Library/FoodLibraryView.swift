@@ -247,7 +247,7 @@ struct FoodLibraryView: View {
 
     private func remove(_ favorite: FavoriteFood) {
         let point = store.deleteFavorite(favorite.id)
-        toasts.show("Removed \(favorite.helping.name) from Favorites") { store.restore(point) }
+        toasts.show("Removed \(favorite.helping.fullName) from Favorites") { store.restore(point) }
     }
 
     @ViewBuilder

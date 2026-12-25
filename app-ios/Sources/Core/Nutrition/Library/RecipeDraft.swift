@@ -55,6 +55,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         /// Swaps in another food at the same place, keeping the amount: the same number when the new food has the unit
         /// ("5 tbsp" stays 5 tbsp), else the same weight in grams, else the picked amount.
         mutating func replace(with picked: Helping) {
+            let picked = picked.with(picked.portion.changes.filter(\.isPart)) ?? picked
             helping = picked.at(helping.amount) ?? helping.grams.flatMap { picked.at(FoodAmount($0, .g)) } ?? picked
             quantity = NumberText.text(helping.amount.quantity)
         }

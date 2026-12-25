@@ -229,7 +229,7 @@ struct RambleResolverTests {
         let rows = try await resolver().rows(outline.items, previous: [], choices: [:])
         let helping = try #require(shown(rows[0])?.pick.helping)
         #expect(helping.amount == FoodAmount(servings: 2))
-        #expect(helping.name == "Greek salad, no greek dressing")
+        #expect(helping.differences == "no greek dressing")
         #expect(helping.amounts[.energy] == 30)
     }
 

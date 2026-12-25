@@ -5,8 +5,8 @@ import Foundation
 struct Helping: Sendable {
     let portion: FoodPortion
     let food: Food
-    /// What it is called, with what was different about it.
-    fileprivate(set) var name: String
+    /// What was different about it, "no dressing, half the rice"; nil for one eaten as it is made.
+    fileprivate(set) var differences: String?
     let version: FoodVersion
     let product: FoodProduct?
     let amounts: NutrientAmounts
@@ -17,6 +17,7 @@ struct Helping: Sendable {
     let book: FoodBook
 
     var amount: FoodAmount { portion.amount }
+    var name: String { food.displayName }
 
     /// The same at another amount, what was measured growing with it; nil when the food can't be measured in it.
     func at(_ amount: FoodAmount) -> Helping? {
@@ -24,7 +25,7 @@ struct Helping: Sendable {
         return try? book.helping(book.rescaled(portion, to: amount))
     }
 
-    /// The same with a component at this share of what the food is made with: a switch on its page.
+    /// The same with a component at this share of what the food is made with.
     func with(_ part: Double, of component: String) -> Helping? {
         try? book.helping(book.portion(portion, with: part, of: component))
     }
@@ -34,6 +35,16 @@ struct Helping: Sendable {
         var next = portion
         next.changes = changes
         return try? book.helping(next)
+    }
+
+    /// One of its first size, as it is made.
+    var asMade: Helping { (try? book.helping(of: food.id)) ?? self }
+
+    /// The same portion of its food as just edited: `now`, or the version it is already of once that was fixed.
+    func edited(_ now: Helping) -> Helping {
+        var book = book
+        book.add(now.book)
+        return (now.version.id == version.id ? try? book.helping(portion) : book.now(portion)) ?? now
     }
 
     /// The same with an icon just picked for its food.
@@ -62,10 +73,10 @@ extension FoodBook {
         let held = try held(portion)
         guard let version = versions[portion.version], let food = food(ofVersion: portion.version) else { throw FoodError("No food version \(portion.version)") }
         var helping = Helping(
-            portion: portion, food: food, name: food.displayName, version: version, product: portion.product.flatMap { products[$0] },
+            portion: portion, food: food, version: version, product: portion.product.flatMap { products[$0] },
             amounts: held.nutrients, grams: held.mass.grams, milliliters: held.mass.milliliters, book: self
         )
-        if !portion.changes.isEmpty { helping.name = Helping.name(food, helping.lines) }
+        if !portion.changes.isEmpty { helping.differences = Helping.differences(helping.lines) }
         return helping
     }
 
@@ -75,30 +86,42 @@ extension FoodBook {
         return try helping(FoodPortion(version: version, product: product, amount: amount ?? firstAmount(of: version, product: product)))
     }
 
-    /// The same food as it is now, to log again: a favorite with everything that was different about it, and what was last
-    /// eaten (`measured` false) with only its shares, so dressing left off stays off and a bit more oil does not come
-    /// back. In one of its first size when the food no longer has the unit.
-    func now(_ portion: FoodPortion, measured: Bool = true) -> Helping? {
+    /// The same food as it is now, to log again with everything that was different about it, from `package` when another
+    /// one was just scanned. In one of its first size when the food no longer has the unit, and when a container isn't as
+    /// big as the one before: a whole 907 g tub is never offered after a 150 g cup.
+    func now(_ portion: FoodPortion, in package: String? = nil) -> Helping? {
         guard let food = food(ofVersion: portion.version), let version = version(of: food) else { return nil }
         let components = Dictionary(version.contents.components.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var next = portion
         next.version = version.id
-        next.product = portion.product.flatMap { products[$0] }?.id
+        next.product = (package ?? portion.product).flatMap { products[$0] }?.id
         next.changes = portion.changes.compactMap { change in
             switch change {
             case let .part(id, part):
                 return components[id].flatMap { $0.usual == part ? nil : change }
             case let .amount(id, amount, of, product):
-                guard measured else { return nil }
                 guard let of else { return components[id] == nil ? nil : change }
                 return self.food(ofVersion: of)?.versionID.map { .amount(id: id, amount, version: $0, product: product) }
             }
         }
         next.amount.unit = visibleUnit(portion.amount.unit, of: version, food)
-        if let helping = try? helping(next) { return helping }
-        next.changes.removeAll { !$0.isPart }
+        let isContainer = unitName(portion.amount.unit, of: portion.version) == FoodAmount.containerUnit
+        if !isContainer || weighsTheSame(portion, next), let helping = try? helping(next) { return helping }
         next.amount = firstAmount(of: version.id, product: next.product)
+        if let helping = try? helping(next) { return helping }
+        // What was measured can outweigh the new amount.
+        next.changes.removeAll { !$0.isPart }
         return try? helping(next)
+    }
+
+    /// Whether one of the unit is as big in both.
+    private func weighsTheSame(_ one: FoodPortion, _ other: FoodPortion) -> Bool {
+        guard let one = mass(FoodAmount(1, one.amount.unit), of: one.version, product: one.product),
+              let other = mass(FoodAmount(1, other.amount.unit), of: other.version, product: other.product) else { return false }
+        return Mass.keys.contains { key in
+            guard let one = one[keyPath: key], let other = other[keyPath: key] else { return false }
+            return abs(one - other) <= 0.01 * max(one, other)
+        }
     }
 
     /// A size that was replaced by another of its name reads as that one: a new scoop is logged from now on.
@@ -257,6 +280,9 @@ extension Helping {
         portion.product = product ?? portion.product
         return try? book.helping(portion)
     }
+
+    /// `asLines`, worked out.
+    func recipeLines() throws -> [Helping] { try asLines().map(book.helping) }
 
     /// What it is as lines of a recipe, which hold only shares: itself with what was measured as shares, and each food
     /// added to it on its own. They add up to what it holds.

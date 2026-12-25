@@ -50,7 +50,7 @@ struct MealView: View {
                         .swipeActions {
                             Button("Remove", systemImage: "trash") {
                                 if editing == item.id { editing = nil }
-                                session.remove(item.id, named: item.pick.helping.name)
+                                session.remove(item.id, named: item.pick.helping.fullName)
                             }
                             .tint(Theme.destructive)
                         }
@@ -130,7 +130,7 @@ struct MealView: View {
             } label: {
                 HStack(spacing: 12) {
                     FoodIcon(food: helping.food)
-                    RowLabel(title: helping.name, detail: Text(macroLine: helping.amounts, columns: columns))
+                    RowLabel(title: helping.name, detail: detail(helping))
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -144,6 +144,12 @@ struct MealView: View {
             .accessibilityLabel("\(helping.food.name) amount")
             .accessibilityValue(helping.amountText)
         }
+    }
+
+    /// The amount is the chip's, so what is different leads the numbers.
+    private func detail(_ helping: Helping) -> Text {
+        let macros = Text(macroLine: helping.amounts, columns: columns)
+        return helping.differences.map { Text("\($0)\n\(macros)") } ?? macros
     }
 
     private func tile(_ line: MacroLine) -> some View {

@@ -191,7 +191,7 @@ struct PlaceDetailView: View {
         if item.helping.food.kind == .recipe { openedRecipe = item.helping.food.id } else { edit(item.helping) }
     }
 
-    private func edit(_ food: Helping) { sheet = LibraryEditorSheet(.edit(food)) }
+    private func edit(_ food: Helping) { sheet = LibraryEditorSheet(.edit(food.asMade)) }
 
     private func create(_ kind: LibraryEditorSheet.Kind) {
         sheet = LibraryEditorSheet(kind, add: session.map { session in { session.add($0) } })
@@ -234,7 +234,7 @@ struct PlaceVisitRow: View {
     /// "Al Pastor Taco (3 tacos), Horchata": what was eaten in order, with how much when it isn't one.
     private var items: String {
         visit.entries.map { entry in
-            entry.helping.amount.quantity == 1 ? entry.helping.name : "\(entry.helping.name) (\(entry.helping.amountText))"
+            entry.helping.amount.quantity == 1 ? entry.helping.fullName : "\(entry.helping.name) (\(entry.helping.eatenText))"
         }
         .joined(separator: ", ")
     }

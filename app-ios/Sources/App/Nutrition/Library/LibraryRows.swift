@@ -2,9 +2,10 @@ import Feedback
 import SwiftUI
 
 /// A food everywhere one is listed (the timeline, search, the library, a recipe's ingredients), one line each like
-/// MacroFactor's 47 pt rows: its icon, its name with what was different about it and the words a search matched in bold,
-/// and under it the amount on the left with the summary's columns as a table's cells on the right, so the numbers line
-/// up from row to row (2026-11-18). The amount truncates before the columns do.
+/// MacroFactor's 47 pt rows: its icon, its name with the words a search matched in bold, and under it the amount with what
+/// was different about it on the left with the summary's columns as a table's cells on the right, so the numbers line
+/// up from row to row (2026-11-18). The amount truncates before the columns do, except that what was different is never
+/// cut: without room beside the columns it gets a line of its own.
 struct FoodRow: View {
     let helping: Helping
     var showsDetail = true
@@ -25,11 +26,15 @@ struct FoodRow: View {
                     let macros = MacroColumns(amounts: helping.amounts, columns: columns)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
-                            amount.frame(idealWidth: 44, maxWidth: .infinity, alignment: .leading)
+                            if helping.differences == nil {
+                                amount.frame(idealWidth: 44, maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                Text(helping.tightEatenText).foregroundStyle(amountColor).frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             macros.layoutPriority(1)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            amount
+                            amount.lineLimit(2)
                             macros.frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     }
@@ -47,7 +52,7 @@ struct FoodRow: View {
 
     /// On a tile a recipe's weight often has no room, and half of it would read as another number.
     @ViewBuilder private var amount: some View {
-        let (text, tight) = (helping.amountText, helping.tightAmountText)
+        let (text, tight) = (helping.eatenText, helping.tightEatenText)
         if text == tight {
             Text(text)
         } else {

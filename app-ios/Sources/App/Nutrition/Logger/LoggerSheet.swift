@@ -118,7 +118,7 @@ private struct LoggerContent: View {
         case let .rambleRow(row):
             if case let .food(food) = row.content {
                 FoodDetailView(session: session, editing: nil, pick: food.pick, prepare: prepare, ramble: RambleEdit(
-                    update: { session.ramble.setAmount($0, of: row) },
+                    update: { session.ramble.setAmount($0.amount, of: row) },
                     day: row.day,
                     others: session.ramble.others(than: row)
                 ))

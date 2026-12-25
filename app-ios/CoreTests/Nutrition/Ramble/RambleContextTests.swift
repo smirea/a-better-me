@@ -45,7 +45,7 @@ struct RambleContextTests {
         var eaten = salad.portion()
         eaten.changes = [.part(id: "dressing", 0)]
         let entry = LoggedFood(salad, eaten, day: today, minute: 480, made: [cup("Leaves"), dressing])
-        #expect(entry.helping.name == "Salad, no dressing")
+        #expect(entry.helping.fullName == "Salad, no dressing")
         #expect(RambleContext(entries: [entry], today: today).usual.map(\.name) == ["Salad"])
     }
 

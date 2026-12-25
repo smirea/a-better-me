@@ -51,14 +51,18 @@ struct IngredientList: Hashable, Sendable {
 
     @discardableResult
     mutating func add(_ pick: LoggerPick) -> String {
-        let item = Item(id: UUID().uuidString.lowercased(), pick: pick)
-        items.append(item)
-        return item.id
+        let id = UUID().uuidString.lowercased()
+        items.append(Item(id: id, pick: pick))
+        set(pick.helping, of: id)
+        return id
     }
 
+    /// An ingredient holds only shares of what it is made of, so whatever was measured into it becomes lines after it.
     mutating func set(_ helping: Helping, of id: String) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        items[index].pick.helping = helping
+        let lines = (try? helping.recipeLines()) ?? []
+        items[index].pick.helping = lines.first ?? helping
+        items.insert(contentsOf: lines.dropFirst().map { Item(id: UUID().uuidString.lowercased(), pick: LoggerPick($0)) }, at: index + 1)
     }
 
     mutating func setIcon(_ icon: String?, of food: String) {

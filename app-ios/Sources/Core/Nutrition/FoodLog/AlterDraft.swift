@@ -1,12 +1,12 @@
 import Foundation
 
 /// Alter's ingredients as the owner edits them: each typed amount, whether it was left out, and what the food holds of it
-/// as it is made. Amounts are what was in this entry.
+/// as it is made. Amounts are what is in this portion.
 struct AlterDraft: Equatable {
     struct Row: Identifiable, Equatable {
         var ingredient: RecipeDraft.Ingredient
         /// What the food holds of it as it is made; nil for a food the owner added.
-        let usual: Helping?
+        fileprivate(set) var usual: Helping?
         /// An extra starts left out.
         var isRemoved = false
         /// An extra's usual amount is none, so having it at all is a change.
@@ -23,6 +23,8 @@ struct AlterDraft: Equatable {
         var id: String { ingredient.id }
         /// Eaten and not one of the food's own, or an extra switched on.
         var isAdded: Bool { usual == nil || isExtra && !isRemoved }
+        /// The food's own that another food is in place of.
+        var swapped: Food? { usual.flatMap { $0.food.id == ingredient.helping.food.id ? nil : $0.food } }
 
         fileprivate init(_ line: HelpingLine, change: FoodChange?) {
             ingredient = RecipeDraft.Ingredient(line.helping, id: line.id)
@@ -50,20 +52,45 @@ struct AlterDraft: Equatable {
         }
     }
 
-    var rows: [Row]
+    private let opened: Helping
+    /// The portion as the rows say; nil when what was measured is more than all of it weighs.
+    private(set) var altered: Helping?
+    var rows: [Row] {
+        didSet {
+            altered = opened.with(changes)
+            // The rest of a weighed plate makes up for what changed, so the rows nobody measured move with it.
+            guard opened.amount.isWeighed, let altered else { return }
+            let lines = Dictionary(altered.lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for index in rows.indices {
+                guard let line = lines[rows[index].id] else { continue }
+                let change = rows[index].change
+                rows[index].usual = line.usual
+                guard change?.isPart != false, rows[index].ingredient.helping.portion != line.helping.portion else { continue }
+                rows[index] = Row(line, change: change)
+            }
+        }
+    }
 
     init(_ helping: Helping) {
+        opened = helping
+        altered = helping
         let changes = Dictionary(helping.portion.changes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         rows = helping.lines.map { Row($0, change: changes[$0.id]) }
     }
 
     var changes: [FoodChange] { rows.compactMap(\.change) }
-    var isValid: Bool { rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
+    var isValid: Bool { altered != nil && rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
 
     /// An added food goes; one of the food's own stays, struck through, so Restore can bring it back.
     mutating func remove(_ id: String) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
         if rows[index].usual == nil { rows.remove(at: index) } else { rows[index].isRemoved = true }
+    }
+
+    /// Another food in its place at the same amount.
+    mutating func swap(_ id: String, for picked: Helping) {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        rows[index].ingredient.replace(with: picked.unchanged)
     }
 
     /// Back to what the food holds, or an extra switched on.
@@ -89,8 +116,13 @@ extension AlterDraft {
             if let index = rows.firstIndex(where: { $0.id == item.id }) {
                 if rows[index].ingredient.listItem != item { rows[index].ingredient = RecipeDraft.Ingredient(item) }
             } else {
-                rows.append(Row(added: RecipeDraft.Ingredient(item)))
+                rows.append(Row(added: RecipeDraft.Ingredient(item.pick.helping.unchanged, id: item.id)))
             }
         }
     }
+}
+
+extension Helping {
+    /// As it is made: a change names only a food and an amount, so what was different about that food can't go along.
+    fileprivate var unchanged: Helping { portion.changes.isEmpty ? self : with([]) ?? self }
 }
