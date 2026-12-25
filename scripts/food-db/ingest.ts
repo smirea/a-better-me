@@ -13,7 +13,11 @@ import {
 
 const US_OFF_TAGS = ["en:united-states", "en:puerto-rico", "en:virgin-islands-of-the-united-states", "en:united-states-minor-outlying-islands"];
 const PANEL = new Set(["k", "f", "606", "693", "601", "307", "c", "291", "269", "539", "p", "328", "301", "303", "306"]);
-const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar)\b/i;
+export const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar|soup|sauce|dressing)\b/i;
+const OFF_LIQUID_CAT_RE = /\ben:(beverages|drinks|juices|sodas|waters|milks|plant-milks|dairy-drinks|teas|coffees|broths|stocks|wines|beers|ciders|kombuchas|oils|vinegars|liquid-|fruit-juices|vegetable-juices|carbonated-drinks|energy-drinks|sports-drinks|sweetened-beverages|unsweetened-beverages|non-alcoholic-beverages|alcoholic-beverages)\b/i;
+const OFF_SOLID_CAT_RE = /\b(cheeses?|chocolates?|yogurts?|butters?|creams?|breads?|crackers?|chips|pastas?|rices?|cereals?|bars?|cookies?|cakes?|candies|meats?|fishes?|seafood|poultries|nuts|seeds|beans|legumes|fruits?|vegetables?|flours?|powders?|mixes|snacks|desserts|ice-creams|spreads|fermented-milk)\b/i;
+const SOLID_NAME_RE = /\b(rice|pasta|noodles?|spaghetti|macaroni|gnocchi|flour|rolled\s+oats|oatmeal|cereal|granola|quinoa|couscous|barley|lentils?|chocolate\s+chips?|morsels?|cheese|parmesan|cheddar|mozzarella|pecorino|romano|havarti|gouda|brie|feta|gruyere|provolone|ricotta|crackers?|(?:potato|tortilla|corn|apple|banana|pita|veggie|kettle)\s+chips?|pretzels?|popcorn|bread|tortillas?|bagels?|cookies?|(?:protein|granola|energy|cereal|snack|fruit|nut)\s+bars?|chicken|beef|pork|turkey|salmon|tuna|shrimp|steak|bacon|sausage|ham|jerky|tofu|(?:chia|flax|sunflower|pumpkin|hemp|sesame)\s*seeds?)\b/i;
+const LIQUID_NAME_RE = /(?:milk\b|\b(oil|juice|broth|stock|sauce|dressing|vinegar|water|soda|cola|seltzer|tonic|punch|spritz|tea|coffee|drink|beverage|syrup|nectar|smoothie|shake|creamer|wine|beer|soup|liquid|extract|glaze|marinade|cider|kombucha|kefir|lemonade|cream|salsa|yogurt|dip|gravy|stew|chili|chowder|bisque|latte|espresso|matcha|chai|quencher|pepsi|sprite|gatorade|powerade|dr\.?\s*pepper|ginger\s*ale)\b)/i;
 const ML_RE = /(?:^|[\d\s(/])(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i;
 const G_RE = /(?:^|[\d\s(/])(g|gm|grm|kg|oz|onz|lb|lbs)\b/i;
 
@@ -44,7 +48,11 @@ const USDA_MAP = new Map<string, [string, number, number]>([
   ["1215",["506",1,1]],["1216",["507",1,1]],["1217",["508",1,1]],["1218",["509",1,1]],["1219",["510",1,1]],["1221",["512",1,1]],
 ]);
 
-export function inferOffUnit(serving: string, qty: string, cats: string): "g" | "mL" {
+export const isSolidName = (name: string) => Boolean(name && SOLID_NAME_RE.test(name) && !LIQUID_NAME_RE.test(name));
+
+export function inferOffUnit(serving: string, qty: string, cats: string, name = ""): "g" | "mL" {
+  // Solid foods whose OFF label mistakenly typed "mL" for grams (e.g. rice 45 mL, chocolate chips 15 mL, parmesan 5 mL)
+  if (isSolidName(name) && !(OFF_LIQUID_CAT_RE.test(cats) && !OFF_SOLID_CAT_RE.test(cats))) return "g";
   const paren = /\(([^)]+)\)/.exec(serving)?.[1] ?? "";
   if (paren) {
     if (ML_RE.test(paren)) return "mL";
@@ -54,7 +62,7 @@ export function inferOffUnit(serving: string, qty: string, cats: string): "g" | 
   if (G_RE.test(serving)) return "g";
   if (ML_RE.test(qty)) return "mL";
   if (/(?:^|[\d\s(/])(g|gm|grm|kg|lb|lbs)\b/i.test(qty)) return "g";
-  if (/(?:^|[\d\s(/])oz\b/i.test(qty) && LIQUID_CAT_RE.test(cats)) return "mL";
+  if (/(?:^|[\d\s(/])oz\b/i.test(qty) && OFF_LIQUID_CAT_RE.test(cats) && !OFF_SOLID_CAT_RE.test(cats)) return "mL";
   return "g";
 }
 
@@ -257,7 +265,7 @@ async function main() {
   if (batch.length) flushUsda(batch);
 
   await notUs.close();
-  db.run("CREATE INDEX idx_off_bc ON off_raw (barcode_id); CREATE INDEX idx_usda_bc ON usda_raw (barcode_id);");
+  db.run("CREATE INDEX idx_usda_bc ON usda_raw (barcode_id, rev_rank);");
   const setMeta = db.prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)");
   for (const [k, v] of Object.entries(stats)) setMeta.run(k, String(v));
   db.close();

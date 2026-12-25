@@ -5,9 +5,8 @@ import { scaled, type Nutrients } from "../../shared/food/nutrients";
 import { tidy } from "./lib";
 
 export type DropReason = "not_us" | "invalid_barcode" | "store_packed" | "no_usable_name" | "no_numbers_and_no_ingredients" | "supplement" | "non_food" | "stale" | "discontinued" | "reading_foreign" | "reading_notfood";
-export type RepairAction = { nutrient: string; rule: string; action: "repaired" | "dropped"; via: string };
 export type SourceRecord = { source: "off" | "usda"; date: string; perUnit: "g" | "mL"; servingQty: number | null; nutrients: Nutrients; name: string; ingredients: string; categories?: string; isStaleUsdaCopy?: boolean };
-export type MergedNutrition = { perUnit: "g" | "mL"; servingQty: number | null; nutrients: Nutrients; primarySource: "off" | "usda" | "none"; date: string; repairs: RepairAction[]; contradiction?: string; macrosRescaled?: boolean };
+export type MergedNutrition = { perUnit: "g" | "mL"; servingQty: number | null; nutrients: Nutrients; primarySource: "off" | "usda" | "none"; date: string; macrosRescaled?: boolean };
 
 const TRACE_MIN = ["303", "309", "312", "315"] as const;
 const MACRO_MIN = ["301", "304", "305", "306", "307"] as const;
@@ -56,10 +55,11 @@ export function rescaleMacrosByServing(n: Nutrients, serv: number): Nutrients {
   return out;
 }
 
-function cleanSingleSource(src: SourceRecord, repairs: RepairAction[]): Nutrients {
+function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRescaled: boolean } {
   const n: Nutrients = { ...src.nutrients };
   const unit = src.perUnit, serv = src.servingQty, maxPfc = unit === "mL" ? 151.5 : 106.5;
   const alc = isAlcoholic(n, src.name, src.categories);
+  let macrosRescaled = false;
 
   // 1a. Calories per 100 beside macros per serving: rescale non-k nutrients by 100/serv when that fits calories
   if (!alc && serv && serv >= 5 && serv <= 92 && n.k !== undefined && n.k >= 40 && n.p !== undefined && n.f !== undefined && n.c !== undefined) {
@@ -74,7 +74,7 @@ function cleanSingleSource(src: SourceRecord, repairs: RepairAction[]): Nutrient
       if (sp + sf + sc <= maxPfc && fitsHi && fitsLo) {
         for (const k of Object.keys(n)) delete n[k];
         Object.assign(n, cand);
-        repairs.push({ nutrient: "*", rule: "macros_per_serving", action: "repaired", via: `self_scale_${tidy(100 / serv)}` });
+        macrosRescaled = true;
       }
     }
   }
@@ -84,10 +84,7 @@ function cleanSingleSource(src: SourceRecord, repairs: RepairAction[]): Nutrient
     const mk = 4 * n.p + 9 * n.f + 4 * n.c;
     if (mk >= 20 && n.k / mk >= 3.7 && n.k / mk <= 4.6) {
       const fixed = tidy(n.k / 4.184);
-      if (Math.abs(fixed - mk) <= Math.max(15, 0.15 * mk)) {
-        n.k = fixed;
-        repairs.push({ nutrient: "k", rule: "kj_as_kcal", action: "repaired", via: "self_div_4.184" });
-      }
+      if (Math.abs(fixed - mk) <= Math.max(15, 0.15 * mk)) n.k = fixed;
     }
   }
 
@@ -97,26 +94,18 @@ function cleanSingleSource(src: SourceRecord, repairs: RepairAction[]): Nutrient
     if (unit === "mL" && serv >= 150 && (n.k ?? 0) > 955) {
       const tryFl = Object.fromEntries(Object.entries(n).map(([k, v]) => [k, tidy(v / 29.5735295625)]));
       const impK = (n.k! * (serv / 29.5735295625)) / 100;
-      if (!checkLabelContradiction(tryFl, unit, serv, src.name, src.categories) && impK >= 5 && impK <= 1500 && Math.abs(impK - Math.round(impK / 5) * 5) <= 1.2) {
-        Object.assign(n, tryFl);
-        repairs.push({ nutrient: "*", rule: "fl_oz_as_ml", action: "repaired", via: "self_div_29.57" });
-      }
+      if (!checkLabelContradiction(tryFl, unit, serv, src.name, src.categories) && impK >= 5 && impK <= 1500 && Math.abs(impK - Math.round(impK / 5) * 5) <= 1.2) Object.assign(n, tryFl);
     }
     if ((n.p ?? 0) + (n.f ?? 0) + (n.c ?? 0) > maxPfc || (n.k ?? 0) > 955) {
       const tryS = Object.fromEntries(Object.entries(n).map(([k, v]) => [k, tidy(v * (100 / serv))]));
       const sMk = 4 * (tryS.p ?? 0) + 9 * (tryS.f ?? 0) + 4 * (tryS.c ?? 0);
-      if (!checkLabelContradiction(tryS, unit, serv, src.name, src.categories) && (tryS.k === undefined || tryS.k >= sMk * 0.5 - 15) && (tryS.p ?? 0) + (tryS.f ?? 0) + (tryS.c ?? 0) <= 105 && roundness(n, 1) < 0.18) {
-        Object.assign(n, tryS);
-        repairs.push({ nutrient: "*", rule: "cup_as_100g", action: "repaired", via: `self_div_${tidy(serv / 100)}` });
-      }
+      if (!checkLabelContradiction(tryS, unit, serv, src.name, src.categories) && (tryS.k === undefined || tryS.k >= sMk * 0.5 - 15) && (tryS.p ?? 0) + (tryS.f ?? 0) + (tryS.c ?? 0) <= 105 && roundness(n, 1) < 0.18) Object.assign(n, tryS);
     }
   } else if (serv && serv >= 220 && serv <= 600 && n.k !== undefined && n.k % 5 === 0 && roundness(n, 1) < 0.08) {
     const milk = /\bmilk\b/i.test(src.name) && !/\b(powder|dry|condensed|evaporated|chocolate|bar|cookie|cereal|bread|cheese|shake|protein|ice cream|butter|cream|pudding|candy|eggnog|kefir)\b/i.test(src.name);
     const drink = /\b(juice|soda|cola|lemonade|kombucha|coconut water|iced tea|sports drink|mnt dew|mountain dew|energy drink|spark|punch|nectar)\b/i.test(src.name) && !/\b(concentrate|syrup|powder|mix|bar|candy|gumm|chew|fruit snack|jelly|jam|sauce|glaze)\b/i.test(src.name);
-    if ((milk && serv <= 260 && n.k >= 85 && n.k <= 220 && (n.p ?? 0) >= 6.5 && (n.c ?? 0) >= 9) || (drink && n.k >= 85 && n.k <= 320 && (n.c ?? 0) >= 21 && (n.f ?? 0) <= 1)) {
+    if ((milk && serv <= 260 && n.k >= 85 && n.k <= 220 && (n.p ?? 0) >= 6.5 && (n.c ?? 0) >= 9) || (drink && n.k >= 85 && n.k <= 320 && (n.c ?? 0) >= 21 && (n.f ?? 0) <= 1))
       for (const k of Object.keys(n)) n[k] = tidy(n[k]! * (100 / serv));
-      repairs.push({ nutrient: "*", rule: "cup_as_100g", action: "repaired", via: `self_bev_div_${tidy(serv / 100)}` });
-    }
   }
 
   // 2. Sodium (`307`) & Potassium (`306`) off by 1000
@@ -124,53 +113,37 @@ function cleanSingleSource(src: SourceRecord, repairs: RepairAction[]): Nutrient
     const na = n["307"];
     if (na > 45_000) {
       const f = tidy(na / 1000);
-      if (f <= 43_000 && (f <= 15_000 || HIGH_NA_RE.test(src.name))) { n["307"] = f; repairs.push({ nutrient: "307", rule: "sodium_x1000", action: "repaired", via: "self_div_1000" }); }
-      else { delete n["307"]; repairs.push({ nutrient: "307", rule: "sodium_x1000", action: "dropped", via: "self_impossible" }); }
-    } else if ((na > 20_000 && !HIGH_NA_RE.test(src.name)) || (na > 0 && na < 1 && /\bsalt\b/i.test(src.ingredients))) {
-      delete n["307"]; repairs.push({ nutrient: "307", rule: "sodium_x1000", action: "dropped", via: "self_implausible" });
-    }
+      if (f <= 43_000 && (f <= 15_000 || HIGH_NA_RE.test(src.name))) n["307"] = f; else delete n["307"];
+    } else if ((na > 20_000 && !HIGH_NA_RE.test(src.name)) || (na > 0 && na < 1 && /\bsalt\b/i.test(src.ingredients))) delete n["307"];
   }
   if (n["306"] !== undefined) {
     const kv = n["306"];
-    if (kv > 55_000) {
-      const f = tidy(kv / 1000);
-      if (f <= 15_000) { n["306"] = f; repairs.push({ nutrient: "306", rule: "potassium_x1000", action: "repaired", via: "self_div_1000" }); }
-      else { delete n["306"]; repairs.push({ nutrient: "306", rule: "potassium_x1000", action: "dropped", via: "self_impossible" }); }
-    } else if (kv > 20_000 && !/\b(salt|potassium|electrolyte|cream of tartar|baking|yeast|bouillon|seasoning)\b/i.test(src.name)) {
-      delete n["306"]; repairs.push({ nutrient: "306", rule: "potassium_x1000", action: "dropped", via: "self_implausible" });
-    }
+    if (kv > 55_000) { const f = tidy(kv / 1000); if (f <= 15_000) n["306"] = f; else delete n["306"]; }
+    else if (kv > 20_000 && !/\b(salt|potassium|electrolyte|cream of tartar|baking|yeast|bouillon|seasoning)\b/i.test(src.name)) delete n["306"];
   }
 
   // 3. Duplicate minerals, impossible iron, missing fat beside sat fat, net carbs as total carbs
-  for (const t of TRACE_MIN) {
-    const tv = n[t];
-    if (tv !== undefined && tv >= 10 && MACRO_MIN.some((m) => n[m] === tv)) {
-      delete n[t]; repairs.push({ nutrient: t, rule: "duplicate_mineral", action: "dropped", via: "equals_macro" });
-    }
-  }
-  if (n["303"] !== undefined && n["303"] > 200) { delete n["303"]; repairs.push({ nutrient: "303", rule: "impossible_iron", action: "dropped", via: "gt_200mg" }); }
+  for (const t of TRACE_MIN) if (n[t] !== undefined && n[t]! >= 10 && MACRO_MIN.some((m) => n[m] === n[t])) delete n[t];
+  if (n["303"] !== undefined && n["303"] > 200) delete n["303"];
   const byVal = new Map<number, string[]>();
   for (const m of MACRO_MIN) { const v = n[m]; if (v !== undefined && v >= 20) (byVal.get(v) ?? byVal.set(v, []).get(v)!).push(m); }
-  for (const ids of byVal.values()) if (ids.length >= 3) for (const id of ids) { delete n[id]; repairs.push({ nutrient: id, rule: "duplicate_mineral", action: "dropped", via: "3_identical" }); }
+  for (const ids of byVal.values()) if (ids.length >= 3) for (const id of ids) delete n[id];
 
   if (n["606"] && n["606"] > 0) {
     if (n.f === 0 && n["606"] > 0.5) {
-      const kExplained = n.k !== undefined && 4 * (n.p ?? 0) + 4 * (n.c ?? 0) >= n.k - 10;
-      if (kExplained) { delete n["606"]; repairs.push({ nutrient: "606", rule: "sat_fat_exceeds_zero_fat", action: "dropped", via: "zero_fat_fits_k" }); }
-      else { delete n.f; repairs.push({ nutrient: "f", rule: "fat_missing_beside_sat_fat", action: "dropped", via: "zero_with_sat" }); }
+      if (n.k !== undefined && 4 * (n.p ?? 0) + 4 * (n.c ?? 0) >= n.k - 10) delete n["606"]; else delete n.f;
     }
     if (n.f === undefined && n["645"] !== undefined && n["646"] !== undefined) {
       const sum = tidy(n["606"] + n["645"] + n["646"] + (n["693"] ?? 0));
-      if (!checkLabelContradiction({ ...n, f: sum }, unit, serv, src.name, src.categories)) { n.f = sum; repairs.push({ nutrient: "f", rule: "fat_missing_beside_sat_fat", action: "repaired", via: "fatty_acid_sum" }); }
+      if (!checkLabelContradiction({ ...n, f: sum }, unit, serv, src.name, src.categories)) n.f = sum;
     }
   }
   if (n.c !== undefined && n["291"] !== undefined && n["291"] >= 1 && n.c < n["291"] - 1) {
     const fib = n["291"], sumC = tidy(n.c + fib);
-    if (fib <= 95 && (n.p ?? 0) + (n.f ?? 0) + sumC <= maxPfc && !checkLabelContradiction({ ...n, c: sumC }, unit, serv, src.name, src.categories)) {
-      n.c = sumC; repairs.push({ nutrient: "c", rule: "net_carbs_as_total", action: "repaired", via: "self_c_plus_fiber" });
-    } else { delete n["291"]; repairs.push({ nutrient: "291", rule: "impossible_fiber", action: "dropped", via: "bad_fiber" }); }
+    if (fib <= 95 && (n.p ?? 0) + (n.f ?? 0) + sumC <= maxPfc && !checkLabelContradiction({ ...n, c: sumC }, unit, serv, src.name, src.categories)) n.c = sumC;
+    else delete n["291"];
   }
-  return n;
+  return { nutrients: n, macrosRescaled };
 }
 
 const macrosClose = (a: Nutrients, b: Nutrients) => (["k", "p", "f", "c"] as const).every((id) => {
@@ -179,23 +152,20 @@ const macrosClose = (a: Nutrients, b: Nutrients) => (["k", "p", "f", "c"] as con
 });
 
 export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[]): MergedNutrition {
-  const repairs: RepairAction[] = [];
   let usda: SourceRecord | null = null;
   if (usdaRevs.length) {
-    const r0 = usdaRevs[0]!, r0c = cleanSingleSource(r0, []);
+    const r0 = usdaRevs[0]!, r0c = cleanSingleSource(r0).nutrients;
     const r0Bad = !Object.keys(r0c).length || Boolean(checkLabelContradiction(r0c, r0.perUnit, r0.servingQty, r0.name));
     if (r0Bad && usdaRevs.length > 1) {
-      const r1 = usdaRevs[1]!, r1c = cleanSingleSource(r1, []);
-      if (Object.keys(r1c).length && !checkLabelContradiction(r1c, r1.perUnit, r1.servingQty, r1.name)) {
-        usda = r1; repairs.push({ nutrient: "*", rule: "usda_fallback_revision", action: "repaired", via: "prior_usda_rev" });
-      } else usda = r0;
+      const r1 = usdaRevs[1]!, r1c = cleanSingleSource(r1).nutrients;
+      usda = Object.keys(r1c).length && !checkLabelContradiction(r1c, r1.perUnit, r1.servingQty, r1.name) ? r1 : r0;
     } else usda = r0;
   }
-  if (!off && !usda) return { perUnit: "g", servingQty: null, nutrients: {}, primarySource: "none", date: "", repairs };
+  if (!off && !usda) return { perUnit: "g", servingQty: null, nutrients: {}, primarySource: "none", date: "" };
   if (!off || !usda) {
-    const only = (off ?? usda)!, cleaned = cleanSingleSource(only, repairs);
+    const only = (off ?? usda)!, { nutrients: cleaned, macrosRescaled } = cleanSingleSource(only);
     const contra = checkLabelContradiction(cleaned, only.perUnit, only.servingQty, only.name, only.categories);
-    return { perUnit: only.perUnit, servingQty: only.servingQty, nutrients: contra ? {} : cleaned, primarySource: contra ? "none" : only.source, date: only.date, repairs, contradiction: contra, macrosRescaled: repairs.some((r) => r.rule === "macros_per_serving") };
+    return { perUnit: only.perUnit, servingQty: only.servingQty, nutrients: contra ? {} : cleaned, primarySource: contra ? "none" : only.source, date: only.date, macrosRescaled };
   }
 
   const offN: Nutrients = { ...off.nutrients }, usdaN: Nutrients = { ...usda.nutrients };
@@ -207,21 +177,21 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
     if (offHi || usdaHi) {
       const [hi, lo] = offHi ? [offN, usdaN] : [usdaN, offN];
       if ((["p", "f", "c"] as const).some((id) => hi[id] !== undefined && lo[id] !== undefined && lo[id]! >= 0.5 && Math.abs(hi[id]! / lo[id]! - t) / t <= 0.25)) {
-        if (roundness(hi, 1) <= roundness(hi, t)) { for (const k of Object.keys(hi)) hi[k] = tidy(hi[k]! / t); repairs.push({ nutrient: "*", rule: "cup_as_100g", action: "repaired", via: "cross_div" }); }
-        else { for (const k of Object.keys(lo)) lo[k] = tidy(lo[k]! * t); repairs.push({ nutrient: "*", rule: "cup_as_100g", action: "repaired", via: "cross_mul" }); }
+        if (roundness(hi, 1) <= roundness(hi, t)) for (const k of Object.keys(hi)) hi[k] = tidy(hi[k]! / t);
+        else for (const k of Object.keys(lo)) lo[k] = tidy(lo[k]! * t);
       }
     }
   }
-  for (const [id, rule] of [["307", "sodium_x1000"], ["306", "potassium_x1000"]] as const) {
+  for (const id of ["307", "306"] as const) {
     const vo = offN[id], vu = usdaN[id];
     if (!vo || !vu) continue;
     const r = vo / vu;
-    if ((r >= 700 && r <= 1400 && vu <= 15_000) || (vo < 1 && vu >= 10 && vu <= 15_000 && r >= 0.0004 && r <= 0.005)) { offN[id] = vu; repairs.push({ nutrient: id, rule, action: "repaired", via: "cross_usda" }); }
-    else if ((r >= 0.0007 && r <= 0.0014 && vo <= 15_000) || (vu < 1 && vo >= 10 && vo <= 15_000 && r >= 200 && r <= 2500)) { usdaN[id] = vo; repairs.push({ nutrient: id, rule, action: "repaired", via: "cross_off" }); }
+    if ((r >= 700 && r <= 1400 && vu <= 15_000) || (vo < 1 && vu >= 10 && vu <= 15_000 && r >= 0.0004 && r <= 0.005)) offN[id] = vu;
+    else if ((r >= 0.0007 && r <= 0.0014 && vo <= 15_000) || (vu < 1 && vo >= 10 && vo <= 15_000 && r >= 200 && r <= 2500)) usdaN[id] = vo;
   }
-  for (const [a, b, via] of [[offN, usdaN, "cross_usda"], [usdaN, offN, "cross_off"]] as const) {
-    if (a.c !== undefined && b.c !== undefined && a["291"] !== undefined && a["291"] >= 1.5 && Math.abs(a.c + a["291"] - b.c) <= 1.5 + 0.05 * b.c && Math.abs(a.c - b.c) >= a["291"] * 0.65) { a.c = b.c; repairs.push({ nutrient: "c", rule: "net_carbs_as_total", action: "repaired", via }); }
-    if (a["606"] && a.f === undefined && b.f !== undefined && b.f >= a["606"] - 1) { a.f = b.f; repairs.push({ nutrient: "f", rule: "fat_missing_beside_sat_fat", action: "repaired", via }); }
+  for (const [a, b] of [[offN, usdaN], [usdaN, offN]] as const) {
+    if (a.c !== undefined && b.c !== undefined && a["291"] !== undefined && a["291"] >= 1.5 && Math.abs(a.c + a["291"] - b.c) <= 1.5 + 0.05 * b.c && Math.abs(a.c - b.c) >= a["291"] * 0.65) a.c = b.c;
+    if (a["606"] && a.f === undefined && b.f !== undefined && b.f >= a["606"] - 1) a.f = b.f;
     const mins = ["301", "303", "304", "305", "306", "307", "309"] as const;
     for (let i = 0; i < mins.length; i++) for (let j = i + 1; j < mins.length; j++) {
       const m1 = mins[i]!, m2 = mins[j]!, v = a[m1];
@@ -229,31 +199,27 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
       const o1 = b[m1], o2 = b[m2];
       if (o1 === undefined || o2 === undefined || o1 === o2) continue;
       const d1 = Math.abs(v - o1) > Math.max(5, 0.2 * Math.max(v, o1)), d2 = Math.abs(v - o2) > Math.max(5, 0.2 * Math.max(v, o2));
-      if (d1 && !d2) { a[m1] = o1; repairs.push({ nutrient: m1, rule: "duplicate_mineral", action: "repaired", via }); }
-      else if (d2 && !d1) { a[m2] = o2; repairs.push({ nutrient: m2, rule: "duplicate_mineral", action: "repaired", via }); }
+      if (d1 && !d2) a[m1] = o1; else if (d2 && !d1) a[m2] = o2;
     }
   }
 
-  const offRep: RepairAction[] = [], usdaRep: RepairAction[] = [];
-  const offC = cleanSingleSource({ ...off, nutrients: offN }, offRep), usdaC = cleanSingleSource({ ...usda, nutrients: usdaN }, usdaRep);
-  const offBad = checkLabelContradiction(offC, off.perUnit, off.servingQty, off.name, off.categories);
-  const usdaBad = checkLabelContradiction(usdaC, usda.perUnit, usda.servingQty, usda.name);
-  const offOk = Object.keys(offC).length > 0 && !offBad, usdaOk = Object.keys(usdaC).length > 0 && !usdaBad;
-  if (!offOk && !usdaOk) return { perUnit, servingQty: serv, nutrients: {}, primarySource: "none", date: off.date >= usda.date ? off.date : usda.date, repairs: [...repairs, ...offRep, ...usdaRep], contradiction: offBad ?? usdaBad };
+  const offRes = cleanSingleSource({ ...off, nutrients: offN }), usdaRes = cleanSingleSource({ ...usda, nutrients: usdaN });
+  const offC = offRes.nutrients, usdaC = usdaRes.nutrients;
+  const offOk = Object.keys(offC).length > 0 && !checkLabelContradiction(offC, off.perUnit, off.servingQty, off.name, off.categories);
+  const usdaOk = Object.keys(usdaC).length > 0 && !checkLabelContradiction(usdaC, usda.perUnit, usda.servingQty, usda.name);
+  if (!offOk && !usdaOk) return { perUnit, servingQty: serv, nutrients: {}, primarySource: "none", date: off.date >= usda.date ? off.date : usda.date };
 
-  let primary: "off" | "usda";
-  if (offOk && !usdaOk) { primary = "off"; if (usdaBad) repairs.push({ nutrient: "*", rule: "contradiction_fallback", action: "repaired", via: "off_over_bad_usda" }); }
-  else if (usdaOk && !offOk) { primary = "usda"; if (offBad) repairs.push({ nutrient: "*", rule: "contradiction_fallback", action: "repaired", via: "usda_over_bad_off" }); }
-  else if (off.isStaleUsdaCopy || (offC.k === undefined && usdaC.k !== undefined)) primary = "usda";
-  else primary = off.date && usda.date && off.date > usda.date ? "off" : "usda";
+  const primary: "off" | "usda" = offOk && !usdaOk ? "off"
+    : usdaOk && !offOk ? "usda"
+    : off.isStaleUsdaCopy || (offC.k === undefined && usdaC.k !== undefined) ? "usda"
+    : off.date && usda.date && off.date > usda.date ? "off" : "usda";
 
   const pN = primary === "off" ? offC : usdaC, sN = primary === "off" ? usdaC : offC, sOk = primary === "off" ? usdaOk : offOk;
   const merged: Nutrients = { ...pN };
   if (sOk && macrosClose(pN, sN)) {
     for (const [id, val] of Object.entries(sN)) if (merged[id] === undefined && !checkLabelContradiction({ ...merged, [id]: val }, perUnit, serv, primary === "off" ? off.name : usda.name)) merged[id] = val;
   }
-  const pRep = primary === "off" ? offRep : usdaRep;
-  return { perUnit: primary === "off" ? off.perUnit : usda.perUnit, servingQty: primary === "off" ? (off.servingQty ?? usda.servingQty) : (usda.servingQty ?? off.servingQty), nutrients: merged, primarySource: primary, date: primary === "off" ? off.date : usda.date, repairs: [...repairs, ...pRep], macrosRescaled: pRep.some((r) => r.rule === "macros_per_serving") };
+  return { perUnit: primary === "off" ? off.perUnit : usda.perUnit, servingQty: primary === "off" ? (off.servingQty ?? usda.servingQty) : (usda.servingQty ?? off.servingQty), nutrients: merged, primarySource: primary, date: primary === "off" ? off.date : usda.date, macrosRescaled: primary === "off" ? offRes.macrosRescaled : usdaRes.macrosRescaled };
 }
 
 // --- Filters, text & serving cleaning ---

@@ -3,14 +3,13 @@ import { join } from "node:path";
 import { FOOD_DIR } from "../../server/src/data-file";
 import { itemCode, packageId } from "../../server/src/food/find";
 
-export const DATA_DIR = FOOD_DIR;
-export const SOURCES_DIR = join(DATA_DIR, "sources");
-export const STAGE_DIR = join(DATA_DIR, "stage");
-export const OUT_DIR = join(DATA_DIR, "out");
-export const READING_DONE_DIR = join(DATA_DIR, "reading", "done");
-export const READING_TODO_DIR = join(DATA_DIR, "reading", "todo");
-export const SALT_TWINS_FILE = join(DATA_DIR, "reading", "salt-twins.tsv");
-export const NEW_NAMES_FILE = join(DATA_DIR, "reading", "new-names.tsv");
+export const SOURCES_DIR = join(FOOD_DIR, "sources");
+export const STAGE_DIR = join(FOOD_DIR, "stage");
+export const OUT_DIR = join(FOOD_DIR, "out");
+export const READING_DONE_DIR = join(FOOD_DIR, "reading", "done");
+export const READING_TODO_DIR = join(FOOD_DIR, "reading", "todo");
+export const SALT_TWINS_FILE = join(FOOD_DIR, "reading", "salt-twins.tsv");
+export const NEW_NAMES_FILE = join(FOOD_DIR, "reading", "new-names.tsv");
 export const USER_AGENT = "food-db-build/1.0";
 export const OFF_URL = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz";
 export const OFF_FILE = join(SOURCES_DIR, "en.openfoodfacts.org.products.csv.gz");
@@ -24,18 +23,18 @@ export const tidy = (v: number) => Number(v.toPrecision(6));
 export const parsePos = (raw: string | undefined) => { const n = raw ? Number(raw) : NaN; return Number.isFinite(n) && n >= 0 ? n : undefined; };
 
 export type ParsedBarcode =
-  | { kind: "gtin"; id: string; raw: string }
-  | { kind: "store_packed"; id: string; itemCode: string; raw: string }
-  | { kind: "invalid"; raw: string };
+  | { kind: "gtin"; id: string }
+  | { kind: "store_packed"; id: string; itemCode: string }
+  | { kind: "invalid" };
 
 export function parseBarcode(raw: string): ParsedBarcode {
   const cleaned = raw.trim().replaceAll(/[\s-]/g, "");
-  if (!/^\d{6,14}$/.test(cleaned) || /^0+$/.test(cleaned)) return { kind: "invalid", raw };
+  if (!/^\d{6,14}$/.test(cleaned) || /^0+$/.test(cleaned)) return { kind: "invalid" };
   let padded: string;
-  try { padded = packageId(cleaned); } catch { return { kind: "invalid", raw }; }
+  try { padded = packageId(cleaned); } catch { return { kind: "invalid" }; }
   const item = itemCode(padded);
-  if (item !== undefined) return { kind: "store_packed", id: `unknown-${item}`, itemCode: item, raw: cleaned };
-  return { kind: "gtin", id: padded, raw: cleaned };
+  if (item !== undefined) return { kind: "store_packed", id: `unknown-${item}`, itemCode: item };
+  return { kind: "gtin", id: padded };
 }
 
 const PKG_UNITS: Record<string, ["g" | "mL", number]> = {
