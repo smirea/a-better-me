@@ -82,9 +82,8 @@ struct IngredientSwap: View {
         }
     }
 
-    /// The results without the recipe being edited and the food being swapped out.
+    /// The results without the food being swapped out, the recipe being edited, and what is made with it.
     private func choices(_ session: LoggerSession) -> [FoodSearchResult] {
-        let excluded = Set([recipeID, swapping.id].compactMap(\.self))
-        return session.results.filter { !excluded.contains($0.key) }
+        session.results.filter { result in result.key != swapping.id && !(recipeID.map(result.helping.holds) ?? false) }
     }
 }

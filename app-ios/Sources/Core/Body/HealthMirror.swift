@@ -50,7 +50,7 @@ enum HealthMirror {
 
     /// What makes the `healthKit` weigh-ins match Health. A sample that is the same reading as a manual weigh-in (within
     /// a minute of it, or on its day within 0.05 kg, as an import without a time of day stores it) is not copied, and
-    /// its earlier copy goes. HealthKit hides read denial as an empty answer, so an empty read deletes nothing.
+    /// its earlier copy goes. Nor is one of 0 kg, which is no weight. HealthKit hides read denial as an empty answer, so an empty read deletes nothing.
     static func weighIns(health: [HealthWeight], rows: [BodyWeight], calendar: Calendar) -> WeighInChanges {
         let manual = rows.filter { $0.source == .manual }
         let manualDates = manual.map(\.measuredAt).sorted()
@@ -60,7 +60,7 @@ enum HealthMirror {
         var changes = WeighInChanges()
         var kept: Set<UUID> = []
         var next = 0
-        for sample in health.sorted(by: { $0.date < $1.date }) {
+        for sample in health.sorted(by: { $0.date < $1.date }) where sample.kg > 0 {
             while next < manualDates.count, manualDates[next] <= sample.date.addingTimeInterval(-sameMomentTolerance) { next += 1 }
             if next < manualDates.count, manualDates[next] < sample.date.addingTimeInterval(sameMomentTolerance) { continue }
             if manualByDay[CalendarDay(sample.date, in: calendar)]?.contains(where: { abs($0 - sample.kg) < sameWeightKg }) == true { continue }

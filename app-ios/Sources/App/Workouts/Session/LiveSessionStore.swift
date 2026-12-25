@@ -102,7 +102,7 @@ final class LiveSessionStore {
         self.pausedAt = nil
         if let resumed = LiveRest.resumed(frozenRest, at: now) { setRest(resumed) }
         frozenRest = nil
-        return Int(now.timeIntervalSince(pausedAt))
+        return pausedAt.pausedSeconds(until: now)
     }
 
     /// Drops an exercise's suggestions and log so the editor's next `blocks` change recomputes them over its new rows.

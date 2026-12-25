@@ -217,6 +217,38 @@ struct FoodLogMathTests {
         }
     }
 
+    /// 100 g of a bowl that was all salad without its dressing, and 100 g of a salad that was all but a trace bacon.
+    @Test func aRecipeMadeFromAPlateThatWasAllOfOneThingHoldsOnlyThat() throws {
+        let leaves = food("Leaves", [.energy: 20]), dressing = food("Dressing", [.energy: 400]), bacon = food("Bacon", [.energy: 540])
+        let salad = recipe("Salad", grams: 100, [leaves.portion(80, "g"), dressing.portion(20, "g")])
+        let plain = FoodPortion(version: salad.version.id, amount: FoodAmount(100, .g), changes: [.part(id: "line-1", 0)])
+        let bowl = recipe("Bowl", grams: 200, [plain, bacon.portion(100, "g")])
+        for (food, change, line, calories) in [
+            (bowl, FoodChange.amount(id: "line-0", FoodAmount(100, .g)), plain, 20.0),
+            (salad, .amount(id: "bacon", FoodAmount(99.9999, .g), version: bacon.version.id), bacon.portion(99.9999, "g"), 539.99946),
+        ] {
+            let portion = FoodPortion(version: food.version.id, amount: FoodAmount(100, .g), changes: [change])
+            let made = try #require(FoodLog.mealRecipe("Lunch", from: [LoggedFood(food, portion, day: monday, minute: 720, made: [leaves, dressing, bacon, salad])]))
+            #expect(made.version.contents.components.map(\.portion) == [line])
+            #expect(abs(try book([leaves, dressing, bacon, salad, made]).helping(of: made.food.id).amounts[.energy]! - calories) < 1e-6)
+        }
+    }
+
+    /// Alter's list holds a food and an amount, so what was different becomes foods of their own.
+    @Test func aChangedFoodAddedInAlterWeighsWhatWasPickedAndAnEmptiedOneAddsNothing() throws {
+        let dressing = food("Dressing", [.energy: 400]), lettuce = food("Lettuce", [.energy: 15])
+        let only = recipe("Just dressing", [dressing.portion(30, "g")])
+        var salad = food("Deli salad", kind: .dish, [.energy: 200])
+        salad.version.contents.components = [FoodComponent(id: "dressing", dressing.portion(30, "g"), optional: .included)]
+        func added(_ food: FoundFood, _ amount: FoodAmount, _ changes: [FoodChange]) throws -> [Double?] {
+            var list = IngredientList(holdsShares: false)
+            list.add(LoggerPick(try book([dressing, lettuce, only, salad]).helping(FoodPortion(version: food.version.id, amount: amount, changes: changes))))
+            return list.items.map(\.pick.helping.grams)
+        }
+        #expect(try added(only, FoodAmount(servings: 1), [.part(id: "line-0", 0)]) == [])
+        #expect(try added(salad, FoodAmount(100, .g), [.part(id: "dressing", 0), .amount(id: "lettuce", FoodAmount(20, .g), version: lettuce.version.id)]) == [80, 20])
+    }
+
     @Test func countsDaysBetweenCalendarDays() {
         #expect(calendarDay("2026-10-26").days(to: calendarDay("2027-01-01")) == 67)
         #expect(calendarDay("2026-10-26").days(to: calendarDay("2026-10-20")) == -6)

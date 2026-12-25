@@ -675,6 +675,21 @@ describe("an agent that runs the log", () => {
     expect(entries[0].amounts.k).toBeCloseTo(200 + 60, 9);
   });
 
+  test("the portion last eaten of a food merged into another weighs what it did", async () => {
+    const server = testServer();
+    await push(
+      server,
+      food("whey", "whey-v1", { sizes: [{ id: "scoop", name: "scoop", grams: 45 }] }), version("whey-v1", "whey", 400),
+      food("protein", "protein-v1", { sizes: [{ id: "scoop", name: "scoop", grams: 30 }] }), version("protein-v1", "protein", 400),
+      entry("eaten", "2026-12-02", { version: "protein-v1", amount: { quantity: 2, unit: "scoop" } }),
+    );
+    const shake = { version: "milk-v1", amount: grams(200), changes: [{ id: "added", version: "protein-v1", amount: { quantity: 2, unit: "scoop" } }] };
+    await push(server, food("milk", "milk-v1"), version("milk-v1", "milk", 60), entry("shake", "2026-12-01", shake));
+    await server.ok("POST", "/foods/whey/merge", { from: ["protein"] });
+    expect((await server.ok("GET", "/foods/whey")).lastPortion).toEqual({ foodId: "whey", amount: grams(60) });
+    expect((await server.ok("GET", "/foods/milk")).lastPortion.changes).toEqual([{ foodId: "whey", amount: grams(60) }]);
+  });
+
   test("every unit a food lists can be logged", async () => {
     const server = await kitchen();
     await push(server, put("food_products", "00000000000024", { food_id: "oats", name: "Bag", grams: 500, created_at: AT, updated_at: AT }));

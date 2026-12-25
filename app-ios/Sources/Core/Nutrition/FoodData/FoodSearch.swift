@@ -72,7 +72,7 @@ struct FoodLibrary: Sendable {
         // Bare columns beside MAX() come from the row holding the max, so each version brings its latest portion. Logging
         // or editing an entry sets updated_at, so a copy onto a future day ranks by when it was copied, not by its day.
         let latest = try Row.fetchAll(db, sql: """
-            SELECT portion, json_extract(portion, '$.version') AS version, MAX(\(StoredFood.written)) AS latest
+            SELECT portion, json_extract(portion, '$.version') AS version, MAX(\(FoodEntry.written)) AS latest
             FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY latest DESC
             """)
         var order: [(food: Food, written: Date?)] = []
@@ -240,19 +240,15 @@ final class FoodSearch {
         found.product?.foodID = found.food.id
         var book = FoodBook()
         book.add(found)
-        guard let helping = book.scanned(found.food, package: found.product?.id) else { throw FoodError("Nothing to log of \(found.food.id)") }
-        return LoggerPick(barcode.helping(helping), found: found)
+        return LoggerPick(barcode.helping(try book.helping(of: found.food.id, product: found.product?.id)), found: found)
     }
 }
 
-/// The one stored food a scan is about: as it is now, and as it was last eaten. Reading the whole library for it took
+/// The one stored food a scan is about: as it is now, and what was last eaten of it. Reading the whole library for it took
 /// longer with every logged day.
 private struct StoredFood {
-    /// Orders entries by when they were last written, so a copy onto a future day ranks by when it was copied.
-    static let written = "updated_at || day || printf('%04d', minute) || created_at || id"
-
     private let food: Food
-    private let last: Helping?
+    private let last: FoodPortion?
     private let book: FoodBook
 
     /// The food with this id, or the one it turned out to be, whose entries may name any food that was merged into it.
@@ -261,14 +257,13 @@ private struct StoredFood {
         var seen: Set = [food.id]
         while let into = food.mergedInto, let next = try Food.fetchOne(db, key: into), seen.insert(into).inserted { food = next }
         guard let version = food.versionID else { return nil }
-        let eaten = try Row.fetchOne(db, sql: """
+        last = try Row.fetchOne(db, sql: """
             WITH RECURSIVE same(id) AS (VALUES (?) UNION SELECT foods.id FROM foods JOIN same ON foods.merged_into = same.id)
             SELECT portion FROM food_entries
             WHERE json_extract(portion, '$.version') IN (SELECT food_versions.id FROM food_versions JOIN same ON food_id = same.id)
-            ORDER BY \(Self.written) DESC LIMIT 1
+            ORDER BY \(FoodEntry.written) DESC LIMIT 1
             """, arguments: [food.id]).flatMap { row -> FoodPortion? in try? row.json("portion") }
-        book = try FoodBook.of([FoodPortion(version: version, amount: FoodAmount(servings: 1))] + [eaten].compactMap(\.self), in: db)
-        last = eaten.flatMap { [book] in book.now($0) }
+        book = try FoodBook.of([FoodPortion(version: version, amount: FoodAmount(servings: 1))] + [last].compactMap(\.self), in: db)
         self.food = food
     }
 
@@ -278,7 +273,7 @@ private struct StoredFood {
         var (book, product) = (book, product)
         product.foodID = food.id
         book.add(foods: [], versions: [], products: [product])
-        guard let version = book.version(of: food), let helping = book.scanned(food, package: product.id, last: last) else { return nil }
+        guard let version = book.version(of: food), let helping = last.flatMap({ book.now($0, in: product.id) }) ?? (try? book.helping(of: food.id, product: product.id)) else { return nil }
         return LoggerPick(barcode.helping(helping), found: isNew || food.isArchived ? FoundFood(food, version, product: product) : nil)
     }
 }

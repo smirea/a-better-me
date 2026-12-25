@@ -3,8 +3,8 @@ import Foundation
 import GRDB
 
 /// The dev seed's (`DevSeed`) library: foods with their labels' numbers, one of them in two packages, two dishes with a
-/// part that can be left out or added, recipes made of them and the seeded USDA foods, one with an older version, and
-/// favorites. `FoodLogSeed` logs some of them on the seeded days.
+/// part that can be left out or added, recipes made of them and the seeded USDA foods, a food and a recipe with an older
+/// version, and favorites. `FoodLogSeed` logs some of them on the seeded days.
 enum LibrarySeed {
     private static func labelled(
         _ key: String, _ name: String, _ icon: String, brand: String? = nil, per: FoodAmount, _ nutrients: NutrientAmounts, sizes: [FoodSize], age days: Int
@@ -12,7 +12,15 @@ enum LibrarySeed {
         .seed("library/\(key)", brand == nil ? .plain : .product, name, icon, brand: brand, FoodContents(per: per, nutrients: nutrients), sizes: sizes, age: days)
     }
 
-    static let whey = labelled("whey", "Whey Protein", "protein-shake", brand: "Optimum Nutrition", per: FoodAmount(31, .g), [.energy: 120, .protein: 24, .fat: 1.5, .carbs: 3, "307": 130, "301": 130], sizes: [FoodSize("scoop", grams: 31)], age: 40)
+    static let whey = labelled("whey", "Whey Protein", "protein-shake", brand: "Optimum Nutrition", per: FoodAmount(31, .g), [.energy: 120, .protein: 24, .fat: 1.5, .carbs: 3, "307": 130, "301": 130], sizes: [FoodSize("scoop", grams: 31)], age: 45)
+    /// Its label had a gram more protein until twenty days ago.
+    static let wheyBefore: FoundFood = {
+        var before = whey
+        before.version.id = DevSeed.key("library/whey/version/before")
+        before.version.contents.nutrients?.merge([.protein: 25, .carbs: 2]) { $1 }
+        before.food.versionID = before.version.id
+        return before
+    }()
     static let sourdough = labelled("sourdough", "Sourdough Bread", "bread", per: FoodAmount(50, .g), [.energy: 130, .protein: 5, .fat: 0.8, .carbs: 26, .fiber: 1.1, "307": 290], sizes: [FoodSize("slice", grams: 50)], age: 32)
     static let granola = labelled("granola", "Homemade Granola", "cereal", per: FoodAmount(60, .g), [.energy: 280, .protein: 7, .fat: 13, .carbs: 34, .fiber: 4, "304": 60], sizes: [FoodSize("cup", grams: 120)], age: 21)
     static let coldBrew = labelled("cold-brew", "Cold Brew with Oat Milk", "coffee", brand: "Chamberlain", per: FoodAmount(330, .mL), [.energy: 90, .protein: 1, .fat: 3, .carbs: 14, "301": 120], sizes: [FoodSize("bottle", milliliters: 330)], age: 9)
@@ -132,8 +140,8 @@ enum LibrarySeed {
         age: 1
     )
 
-    private static let foods = [whey, sourdough, granola, coldBrew, fage, chobani, dressing, feta, greekSalad, caesar, egg]
-    /// The older version comes after the recipe, which stays as it is now.
+    /// An older version comes after its food, which stays as it is now.
+    private static let foods = [whey, wheyBefore, sourdough, granola, coldBrew, fage, chobani, dressing, feta, greekSalad, caesar, egg]
     private static let recipes = [overnightOats, overnightOatsBefore, chickenRiceBowl, salmonSalad, proteinPancakes, pastaSauce, chilli]
 
     /// Favorites at the amounts the owner reaches for: half a cup of granola, one and a half ounces of almonds.
@@ -148,6 +156,12 @@ enum LibrarySeed {
     static func insert(in db: Database) throws {
         for found in foods + (sauceParts + chilliParts).map(\.food) + recipes {
             try LocalStore.keep(found, in: db, at: found.food.createdAt)
+        }
+        for (now, days) in [(whey, 20), (overnightOats, 2)] {
+            guard let first = try FoodVersion.fetchOne(db, key: now.version.id) else { continue }
+            var changed = first
+            changed.createdAt = .now.addingTimeInterval(-Double(days) * 86400)
+            try changed.update(db, from: first)
         }
         for favorite in favorites { try LocalStore.put(favorite, in: db) }
     }

@@ -59,6 +59,20 @@ struct FoodPartsTests {
         #expect(none.resetting(row)?.portion.changes == [])
     }
 
+    @Test func anExtraSwappedForAnotherFoodIsNoChangeOnceItIsLeftOut() throws {
+        var chili = chili
+        chili.version.contents.components[2].optional = .extra
+        let swapped = FoodPortion(version: chili.version.id, amount: FoodAmount(servings: 1), changes: [.amount(id: "line-2", FoodAmount(30, .g), version: milk.version.id)])
+        let opened = try book([beans, beef, sauce, milk, chili]).helping(swapped)
+        #expect(opened.with(0, of: FoodParts(opened).rows(of: opened)[0])?.portion.changes == [])
+    }
+
+    /// None would be a lie, and tapping it would do nothing.
+    @Test func aTraceOfAPartIsNotNone() throws {
+        let opened = try helping(FoodAmount(servings: 1), [.amount(id: "line-2", FoodAmount(0.1, .g))])
+        #expect(FoodParts(opened).rows(of: opened).map(\.share) == [nil])
+    }
+
     @Test func alteringAWeighedPlateShowsTheRestMakingUpForWhatWasLeftOutAndRefusesMoreThanItWeighs() throws {
         var draft = AlterDraft(try helping(FoodAmount(340, .g)))
         draft.remove("line-2")
@@ -66,5 +80,27 @@ struct FoodPartsTests {
         #expect(draft.isValid)
         draft.rows[0].ingredient.type("400")
         #expect(!draft.isValid)
+    }
+
+    /// 340 g of milk is the whole plate, so nothing of the chili is on it until there is less milk.
+    @Test func aShareComesBackAsItWasOnceAWeighedPlateHasRoomForIt() throws {
+        let half = FoodChange.part(id: "line-2", 0.5)
+        var draft = AlterDraft(try helping(FoodAmount(340, .g), [half]))
+        var list = draft.ingredientList
+        list.add(LoggerPick(try book([milk]).helping(milk.portion(340, "g"))))
+        draft.setIngredients(list)
+        draft.restore("line-2")
+        draft.rows[3].ingredient.type("100")
+        #expect(draft.changes.first == half)
+        #expect(draft.rows.allSatisfy { !$0.isRemoved })
+    }
+
+    @Test func swappingAnIngredientForItsOwnFoodAsItIsMadeEatsItAsItIsMade() throws {
+        let sub = chili.portion(1)
+        let bowl = recipe("Bowl", [FoodPortion(version: sub.version, amount: sub.amount, changes: [.part(id: "line-2", 0)])])
+        let foods = book([beans, beef, sauce, chili, bowl])
+        var draft = AlterDraft(try foods.helping(bowl.portion()))
+        draft.swap("line-0", for: try foods.helping(sub))
+        #expect(calories(draft.altered) == calories(try helping()))
     }
 }

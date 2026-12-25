@@ -5,7 +5,12 @@ import SwiftUI
 /// add, gives a new food or recipe the editor's Create & Add.
 struct LibraryEditorSheet: Identifiable {
     enum Kind {
-        case newFood(FoodDraft), newRecipe(RecipeDraft), edit(Helping)
+        case newFood(FoodDraft), newRecipe(RecipeDraft)
+        /// Edits a food as it is shown: as a package, about that package; at an older version, only that one. `found` is a
+        /// food nobody has stored yet.
+        case edit(Helping, found: FoundFood? = nil)
+        /// Edits what a logged entry ate, which is never only about its package.
+        case logged(Helping)
     }
 
     let id = UUID()
@@ -19,18 +24,20 @@ struct LibraryEditorSheet: Identifiable {
         self.add = add
     }
 
-    /// Duplicate, in the editor the food needs.
-    static func duplicate(_ helping: Helping) -> Kind {
-        helping.food.kind == .recipe ? .newRecipe(RecipeDraft(helping).duplicate()) : .newFood(FoodDraft(helping).duplicate())
-    }
+    /// A recipe's Duplicate.
+    static func duplicate(_ recipe: Helping) -> Kind { .newRecipe(RecipeDraft(recipe).duplicate()) }
 
     @MainActor @ViewBuilder var editor: some View {
-        let add = add.map { add in { (food: FoundFood) in if let pick = LoggerPick(food) { add(pick) } } }
         switch kind {
         case let .newFood(draft): FoodEditor(draft: draft, onSave: saved, onCreateAndAdd: add)
         case let .newRecipe(draft): RecipeEditor(draft: draft, onSave: saved, onCreateAndAdd: add)
-        case let .edit(food): if food.food.kind == .recipe { RecipeEditor(recipe: food, onSave: saved) } else { FoodEditor(food: food, onSave: saved) }
+        case let .edit(food, found): edit(food, found: found, package: food.portion.product)
+        case let .logged(food): edit(food)
         }
+    }
+
+    @MainActor @ViewBuilder private func edit(_ food: Helping, found: FoundFood? = nil, package: String? = nil) -> some View {
+        if food.food.kind == .recipe { RecipeEditor(recipe: food, onSave: saved) } else { FoodEditor(food: food, found: found, package: package, onSave: saved) }
     }
 }
 
@@ -38,8 +45,7 @@ struct LibraryEditorSheet: Identifiable {
 /// list on its page, never in Recipes or Foods. + creates what the segment
 /// lists, and offers both on Favorites. Settings pushes it as is. The logger embeds it with its `session`, for each
 /// row's +, the editors' Create & Add, and the filter at the bottom, `onOpen` for its own food detail, and `onPrepare`
-/// to push Prepare onto its stack, where the banner's Back pops it. Without `onOpen`, a food opens its editor and a
-/// recipe its detail page. Creating a food or recipe shows its segment.
+/// to push Prepare onto its stack, where the banner's Back pops it. Without `onOpen`, a food opens its page (`FoodPage`). Creating a food or recipe shows its segment.
 struct FoodLibraryView: View {
     typealias Tab = FoodLibraryTab
 
@@ -49,14 +55,14 @@ struct FoodLibraryView: View {
     private let onOpenPlace: ((UUID) -> Void)?
     @Environment(LocalStore.self) private var store
     @Environment(Toasts.self) private var toasts
-    @Observe(Food.library) private var foods
-    @Observe(FavoriteFood.all) private var favorites
+    @Observe(Food.library, async: true) private var foods
+    @Observe(FavoriteFood.all, async: true) private var favorites
     @Observe(Place.listings) private var places
     @AppStorage(Tab.storageKey) private var tab = Tab.recipes
-    @State private var sort = LibrarySort.created
+    @AppStorage(LibrarySort.storageKey) private var sort = LibrarySort.lastEaten
     @State private var query = ""
     @State private var sheet: LibraryEditorSheet?
-    @State private var openedRecipe: String?
+    @State private var openedFood: String?
     @State private var openedPlace: UUID?
     @State private var creatingPlace = false
     @State private var preparedRecipe: String?
@@ -96,53 +102,53 @@ struct FoodLibraryView: View {
         .scrollDismissesKeyboard(.immediately)
         .modifier(FilterField(inLogger: session != nil, query: $query, prompt: "Filter \(tab.rawValue.lowercased())"))
         .detailTitle("Foods & Recipes")
-        .toolbar {
-            // The picker takes the title's place, so the bar holds the segments, sort, and create on one row.
-            ToolbarItem(placement: .principal) {
-                Picker("Library", selection: $tab) {
-                    Text("Recipes").tag(Tab.recipes)
-                    Text("Foods").tag(Tab.foods)
-                    Text("Places").tag(Tab.places)
-                    Image(systemName: "heart.fill").accessibilityLabel("Favorites").tag(Tab.favorites)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
+        .toolbar(session == nil ? .automatic : .hidden, for: .navigationBar)
+        .safeAreaBar(edge: .top) { bar }
+        .sheet(item: $sheet) { $0.editor }
+        .navigationDestination(item: $openedFood) { FoodPage(food: $0) }
+        .navigationDestination(item: $openedPlace) { PlaceDetailView(placeID: $0) }
+        .sheet(isPresented: $creatingPlace) { PlaceEditor { openPlace($0.id) } }
+        .navigationDestination(item: $preparedRecipe) { id in
+            if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe.asMade) }
+        }
+        .sensoryFeedback(.success, trigger: favorited)
+        .feedback(self)
+    }
+
+    /// The segments, sort, and create on one row, under Settings' navigation bar and in place of one in the logger.
+    private var bar: some View {
+        HStack(spacing: 8) {
+            Picker("Library", selection: $tab) {
+                Text("Recipes").tag(Tab.recipes)
+                Text("Foods").tag(Tab.foods)
+                Text("Places").tag(Tab.places)
+                Image(systemName: "heart.fill").accessibilityLabel("Favorites").tag(Tab.favorites)
             }
-            if tab != .favorites, tab != .places {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Sort", selection: $sort) {
-                            ForEach(LibrarySort.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                    } label: {
-                        Label("Sort", systemImage: "arrow.up.arrow.down")
+            .pickerStyle(.segmented)
+            Group {
+                Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(LibrarySort.allCases) { Text($0.rawValue).tag($0) }
                     }
                 }
-            }
-            ToolbarItem(placement: .primaryAction) {
+                .disabled(tab == .places || tab == .favorites)
                 switch tab {
                 case .recipes: Button("Create Recipe", systemImage: "plus") { create(.newRecipe(RecipeDraft())) }
                 case .foods: Button("Create Food", systemImage: "plus") { create(.newFood(FoodDraft())) }
                 case .places: Button("Create Place", systemImage: "plus") { creatingPlace = true }
                 case .favorites:
-                    Menu {
+                    Menu("Create", systemImage: "plus") {
                         Button("Create Food", systemImage: "carrot") { create(.newFood(FoodDraft())) }
                         Button("Create Recipe", systemImage: "frying.pan") { create(.newRecipe(RecipeDraft())) }
-                    } label: {
-                        Label("Create", systemImage: "plus")
                     }
                 }
             }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
         }
-        .sheet(item: $sheet) { $0.editor }
-        .navigationDestination(item: $openedRecipe) { RecipeDetailView(recipeID: $0) }
-        .navigationDestination(item: $openedPlace) { PlaceDetailView(placeID: $0) }
-        .sheet(isPresented: $creatingPlace) { PlaceEditor { openPlace($0.id) } }
-        .navigationDestination(item: $preparedRecipe) { id in
-            if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe) }
-        }
-        .sensoryFeedback(.success, trigger: favorited)
-        .feedback(self)
+        .padding(.horizontal, Theme.margin)
+        .padding(.bottom, 8)
     }
 
     /// The segment's foods. A place's menu items list on its page.
@@ -180,29 +186,23 @@ struct FoodLibraryView: View {
     private var foodRows: some View {
         ForEach(shownFoods, id: \.food.id) { helping in
             let isRecipe = helping.food.kind == .recipe
-            row(helping) {
-                if let onOpen {
-                    onOpen(LoggerPick(helping))
-                } else if isRecipe {
-                    openedRecipe = helping.food.id
-                } else {
-                    sheet = LibraryEditorSheet(.edit(helping))
-                }
-            }
+            row(helping)
             .swipeActions {
                 Button("Delete", systemImage: "trash") { delete(helping.food) }.tint(Theme.destructive)
                 if isRecipe {
-                    Button("Prepare", systemImage: "frying.pan") { if let onPrepare { onPrepare(helping) } else { preparedRecipe = helping.food.id } }.tint(Theme.surfaceRaised)
-                    Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }.tint(Theme.surfaceRaised)
+                    Button("Prepare", systemImage: "frying.pan") { if let onPrepare { onPrepare(helping.asMade) } else { preparedRecipe = helping.food.id } }.tint(Theme.surfaceRaised)
                 }
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping.asMade)) }.tint(Theme.surfaceRaised)
             }
             .contextMenu {
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping.asMade)) }
                 Button("Favorite", systemImage: "heart") {
                     store.addFavorite(helping.portion)
                     favorited.toggle()
                 }
-                Button("Duplicate", systemImage: "plus.square.on.square") { create(LibraryEditorSheet.duplicate(helping)) }
+                if isRecipe {
+                    Button("Duplicate", systemImage: "plus.square.on.square") { create(LibraryEditorSheet.duplicate(helping.asMade)) }
+                }
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(helping.food) }
             }
         }
@@ -210,7 +210,7 @@ struct FoodLibraryView: View {
 
     private var favoriteRows: some View {
         ForEach(LibraryFilter.favorites(favorites, matching: query)) { favorite in
-            row(favorite.helping) { onOpen?(LoggerPick(favorite.helping)) }
+            row(favorite.helping)
                 .swipeActions { Button("Remove", systemImage: "trash") { remove(favorite) }.tint(Theme.destructive) }
                 .contextMenu {
                     Button("Remove", systemImage: "heart.slash", role: .destructive) { remove(favorite) }
@@ -219,9 +219,9 @@ struct FoodLibraryView: View {
     }
 
     /// In the logger a row also swipes right to add it, as Search's rows do.
-    private func row(_ helping: Helping, open: @escaping () -> Void) -> some View {
+    private func row(_ helping: Helping) -> some View {
         HStack {
-            Button(action: open) { FoodRow(helping: helping) }
+            Button { if let onOpen { onOpen(LoggerPick(helping)) } else { openedFood = helping.food.id } } label: { FoodRow(helping: helping) }
                 .buttonStyle(.plain)
             if let onAdd {
                 AddFoodButton(food: helping.food) { onAdd(LoggerPick(helping)) }
@@ -253,9 +253,9 @@ struct FoodLibraryView: View {
     @ViewBuilder
     private var emptyState: some View {
         let isEmpty = switch tab {
-        case .recipes, .foods: shownFoods.isEmpty
+        case .recipes, .foods: $foods && shownFoods.isEmpty
         case .places: shownPlaces.isEmpty
-        case .favorites: LibraryFilter.favorites(favorites, matching: query).isEmpty
+        case .favorites: $favorites && LibraryFilter.favorites(favorites, matching: query).isEmpty
         }
         if isEmpty {
             if !query.isEmpty {

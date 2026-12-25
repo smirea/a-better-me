@@ -45,7 +45,7 @@ struct AlterDraft: Equatable {
             guard let usual else { return .amount(id: id, portion.amount, version: portion.version, product: portion.product) }
             if isRemoved { return isExtra ? nil : .part(id: id, 0) }
             if portion == usual.portion { return isExtra ? .part(id: id, 1) : nil }
-            guard portion.version == usual.portion.version else {
+            guard portion.version == usual.portion.version, portion.changes == usual.portion.changes else {
                 return .amount(id: id, portion.amount, version: portion.version, product: portion.product)
             }
             return .amount(id: id, portion.amount, product: portion.product == usual.portion.product ? nil : portion.product)
@@ -108,6 +108,8 @@ struct AlterDraft: Equatable {
     /// Back to what the food holds, or an extra switched on.
     mutating func restore(_ id: String) {
         guard let index = rows.firstIndex(where: { $0.id == id }), let usual = rows[index].usual else { return }
+        // Nobody left out a share the plate only has no room for, so it comes back by itself, as it was.
+        if case let .part(_, share)? = rows[index].change, share > 0 { return }
         rows[index].ingredient = RecipeDraft.Ingredient(usual, id: id)
         rows[index].isRemoved = false
     }

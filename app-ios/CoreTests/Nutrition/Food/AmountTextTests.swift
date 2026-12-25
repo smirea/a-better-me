@@ -45,6 +45,7 @@ struct DifferencesTests {
         #expect(try said([.part(id: "line-2", 2)]) == "1 serving, extra dressing")
         #expect(try said([.amount(id: "line-1", FoodAmount(90, .g), version: tofu.version.id)]) == "1 serving, with Tofu")
         #expect(try said([.amount(id: "more", FoodAmount(10, .g), version: dressing.version.id)]) == "1 serving, extra dressing")
+        #expect(try said([.part(id: "line-2", 0), .amount(id: "more", FoodAmount(10, .g), version: dressing.version.id)]) == "1 serving, no dressing, with dressing")
         #expect(try said([.part(id: "line-0", 0), .part(id: "line-2", 0), .part(id: "line-3", 1)]) == "1 serving, no lettuce, no dressing, +1")
     }
 }

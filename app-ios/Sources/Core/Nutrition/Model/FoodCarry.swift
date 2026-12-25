@@ -54,7 +54,9 @@ extension FoodBook {
                     next.contents.components[index].portion.version = new
                     // Sizes of its own came with it from a food merged into this one, whose units may weigh something else.
                     guard !was.contents.sizes.isEmpty else { continue }
-                    if let amount = sameAmount(line, with: new) { next.contents.components[index].portion.amount = amount } else { stuck.insert(id) }
+                    let moved = next.contents.components[index].portion
+                    if book.weighsTheSame(line, moved, within: 1e-6) { continue }
+                    if let weight = book.weight(of: line, as: moved) { next.contents.components[index].portion.amount = weight } else { stuck.insert(id) }
                 }
                 if next.contents != old.contents, !stuck.contains(id) {
                     // The id may be taken by contents that were corrected since.
@@ -76,24 +78,6 @@ extension FoodBook {
             }
             settled[id] = now
             return now
-        }
-
-        /// The amount of a portion once it goes on with a version whose units may weigh something else: as it is where
-        /// that is what it was, else that weight. Nil when the version can't be measured so.
-        private func sameAmount(_ portion: FoodPortion, with version: String) -> FoodAmount? {
-            func mass(_ version: String, _ amount: FoodAmount) -> Mass? {
-                var portion = portion
-                (portion.version, portion.amount) = (version, amount)
-                return try? book.held(portion).mass
-            }
-            guard let was = mass(portion.version, portion.amount) else { return nil }
-            let known = Mass.keys.filter { was[keyPath: $0] != nil }
-            if let now = mass(version, portion.amount) {
-                let both = known.compactMap { key in now[keyPath: key].map { (was[keyPath: key]!, $0) } }
-                if both.isEmpty == known.isEmpty, both.allSatisfy({ abs($0 - $1) <= 1e-6 * max($0, $1) }) { return portion.amount }
-            }
-            let weights = [was.grams.map { FoodAmount($0, "g") }, was.milliliters.map { FoodAmount($0, "mL") }]
-            return weights.lazy.compactMap(\.self).first { mass(version, $0) != nil }
         }
     }
 }

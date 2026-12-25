@@ -135,7 +135,7 @@ private struct PartAmountSheet: View {
             .padding(.horizontal, Theme.margin)
             .padding(.top, 20)
             .padding(.bottom, 4)
-            QuantityKeypad(amount: $amount, confirmTitle: "Update", hide: { dismiss() }) { _ in
+            QuantityKeypad(amount: $amount, confirmTitle: "Update", canConfirm: changed != nil, hide: { dismiss() }) { _ in
                 guard let changed else { return }
                 change(changed)
                 dismiss()

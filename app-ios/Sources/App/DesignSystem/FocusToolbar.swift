@@ -7,7 +7,8 @@ extension View {
         _ order: FocusOrder<Field>, focus: FocusState<Field?>.Binding, @ViewBuilder actions: () -> Actions = { EmptyView() }
     ) -> some View {
         let actions = actions()
-        return toolbar {
+        // The first field focused scrolls above the keyboard and not above its bar, which then lies over what is typed.
+        return safeAreaPadding(.bottom, focus.wrappedValue == nil ? 0 : 52).toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 if focus.wrappedValue != nil {
                     Button("Previous Field", systemImage: "chevron.up") { focus.wrappedValue = order.field(before: focus.wrappedValue) }

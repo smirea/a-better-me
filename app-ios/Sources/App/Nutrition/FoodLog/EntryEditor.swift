@@ -76,7 +76,7 @@ struct EntryEditor: View {
                                 .keyboardType(.decimalPad)
                                 .font(AppFont.number(20))
                                 .onChange(of: quantity) { _, text in
-                                    if let typed = NumberText.parse(text), let next = helping.at(FoodAmount(typed, helping.amount.unit)) { helping = next }
+                                    if let next = typed(text) { helping = next }
                                 }
                             Picker("Unit", selection: Binding { helping.amount.unit } set: { unit in
                                 if let next = helping.at(FoodAmount(helping.amount.quantity, unit)) { helping = next }
@@ -218,6 +218,7 @@ struct EntryEditor: View {
                     favorite = id
                 }
             }
+            .disabled(!isValid && favorite == nil)
             action("Duplicate", systemImage: "plus.square.on.square") {
                 state.expectAdditions()
                 let pick = pick
@@ -227,6 +228,7 @@ struct EntryEditor: View {
                 store.log([copy], keeping: [pick.found].compactMap(\.self))
                 dismiss()
             }
+            .disabled(!isValid)
         }
     }
 
@@ -251,23 +253,24 @@ struct EntryEditor: View {
     private var minute: Int { time.minuteOfDay() }
     private var sections: [MealSection] { settings.nutrition.mealSections }
 
-    private var isValid: Bool { (NumberText.parse(quantity) ?? 0) > 0 }
+    /// The food at a typed quantity, nil when that has no answer.
+    private func typed(_ text: String) -> Helping? {
+        NumberText.parse(text).flatMap { helping.at(FoodAmount($0, helping.amount.unit)) }
+    }
 
-    /// Edits the food as it is now. What was eaten then reads as the log has it, which a fix changes and "From Now On"
+    private var isValid: Bool { typed(quantity) != nil }
+
+    /// Edits the food as it was eaten. What was eaten then reads as the log has it, which a fix changes and "From Now On"
     /// doesn't.
     private func edit() {
-        let id = food.id
         let logged = FoodEntry.filter(key: entry.entry.key)
-        Task {
-            guard let now = try? await store.read({ try Food.helpings($0, Food.filter(key: id)).first }) else { return }
-            sheet = LibraryEditorSheet(.edit(now), saved: { _ in
-                Task {
-                    guard let eaten = try? await store.read({ try LoggedFood.read($0, logged).first })?.helping else { return }
-                    helping = helping.edited(eaten)
-                    if NumberText.parse(quantity) != helping.amount.quantity { quantity = NumberText.text(helping.amount.quantity) }
-                }
-            })
-        }
+        sheet = LibraryEditorSheet(.logged(helping), saved: { _ in
+            Task {
+                guard let eaten = try? await store.read({ try LoggedFood.read($0, logged).first })?.helping else { return }
+                helping = helping.edited(eaten)
+                if NumberText.parse(quantity) != helping.amount.quantity { quantity = NumberText.text(helping.amount.quantity) }
+            }
+        })
     }
 
     private func write() {

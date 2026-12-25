@@ -62,20 +62,29 @@ extension Food {
     }
 
     /// The owner's foods and recipes: what they made, scanned, or eat out, and not foods as the USDA
-    /// has them, which are a search away.
+    /// has them, which are a search away. Each as it was last eaten, that one first, and after them those never eaten, the
+    /// newest first.
     static let library = DatabaseQuery([Helping]()) { db in
-        try helpings(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue)
+        let foods = try readable(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue)
             .filter(sql: "EXISTS (SELECT 1 FROM food_versions WHERE id = foods.version_id AND source <> ?)", arguments: [FoodVersion.Source.usda.rawValue]))
-            .sorted { $0.food.name.localizedCaseInsensitiveCompare($1.food.name) == .orderedAscending }
+        // The order and the portion search's history has (`FoodLibrary.read`).
+        let last = try Row.fetchAll(db, sql: """
+            SELECT portion ->> 'version' AS version, portion, MAX(\(FoodEntry.written)) AS last
+            FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY last DESC
+            """).compactMap { try? $0.json("portion") as FoodPortion }
+        let current = foods.compactMap { food in food.versionID.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) } }
+        let book = try FoodBook.now(last + current, in: db)
+        var rest = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let eaten = last.compactMap { portion -> Helping? in
+            guard let food = book.food(ofVersion: portion.version)?.id, rest[food] != nil, let helping = book.now(portion) else { return nil }
+            rest[food] = nil
+            return helping
+        }
+        return eaten + rest.values.sorted { ($0.createdAt, $0.name) > ($1.createdAt, $1.name) }.compactMap { try? book.helping(of: $0.id) }
     }
 
     static func one(_ id: String) -> DatabaseQuery<Helping?> {
         DatabaseQuery(nil) { try helpings($0, Food.filter(key: id)).first }
-    }
-
-    /// The packages scanned as the food.
-    static func products(of id: String) -> DatabaseQuery<[FoodProduct]> {
-        DatabaseQuery([]) { try FoodProduct.readable($0, FoodProduct.filter(Column("food_id") == id)).sorted { $0.name < $1.name } }
     }
 }
 
