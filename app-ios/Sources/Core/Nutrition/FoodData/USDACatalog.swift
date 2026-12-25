@@ -2,9 +2,9 @@ import Foundation
 import GRDB
 
 /// The bundled USDA generic foods, `Resources/Nutrition/usda-foods.sqlite`, made by `app-ios/scripts/usda-foods.ts`
-/// from SR Legacy. The foods people really eat have the names and sizes of `shared/food/plain-foods.json`; the rest keep
-/// USDA's description. Names load into memory once, about 6,700 rows; the rest is decoded only for the rows a search
-/// returns.
+/// from SR Legacy and the few staples it lacks. The foods people really eat have the names and sizes of
+/// `shared/food/plain-foods.json`; the rest keep USDA's description. Names load into memory once, about 6,700 rows; the
+/// rest is decoded only for the rows a search returns.
 final class USDACatalog: Sendable {
     struct Entry: Sendable {
         let fdcID: Int
