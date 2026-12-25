@@ -59,9 +59,9 @@ struct Food: Stamped {
     }
 
     /// "Protein Bar By Barebells", as MacroFactor names branded foods. A plain food is the same whoever packed it, so it
-    /// shows no brand.
+    /// shows no brand, and "Coca-Cola" already says it.
     var displayName: String {
-        guard let brand = shownBrand else { return name }
+        guard let brand = shownBrand, !name.localizedCaseInsensitiveContains(brand) else { return name }
         return "\(name) By \(brand)"
     }
 

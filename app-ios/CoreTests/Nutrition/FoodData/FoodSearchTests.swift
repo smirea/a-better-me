@@ -232,6 +232,21 @@ struct FoodSearchTests {
         #expect(try store.readBlocking(Food.products(of: "eggs").fetch).map(\.name) == ["Pasture eggs"])
     }
 
+    @Test func aCupStartsOnTheWholeCupAndATubOnAServing() async throws {
+        var greek = food("Greek yogurt", id: "greek", [.energy: 59], sizes: [FoodSize("serving", grams: 170)])
+        func package(_ id: String, _ grams: Double, serving: Double) -> FoodAnswer {
+            greek.product = FoodProduct(id: id, of: "greek", name: "Yogurt")
+            greek.product?.grams = grams
+            greek.product?.label = .init(per: FoodAmount(serving, .g), nutrients: [.energy: 59])
+            return FoodAnswer(greek)
+        }
+        let search = try await search(StubBranded(products: [
+            "00850000000021": package("00850000000021", 150, serving: 150), "00850000000038": package("00850000000038", 907, serving: 170),
+        ]))
+        #expect(try await search.lookup("850000000021").pick?.helping.amount == FoodAmount(1, "container"))
+        #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(1, "serving"))
+    }
+
     @Test func aWholeTubIsNeverWhereAScanStartsAfterASmallCup() async throws {
         func package(_ id: String, _ grams: Double) -> FoodProduct {
             var product = FoodProduct(id: id, of: yogurt.food.id, name: "Yogurt")

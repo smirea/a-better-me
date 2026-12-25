@@ -158,7 +158,7 @@ enum BarcodeOutcome: Hashable, Sendable {
 
 extension FoodBook {
     /// A food from this package, as `last` eaten, else one of its first size. A container is the same again only when it
-    /// weighs the same, and a whole tub is only where to start when the label's serving is all of it.
+    /// weighs the same, and it is where a first scan starts when the label's serving is all of it: a cup, never a tub.
     func scanned(_ food: Food, package: String?, last: Helping? = nil) -> Helping? {
         let again = last.flatMap { last -> Helping? in
             var portion = last.portion
@@ -171,8 +171,15 @@ extension FoodBook {
         }
         if let again, let last, again.amount.unit != FoodAmount.containerUnit || isSame(again, last) { return again }
         guard var start = try? helping(of: food.id, product: package) else { return nil }
-        if start.amount.unit == FoodAmount.containerUnit, let per = version(of: food)?.contents.per,
-           let label = try? helping(of: food.id, per, product: package), !isSame(start, label) { start = label }
+        let per = package.flatMap { products[$0]?.label?.per } ?? version(of: food)?.contents.per
+        if let label = per.flatMap({ try? helping(of: food.id, $0, product: package) }) {
+            let container = try? helping(of: food.id, FoodAmount(1, FoodAmount.containerUnit), product: package)
+            if let container, isSame(container, label) {
+                if !isSame(start, container) { start = container }
+            } else if start.amount.unit == FoodAmount.containerUnit {
+                start = label
+            }
+        }
         return again?.at(start.amount) ?? start
     }
 }
