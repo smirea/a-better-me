@@ -44,10 +44,10 @@ describe("ramble", () => {
     usual: [{ id: "coffee-uuid", name: "Coffee", serving: "1 mug" }],
   };
   const item = {
-    amount: 0,
-    unit: "",
+    amount: null,
     ref: "",
     scale: 1,
+    changes: [],
     copy: "",
     except: [],
     meal: "",
@@ -94,8 +94,7 @@ describe("ramble", () => {
           ...item,
           kind: "food",
           name: "raspberries",
-          amount: 1,
-          unit: "cup",
+          amount: { quantity: 1, unit: "cup" },
           ref: null,
           copy: null,
           meal: "breakfast",
@@ -104,6 +103,28 @@ describe("ramble", () => {
         { ...item, kind: "food", name: "coffee", ref: "coffee-uuid", copy: null, time: "08:05" },
       ],
     });
+  });
+
+  test("spoken amounts come back in the units foods are kept in, a count without a word as pieces, and a part left out as its share", async () => {
+    stub(() =>
+      geminiText(
+        JSON.stringify({
+          items: [
+            { kind: "food", name: "orange juice", amount: 200, unit: "ml" },
+            { kind: "food", name: "water", amount: 1.5, unit: "liters" },
+            { kind: "food", name: "eggs", amount: 2, unit: "egg" },
+            { kind: "food", name: "bananas", amount: 2 },
+            { kind: "food", name: "whey", amount: 2, unit: "Scoops" },
+            { kind: "food", name: "salad", changes: [{ name: "Dressing", part: 0 }, { name: "croutons", part: 1 }] },
+          ],
+        }),
+      ),
+    );
+    const { items } = await (await ramble("gemini-key", body)).json();
+    expect(items.map(({ amount }: RambleItem) => amount && [amount.quantity, amount.unit])).toEqual([
+      [200, "mL"], [1500, "mL"], [2, "egg"], [2, "piece"], [2, "scoop"], null,
+    ]);
+    expect(items[5].changes).toEqual([{ name: "dressing", part: 0 }]);
   });
 
   test("a copy of no meal, an except outside the copied meal, and a nameless or number-only food are dropped", async () => {
@@ -154,9 +175,9 @@ describe("ramble", () => {
     );
     const { items } = await (await ramble("gemini-key", body)).json();
     expect(
-      items.map((item: { name: string; amount: number; meal: string }) => [
+      items.map((item: RambleItem) => [
         item.name,
-        item.amount,
+        item.amount?.quantity,
         item.meal,
       ]),
     ).toEqual([
@@ -231,20 +252,20 @@ describe("ramble", () => {
         item.copy,
         item.except,
         item.ref,
-        item.amount,
+        item.amount?.quantity,
         item.scale,
       ]),
     ).toEqual([
-      ["copy", "dinner-uuid", ["potato-uuid", "steak-uuid"], null, 0, 1],
-      ["food", null, [], "potato-uuid", 0, 0.5],
+      ["copy", "dinner-uuid", ["potato-uuid", "steak-uuid"], null, undefined, 1],
+      ["food", null, [], "potato-uuid", undefined, 0.5],
       // A said amount wins over a scale.
       ["food", null, [], "steak-uuid", 200, 1],
       // A scale with no logged food to scale counts the food.
       ["food", null, [], null, 0.5, 1],
       // The broccoli from that dinner, eaten at dinner, is no change to the lunch.
-      ["food", null, [], "broc-uuid", 0, 1],
+      ["food", null, [], "broc-uuid", undefined, 1],
       // A scale of 1 is no amount said, so the phone still logs the usual serving.
-      ["food", null, [], null, 0, 1],
+      ["food", null, [], null, undefined, 1],
     ]);
   });
 

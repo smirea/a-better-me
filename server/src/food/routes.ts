@@ -57,7 +57,7 @@ export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     tag: "Food database",
     summary: "Name the foods in a meal photo",
     description:
-      "Gemini lists each food it sees with its edible weight in grams and a generic `search` name; it never estimates nutrition. Match `search` against a food database and scale its nutrients by `grams`. `note` corrects what the photo cannot show. 503 when the server has no Gemini key.",
+      "Gemini lists each food it sees with its amount (grams, mL for a drink, or what the note says) and a generic `search` name; it never estimates nutrition. Match `search` with `GET /foods`. `note` corrects what the photo cannot show. 503 when the server has no Gemini key.",
     body: MealPhotoRequest,
     response: MealPhoto,
     run({ body }) {

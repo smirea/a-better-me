@@ -86,6 +86,31 @@ Everything that brings a food in goes through one step: scan, label photo, searc
 
 Brand matters to the owner only when the numbers differ, so a plain food shows no brand, and search shows each food once. The plain foods, with the names people type for them and their usual sizes, are one list for the phone and the server, `shared/food/plain-foods.json` ([Nutrition](nutrition.md#food-data)).
 
+### What a scan, a label photo, and a branded search answer
+
+One shape, `FoundFood` (`server/src/food/found.ts`), and nothing is saved until the phone saves it or an agent posts it. By claude-code/claude-opus-5-6 (high).
+
+```
+{ food, version?, problem?, product?, parts: [{ id, food, version, estimated }] }
+```
+
+- **Every row is as it would be saved, with `saved`:** whether it is already there. The phone writes the ones that aren't through sync, now or offline a minute later, and `POST /foods` with only `package: { barcode }` does the same in one call. Ids follow the contract, so both together are one food.
+- **What isn't known is missing.** No `version` means there are no numbers to trust, and `problem` says why: none printed, or numbers that can't be of one food (6 kcal beside 18 g of fat, as Open Food Facts has for one bag of walnuts). Such a food is never saved by itself.
+- **The model only says which food it is,** from names: the plain food, the saved product of the same brand, a readable name, what a serving counts, what comes apart. It never sees or gives a nutrition number, and a plain food it names is only taken when the label agrees. Without a usable label it is taken as named.
+- **A label is compared as it was printed.** Each number may be off by its rounding step at the label's own serving, and the serving's weight by its own rounding. A zero is a little, not nothing and not anything. A nutrient Open Food Facts gives as 0 that US panels don't list was left empty, and is not compared.
+- **A known package whose photo disagrees changed.** A brand's own food gets a new version. A package of a plain food becomes a food of its own, and the others stay.
+- **Sizes come from the panel:** its serving ("1 bar", "2 Tbsp" as `serving` and one `tbsp`), one piece, and the `container`. In a four-pack whose serving is one container, `container` is one of the four and the whole is `package`, since "1 container" must never log all four.
+- **A part is one component with `optional`, and `parts` holds the food it is,** by the component's `id`. Only what lies in a packet or cup of its own is one: a kit's dressing, cheese, and croutons, a yogurt's topping. Never a sandwich's mayonnaise.
+  - Printed by itself, or in a column with and one without, it is a food of the brand's with those numbers. What the label leaves out of it is filled in from the closest plain food and listed in `contents.estimated`.
+  - Otherwise it is the closest plain food at an amount the model guesses, capped at what the whole food's numbers have room for.
+  - `estimated` is true when its amount or its calories, protein, fat, or carbs are a guess, so the screen can say so. The food's own total never is: with the part in, it is what the label prints.
+  - `optional` is `extra` when the panel says it leaves the part out, or its total has next to no room for it. Else `included`.
+  - A part no plain food is like, such as a ramen's seasoning, isn't listed.
+
+### Spoken and photographed amounts
+
+Ramble and the meal photo answer `amount: { quantity, unit }` in the units above: a measure, a singular word the phone looks for among the food's sizes ("scoop", or the food's own word, "egg"), or `piece` for a count without one ("2 bananas"). A word the food has no size for counts like a piece. It is null when none was said. Ramble's `changes: [{ name, part }]` are an entry's changes by the part's name: "without dressing" is `{ "name": "dressing", "part": 0 }`. The phone matches the name to an optional component, and drops one the food doesn't have.
+
 ## On screen
 
 The owner sees foods and amounts. Versions, packages, and parts show up only where they change what to do, and the app never asks a person to sort out data. Astra walked through seven real meals and purchases with an earlier draft; what it hit is settled here.

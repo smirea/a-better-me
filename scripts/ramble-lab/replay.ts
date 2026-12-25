@@ -256,7 +256,7 @@ for (const text of values.parsers.split(",")) {
   );
   for (const r of results.filter((r) => r.misses.length))
     console.log(
-      `  ✗ ${r.case.id}: ${r.error ?? r.misses.join("; ")}${values.v ? `\n     heard: ${r.reads.at(-1)?.text}\n     got: ${JSON.stringify(r.final.items.map((i) => `${i.amount} ${i.unit} ${i.copy ?? i.name} ${i.meal} d${i.day ?? ""} ${i.time}${i.options ? " opts" : ""}`))}` : ""}`,
+      `  ✗ ${r.case.id}: ${r.error ?? r.misses.join("; ")}${values.v ? `\n     heard: ${r.reads.at(-1)?.text}\n     got: ${JSON.stringify(r.final.items.map((i) => `${i.amount ? `${i.amount.quantity} ${i.amount.unit}` : ""} ${i.changes.map((c) => `${c.name}×${c.part}`)} ${i.copy ?? i.name} ${i.meal} d${i.day ?? ""} ${i.time}${i.options ? " opts" : ""}`))}` : ""}`,
     );
   report.push({
     parser: text,
