@@ -232,6 +232,21 @@ struct FoodSearchTests {
         #expect(try store.readBlocking(Food.products(of: "eggs").fetch).map(\.name) == ["Pasture eggs"])
     }
 
+    @Test func aCupStartsOnTheWholeCupAndATubOnAServing() async throws {
+        var greek = food("Greek yogurt", id: "greek", [.energy: 59], sizes: [FoodSize("serving", grams: 170)])
+        func package(_ id: String, _ grams: Double, serving: Double) -> FoodAnswer {
+            greek.product = FoodProduct(id: id, of: "greek", name: "Yogurt")
+            greek.product?.grams = grams
+            greek.product?.label = .init(per: FoodAmount(serving, .g), nutrients: [.energy: 59])
+            return FoodAnswer(greek)
+        }
+        let search = try await search(StubBranded(products: [
+            "00850000000021": package("00850000000021", 150, serving: 150), "00850000000038": package("00850000000038", 907, serving: 170),
+        ]))
+        #expect(try await search.lookup("850000000021").pick?.helping.amount == FoodAmount(1, "container"))
+        #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(1, "serving"))
+    }
+
     @Test func aWholeTubIsNeverWhereAScanStartsAfterASmallCup() async throws {
         func package(_ id: String, _ grams: Double) -> FoodProduct {
             var product = FoodProduct(id: id, of: yogurt.food.id, name: "Yogurt")
@@ -248,6 +263,31 @@ struct FoodSearchTests {
         #expect(try await search.lookup("850000000021").pick?.helping.grams == 150)
         #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(100, .g))
         #expect(try await search.lookup("850000000045").pick?.helping.amount == FoodAmount(1, "container"))
+    }
+
+    /// Two foods that turned out to be one, and turned out to be each other when both devices said so.
+    @Test func aPackageOfAMergedFoodScansAsTheFoodItIsAsLastEaten() async throws {
+        var old = food("Skyr", id: "old", [.energy: 60])
+        old.product = FoodProduct(id: "00850000000076", of: "old", name: "Skyr")
+        store.log(old, old.portion(200, "g"), on: monday, minute: 480)
+        let new = food("Skyr, plain", id: "new", [.energy: 63])
+        store.keep([new])
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'new' WHERE id = 'old'") }.value
+        let scanned = try #require(try await search().lookup("850000000076").pick)
+        #expect(scanned.helping.food.id == "new")
+        #expect(scanned.helping.amount == FoodAmount(200, .g))
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'old' WHERE id = 'new'") }.value
+        #expect(try await search().lookup("850000000076").pick != nil)
+    }
+
+    @Test func aDeliLabelIsKnownTheNextTimeAtAnotherPrice() async throws {
+        let label = try #require(ScannedBarcode("210843007991"))
+        var draft = FoodDraft()
+        draft.name = "Deli Turkey"
+        draft.barcode = label.code
+        draft.nutrients[.energy] = "100"
+        store.keep([try #require(draft.valid?.newFood())])
+        #expect(try await search().lookup("210843012346").pick?.helping.food.name == "Deli Turkey")
     }
 
     /// The server answers a kit with the foods its parts are; logging it has to keep them all, or it can't be read back.
@@ -282,6 +322,10 @@ struct FoodSearchTests {
         #expect(try search.index.match("rice cooked") == nil)
         let bundled = try await FoodSearch.load(store: store, branded: StubBranded()).index
         #expect(try bundled.match("Rice, white, long-grain, regular, cooked, enriched, with salt")?.helping.food.name == "White rice, cooked")
+        // A description USDA lacks loses its last parts first, and its match is still the same kind of food.
+        #expect(try bundled.match("Chicken, broiler or fryers, breast, skinless, boneless, meat only, cooked, stir-fried")?.helping.food.name.hasPrefix("Chicken breast") == true)
+        #expect(try bundled.match("Oil, vegetable, unspecified")?.helping.food.name == "Vegetable oil")
+        #expect(try bundled.match("Salad greens, mixed, raw") == nil)
         #expect(try search.index.match("Egg, white, dried, chicken")?.helping.food.name == "Egg, white, raw, fresh")
     }
 }

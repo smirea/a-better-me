@@ -46,7 +46,10 @@ struct FoodBook: Sendable {
     }
 
     /// The food a version is of, or the one it turned out to be.
-    func food(ofVersion id: String) -> Food? { versions[id].flatMap { becoming($0.foodID).last } }
+    func food(ofVersion id: String) -> Food? { versions[id].flatMap { current($0.foodID) } }
+
+    /// The food with this id, or the one it turned out to be.
+    func current(_ id: String) -> Food? { becoming(id).last }
 
     /// The food, and each one it turned out to be since.
     private func becoming(_ id: String) -> [Food] {
@@ -57,12 +60,6 @@ struct FoodBook: Sendable {
 
     /// The version a food is at now.
     func version(of food: Food) -> FoodVersion? { food.versionID.flatMap { versions[$0] } }
-
-    /// The food a barcode or a store's item code is.
-    func food(ofProduct id: String) -> (food: Food, product: FoodProduct)? {
-        guard let product = products[id], let food = becoming(product.foodID).last else { return nil }
-        return (food, product)
-    }
 }
 
 extension FoodBook: Hashable {

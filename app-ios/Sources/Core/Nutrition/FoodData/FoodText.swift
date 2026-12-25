@@ -95,6 +95,11 @@ struct FoodText: Sendable {
         return 10 * max(coverage(terms, name.head), 0.6 * coverage(terms, name.second)) + 3 * Double(exact) / Double(terms.count) - 0.5 * Double(name.words.count)
     }
 
+    /// Whether the first part of a name has every one of `terms`.
+    func opens(with terms: [String]) -> Bool {
+        names.contains { terms.allSatisfy($0.head.contains) }
+    }
+
     /// How much of the first part of the name `terms` cover, from 0 to 1.
     func headCoverage(_ terms: [String]) -> Double {
         names.first.map { Self.coverage(terms, $0.head) } ?? 0

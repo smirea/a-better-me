@@ -149,7 +149,7 @@ Each item is one of two kinds.
   - amount and unit: the amount, after corrections. Fractions are decimals: "half a cup" is 0.5 cup, "a cup and a half" is 1.5 cup. unit is g, kg, oz, lb, mL, fl oz, cup, tbsp, or tsp when the speaker used one of those, written that way ("grams" is g, "tablespoons" is tbsp), with liters as mL. For counted foods unit is the counted thing in the singular ("slice", "egg", "scoop", "bar", "piece", "bowl", "glass", "can"), or "" when the count is of the food itself ("2 bananas" is amount 2, unit ""). Leave the amount out when none was said; a bare "a" or "an" ("a banana", "a beer") is no amount, but "a cup of", "a slice of" is 1 cup, 1 slice.
   - ref: the id of a logged entry when the speaker points back at a food they logged before: "my usual pancake", "the same coffee", "the oats from yesterday", "the pancakes from Sunday", or a food of a meal they copy ("but the steak should be 180 grams", "only half the potatoes"). Prefer a usual food (u…) for "my usual" or "my regular". Naming a food is not pointing back: "40 grams of oats" has no ref even when they logged oats before, because the app matches a name to the speaker's own foods itself. With a ref, name is still the food's name, and amount stays 0 unless they said a new amount.
   - scale: with a ref, a change relative to that entry's logged serving: "only half the potatoes" is 0.5, "double the rice" is 2, "a third of the pasta" is 0.33. Leave scale out for a said amount ("make the steak 180 grams") and when nothing changes.
-  - changes: only when the speaker left out a part of this food, or had less or more of that part than it comes with: "the salad without dressing" is name "salad", changes [{ "name": "dressing", "part": 0 }], "ramen, half the seasoning packet" is part 0.5, and "double the cheese" is part 2. It may be in a sentence of its own ("no topping", "I didn't use the dressing"), and a food with a ref has changes too ("my usual shake without the milk"). name is then the food without those words. Words for what kind of food it is stay in name ("sugar-free syrup", "skinless chicken", "black coffee"), and a repeated meal stays one copy, with a changed or missing food of it handled by except and scale, never by changes.
+  - changes: only when the speaker left out a part of this food, or had less or more of that part than it comes with: "the salad without dressing" is name "salad", changes [{ "name": "dressing", "part": 0 }], "ramen, half the seasoning packet" is part 0.5, and "double the cheese" is part 2. A part said with its food is never an item of its own, even when it is one of their usual foods. It may be in a sentence of its own ("no topping", "I didn't use the dressing"), and a food with a ref has changes too ("my usual shake without the milk"). name is then the food without those words. Words for what kind of food it is stay in name ("sugar-free syrup", "skinless chicken", "black coffee"), and a repeated meal stays one copy, with a changed or missing food of it handled by except and scale, never by changes.
 - "copy": a whole logged meal again: "the same breakfast as yesterday", "yesterday's lunch", "the steak dinner from last night". copy is that meal's id (m…). Only when the speaker means the whole meal; one food from a meal ("the pancakes from Sunday") is a food item with that entry's ref. When they leave foods out, replace them, or change one's amount ("but with raspberries instead of blueberries", "without the syrup", "only half the potatoes"), except lists the ids of those entries (e…), and each replacement is its own food item right after the copy. Otherwise copy and except are empty for a food item.
 
 For every item:
@@ -265,11 +265,13 @@ const nameWords = (name: string) =>
       .map(singular),
   );
 const WORDS: Record<string, string> = {
-  gram: "g", kilogram: "kg", kilo: "kg", ounce: "oz", pound: "lb", milliliter: "mL", ml: "mL", "fluid ounce": "fl oz", floz: "fl oz", teaspoon: "tsp", tablespoon: "tbsp",
+  gram: "g", gs: "g", gr: "g", kilogram: "kg", kilo: "kg", kgs: "kg", ounce: "oz", ozs: "oz", pound: "lb", lbs: "lb",
+  milliliter: "mL", millilitre: "mL", ml: "mL", mls: "mL", "fluid ounce": "fl oz", floz: "fl oz",
+  teaspoon: "tsp", tablespoon: "tbsp", tbs: "tbsp", tb: "tbsp", c: "cup",
 };
 /** An amount as the food tables have them: a measure spelled their way, or a word for a size. */
 export function spokenAmount(quantity: number, said: string): SpokenAmount | null {
-  const word = singular(said.trim().toLowerCase());
+  const word = singular(said.trim().toLowerCase().replaceAll(".", ""));
   if (word === "l" || word === "liter" || word === "litre") return { quantity: quantity * 1000, unit: "mL" };
   const unit = WORDS[word] ?? word;
   if (!quantity && !unit) return null;

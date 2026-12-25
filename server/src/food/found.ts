@@ -1,6 +1,6 @@
 import type { FoodComponent } from "../../../shared/food/food";
 import { derivedId } from "../../../shared/food/carry";
-import { scaled } from "../../../shared/food/nutrients";
+import { scaled, total, type Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import * as M from "../agent/models";
 import { ApiError } from "../http";
@@ -208,6 +208,7 @@ function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, pa
   if (!label) return { parts, components };
   const { serving } = printed;
   const servings = serving?.unit === label.per.unit ? label.per.quantity / serving.quantity : 1;
+  const guesses: { amount: FoodComponent["amount"]; weight: number; nutrients: Nutrients }[] = [];
   // One the model left out is still what the label says.
   const left = (printed.parts ?? []).flatMap(({ name }, at) => (named.some((part) => part.printed === at) ? [] : [{ name, printed: at, closest: undefined, grams: 0, counted: true }]));
   for (const { name, printed: at, closest, grams, counted } of [...named, ...left]) {
@@ -235,11 +236,19 @@ function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, pa
       // A guess can't hold more than the whole food does. When it has next to no room, the label can't be counting it.
       const room = optional === "extra" ? 1 : share(scaled(label.nutrients, 1 / servings), guess);
       if (room < 0.25) optional = "extra";
-      const fits = prints?.grams || room < 0.25 ? weight : weight * room;
+      const amount = { quantity: tidy(weight * servings), unit: "g" };
+      if (!prints?.grams) {
+        const fits = room < 0.25 ? 1 : room;
+        amount.quantity = Math.max(1, Math.round(weight * fits * servings));
+        if (optional === "included") guesses.push({ amount, weight: weight * fits, nutrients: scaled(guess, fits) });
+      }
       parts.push({ id: line, food: plain.food, version: plain.version, estimated: true });
-      components.push({ id: line, version: plain.version.id, amount: { quantity: prints?.grams ? tidy(weight * servings) : Math.max(1, Math.round(fits * servings)), unit: "g" }, optional });
+      components.push({ id: line, version: plain.version.id, amount, optional });
     }
   }
+  // Nor can all of them together, or a salad without its dressing and its croutons would be nothing.
+  const fits = share(scaled(label.nutrients, 1 / servings), total(guesses.map((one) => one.nutrients)));
+  if (fits < 1) for (const { amount, weight } of guesses) amount.quantity = Math.max(1, Math.round(weight * fits * servings));
   return { parts, components };
 }
 
