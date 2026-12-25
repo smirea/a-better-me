@@ -131,10 +131,7 @@ async function enumerateCatalog(session: Session): Promise<RawCatalogItem[]> {
 }
 
 function isValidGlb(path: string): boolean {
-  if (!existsSync(path)) return false;
-  const size = statSync(path).size;
-  if (size < 1024) return false;
-  return true;
+  return existsSync(path) && statSync(path).size >= 1024;
 }
 
 async function exportArticle(session: Session, item: RawCatalogItem): Promise<Buffer> {

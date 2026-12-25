@@ -358,6 +358,17 @@ const tb = new Vector3();
 const tDir = new Vector3();
 const UP_Y = new Vector3(0, 1, 0);
 
+/** Lays a unit cylinder from `ta` to `tb`, hidden when there is no length to draw. */
+function placeSegment(mesh: Mesh, radius: number) {
+  tDir.subVectors(tb, ta);
+  const len = tDir.length();
+  mesh.visible = len >= 1e-4;
+  if (!mesh.visible) return;
+  mesh.position.addVectors(ta, tb).multiplyScalar(0.5);
+  mesh.scale.set(radius, len, radius);
+  mesh.quaternion.setFromUnitVectors(UP_Y, tDir.divideScalar(len));
+}
+
 function updateTethers(i: number, j: number, frac: number) {
   if (!sequence.tetherStates?.length || !tetherPools.length) return;
   const rowA = sequence.tetherStates[i];
@@ -371,7 +382,6 @@ function updateTethers(i: number, j: number, frac: number) {
         mesh.visible = false;
         continue;
       }
-      mesh.visible = true;
       ta.set(
         ptsA[s][0] + (ptsB[s][0] - ptsA[s][0]) * frac,
         ptsA[s][1] + (ptsB[s][1] - ptsA[s][1]) * frac,
@@ -382,15 +392,7 @@ function updateTethers(i: number, j: number, frac: number) {
         ptsA[s + 1][1] + (ptsB[s + 1][1] - ptsA[s + 1][1]) * frac,
         ptsA[s + 1][2] + (ptsB[s + 1][2] - ptsA[s + 1][2]) * frac,
       );
-      tDir.subVectors(tb, ta);
-      const len = tDir.length();
-      if (len < 1e-4) {
-        mesh.visible = false;
-        continue;
-      }
-      mesh.position.addVectors(ta, tb).multiplyScalar(0.5);
-      mesh.scale.set(pool.radius, len, pool.radius);
-      mesh.quaternion.setFromUnitVectors(UP_Y, tDir.divideScalar(len));
+      placeSegment(mesh, pool.radius);
     }
   });
 }
@@ -733,16 +735,7 @@ function updateBakedScene(i: number, j: number, t: number) {
         vals[a1 + 1] + (vals[b1 + 1] - vals[a1 + 1]) * t,
         vals[a1 + 2] + (vals[b1 + 2] - vals[a1 + 2]) * t,
       );
-      tDir.subVectors(tb, ta);
-      const len = tDir.length();
-      if (len < 1e-4) {
-        mesh.visible = false;
-        continue;
-      }
-      mesh.visible = true;
-      mesh.position.addVectors(ta, tb).multiplyScalar(0.5);
-      mesh.scale.set(pool.data.radius, len, pool.data.radius);
-      mesh.quaternion.setFromUnitVectors(UP_Y, tDir.divideScalar(len));
+      placeSegment(mesh, pool.data.radius);
     }
   }
 }
@@ -953,17 +946,31 @@ function renderMuscles(panel: HTMLElement) {
     m,
     peak: analysis.peak[muscle].activation,
     series: analysis.activation.map((row) => both(row, m)),
-  }))
-    .filter((row) => row.peak >= 0.02)
-    .toSorted((a, b) => b.peak - a.peak);
+  }));
+  const note = `Share of each muscle group's strength it takes to hold and move ${state.loadKg > 0 ? `${state.loadKg} kg${sequence.loadUnit === "perSide" ? " in each hand" : ""}` : "the lifter's own weight"}, frame by frame, for a trained 80 kg lifter. Lifting reads higher than lowering because a shortening muscle has less to give. Primary and secondary are the app's own labels for this exercise. Drag a trace to scrub.`;
+  muscleTable(panel, { rows, note, frames: sequence.poses.length, primary: exercise.catalog.primary, secondary: exercise.catalog.secondary });
+}
+
+/** The Muscles tab: a row for each group that reaches 2%, hardest first, with its trace and where the rep is in it. */
+function muscleTable(
+  panel: HTMLElement,
+  table: {
+    rows: { muscle: Muscle; m: number; peak: number; series: number[] }[];
+    note: string;
+    frames: number;
+    primary: readonly string[];
+    secondary: readonly string[];
+  },
+) {
+  const rows = table.rows.filter((row) => row.peak >= 0.02).toSorted((a, b) => b.peak - a.peak);
   const tag = (muscle: Muscle) =>
-    exercise.catalog.primary.includes(muscle)
+    table.primary.includes(muscle)
       ? "primary"
-      : exercise.catalog.secondary.includes(muscle)
+      : table.secondary.includes(muscle)
         ? "secondary"
         : "";
   panel.innerHTML = `
-		<p class="note">Share of each muscle group's strength it takes to hold and move ${state.loadKg > 0 ? `${state.loadKg} kg${sequence.loadUnit === "perSide" ? " in each hand" : ""}` : "the lifter's own weight"}, frame by frame, for a trained 80 kg lifter. Lifting reads higher than lowering because a shortening muscle has less to give. Primary and secondary are the app's own labels for this exercise. Drag a trace to scrub.</p>
+		<p class="note">${table.note}</p>
 		<div class="cols head"><span>Muscle</span><span>Through the rep</span><span>Now</span><span>Peak</span></div>
 		${rows.map((row) => `<div class="row cols" data-m="${row.m}"><div class="name"><b>${MUSCLE_NAMES[row.muscle]}</b><small>${tag(row.muscle)}</small></div>${sparkline(row.series, "var(--engage)")}<span class="num now"></span><span class="num dim">${pct(row.peak)}%</span></div>`).join("")}
 		<p class="note">${MUSCLES.length - rows.length} other groups stay under 2%.</p>`;
@@ -976,9 +983,9 @@ function renderMuscles(panel: HTMLElement) {
     };
   });
   refresh = (frame) => {
-    const x = String((frame / Math.max(1, sequence.poses.length - 1)) * 96);
+    const x = String((frame / Math.max(1, table.frames - 1)) * 96);
     for (const { row, now, head } of cells) {
-      now.textContent = `${pct(row.series[frame])}%`;
+      now.textContent = `${pct(row.series[frame] ?? 0)}%`;
       head.setAttribute("x1", x);
       head.setAttribute("x2", x);
     }
@@ -1088,37 +1095,9 @@ function renderBakedMuscles(panel: HTMLElement) {
       if (v > peak) peak = v;
     }
     return { muscle, m, peak, series };
-  })
-    .filter((row) => row.peak >= 0.02)
-    .toSorted((a, b) => b.peak - a.peak);
-  const tag = (muscle: Muscle) =>
-    meta.primaryMuscles.includes(muscle)
-      ? "primary"
-      : meta.secondaryMuscles.includes(muscle)
-        ? "secondary"
-        : "";
-  panel.innerHTML = `
-		<p class="note">Pre-baked engagement from R2 (normalized to the hardest-working muscle in this rep, matching the iPhone player). Switch to Local for live load scaling and raw strength shares. Drag a trace to scrub.</p>
-		<div class="cols head"><span>Muscle</span><span>Through the rep</span><span>Now</span><span>Peak</span></div>
-		${rows.map((row) => `<div class="row cols" data-m="${row.m}"><div class="name"><b>${MUSCLE_NAMES[row.muscle]}</b><small>${tag(row.muscle)}</small></div>${sparkline(row.series, "var(--engage)")}<span class="num now"></span><span class="num dim">${pct(row.peak)}%</span></div>`).join("")}
-		<p class="note">${MUSCLES.length - rows.length} other groups stay under 2%.</p>`;
-  const cells = rows.map((row) => {
-    const element = panel.querySelector<HTMLElement>(`[data-m="${row.m}"]`)!;
-    return {
-      row,
-      now: element.querySelector<HTMLElement>(".now")!,
-      head: element.querySelector<SVGLineElement>(".head")!,
-    };
   });
-  refresh = (frame) => {
-    const x = String((frame / Math.max(1, rep.frames - 1)) * 96);
-    for (const { row, now, head } of cells) {
-      now.textContent = `${pct(row.series[frame] ?? 0)}%`;
-      head.setAttribute("x1", x);
-      head.setAttribute("x2", x);
-    }
-  };
-  scrubOn(panel);
+  const note = "Pre-baked engagement from R2 (normalized to the hardest-working muscle in this rep, matching the iPhone player). Switch to Local for live load scaling and raw strength shares. Drag a trace to scrub.";
+  muscleTable(panel, { rows, note, frames: rep.frames, primary: meta.primaryMuscles, secondary: meta.secondaryMuscles });
 }
 
 function renderBakedStretch(panel: HTMLElement) {

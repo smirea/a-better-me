@@ -156,11 +156,7 @@ body,
   background: rgba(255, 255, 255, 0.14);
 }
 
-.btn.active {
-  background: var(--accent);
-  color: #fff;
-}
-
+.btn.active,
 .btn.primary {
   background: var(--accent);
   color: #fff;

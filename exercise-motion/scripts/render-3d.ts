@@ -9,6 +9,7 @@ import type { Muscle } from "../src/muscles";
 import { DEFAULT_SKIN_ID } from "../src/skin";
 import { runChecks } from "../src/validate";
 import { loadAppCatalog, loadSpec, MOTION_ROOT } from "./catalog-io";
+import { connectPage } from "./gym-shot";
 import { generated } from "./motion-cache";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -22,45 +23,6 @@ const MIME: Record<string, string> = {
   ".png": "image/png",
   ".glb": "model/gltf-binary",
 };
-
-class CdpClient {
-  private ws: WebSocket;
-  private nextId = 1;
-  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
-
-  constructor(wsUrl: string) {
-    this.ws = new WebSocket(wsUrl);
-    this.ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: any; error?: any };
-      if (msg.id == null) return;
-      const entry = this.pending.get(msg.id);
-      if (!entry) return;
-      this.pending.delete(msg.id);
-      if (msg.error) entry.reject(new Error(JSON.stringify(msg.error)));
-      else entry.resolve(msg.result);
-    });
-  }
-
-  async open(): Promise<void> {
-    if (this.ws.readyState === WebSocket.OPEN) return;
-    await new Promise<void>((res, rej) => {
-      this.ws.addEventListener("open", () => res(), { once: true });
-      this.ws.addEventListener("error", () => rej(new Error("CDP WebSocket error")), { once: true });
-    });
-  }
-
-  call(method: string, params: Record<string, unknown> = {}): Promise<any> {
-    const id = this.nextId++;
-    return new Promise((res, rej) => {
-      this.pending.set(id, { resolve: res, reject: rej });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
 
 /** Body regions a filmstrip can zoom on: the anchors that frame it, the way to look at it, and how much to show. */
 const ZOOMS: Record<string, { anchors: string[]; dir: [number, number, number]; radius: number }> = {
@@ -246,28 +208,8 @@ async function main() {
         ];
 
   try {
-    let pageWs = "";
     // Chrome can take several seconds to open its debugging port while other renders or builds load the machine.
-    for (let i = 0; i < 300; i++) {
-      try {
-        const list = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as {
-          type: string;
-          webSocketDebuggerUrl?: string;
-        }[];
-        const page = list.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-        if (page?.webSocketDebuggerUrl) {
-          pageWs = page.webSocketDebuggerUrl;
-          break;
-        }
-      } catch {}
-      await Bun.sleep(100);
-    }
-    if (!pageWs) throw new Error("Timed out waiting for headless Chrome CDP");
-
-    const cdp = new CdpClient(pageWs);
-    await cdp.open();
-    await cdp.call("Page.enable");
-    await cdp.call("Runtime.enable");
+    const cdp = await connectPage(debugPort, 300);
     await cdp.call("Emulation.setDeviceMetricsOverride", {
       width: app ? 362 : tile || 900,
       height: app ? 420 : tile || 600,

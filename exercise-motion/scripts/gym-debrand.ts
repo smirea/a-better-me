@@ -435,10 +435,7 @@ async function buildCleanTextureCache(): Promise<Map<string, CleanTextureResult>
     );
   }
 
-  // Run magick jobs in bounded batches of 12
-  for (let i = 0; i < jobs.length; i += 12) {
-    await Promise.all(jobs.slice(i, i + 12));
-  }
+  await Promise.all(jobs);
 
   // Also pre-downscale any oversized kept textures (>512px) so GLBs stay lean
   const downscaleDir = join(CLEAN_TEX_DIR, "kept");
@@ -474,9 +471,7 @@ async function buildCleanTextureCache(): Promise<Map<string, CleanTextureResult>
       })(),
     );
   }
-  for (let i = 0; i < keptJobs.length; i += 12) {
-    await Promise.all(keptJobs.slice(i, i + 12));
-  }
+  await Promise.all(keptJobs);
 
   console.log(`Prepared ${cache.size} clean/optimized textures in ${CLEAN_TEX_DIR}`);
   return cache;
