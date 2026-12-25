@@ -35,15 +35,16 @@ private struct Cases: Decodable {
 
     static func sizes(_ weights: [String: Double]) -> [FoodSize] { weights.map { FoodSize(id: $0.key, $0.key, grams: $0.value) } }
 
-    /// `egg-1`, or `extra 2 scoop egg-1`.
+    /// `egg-1`, or `extra about 2 scoop egg-1`.
     static func component(_ id: String, _ said: String) -> FoodComponent {
         let words = said.split(separator: " ").map(String.init)
         let amount = words.count > 1 ? FoodAmount(Double(words[words.count - 3])!, words[words.count - 2]) : FoodAmount(servings: 1)
-        return FoodComponent(id: id, FoodPortion(version: words.last!, amount: amount), optional: words.first == "extra" ? .extra : nil)
+        return FoodComponent(id: id, FoodPortion(version: words.last!, amount: amount), optional: words.first == "extra" ? .extra : nil, isEstimated: words.contains("about"))
     }
 
-    static func says(_ amount: FoodAmount, _ version: String) -> String {
-        amount == FoodAmount(servings: 1) ? version : "\(amount.quantity.formatted(.number.locale(Locale(identifier: "en_US")))) \(amount.unit) \(version)"
+    static func says(_ line: FoodComponent, _ version: String) -> String {
+        let amount = line.portion.amount
+        return (line.isEstimated ? "about " : "") + (amount == FoodAmount(servings: 1) ? version : "\(amount.quantity.formatted(.number.locale(Locale(identifier: "en_US")))) \(amount.unit) \(version)")
     }
 
     struct Case: Decodable {
@@ -85,7 +86,7 @@ struct FoodCarryTests {
             let (versions, stuck) = one.book.carried()
             let names = Dictionary(uniqueKeysWithValues: versions.map { ($0.id, "=\($0.foodID)") })
             let contents = versions.map { version in
-                (version.foodID, Dictionary(uniqueKeysWithValues: version.contents.components.map { ($0.id, Cases.says($0.portion.amount, names[$0.portion.version] ?? $0.portion.version)) }))
+                (version.foodID, Dictionary(uniqueKeysWithValues: version.contents.components.map { ($0.id, Cases.says($0, names[$0.portion.version] ?? $0.portion.version)) }))
             }
             #expect(contents.count == one.carried.count, "\(one.name)")
             #expect(Dictionary(contents) { $1 } == one.carried, "\(one.name)")

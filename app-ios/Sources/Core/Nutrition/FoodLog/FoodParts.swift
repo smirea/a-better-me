@@ -11,11 +11,16 @@ struct FoodPart: Identifiable, Hashable, Sendable {
     /// Another food in a component's place, which Reset puts back, or one the food doesn't have at all.
     let isSwapped: Bool
     let isAdded: Bool
+    /// The food only guesses how much of it there is, or its main numbers.
+    var isGuess = false
 
     var helping: Helping { eaten ?? whole }
 
     /// 0, 0.5, and 1 are None, Half, and All. Any other amount was typed, and nil can't be compared.
     var share: Double? { eaten.map { $0.share(of: whole) } ?? 0 }
+
+    /// Whether its row says "about 40 g": a guess, until another amount is typed.
+    var isEstimated: Bool { isGuess && [0, 0.5, 1].contains(share) }
 }
 
 /// The part rows of a page: what the food marks `optional`, and whatever the portion changes, so what is different can
@@ -48,7 +53,7 @@ struct FoodParts: Equatable, Sendable {
             guard line.isPart || shown.contains(line.id) else { return nil }
             let isOther = line.isAdded || line.isSwapped || line.eaten == nil && first[line.id] != nil
             guard let whole = isOther ? whole(line.id, in: helping) ?? line.eaten : line.usual else { return nil }
-            return FoodPart(id: line.id, whole: whole, eaten: line.eaten, isSwapped: isOther && !line.isAdded, isAdded: line.isAdded)
+            return FoodPart(id: line.id, whole: whole, eaten: line.eaten, isSwapped: isOther && !line.isAdded, isAdded: line.isAdded, isGuess: !isOther && line.isGuess)
         }
         let ids = Set(lines.map(\.id))
         return rows + shown.filter { !ids.contains($0) }.compactMap { id in
@@ -68,6 +73,10 @@ struct FoodParts: Equatable, Sendable {
 extension HelpingLine {
     /// Whether it is a row under the amount.
     var isPart: Bool { component?.optional != nil || change != .kept }
+
+    fileprivate var isGuess: Bool {
+        component?.isEstimated == true || usual?.version.contents.estimated.contains { [.energy, .protein, .fat, .carbs].contains($0) } == true
+    }
 }
 
 extension Helping {

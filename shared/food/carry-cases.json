@@ -1,5 +1,5 @@
 {
-  "note": "Which foods get a new version when what they are made of has one. Run by shared/food/carry.test.ts and CoreTests/Nutrition/FoodCarryTests.swift. Each version is per 1 `unit`, a serving unless said; `made` is its components, line id to version, one serving each, or `<quantity> <unit> <version>`, with `extra` before it for one that is not in the food's numbers. A version without `made` has 100 kcal. `sizes` are weights in grams. `carried` lists, in any order, each food that gets a new version and what is in it: `=<food>` is the new version of that food in this case. `ids` are the exact ids of some.",
+  "note": "Which foods get a new version when what they are made of has one. Run by shared/food/carry.test.ts and CoreTests/Nutrition/FoodCarryTests.swift. Each version is per 1 `unit`, a serving unless said; `made` is its components, line id to version, one serving each, or `<quantity> <unit> <version>`, with `about` before it for an amount that is a guess, and `extra` before that for one that is not in the food's numbers. A version without `made` has 100 kcal. `sizes` are weights in grams. `carried` lists, in any order, each food that gets a new version and what is in it: `=<food>` is the new version of that food in this case. `ids` are the exact ids of some.",
   "cases": [
     {
       "name": "nothing changed",
@@ -13,6 +13,15 @@
       "versions": { "egg-1": {}, "egg-2": {}, "milk-1": {}, "pancake-1": { "made": { "a": "egg-1", "b": "milk-1" } } },
       "carried": { "pancake": { "a": "egg-2", "b": "milk-1" } },
       "ids": { "pancake": "e5784445-f250-2670-8bc8-6ebbb73c5830" }
+    },
+    {
+      "name": "a guessed amount stays a guess, also as another weight",
+      "foods": { "dressing": "dressing-2", "whey": { "version": "whey-1", "sizes": { "scoop": 30 } }, "kit": "kit-1" },
+      "versions": {
+        "dressing-1": { "unit": "g" }, "dressing-2": { "unit": "g" }, "whey-1": { "unit": "g" }, "protein-1": { "food": "whey", "unit": "g", "sizes": { "scoop": 25 } },
+        "kit-1": { "made": { "a": "about 15 g dressing-1", "b": "about 2 scoop protein-1" } }
+      },
+      "carried": { "kit": { "a": "about 15 g dressing-2", "b": "about 50 g whey-1" } }
     },
     {
       "name": "two at once make one version",

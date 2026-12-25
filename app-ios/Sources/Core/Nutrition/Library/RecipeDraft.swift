@@ -16,16 +16,19 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         private(set) var quantity: String
         /// Whether a switch leaves it out (`FoodComponent.Switch`).
         var optional: FoodComponent.Switch?
+        /// The amount is a guess (`FoodComponent.isEstimated`), which giving one ends.
+        fileprivate(set) var isEstimated: Bool
         /// Its section in the owner's layout, and its automatic group.
         private(set) var section: UUID?
         private(set) var group: UUID?
 
         var isValid: Bool { (NumberText.parse(quantity) ?? 0) > 0 }
 
-        init(_ helping: Helping, id: String = UUID().uuidString.lowercased(), optional: FoodComponent.Switch? = nil, section: UUID? = nil, group: UUID? = nil) {
+        init(_ helping: Helping, id: String = UUID().uuidString.lowercased(), optional: FoodComponent.Switch? = nil, isEstimated: Bool = false, section: UUID? = nil, group: UUID? = nil) {
             self.id = id
             self.helping = helping
             self.optional = optional
+            self.isEstimated = isEstimated
             self.section = section
             self.group = group
             quantity = NumberText.text(helping.amount.quantity)
@@ -35,16 +38,17 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         var component: FoodComponent {
             var portion = helping.portion
             portion.changes.removeAll { !$0.isPart }
-            return FoodComponent(id: id, portion, optional: optional, section: section, group: group)
+            return FoodComponent(id: id, portion, optional: optional, isEstimated: isEstimated, section: section, group: group)
         }
 
         mutating func type(_ text: String) {
+            if text != quantity { isEstimated = false }
             quantity = text
             if let typed = NumberText.parse(text), typed > 0, let next = helping.at(FoodAmount(typed, helping.amount.unit)) { helping = next }
         }
 
         mutating func switchUnit(to unit: String) {
-            if let next = helping.at(FoodAmount(helping.amount.quantity, unit)) { helping = next }
+            if let next = helping.at(FoodAmount(helping.amount.quantity, unit)) { (helping, isEstimated) = (next, false) }
         }
 
         /// Puts it in one of the owner's sections, or in one of the automatic groups.
@@ -57,6 +61,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         mutating func replace(with picked: Helping) {
             let picked = picked.with(picked.portion.changes.filter(\.isPart)) ?? picked
             helping = picked.at(helping.amount) ?? helping.grams.flatMap { picked.at(FoodAmount($0 < 1 ? $0 : ($0 * 10).rounded() / 10, .g)) } ?? picked
+            isEstimated = false
             quantity = NumberText.text(helping.amount.quantity)
         }
 
@@ -120,7 +125,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         servings = NumberText.text(contents.per.quantity)
         ingredients = contents.components.compactMap { component in
             (try? recipe.book.helping(component.portion)).map {
-                Ingredient($0, id: component.id, optional: component.optional, section: component.section, group: component.group)
+                Ingredient($0, id: component.id, optional: component.optional, isEstimated: component.isEstimated, section: component.section, group: component.group)
             }
         }
         sections = food.sections
@@ -136,7 +141,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     func duplicate() -> RecipeDraft {
         var copy = self
         copy.name = "\(name) (Copy)"
-        copy.ingredients = ingredients.map { Ingredient($0.helping, optional: $0.optional, section: $0.section, group: $0.group) }
+        copy.ingredients = ingredients.map { Ingredient($0.helping, optional: $0.optional, isEstimated: $0.isEstimated, section: $0.section, group: $0.group) }
         copy.steps = steps.map { Step(text: $0.text) }
         return copy
     }
@@ -273,7 +278,7 @@ extension RecipeDraft.Ingredient: Codable {
         let container = try decoder.container(keyedBy: Key.self)
         let component = try container.decode(FoodComponent.self, forKey: .component)
         let helping = try container.decode(FoodBook.self, forKey: .book).helping(container.decode(FoodPortion.self, forKey: .portion))
-        self.init(helping, id: component.id, optional: component.optional, section: component.section, group: component.group)
+        self.init(helping, id: component.id, optional: component.optional, isEstimated: component.isEstimated, section: component.section, group: component.group)
         quantity = try container.decode(String.self, forKey: .quantity)
     }
 
@@ -306,6 +311,7 @@ extension RecipeDraft {
             var ingredient = Ingredient(item)
             if let old = current[item.id] {
                 ingredient.optional = old.optional
+                ingredient.isEstimated = old.isEstimated && old.helping.portion == ingredient.helping.portion
                 old.section.map { ingredient.place(in: $0, grouped: false) }
                 old.group.map { ingredient.place(in: $0, grouped: true) }
             } else if let section {

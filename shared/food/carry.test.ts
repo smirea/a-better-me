@@ -5,12 +5,12 @@ import type { FoodComponent, VersionRow } from "./food";
 
 type Weights = Record<string, number>;
 const sizesOf = (weights: Weights = {}) => Object.entries(weights).map(([id, grams]) => ({ id, name: id, grams }));
-/** `egg-1`, or `extra 2 scoop egg-1`. */
+/** `egg-1`, or `extra about 2 scoop egg-1`. */
 function component(id: string, said: string): FoodComponent {
   const words = said.split(" ");
   const optional = words[0] === "extra" ? "extra" : undefined;
   const [quantity, unit, version] = words.length > 1 ? words.slice(-3) : ["1", "serving", said];
-  return { id, version: version!, amount: { quantity: Number(quantity), unit: unit! }, ...(optional && { optional }) };
+  return { id, version: version!, amount: { quantity: Number(quantity), unit: unit! }, ...(optional && { optional }), ...(words.includes("about") && { estimated: true as const }) };
 }
 
 type Case = {
@@ -22,8 +22,8 @@ type Case = {
   stuck?: string[];
 };
 
-const says = ({ amount: { quantity, unit } }: FoodComponent, version: string) =>
-  quantity === 1 && unit === "serving" ? version : `${quantity} ${unit} ${version}`;
+const says = ({ amount: { quantity, unit }, estimated }: FoodComponent, version: string) =>
+  (estimated ? "about " : "") + (quantity === 1 && unit === "serving" ? version : `${quantity} ${unit} ${version}`);
 
 for (const one of file.cases as unknown as Case[])
   test(one.name, () => {

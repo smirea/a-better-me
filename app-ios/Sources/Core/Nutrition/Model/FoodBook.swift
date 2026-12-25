@@ -75,8 +75,6 @@ struct FoundPart: Hashable, Sendable {
     let id: String
     let food: Food
     let version: FoodVersion
-    /// Its amount or its main numbers are a guess, which its row says ("about 40 g").
-    var isEstimated = false
 }
 
 /// A food with the version and package that came with it, from a database or a label: what is saved, whole, the first

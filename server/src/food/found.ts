@@ -27,7 +27,7 @@ export type FoundFood = {
   /** What can be left out or added: the food each `optional` component of `version` is, by the component's id. */
   parts: Part[];
 };
-type Part = { id: string; food: Saved<Food>; version: Saved<Version>; estimated: boolean };
+type Part = { id: string; food: Saved<Food>; version: Saved<Version> };
 
 const is = <Row extends object>(row: Row, saved: boolean): Saved<Row> => ({ ...row, saved });
 
@@ -43,7 +43,7 @@ function known(db: Db, food: Food, scanned?: Saved<Package>): FoundFood {
     ...(scanned && { product: scanned }),
     parts: lines.flatMap(({ id, version }) => {
       const its = versions.get(version);
-      return its ? [{ id, food: is(live(db, its.foodId), true), version: is(its, true), estimated: false }] : [];
+      return its ? [{ id, food: is(live(db, its.foodId), true), version: is(its, true) }] : [];
     }),
   };
 }
@@ -196,8 +196,6 @@ function plainFood(db: Db, id: string, now: string): FoundFood {
   return { food: is(food, false), version: is(version, false), parts: [] };
 }
 
-const MACROS = new Set(["k", "p", "f", "c"]);
-
 /**
  * What comes apart in the package. A part with numbers of its own on the label is a food of its own, and one without
  * is the plain food closest to it. Whatever the label doesn't print of it is an estimate.
@@ -219,6 +217,7 @@ function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, pa
     let optional: "included" | "extra" = (prints?.counted ?? counted) ? "included" : "extra";
     const weight = prints?.grams ?? grams;
     if (!(weight > 0)) continue;
+    const guessed = !prints?.grams && { estimated: true as const };
     const like = plain?.version && readerOf(db, plain).read({ version: plain.version.id, amount: { quantity: weight, unit: "g" } });
     const guess = like && like.error === undefined ? like.nutrients : undefined;
     if (prints?.nutrients) {
@@ -230,20 +229,20 @@ function partsOf(db: Db, printed: Printed, { parts: named, brand }: Identity, pa
       const version = versionOf({ ...printed, ingredients: undefined }, id, versionId, { per: { quantity: weight, unit: "g" }, nutrients }, now);
       if (estimated.length) version.contents.estimated = estimated;
       const food = newFood({ id, kind: "product", name: capital(name), brand, versionId }, now);
-      parts.push({ id: line, food: is(food, false), version: is(version, false), estimated: !prints.grams || estimated.some((one) => MACROS.has(one)) });
-      components.push({ id: line, version: versionId, amount: { quantity: tidy(weight * servings), unit: "g" }, optional });
+      parts.push({ id: line, food: is(food, false), version: is(version, false) });
+      components.push({ id: line, version: versionId, amount: { quantity: tidy(weight * servings), unit: "g" }, optional, ...guessed });
     } else if (plain?.version && guess) {
       // A guess can't hold more than the whole food does. When it has next to no room, the label can't be counting it.
       const room = optional === "extra" ? 1 : share(scaled(label.nutrients, 1 / servings), guess);
       if (room < 0.25) optional = "extra";
       const amount = { quantity: tidy(weight * servings), unit: "g" };
-      if (!prints?.grams) {
+      if (guessed) {
         const fits = room < 0.25 ? 1 : room;
         amount.quantity = Math.max(1, Math.round(weight * fits * servings));
         if (optional === "included") guesses.push({ amount, weight: weight * fits, nutrients: scaled(guess, fits) });
       }
-      parts.push({ id: line, food: plain.food, version: plain.version, estimated: true });
-      components.push({ id: line, version: plain.version.id, amount, optional });
+      parts.push({ id: line, food: plain.food, version: plain.version });
+      components.push({ id: line, version: plain.version.id, amount, optional, ...guessed });
     }
   }
   // Nor can all of them together, or a salad without its dressing and its croutons would be nothing.

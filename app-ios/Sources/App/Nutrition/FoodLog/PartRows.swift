@@ -6,8 +6,6 @@ import SwiftUI
 struct PartRows: View {
     let helping: Helping
     let parts: [FoodPart]
-    /// The parts whose amount is a guess, until one is typed.
-    var estimated: Set<String> = []
     let change: (Helping) -> Void
     @State private var typing: FoodPart?
 
@@ -15,7 +13,7 @@ struct PartRows: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(parts) { part in
                 PartRow(
-                    part: part, isEstimated: estimated.contains(part.id) && [0, 0.5, 1].contains(part.share),
+                    part: part,
                     set: { share in helping.with(share, of: part).map(change) }, reset: { helping.resetting(part).map(change) }, type: { typing = part }
                 )
             }
@@ -29,7 +27,6 @@ struct PartRows: View {
 
 private struct PartRow: View {
     let part: FoodPart
-    let isEstimated: Bool
     let set: (Double) -> Void
     let reset: () -> Void
     let type: () -> Void
@@ -71,7 +68,7 @@ private struct PartRow: View {
                 .frame(idealWidth: 60, maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {
                     Button(action: type) {
-                        Text((isEstimated ? "about " : "") + part.helping.tightEatenText)
+                        Text((part.isEstimated ? "about " : "") + part.helping.tightEatenText)
                             .monospacedDigit()
                             .foregroundStyle(isOut ? Theme.textSecondary : Theme.textPrimary)
                             .padding(.horizontal, 7)

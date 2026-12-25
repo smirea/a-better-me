@@ -291,7 +291,7 @@ extension Helping {
     /// What it is made of that can be left out or added, as an editor lists it.
     var parts: [RecipeDraft.Ingredient] {
         version.contents.components.filter { $0.optional != nil }.compactMap { part in
-            (try? book.helping(part.portion)).map { RecipeDraft.Ingredient($0, id: part.id, optional: part.optional, section: part.section, group: part.group) }
+            (try? book.helping(part.portion)).map { RecipeDraft.Ingredient($0, id: part.id, optional: part.optional, isEstimated: part.isEstimated, section: part.section, group: part.group) }
         }
     }
 }

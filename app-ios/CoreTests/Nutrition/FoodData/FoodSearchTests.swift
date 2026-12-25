@@ -296,17 +296,18 @@ struct FoodSearchTests {
         let answer = try JSONDecoder().decode(FoodAnswer.self, from: Data(#"""
         {"food":{"id":"gtin-00850000000052","kind":"product","name":"Chopped Kit","brand":"Farm","versionId":"gtin-00850000000052-v1","sizes":[{"id":"cup","name":"cup","grams":100}],"archived":false,"notes":"","saved":false},
          "version":{"id":"gtin-00850000000052-v1","foodId":"gtin-00850000000052","source":"open_food_facts","saved":false,"contents":{"per":{"quantity":100,"unit":"g"},"nutrients":{"k":150},
-           "components":[{"id":"dressing","version":"usda-1-v1","amount":{"quantity":20,"unit":"g"},"optional":"included"}]}},
+           "components":[{"id":"dressing","version":"usda-1-v1","amount":{"quantity":20,"unit":"g"},"optional":"included","estimated":true}]}},
          "product":{"id":"00850000000052","foodId":"gtin-00850000000052","name":"Chopped Kit","brand":"Farm","grams":300,"label":null,"saved":false},
-         "parts":[{"id":"dressing","estimated":true,"food":{"id":"usda-1","kind":"plain","name":"Dressing","versionId":"usda-1-v1","sizes":[],"archived":false,"notes":"","saved":false},
+         "parts":[{"id":"dressing","food":{"id":"usda-1","kind":"plain","name":"Dressing","versionId":"usda-1-v1","sizes":[],"archived":false,"notes":"","saved":false},
            "version":{"id":"usda-1-v1","foodId":"usda-1","source":"usda","contents":{"per":{"quantity":100,"unit":"g"},"nutrients":{"k":400}},"saved":false}}]}
         """#.utf8))
         let pick = try #require(try await search(StubBranded(products: ["00850000000052": answer])).lookup("850000000052").pick)
-        #expect(pick.found?.parts.map(\.isEstimated) == [true])
         let without = try #require(pick.helping.with(0, of: "dressing"))
         store.log([FoodEntry(without.portion, day: monday, minute: 720)], keeping: [pick.found].compactMap(\.self))
         #expect(try await store.logged(on: monday).map { $0.helping.amounts[.energy] } == [87.5])
-        #expect(try await search(StubBranded(offline: true)).lookup("850000000052").pick?.helping.amounts[.energy] == 87.5)
+        let again = try #require(try await search(StubBranded(offline: true)).lookup("850000000052").pick?.helping)
+        #expect(again.amounts[.energy] == 87.5)
+        #expect([pick.helping, again].map { FoodParts($0).rows(of: $0).map(\.isEstimated) } == [[true], [true]])
     }
 
     @Test func aPackageWhoseNumbersCantBeRightIsNoFoodYet() async throws {
