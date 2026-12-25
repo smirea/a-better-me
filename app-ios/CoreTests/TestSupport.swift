@@ -84,9 +84,10 @@ extension LocalStore {
 func fixtureCatalog(_ rows: [(id: Int, name: String, prior: Double, nutrients: NutrientAmounts, sizes: [FoodSize])]) throws -> USDACatalog {
     let database = try DatabaseQueue()
     try database.write { db in
-        try db.execute(sql: "CREATE TABLE foods (fdc_id INTEGER PRIMARY KEY, name TEXT NOT NULL, prior REAL NOT NULL, nutrients TEXT NOT NULL, sizes TEXT NOT NULL)")
+        try db.execute(sql: "CREATE TABLE foods (fdc_id INTEGER PRIMARY KEY, name TEXT NOT NULL, short_name TEXT, aliases TEXT, description TEXT, prior REAL NOT NULL, nutrients TEXT NOT NULL, sizes TEXT NOT NULL)")
+        try db.execute(sql: "CREATE TABLE twins (description TEXT NOT NULL, fdc_id INTEGER NOT NULL)")
         for row in rows {
-            try db.execute(sql: "INSERT INTO foods VALUES (?, ?, ?, ?, ?)", arguments: [row.id, row.name, row.prior, RowJSON.text(row.nutrients), RowJSON.text(row.sizes)])
+            try db.execute(sql: "INSERT INTO foods (fdc_id, name, prior, nutrients, sizes) VALUES (?, ?, ?, ?, ?)", arguments: [row.id, row.name, row.prior, RowJSON.text(row.nutrients), RowJSON.text(row.sizes)])
         }
     }
     return try USDACatalog(database)
