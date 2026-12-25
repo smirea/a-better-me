@@ -224,7 +224,7 @@ struct RecipeEditor: View {
             Task {
                 do {
                     let recipe = try await store.create(valid.newFood()).value
-                    if adding, let pick = try await store.pick(recipe.food.id) { onCreateAndAdd?(pick) }
+                    if adding { onCreateAndAdd?(try await store.pick(recipe)) }
                     finish(recipe)
                 } catch {
                     LocalStore.log.error("Creating a recipe failed: \(String(describing: error))")

@@ -90,9 +90,11 @@ extension LocalStore {
         )).first
     }
 
-    /// A food as it is stored now, one of its first size: what Create & Add adds.
-    func pick(_ food: String) async throws -> LoggerPick? {
-        try await read { try Food.helpings($0, Food.filter(key: food)).first }.map { LoggerPick($0) }
+    /// A food just stored, of the package it came in, one of its first size: what Create & Add adds. Read from the database
+    /// for what its parts are made of, which `made` doesn't hold.
+    func pick(_ made: FoundFood) async throws -> LoggerPick {
+        let portion = FoodPortion(version: made.version.id, product: made.product?.id, amount: FoodAmount(servings: 1))
+        return LoggerPick(try await read { try FoodBook.of([portion], in: $0).helping(of: made.food.id, product: portion.product) })
     }
 
     // MARK: Correcting

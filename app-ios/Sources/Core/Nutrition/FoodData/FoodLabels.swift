@@ -40,8 +40,8 @@ extension FoodDraft {
         read.name = product?.name ?? food.name
         if let brand = product?.brand ?? food.brand { read.brand = brand }
         if let store = product?.store { read.store = store }
-        // A store's own code reads as nothing without its store.
-        if read.barcode.isEmpty, let id = product?.id, id.allSatisfy(\.isNumber) { read.barcode = id }
+        // A store's own label is `<store>-<item code>`.
+        if read.barcode.isEmpty, let code = product?.id.split(separator: "-").last { read.barcode = String(code) }
         guard let found = answer.found, let helping = found.helping() else { return read }
         if let ingredients = found.version.ingredients ?? product?.label?.ingredients { read.ingredients = ingredients }
         // Of a food there already is, the label keeps what it prints itself.
@@ -50,33 +50,5 @@ extension FoodDraft {
         read.energyUnit = .kcal
         read.source = found.version.source == .usda ? .label : found.version.source
         return read
-    }
-
-    /// Takes a new read of the photos, except where the owner changed a field since `baseline`, the draft as the last
-    /// read (or the editor's opening) left it. Name, brand, store, ingredients, and the parts each move alone. The serving moves as one, since its fields only mean something together;
-    /// each nutrient moves alone, so fixing calories by hand keeps that fix through a read of one more photo, and energy
-    /// moves with its unit, so a kcal read never lands in a field switched to kJ.
-    mutating func merge(_ read: FoodDraft, over baseline: FoodDraft) {
-        if name == baseline.name { name = read.name }
-        if brand == baseline.brand { brand = read.brand }
-        if store == baseline.store { store = read.store }
-        if ingredients == baseline.ingredients { ingredients = read.ingredients }
-        if parts == baseline.parts { parts = read.parts }
-        source = read.source
-        if servingFields == baseline.servingFields {
-            basis = read.basis
-            sizes = read.sizes
-        }
-        if nutrients[.energy] == baseline.nutrients[.energy], energyUnit == baseline.energyUnit {
-            nutrients[.energy] = read.nutrients[.energy]
-            energyUnit = read.energyUnit
-        }
-        for id in Set(read.nutrients.keys).union(baseline.nutrients.keys) where id != .energy && nutrients[id] == baseline.nutrients[id] {
-            nutrients[id] = read.nutrients[id]
-        }
-    }
-
-    private var servingFields: [String] {
-        [basis.rawValue] + sizes.flatMap { [$0.quantity, $0.name, $0.weight, $0.unit.rawValue] }
     }
 }
