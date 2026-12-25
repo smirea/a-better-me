@@ -9,6 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { stableJson } from "../server/src/agent/db";
 import { hashedId } from "./lib";
 import { readXlsx, type Cell, type Sheet } from "./xlsx";
 
@@ -101,7 +102,7 @@ const SAME_WEIGHT_KG = 0.05;
 export const stableId = (...parts: (string | number)[]): string =>
   hashedId("macrofactor", ...parts);
 
-const splitUnit = (header: string) => {
+export const splitUnit = (header: string) => {
   const match = /^(.*?) \(([^()]*)\)$/.exec(header);
   return match ? { name: match[1]!, unit: match[2]! } : { name: header, unit: "" };
 };
@@ -626,20 +627,9 @@ function profileOf(record: Record<string, Cell>): Row {
   };
 }
 
-/** Sorted keys, as the server stores JSON, so a value read back compares equal to the value sent. */
-const stable = (value: unknown): string =>
-  JSON.stringify(value, (_key, inner) =>
-    inner && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(
-          Object.keys(inner)
-            .toSorted()
-            .map((key) => [key, inner[key]]),
-        )
-      : inner,
-  );
 const same = (existing: Row, desired: Row) =>
   Object.entries(desired).every(
-    ([key, value]) => key === "id" || stable(existing[key] ?? null) === stable(value),
+    ([key, value]) => key === "id" || stableJson(existing[key] ?? null) === stableJson(value),
   );
 
 export type Counts = Record<
@@ -811,7 +801,7 @@ export async function importMacroFactor(options: {
     const current = existingDays.get(day);
     if (!itemized.has(day)) days.set(day, { status, override: totals ?? null });
     else if (status !== "none") days.set(day, { status, override: null });
-    else if (current && totals && stable(current.override) === stable(totals))
+    else if (current && totals && stableJson(current.override) === stableJson(totals))
       days.set(day, { status: current.status, override: null });
   }
   reconcile("nutrition_days", days, existingDays, put("/nutrition-days"), put("/nutrition-days"));

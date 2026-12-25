@@ -8,6 +8,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { BrandedFood } from "../server/src/food/openFoodFacts";
 
 const BRAND = "Starbucks";
 const SITE = "https://www.starbucks.com/apiproxy/v1/ordering";
@@ -55,22 +56,6 @@ export type Product = {
 };
 type MenuCategory = { products?: { uri: string }[]; children?: MenuCategory[] };
 
-/** The server's `BrandedFood`, which the phone caches under `off-<barcode>` when the owner logs it. */
-export type MenuFood = {
-  id: string;
-  source: "open_food_facts";
-  name: string;
-  brand: string;
-  barcode: string;
-  ingredients?: string;
-  nutrition: {
-    nutrients: Record<string, number>;
-    baseGrams?: number;
-    baseMilliliters?: number;
-    measures: { name: string; quantity: number; servings: number }[];
-  };
-};
-
 const clean = (name: string) =>
   name
     .replace(/[®™]/g, "")
@@ -107,7 +92,7 @@ function nutrients(size: Size): Record<string, number> | undefined {
  * 190 kcal, not the 200 a Tall's 150 scaled to 16 fl oz would be. The size names the food's one measure, and its
  * printed volume or weight unlocks mL and g. A size Starbucks lists without nutrition is left out.
  */
-export function foodsOf(product: Product): MenuFood[] {
+export function foodsOf(product: Product): BrandedFood[] {
   const sizes = product.sizes.flatMap((size) => {
     const amounts = nutrients(size);
     return amounts ? [{ size, amounts }] : [];

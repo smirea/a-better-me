@@ -7,7 +7,7 @@
  *   OWNER_TOKEN=<token> bun scripts/verify-macrofactor-import.ts --server <url> <granular.xlsx> <food-log.csv>
  */
 import { parseArgs } from "node:util";
-import { parseExports, readExport } from "./import-macrofactor";
+import { client, parseExports, readExport } from "./import-macrofactor";
 
 type Row = Record<string, any>;
 
@@ -23,18 +23,14 @@ if (!values.server || !token || !positionals.length) {
   process.exit(2);
 }
 
-async function get(path: string): Promise<any> {
-  const response = await fetch(new URL(`/api${path}`, values.server), {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) throw new Error(`GET ${path}: ${response.status}`);
-  return response.json();
-}
+// The origin alone: `--server`'s path, which the importer keeps, is ignored here.
+const api = client(new URL(values.server).origin, token);
 /** A paged list answers `{ total, items }`; an unpaged one, such as the plans, answers its whole array. */
 async function every(path: string): Promise<Row[]> {
   const rows: Row[] = [];
   for (let offset = 0; ; offset += 1000) {
-    const page: Row[] | { total: number; items: Row[] } = await get(
+    const page: Row[] | { total: number; items: Row[] } = await api(
+      "GET",
       `${path}?limit=1000&offset=${offset}`,
     );
     if (Array.isArray(page)) return page;

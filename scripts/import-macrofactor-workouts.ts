@@ -15,6 +15,7 @@ import {
   format,
   pool,
   readExport,
+  splitUnit,
   stableId,
   toDay,
   type Counts,
@@ -55,11 +56,6 @@ type DayTotals = Partial<Record<Metric, number>> & { unit: Unit };
 /** One set as logged: weight in the export's unit. */
 type RebuiltSet = { weight?: number; reps?: number; durationSeconds?: number };
 
-const splitUnit = (header: string) => {
-  const match = /^(.*?) \(([^()]*)\)$/.exec(header);
-  return match ? { name: match[1]!.trim(), unit: match[2]! } : { name: header.trim(), unit: "" };
-};
-
 /** `day -> exercise name -> totals`, merged over every file given. */
 function parseWorkoutDays(workbooks: Map<string, Sheet>[]): Map<string, Map<string, DayTotals>> {
   const days = new Map<string, Map<string, DayTotals>>();
@@ -72,9 +68,10 @@ function parseWorkoutDays(workbooks: Map<string, Sheet>[]): Map<string, Map<stri
         if (row[0] === null || row[0] === undefined) continue;
         const day = toDay(row[0] as Cell);
         const exercises = days.get(day) ?? new Map<string, DayTotals>();
-        headers.forEach(({ name, unit }, index) => {
+        headers.forEach(({ name: header, unit }, index) => {
           const value = row[index];
           if (!index || typeof value !== "number") return;
+          const name = header.trim();
           const totals = exercises.get(name) ?? { unit: "lb" };
           if (unit === "lb" || unit === "kg") totals.unit = unit;
           totals[metric] = value;
