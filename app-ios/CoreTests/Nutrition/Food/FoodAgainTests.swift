@@ -45,6 +45,36 @@ struct FoodAgainTests {
         #expect(sweetened?.portion.changes == sweet)
     }
 
+    /// Another food's numbers would be logged under this one's name. What was eaten names its version, and stays.
+    @Test func aFoodWhoseCurrentVersionIsAnotherFoodsHasNone() throws {
+        let toast = recipe("Toast", [honey.portion(20, "g")])
+        var foods = foods
+        foods.add(toast)
+        var broken = honey.food
+        broken.versionID = yogurt.version.id
+        foods.add(foods: [broken], versions: [])
+        let eaten = honey.portion(20, "g")
+        #expect(foods.now(eaten) == nil)
+        #expect(throws: FoodError.self) { try foods.helping(of: broken.id) }
+        #expect(try foods.helping(eaten).amounts[.energy] == 60)
+        #expect(foods.carried().versions.isEmpty)
+        // In something else it is as it was eaten, not gone.
+        let sweet = [FoodChange.amount(id: "honey", FoodAmount(30, .g), version: honey.version.id)]
+        #expect(foods.now(FoodPortion(version: yogurt.version.id, amount: FoodAmount(200, .g), changes: sweet))?.portion.changes == sweet)
+    }
+
+    /// Of a drink whose density is known, both would do.
+    @Test func aDrinkIsOfferedOfAnotherPackageInMilliliters() {
+        for per in [FoodAmount(240, .mL), FoodAmount(100, .g)] {
+            let milk = food("Milk", kind: .product, per: per, [.energy: 100], sizes: [FoodSize("cup", grams: 247.2)])
+            var (bottle, carton) = (FoodProduct(id: "00000000000004", of: milk.food.id, name: "Milk"), FoodProduct(id: "00000000000005", of: milk.food.id, name: "Milk"))
+            (bottle.milliliters, carton.milliliters) = (236, 1890)
+            var foods = book([milk])
+            foods.add(foods: [Food](), versions: [FoodVersion](), products: [bottle, carton])
+            #expect(foods.now(FoodPortion(version: milk.version.id, product: bottle.id, amount: FoodAmount(1, FoodAmount.containerUnit)), in: carton.id)?.amount == FoodAmount(236, .mL))
+        }
+    }
+
     @Test func aPackageThatIsAnotherFoodsNowIsLeftOutAndItsContainerIsAWeight() {
         var foods = foods
         var moved = small

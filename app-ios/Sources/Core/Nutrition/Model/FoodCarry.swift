@@ -45,6 +45,8 @@ extension FoodBook {
             guard let food = book.foods[id] else { return nil }
             if let into = food.mergedInto { return current(into, path: path + [id]) }
             guard let versionID = food.versionID, settled[id] == nil else { return settled[id] }
+            // It names another food's, which nothing made with this one may turn into.
+            if book.versions[versionID] != nil, book.version(of: food) == nil { return nil }
             var now = versionID
             if let old = book.versions[versionID], !old.contents.components.isEmpty {
                 var next = old

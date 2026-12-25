@@ -16,6 +16,8 @@ type ChangeInput = z.output<typeof M.FoodChange> | (Named & { id?: string; amoun
 
 /** A package's id: any barcode as 14 digits, or `<store>-<item code>`. */
 export function packageId(text: string): string {
+  // "365" is a store too, and `365-201234` its item, where `ScannedBarcode` made it so on the phone.
+  if (/^\d{1,5}-2\d{5,6}$/.test(text)) return text;
   const digits = text.replaceAll(/[\s-]/g, "");
   if (/^\d{6,14}$/.test(digits)) return digits.padStart(14, "0");
   const code = text.trim().toLowerCase().replaceAll(/\s+/g, "-");
@@ -239,7 +241,11 @@ export function lastEaten(db: Db, foodIds: Iterable<string>): LastEaten {
 export function askedAgain(reader: FoodReader, last: Portion): z.output<typeof M.FoodPortionInput> | null {
   const { portion, error } = reader.now(last);
   if (error !== undefined) return null;
-  const named = ({ version, product }: { version: string; product?: string }) => (product ? { barcode: product } : { foodId: reader.foodOf(version)!.id });
+  const named = ({ version, product }: { version: string; product?: string }) => {
+    const food = reader.foodOf(version)!;
+    if (reader.at(food) !== version) return { version, ...(product && { barcode: product }) };
+    return product ? { barcode: product } : { foodId: food.id };
+  };
   const parts = new Set(reader.versions.get(portion.version)!.components?.map((line) => line.id));
   const changes = portion.changes?.map((change) =>
     "part" in change

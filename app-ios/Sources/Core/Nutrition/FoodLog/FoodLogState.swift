@@ -158,8 +158,8 @@ final class FoodLogState {
         expectAdditions()
         let replacing = store.replace(entries, with: replacement)
         Task {
-            if (try? await replacing.value) == true {
-                notify("Replaced \(entries.count) foods with \(recipe.food.name)", undo: .unreplace(added: replacement.id, removed: entries), in: store)
+            if let undo = try? await replacing.value {
+                notify("Replaced \(entries.count) foods with \(recipe.food.name)", undo: undo, in: store)
             } else {
                 toasts.show("Saved \(recipe.food.name). The foods changed meanwhile, so they stayed")
             }
@@ -175,8 +175,8 @@ final class FoodLogState {
         expectAdditions()
         let replacing = store.replace(foods, with: replacement, saving: recipe)
         return Task {
-            if (try? await replacing.value) == true {
-                notify("Replaced \(foods.count) foods with \(name)", undo: .unreplace(added: replacement.id, removed: foods, recipe: recipe.food.id), in: store)
+            if let undo = try? await replacing.value {
+                notify("Replaced \(foods.count) foods with \(name)", undo: undo, in: store)
             } else {
                 notify("Saved \(name). The foods changed meanwhile, so they stayed", undo: .archiveRecipe(recipe.food.id), in: store)
             }
@@ -271,9 +271,9 @@ final class MoveRecord: Sendable {
 enum LogUndo {
     case remove([UUID])
     case restore(MoveRecord)
-    /// Removes the recipe entry that replaced a selection and logs the selection back, under new ids. A meal line's
-    /// Create also archives the recipe it saved, since the owner made it in one tap.
-    case unreplace(added: UUID, removed: [LoggedFood], recipe: String? = nil)
+    /// Removes the recipe entry that replaced a selection and puts the selection back as it was. A meal line's Create also
+    /// archives the recipe it saved, since the owner made it in one tap.
+    case unreplace(added: UUID, removed: RestorePoint, recipe: String?)
     /// Takes back a meal line's Create whose foods changed before they could be replaced.
     case archiveRecipe(String)
     /// Puts removed entries back as the removal found them, so a stale selection or an entry already gone never returns.
@@ -329,19 +329,20 @@ extension LocalStore {
 
     /// Swaps `entries` for `replacement` in one transaction, unless one of them changed or went since it was selected
     /// (another device, the agent API), so a stale selection never comes back inside the recipe or through Undo.
-    /// Resolves whether it swapped. A section-less replacement takes the section its minute falls in, as `log` does.
+    /// Resolves to its undo, nil when it didn't swap. A section-less replacement takes the section its minute falls in, as `log` does.
     /// `recipe` is saved in the same write either way, so the meal index never sees the foods and their recipe apart.
-    func replace(_ entries: [LoggedFood], with replacement: FoodEntry, saving recipe: FoundFood? = nil) -> Task<Bool, any Error> {
+    func replace(_ entries: [LoggedFood], with replacement: FoodEntry, saving recipe: FoundFood? = nil) -> Task<LogUndo?, any Error> {
         write { db in
             if let recipe { try Self.keep(recipe, in: db) }
             for entry in entries {
-                guard try FoodEntry.fetchOne(db, key: FoodEntry.key(entry.id)) == entry.entry else { return false }
+                guard try FoodEntry.fetchOne(db, key: FoodEntry.key(entry.id)) == entry.entry else { return nil }
             }
-            _ = try FoodEntry.deleteAll(db, keys: entries.map { FoodEntry.key($0.id) })
+            let removed = RestorePoint()
+            try removed.delete(FoodEntry.self, ids: entries.map(\.id), in: db)
             var entry = replacement
             if entry.section == nil { entry.section = try MealSection.current(db).section(at: entry.minute).id }
             try entry.insert(db)
-            return true
+            return .unreplace(added: entry.id, removed: removed, recipe: recipe?.food.id)
         }
     }
 
@@ -355,9 +356,7 @@ extension LocalStore {
                     archived.isArchived = true
                     try archived.update(db, from: food)
                 }
-                for entry in removed {
-                    try entry.entry.copy(day: entry.day, minute: entry.minute, section: entry.section).insert(db)
-                }
+                try removed.restore(in: db)
             }
         case let .remove(ids):
             deleteEntries(ids)

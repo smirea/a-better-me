@@ -68,21 +68,21 @@ struct NutritionStoreTests {
         let bowl = recipe("Yogurt Bowl", selection.map(\.entry.portion))
         let replacement = try #require(FoodLog.replacement(for: selection, with: bowl))
 
-        #expect(try await store.replace(selection, with: replacement, saving: bowl).value)
+        let undo = try #require(try await store.replace(selection, with: replacement, saving: bowl).value)
         let replaced = try await store.logged(on: monday)
         #expect(replaced.map(\.food.name) == ["Yogurt Bowl"])
         #expect(replaced.map(\.minute) == [8 * 60])
         #expect(replaced.map(\.section) == ["breakfast"])
         #expect(replaced.map { $0.amounts[.energy] } == [360])
 
-        store.undo(.unreplace(added: replacement.id, removed: selection))
+        store.undo(undo)
         let restored = try await store.logged(on: monday)
-        #expect(restored.map(\.food.name) == ["Yogurt", "Yogurt"])
-        #expect(restored.map(\.minute) == [8 * 60, 8 * 60 + 30])
+        // The same entries, which an agent may have named, not copies of them.
+        #expect(restored.map(\.entry) == selection.map(\.entry))
 
         store.edit(FoodEntry.self, id: restored[1].id) { $0.portion.amount.quantity = 2 }
         let stale = try #require(FoodLog.replacement(for: restored, with: bowl))
-        #expect(try await store.replace(restored, with: stale).value == false)
+        #expect(try await store.replace(restored, with: stale).value == nil)
         #expect(try await store.logged(on: monday).map { $0.amounts[.energy] } == [180, 360])
     }
 

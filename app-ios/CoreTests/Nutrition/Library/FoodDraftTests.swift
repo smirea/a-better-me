@@ -164,6 +164,30 @@ struct FoodDraftTests {
         try expectSaved(base + 200)
     }
 
+    /// Looking at the numbers another way changes nothing: they follow, and are kept for what they were kept for. A typed
+    /// one was read off a label, so it stays.
+    @Test func numbersNobodyTypedFollowWhatTheyAreShownFor() throws {
+        let sauce = food("Chocolate Sauce", per: FoodAmount(100, .mL), [.energy: 300, .carbs: 200.0 / 3], sizes: [FoodSize("tbsp", milliliters: 15)])
+        var draft = FoodDraft(try #require(sauce.helping()))
+        func saved() throws -> (food: Food, version: FoodVersion) { try #require(book([sauce]).applying(draft.valid!.edit(of: sauce.food.id), .fix)) }
+        // Nobody knows what 100 g of it is.
+        #expect(draft.bases == [.serving, .hundredMilliliters])
+        draft.follow { $0.basis = .serving }
+        #expect(draft.nutrients == [.energy: "45", .carbs: "10"])
+        #expect(try saved() == (sauce.food, sauce.version))
+        draft.follow { $0.basis = .hundredMilliliters }
+        #expect(draft.nutrients[.energy] == "300")
+
+        draft.follow { $0.basis = .serving }
+        draft.nutrients[.energy] = "50"
+        // The spoon was wrong, which says nothing about 100 mL.
+        draft.follow { $0.sizes[0].weight = "20" }
+        #expect(draft.nutrients == [.energy: "50", .carbs: "13.333"])
+        #expect(try saved().version.contents == FoodContents(per: FoodAmount(100, .mL), nutrients: [.energy: 250, .carbs: 200.0 / 3]))
+        draft.follow { $0.basis = .hundredMilliliters }
+        #expect(draft.nutrients == [.energy: "50", .carbs: "66.667"])
+    }
+
     /// Its numbers don't move, so nothing is asked and what was eaten stays.
     @Test func aPartAddedToAFoodWithItsOwnNumbersMovesNoLoggedDay() throws {
         let salad = food("Salad", kind: .dish, per: FoodAmount(servings: 1), [.energy: 400], sizes: [])
@@ -222,6 +246,16 @@ struct FoodDraftReadingTests {
         #expect(draft.basis == .serving)
     }
 
+    @Test func aLabelsNumbersFollowWhatTheOwnerChoseAndTypedOnesStay() {
+        let opened = FoodDraft()
+        var draft = opened
+        draft.basis = .hundredGrams
+        draft.nutrients[.fat] = "9"
+        draft.merge(opened.reading(label("Tikka", per: FoodAmount(50, .g), [.energy: 120, .fat: 4])), over: opened)
+        #expect(draft.basis == .hundredGrams)
+        #expect(draft.nutrients == [.energy: "240", .fat: "9"])
+    }
+
     @Test func aPartReadFromTheLabelIsSavedWithTheFoodWhoseNumbersStayWhatWasPrinted() throws {
         let dressing = food("Dressing", id: "usda-1", [.energy: 400])
         var kit = food("Kit", kind: .product, [.energy: 150], source: .label)
@@ -235,13 +269,13 @@ struct FoodDraftReadingTests {
 }
 
 struct FoodDraftEnergyAndBarcodeTests {
-    @Test func energySwitchedToKilojoulesDuringAReadKeepsItsUnitAndAmount() {
+    @Test func energySwitchedToKilojoulesDuringAReadKeepsItsUnitAndTheReadFollows() {
         let opened = FoodDraft()
         var draft = opened
         draft.energyUnit = .kj
         draft.merge(opened.reading(FoodAnswer(food("Tikka", per: FoodAmount(servings: 1), [.energy: 600, .protein: 33]))), over: opened)
         #expect(draft.energyUnit == .kj)
-        #expect(draft.nutrients[.energy] == nil)
+        #expect(draft.nutrients[.energy] == "2510.4")
         #expect(draft.nutrients[.protein] == "33")
     }
 

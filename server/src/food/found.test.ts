@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { testServer } from "../testing";
-import { differences, type Label } from "./label";
+import { contradiction, differences, type Label } from "./label";
 import { foodReader } from "./reader";
 
 /**
@@ -95,10 +95,33 @@ describe("a barcode", () => {
     expect(body.food).toMatchObject({ id: `gtin-${sweet.code}`, kind: "product", brand: "Quaker" });
   });
 
-  test("a jar whose serving rounds to zero can't disagree with the plain food it is", async () => {
-    const jar = offProduct("00052100002095", "Ground Cinnamon", "McCormick", 0.6, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0 });
-    const { body } = await serverIn({ products: [jar], is: { Cinnamon: { plain: "Cinnamon" } } }).add(jar.code);
-    expect(body.food).toMatchObject({ name: "Cinnamon", kind: "plain" });
+  test("where a label can't tell, because it rounds to nothing or lacks calories or macros, a product is the plain food it is called", async () => {
+    // Sugar's own label would say the same of 1 g as stevia's.
+    const stevia = offProduct("00052100002095", "Sweetener", "Truvia", 1, { "energy-kcal": 0, fat: 0, carbohydrates: 1, proteins: 0 });
+    const partial = offProduct("00052100002101", "Oil", "Bertolli", 15, { sodium: 0 });
+    const jar = offProduct("00052100002125", "Organic Cinnamon", "McCormick", 0.6, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0 });
+    const empty = offProduct("00052100002132", "Simply Organic Garlic Powder", "Simply Organic", 1, {});
+    const is = { Sweetener: { plain: "White sugar" }, Oil: { plain: "Olive oil" }, Cinnamon: { plain: "Cinnamon" }, Garlic: { plain: "Garlic powder" } };
+    const server = serverIn({ products: [stevia, partial, jar, empty], is });
+    for (const { code, brands } of [stevia, partial]) expect((await server.look(code)).body.food).toMatchObject({ kind: "product", brand: brands });
+    for (const [{ code }, name] of [[jar, "Cinnamon"], [empty, "Garlic powder"]] as const) {
+      const { food, version, problem } = (await server.look(code)).body;
+      expect(food).toMatchObject({ kind: "plain", name });
+      expect(version.contents.nutrients.k).toBeGreaterThan(0);
+      expect(problem).toBeUndefined();
+    }
+    // Its sodium says what salt is, though nothing else does.
+    const salt = offProduct("00052100002118", "Salt", "Morton", 1.5, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0, sodium: 0.59 });
+    expect((await serverIn({ products: [salt], is: { Salt: { plain: "Salt" } } }).look(salt.code)).body.food).toMatchObject({ kind: "plain" });
+  });
+
+  test("a product's name that was merged away leads to the food it became", async () => {
+    const bar = (code: string, name: string) => offProduct(code, name, "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
+    const [old, into, next] = [bar("00722252100900", "Chocolate Bar"), bar("00722252100917", "Energy Bar"), bar("00722252100924", "Chocolate Bar")] as const;
+    const server = serverIn({ products: [old, into, next] });
+    const [from, to] = [(await server.add(old.code)).body.food.id, (await server.add(into.code)).body.food.id];
+    expect((await server.call("POST", `/foods/${to}/merge`, { from: [from] })).status).toBe(200);
+    expect((await server.add(next.code)).body).toMatchObject({ created: false, food: { id: to } });
   });
 
   test("numbers that contradict each other are never saved", async () => {
@@ -110,6 +133,26 @@ describe("a barcode", () => {
     const { version, problem } = (await server.look(wrong.code)).body;
     expect(version).toBeUndefined();
     expect(problem).toBeString();
+  });
+
+  test("only numbers no food can have are refused", () => {
+    const label = (quantity: number, unit: "g" | "mL", nutrients: Nutrients) => contradiction({ per: { quantity, unit }, nutrients });
+    const real = [
+      label(355, "mL", { k: 220, p: 0, f: 0, c: 5 }), // Strong cider, its alcohol not printed.
+      label(170, "g", { k: 230, p: 1, f: 0, c: 9 }), // Sake, by weight.
+      label(8, "g", { k: 0, p: 0, f: 0, c: 8, "269": 0 }), // Erythritol without a line of its own.
+      label(100, "g", { k: 200, p: 2, f: 1.5, c: 0.1, "291": 89 }), // Psyllium in Europe, where fiber isn't a carb.
+      label(15, "mL", { k: 130, p: 0, f: 14, c: 0, "606": 2 }), // Olive oil.
+      label(100, "g", { k: 739 }), // Butter of which only the calories are known.
+    ];
+    expect(real).toEqual(real.map(() => undefined));
+    const wrong = [
+      label(100, "g", { k: 800, p: 0, f: 0, c: 0 }), // More than pure alcohol.
+      label(100, "mL", { k: 4000, p: 0, f: 0, c: 1000 }),
+      label(100, "g", { k: 100, p: 5, f: 2, c: 15, "606": 20 }),
+      label(100, "g", { k: 100, p: 5, f: 2, c: 15, "269": 50 }),
+    ];
+    for (const why of wrong) expect(why).toBeString();
   });
 
   test("a food a phone saves from its answer and one an agent adds by the same barcode are one food", async () => {
@@ -141,6 +184,22 @@ test("one container of a four-pack of yogurts weighs one yogurt", async () => {
   const { body } = await serverIn({ photo, is: { Yogurt: { serving: { quantity: 1, unit: "container" } } } }).read();
   expect(body.product.grams).toBe(128);
   expect(body.food.sizes).toMatchObject([{ id: "container", grams: 128 }, { id: "package", grams: 512 }]);
+});
+
+test("a known package whose label changed is read whole again: its parts, its sizes, and what it weighs", async () => {
+  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 100, { "energy-kcal": 150, fat: 12, carbohydrates: 9, proteins: 4 });
+  const photo = {
+    name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803", package: { grams: 340 },
+    serving: { quantity: 1, unit: "bowl", grams: 110 }, nutrients: { calories_kcal: 200, protein_g: 4, total_fat_g: 17, total_carbohydrate_g: 9 },
+    parts: [{ name: "Dressing", grams: 20, own: { calories_kcal: 90, protein_g: 0, total_fat_g: 9, total_carbohydrate_g: 1 }, counted: true }],
+  };
+  const server = serverIn({ products: [kit], photo, is: { Salad: { serving: { quantity: 1, unit: "bowl" } } } });
+  const before = (await server.add(kit.code)).body.food;
+  const { food, version, product, parts } = (await server.read()).body;
+  expect(food.id).toBe(before.id);
+  expect(version.contents.components).toMatchObject([{ id: "dressing", version: parts[0].version.id, amount: { quantity: 20, unit: "g" } }]);
+  expect(food.sizes).toMatchObject([{ id: "bowl", grams: 110 }, { id: "container", grams: 340 }, ...before.sizes]);
+  expect(product.grams).toBe(340);
 });
 
 describe("a part that comes apart", () => {

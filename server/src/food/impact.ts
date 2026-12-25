@@ -4,7 +4,7 @@ import { netCarbs, sugarAlcohols, type Nutrients } from "../../../shared/food/nu
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
-import { added, entriesEating, foodReader, holding, kitchen, refs, versionsOf, type FoodReader, type Read } from "./reader";
+import { entriesEating, foodReader, holding, kitchen, refs, versionsOf, type FoodReader, type Read } from "./reader";
 
 export type Impact = z.output<typeof M.FoodImpact>;
 export const NO_IMPACT: Impact = { entryCount: 0, dayCount: 0, days: [], foods: [], stuck: [] };
@@ -141,9 +141,8 @@ export function loggable(reader: FoodReader, foods: RowOf<"foods">[], favorites:
     ...offered.map((food) => ({ id: food.id, name: food.name, food, error: reader.problem(food) })),
     ...favorites.map(({ id, portion }) => {
       const food = portion ? reader.foodOf(portion.version) : undefined;
-      // What was added is asked for by itself, since a log goes on without what can't be measured any more.
-      const errors = portion ? [portion, ...added(portion)].map((one) => reader.now(one).error) : ["it has no portion"];
-      return { id, name: `the favorite of ${food?.name ?? "an unknown food"}`, food, error: errors.find((error) => error !== undefined) };
+      const { error, lost } = portion ? reader.now(portion) : { error: "it has no portion", lost: undefined };
+      return { id, name: `the favorite of ${food?.name ?? "an unknown food"}`, food, error: error ?? lost };
     }),
   ];
 }

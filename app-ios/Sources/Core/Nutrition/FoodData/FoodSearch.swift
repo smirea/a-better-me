@@ -69,19 +69,11 @@ struct FoodLibrary: Sendable {
             guard let food = book.food(ofVersion: version), food.kind != .quickAdd, !food.isArchived else { return nil }
             return food
         }
-        // Bare columns beside MAX() come from the row holding the max, so each version brings its latest portion. Logging
-        // or editing an entry sets updated_at, so a copy onto a future day ranks by when it was copied, not by its day.
-        let latest = try Row.fetchAll(db, sql: """
-            SELECT portion, json_extract(portion, '$.version') AS version, MAX(\(FoodEntry.written)) AS latest
-            FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY latest DESC
-            """)
         var order: [(food: Food, written: Date?)] = []
-        for row in latest {
-            guard let version: String = row["version"], let food = offered(version), library.latest[food.id] == nil,
-                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion) else { continue }
+        for (portion, written) in try FoodEntry.last(db) {
+            guard let food = offered(portion.version), library.latest[food.id] == nil, let helping = book.now(portion) else { continue }
             library.latest[food.id] = helping
-            // `latest` leads with the entry's updated_at, a fixed-width instant.
-            order.append((food, Instant.parse(String((row["latest"] as String).prefix(24)))))
+            order.append((food, written))
         }
 
         let recent = try Row.fetchAll(db, sql: """
@@ -257,13 +249,8 @@ private struct StoredFood {
         var seen: Set = [food.id]
         while let into = food.mergedInto, let next = try Food.fetchOne(db, key: into), seen.insert(into).inserted { food = next }
         guard let version = food.versionID else { return nil }
-        last = try Row.fetchOne(db, sql: """
-            WITH RECURSIVE same(id) AS (VALUES (?) UNION SELECT foods.id FROM foods JOIN same ON foods.merged_into = same.id)
-            SELECT portion FROM food_entries
-            WHERE json_extract(portion, '$.version') IN (SELECT food_versions.id FROM food_versions JOIN same ON food_id = same.id)
-            ORDER BY \(FoodEntry.written) DESC LIMIT 1
-            """, arguments: [food.id]).flatMap { row -> FoodPortion? in try? row.json("portion") }
-        book = try FoodBook.of([FoodPortion(version: version, amount: FoodAmount(servings: 1))] + [last].compactMap(\.self), in: db)
+        last = try FoodEntry.last(db, of: [food.id]).first?.portion
+        book = try FoodBook.now([FoodPortion(version: version, amount: FoodAmount(servings: 1))] + [last].compactMap(\.self), in: db)
         self.food = food
     }
 

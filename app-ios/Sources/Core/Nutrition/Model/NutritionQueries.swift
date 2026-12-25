@@ -46,6 +46,29 @@ extension NutritionDay {
     }
 }
 
+extension FoodEntry {
+    /// What was last eaten of each version, the last written first: the first of a food is what it is offered as again
+    /// (`FoodBook.now`), wherever that is. `foods` are the ones to look for, and any that turned out to be one of them.
+    static func last(_ db: Database, of foods: [String]? = nil) throws -> [(portion: FoodPortion, written: Date?)] {
+        let only: SQL = foods.map { foods in
+            """
+            AND portion ->> 'version' IN (SELECT id FROM food_versions WHERE food_id IN (
+                WITH RECURSIVE same(id) AS (SELECT value FROM json_each(\((try? RowJSON.text(foods)) ?? "[]"))
+                    UNION SELECT foods.id FROM foods JOIN same ON foods.merged_into = same.id)
+                SELECT id FROM same))
+            """
+        } ?? ""
+        // The portion beside MAX() is from the row that holds it.
+        return try SQLRequest<Row>(literal: """
+            SELECT portion, MAX(\(sql: written)) AS last FROM food_entries
+            WHERE portion IS NOT NULL \(only) GROUP BY portion ->> 'version' ORDER BY last DESC
+            """).fetchAll(db).compactMap { row in
+            // It leads with the entry's updated_at, a fixed-width instant.
+            (try? row.json("portion") as FoodPortion).map { ($0, Instant.parse(String((row["last"] as String).prefix(24)))) }
+        }
+    }
+}
+
 extension Food {
     /// The foods a request finds, each as one of its first size.
     static func helpings(_ db: Database, _ request: QueryInterfaceRequest<Food>) throws -> [Helping] {
@@ -67,11 +90,7 @@ extension Food {
     static let library = DatabaseQuery([Helping]()) { db in
         let foods = try readable(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue)
             .filter(sql: "EXISTS (SELECT 1 FROM food_versions WHERE id = foods.version_id AND source <> ?)", arguments: [FoodVersion.Source.usda.rawValue]))
-        // The order and the portion search's history has (`FoodLibrary.read`).
-        let last = try Row.fetchAll(db, sql: """
-            SELECT portion ->> 'version' AS version, portion, MAX(\(FoodEntry.written)) AS last
-            FROM food_entries WHERE portion IS NOT NULL GROUP BY version ORDER BY last DESC
-            """).compactMap { try? $0.json("portion") as FoodPortion }
+        let last = try FoodEntry.last(db).map(\.portion)
         let current = foods.compactMap { food in food.versionID.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) } }
         let book = try FoodBook.now(last + current, in: db)
         var rest = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

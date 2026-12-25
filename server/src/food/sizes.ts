@@ -81,7 +81,7 @@ export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: bool
 export type Serving = { quantity: number; unit: string };
 export type Weighed = { grams?: number; milliliters?: number };
 // The last four are how Open Food Facts' imported US labels write oz, fl oz, g, and mL.
-const GENERIC = new Set(["serving", "portion", "ea", "each", "unit", "item", "g", "gram", "ml", "oz", "fl oz", "ounce", "fluid ounce", "lb", "kg", "onz", "oza", "grm", "mlt"]);
+const GENERIC = new Set(["serving", "portion", "ea", "each", "unit", "item", "g", "gram", "milliliter", "ml", "oz", "fl oz", "ounce", "fluid ounce", "pound", "lb", "kilogram", "kg", "onz", "oza", "grm", "mlt"]);
 const SPOONS: Record<string, string> = { teaspoon: "tsp", tablespoon: "tbsp", tbs: "tbsp" };
 
 /**
@@ -105,7 +105,7 @@ export function labelSizes(per: { quantity: number; unit: string } | undefined, 
   const one = per.quantity / serving.quantity;
   const single = close(serving.quantity, 1);
   if (!unit || GENERIC.has(unit)) return [usual, ...container];
-  if (volume(unit)) {
+  if (volume(slug(unit))) {
     // What a spoon or cup of a liquid holds is no news, and nobody eats a serving of a spice.
     if (key === "milliliters") return [usual, ...container];
     return single || unit === "tsp" ? [size(unit, one), ...container] : [usual, size(unit, one), ...container];

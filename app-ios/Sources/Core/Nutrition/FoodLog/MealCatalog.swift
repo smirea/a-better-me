@@ -47,7 +47,7 @@ struct MealIndex: Equatable, Sendable {
         var recipes: [(saved: SavedRecipe, foods: Set<String>)] = []
         for row in try Row.fetchAll(db, sql: """
             SELECT r.id, r.name, part.food_id FROM foods r
-            JOIN food_versions v ON v.id = r.version_id JOIN json_each(v.contents, '$.components') line
+            JOIN food_versions v ON v.id = r.version_id AND v.food_id = r.id JOIN json_each(v.contents, '$.components') line
             JOIN food_versions part ON part.id = json_extract(line.value, '$.version')
             WHERE r.kind = 'recipe' AND r.archived = 0 AND ifnull(json_extract(line.value, '$.optional'), '') <> 'extra'
             ORDER BY r.updated_at, r.id

@@ -1,4 +1,4 @@
-import { sameAmount } from "../../../shared/food/carry";
+import { isPoured, sameAmount } from "../../../shared/food/carry";
 import { foodMath, FoodError, MEASURES, volume, type Amount, type FoodChange, type Portion, type Resolved, type VersionRow } from "../../../shared/food/food";
 import { scaled, type Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf, Tables } from "../agent/db";
@@ -175,9 +175,10 @@ export function foodReader(tables: Tables) {
   /**
    * The portion as a new log of the same thing would be: what a favorite logs, and `lastPortion`. It and what was added
    * to it are at their foods' current versions, from packages of those foods. Where the word for an amount means
-   * something else there, it is the weight that was meant. `FoodBook.now` is the same in Swift.
+   * something else there, it is the weight that was meant. What was added and can't be measured any more goes alone, and
+   * `lost` says why. `FoodBook.now` is the same in Swift.
    */
-  function now(portion: Portion): { portion: Portion; error?: string } {
+  function now(portion: Portion): { portion: Portion; error?: string; lost?: string } {
     loadNow([portion]);
     const food = home(foodOf(portion.version)?.id);
     const version = food && at(food);
@@ -185,12 +186,17 @@ export function foodReader(tables: Tables) {
     const { amount: { quantity, unit } } = portion;
     const product = portion.product && home(products.get(portion.product)?.foodId)?.id === food.id ? portion.product : undefined;
     const lines = versions.get(version)!.components ?? [];
+    let lost: string | undefined;
     const changes = (portion.changes ?? []).flatMap((change): FoodChange[] => {
       const line = lines.find((one) => one.id === change.id);
       if ("part" in change) return line && change.part !== (line.optional === "extra" ? 0 : 1) ? [change] : [];
       if (!change.version) return line && resolves({ ...line, product: change.product ?? line.product, amount: change.amount }) ? [change] : [];
-      const { portion: next, error } = now({ version: change.version, product: change.product, amount: change.amount });
-      return error === undefined ? [{ id: change.id, version: next.version, product: next.product, amount: next.amount }] : [];
+      const was = { version: change.version, product: change.product, amount: change.amount };
+      const { portion: next, error } = now(was);
+      // One whose food has no version now is what was eaten.
+      const broken = next === was ? read(was).error : error;
+      lost ??= broken;
+      return broken !== undefined ? [] : [{ id: change.id, version: next.version, product: next.product, amount: next.amount }];
     });
     const next: Portion = { ...portion, version, product, changes: changes.length ? changes : undefined };
     const as = (amount: Amount) => {
@@ -202,11 +208,11 @@ export function foodReader(tables: Tables) {
     const instead = hidden && food.sizes.find((size) => !size.hidden && size.name === hidden.name);
     const isOther = (unit === "container" && product !== portion.product) || versions.get(portion.version)?.sizes?.some((size) => size.id === unit);
     const word = { quantity, unit: instead?.id ?? unit };
-    if (!isOther && (!hidden || instead) && as(word)) return { portion: { ...next, amount: word } };
+    if (!isOther && (!hidden || instead) && as(word)) return { portion: { ...next, amount: word }, lost };
     const was = read(portion);
     if (was.error !== undefined) return { portion: next, error: was.error };
-    const amount = sameAmount(portion, was, (one) => (hidden && one.unit === unit ? undefined : as(one)));
-    if (amount) return { portion: { ...next, amount } };
+    const amount = sameAmount(portion, was, (one) => (hidden && one.unit === unit ? undefined : as(one)), isPoured(versions.get(version), products.get(product ?? "")));
+    if (amount) return { portion: { ...next, amount }, lost };
     return { portion: next, error: read({ ...next, amount: word }).error ?? `${food.name} is another weight by the ${unit} now, and can't be measured by weight` };
   }
 

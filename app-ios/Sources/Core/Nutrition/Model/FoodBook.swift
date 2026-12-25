@@ -58,8 +58,11 @@ struct FoodBook: Sendable {
         return all
     }
 
-    /// The version a food is at now.
-    func version(of food: Food) -> FoodVersion? { food.versionID.flatMap { versions[$0] } }
+    /// The version a food is at now. None when the one it names is another food's, whose numbers would be logged as this
+    /// one's: it is not offered again until that is put right, and what was eaten of it names its own version.
+    func version(of food: Food) -> FoodVersion? {
+        food.versionID.flatMap { versions[$0] }.flatMap { current($0.foodID)?.id == (current(food.id) ?? food).id ? $0 : nil }
+    }
 }
 
 extension FoodBook: Hashable {

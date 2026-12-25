@@ -60,7 +60,7 @@ extension LocalStore {
     }
 
     nonisolated static func create(_ made: FoundFood, in db: Database) throws -> FoundFood {
-        guard let known = try known(made.food, in: db), let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }) else {
+        guard let known = try known(made.food, in: db), let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
             try keep(made, in: db)
             return made
         }
@@ -77,6 +77,7 @@ extension LocalStore {
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
         guard var product = made.product else { return saved }
         product.foodID = known.id
+        product.createdAt = try FoodProduct.fetchOne(db, key: product.id)?.createdAt ?? product.createdAt
         try put(product, in: db)
         return FoundFood(saved.food, saved.version, product: product)
     }
@@ -90,9 +91,11 @@ extension LocalStore {
         )).first
     }
 
-    /// A food as it is stored now, one of its first size: what Create & Add adds.
-    func pick(_ food: String) async throws -> LoggerPick? {
-        try await read { try Food.helpings($0, Food.filter(key: food)).first }.map { LoggerPick($0) }
+    /// A food just stored, of the package it came in, one of its first size: what Create & Add adds. Read from the database
+    /// for what its parts are made of, which `made` doesn't hold.
+    func pick(_ made: FoundFood) async throws -> LoggerPick {
+        let portion = FoodPortion(version: made.version.id, product: made.product?.id, amount: FoodAmount(servings: 1))
+        return LoggerPick(try await read { try FoodBook.of([portion], in: $0).helping(of: made.food.id, product: portion.product) })
     }
 
     // MARK: Correcting

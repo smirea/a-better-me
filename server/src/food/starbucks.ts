@@ -6,7 +6,8 @@ import { nameKey, newFood } from "./find";
 import type { FoundFood } from "./found";
 import type { Label } from "./label";
 import menu from "./starbucks-menu.json";
-import { words } from "./words";
+import { foodNames } from "./lookup";
+import { stems, words } from "./words";
 
 export type MenuItem = { code: string; name: string; per: Label["per"]; sizes: FoodSize[]; nutrients: Nutrients; ingredients?: string };
 const BRAND = "Starbucks";
@@ -18,28 +19,26 @@ const indexed = (menu as unknown as MenuItem[]).map((food) => {
   // Only a size suffix is split off: "Bacon, Gouda & Egg Sandwich" is one item, sold in one size.
   const suffix = /^(.*), ([^,]+)$/.exec(food.name);
   const size = suffix ? SIZES.indexOf(suffix[2]!.toLowerCase()) : -1;
-  return { food, words: words(`${food.name} ${BRAND}`), item: size >= 0 ? suffix![1]! : food.name, size };
+  return { food, words: stems(`${food.name} ${BRAND}`), item: size >= 0 ? suffix![1]! : food.name, size };
 });
 
 /** Whether the query names the chain, which lets the menu fill every result. */
 export const namesStarbucks = (query: string) => words(query).some((word) => "starbucks".startsWith(word) && word.length >= 5);
 
 /**
- * The menu items (`scripts/starbucks-menu.ts`) whose name or brand has every query word, or a word it starts, with
- * a plural also matching its singular ("lattes"). More whole-word matches first, then the shorter item name, so "latte"
- * lists the plain latte before a Pistachio Latte, and an item's sizes smallest first. Those logged before are left out.
+ * The menu items (`scripts/starbucks-menu.ts`) whose name or brand has every query word, or a word it starts. More
+ * whole-word matches first, then the shorter item name, so "latte" lists the plain latte before a Pistachio Latte, and
+ * an item's sizes smallest first. Those logged before are left out.
  */
 export function searchStarbucks(db: Db, query: string, limit: number, now: string): FoundFood[] {
-  const terms = words(query);
+  const terms = stems(query);
   if (!terms.length) return [];
-  const matches = (term: string, word: string) =>
-    word.startsWith(term) || (term.length > 3 && term.endsWith("s") && word.startsWith(term.slice(0, -1)));
   const place = db.all("places").find(({ name }) => words(name)[0] === "starbucks")?.id ?? null;
-  const there = db.all("foods", "kind = 'dish'").filter((food) => food.brand === BRAND || (place && food.placeId === place));
+  const there = foodNames(db).filter((food) => food.kind === "dish" && (food.brand === BRAND || (place && food.placeId === place)));
   const known = new Set(there.flatMap((food) => [food.id, nameKey(food.name, null)]));
   return indexed
     .flatMap((entry) => {
-      if (!terms.every((term) => entry.words.some((word) => matches(term, word)))) return [];
+      if (!terms.every((term) => entry.words.some((word) => word.startsWith(term)))) return [];
       return [{ ...entry, whole: terms.filter((term) => entry.words.includes(term)).length }];
     })
     .toSorted(

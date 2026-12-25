@@ -88,7 +88,7 @@ extension FoodBook {
 
     /// A food as it is now, one of its first size when no amount is given.
     func helping(of food: String, _ amount: FoodAmount? = nil, product: String? = nil) throws -> Helping {
-        guard let version = foods[food]?.versionID else { throw FoodError("No food \(food)") }
+        guard let version = foods[food].flatMap(version(of:))?.id else { throw FoodError("\(food) has no version of its own") }
         return try helping(FoodPortion(version: version, product: product, amount: amount ?? firstAmount(of: version, product: product)))
     }
 
@@ -105,10 +105,12 @@ extension FoodBook {
             switch change {
             case let .part(id, part):
                 return components[id].flatMap { $0.usual == part ? nil : change }
-            // One that can't be measured any more, its package gone, goes alone and not with the rest.
+            // One that can't be measured any more, its package gone, goes alone and not with the rest. One whose food has
+            // no version now is what was eaten.
             case let .amount(id, amount, version?, product):
                 let was = FoodPortion(version: version, product: product.flatMap { products[$0] }?.id, amount: amount)
-                guard (try? held(was)) != nil, let eaten = now(was)?.portion else { return nil }
+                guard (try? held(was)) != nil else { return nil }
+                let eaten = now(was)?.portion ?? was
                 return .amount(id: id, eaten.amount, version: eaten.version, product: eaten.product)
             case let .amount(id, amount, nil, product):
                 let product = product.flatMap { products[$0] }?.id
@@ -155,14 +157,22 @@ extension FoodBook {
         return both.isEmpty == known.isEmpty && both.allSatisfy { abs($0 - $1) <= share * max($0, $1) }
     }
 
-    /// What the portion weighs, as an amount of `next`; nil when that can't be measured so.
+    /// What the portion weighs, as an amount of `next`, or its volume when that is a drink; nil when that can't be measured
+    /// so.
     func weight(of portion: FoodPortion, as next: FoodPortion) -> FoodAmount? {
         guard let was = try? held(portion).mass else { return nil }
-        return [was.grams.map { FoodAmount($0, .g) }, was.milliliters.map { FoodAmount($0, .mL) }].lazy.compactMap(\.self).first { amount in
+        let known = [was.grams.map { FoodAmount($0, .g) }, was.milliliters.map { FoodAmount($0, .mL) }].compactMap(\.self)
+        return (isPoured(next) ? known.reversed() : known).first { amount in
             var next = next
             next.amount = amount
             return (try? held(next)) != nil
         }
+    }
+
+    /// Whether its label measures it in mL: its numbers are for a volume, or the package says only that of itself.
+    private func isPoured(_ portion: FoodPortion) -> Bool {
+        if let per = versions[portion.version]?.contents.per.unit, FoodVolume(per) != nil { return true }
+        return portion.product.flatMap { products[$0] }.map { $0.milliliters != nil && $0.grams == nil } ?? false
     }
 }
 

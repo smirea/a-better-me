@@ -105,7 +105,7 @@ describe("ramble", () => {
     });
   });
 
-  test("spoken amounts come back in the units foods are kept in, a count without a word as pieces, and a part left out as its share", async () => {
+  test("spoken amounts come back in the units foods are kept in, a count without a word as pieces, and a part left out or added as its share", async () => {
     stub(() =>
       geminiText(
         JSON.stringify({
@@ -124,7 +124,7 @@ describe("ramble", () => {
     expect(items.map(({ amount }: RambleItem) => amount && [amount.quantity, amount.unit])).toEqual([
       [200, "mL"], [1500, "mL"], [2, "egg"], [2, "piece"], [2, "scoop"], null,
     ]);
-    expect(items[5].changes).toEqual([{ name: "dressing", part: 0 }]);
+    expect(items[5].changes).toEqual([{ name: "dressing", part: 0 }, { name: "croutons", part: 1 }]);
   });
 
   test("a copy of no meal, an except outside the copied meal, and a nameless or number-only food are dropped", async () => {

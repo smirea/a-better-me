@@ -92,11 +92,11 @@ final class RambleCapture {
             guard !choices.isEmpty else { return }
             let aligned = RambleAlignment.align(oldValue.map(\.identity), items.map(\.identity)).filter(\.value.same)
             let moved = Dictionary(uniqueKeysWithValues: aligned.map { ($0.value.old, $0.key) })
-            choices = Dictionary(uniqueKeysWithValues: choices.compactMap { old, choice in moved[old].map { ($0, choice) } })
+            choices = Dictionary(uniqueKeysWithValues: choices.compactMap { old, choice in old.moved(to: moved).map { ($0, choice) } })
             choices = RambleRowRules.unsaid(choices, items: items, words: words)
         }
     }
-    @ObservationIgnored private var choices: [Int: RambleChoice] = [:]
+    @ObservationIgnored private var choices: [RambleRow.ID: RambleChoice] = [:]
     /// The live session's last outline, for `held`.
     @ObservationIgnored private var lastOutline: [RambleItem] = []
     /// Advances on every listen and on cancel, so work begun for an earlier one drops its result.
@@ -434,8 +434,8 @@ final class RambleCapture {
 
     private func currentShown() -> [RambleRequest.Shown] {
         rows.compactMap { row -> RambleRequest.Shown? in
-            guard case let .food(food) = row.content, !food.options.isEmpty else { return nil }
-            return RambleRequest.Shown(item: row.id, options: food.options.prefix(RambleResolver.collapsedOptions).map { String($0.helping.food.displayName.prefix(200)) })
+            guard row.id.change == nil, case let .food(food) = row.content, !food.options.isEmpty else { return nil }
+            return RambleRequest.Shown(item: row.id.position, options: food.options.prefix(RambleResolver.collapsedOptions).map { String($0.helping.food.displayName.prefix(200)) })
         }
     }
 

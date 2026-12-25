@@ -31,7 +31,7 @@ struct FoodDifference: Hashable, Sendable {
         let (a, b) = ((try? before.held(FoodPortion(version: old.id, amount: was.amount)))?.nutrients ?? [:], (try? after.held(FoodPortion(version: new.id, amount: now.amount)))?.nutrients ?? [:])
         let ids = Set((old.contents.nutrients ?? [:]).keys).union((new.contents.nutrients ?? [:]).keys)
         let moved = ids.compactMap { id -> (id: NutrientID, by: Double)? in
-            let (a, b) = (a[id] ?? 0, b[id] ?? 0)
+            let (a, b) = (a.counted(id), b.counted(id))
             return abs(a - b) > 1e-6 * max(a, b) ? (id, abs(a - b) / max(a, b)) : nil
         }
         nutrients = moved.sorted { lhs, rhs in
@@ -39,7 +39,7 @@ struct FoodDifference: Hashable, Sendable {
             return first.0 != first.1 ? first.0 : (rhs.by, lhs.id.rawValue) < (lhs.by, rhs.id.rawValue)
         }.map { id, _ in
             let unit = NutrientRegistry.nutrient(id)?.unit ?? .g
-            return "\(id.title) \(Self.arrow(a[id] ?? 0, b[id] ?? 0, whole: unit == .kcal)) \(unit.label)"
+            return "\(id.title) \(Self.arrow(a.counted(id), b.counted(id), whole: unit == .kcal)) \(unit.label)"
         }
         if then.unit == now.unit, let size = Self.size(now.unit, then.weight, now.weight), !sizes.contains(size) { sizes.insert(size, at: 0) }
     }

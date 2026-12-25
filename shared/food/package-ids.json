@@ -1,0 +1,10 @@
+{
+  "note": "The `food_products` id of a scanned or typed barcode, with the store a store's own label is from. Run by server/src/food/packageId.test.ts and CoreTests/Nutrition/FoodData/PackageIDTests.swift: the phone and the server must make the same id, or one package becomes two.",
+  "cases": [
+    { "barcode": "850000000069", "store": null, "id": "00850000000069" },
+    { "barcode": "210843007991", "store": "Trader Joe's", "id": "trader-joes-210843" },
+    { "barcode": "201234005995", "store": "365", "id": "365-201234" },
+    { "barcode": "2012345012342", "store": "Café Nº 7", "id": "cafe-no-7-2012345" },
+    { "barcode": "210843007991", "store": "The Fresh Market of New York City", "id": "the-fresh-market-of-new-210843" }
+  ]
+}

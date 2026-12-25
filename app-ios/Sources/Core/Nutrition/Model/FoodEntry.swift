@@ -34,7 +34,7 @@ struct FoodEntry: Stamped {
 
     var hour: Int { minute / 60 }
 
-    /// A new entry eating the same thing at another time: copies, Duplicate, and Undo.
+    /// A new entry eating the same thing at another time: copies and Duplicate.
     func copy(day: CalendarDay, minute: Int, section: String?) -> FoodEntry {
         var copy = FoodEntry(portion, day: day, minute: minute, section: section)
         copy.placeID = placeID

@@ -25,6 +25,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
         fileprivate var read: FoodSize?
         fileprivate var readAs: [String] = []
         fileprivate var typed: [String] { [quantity, weight, unit.rawValue] }
+        fileprivate var fields: [String] { typed + [name] }
 
         fileprivate mutating func reads(_ size: FoodSize) {
             (self.size, name, read, readAs) = (size.id, size.name, size, typed)
@@ -38,6 +39,17 @@ struct FoodDraft: Codable, Equatable, Sendable {
             if name.isEmpty, isOnlyAWeight { return "\(weight) \(unit.rawValue)" }
             return AmountText.text(NumberText.parse(quantity) ?? 1, name.isEmpty ? FoodAmount.servingUnit : name)
         }
+    }
+
+    /// The numbers as they were read, which are kept for the amount they were read for however they are looked at.
+    private struct Kept: Codable, Equatable {
+        var basis: NutritionBasis
+        /// In kcal, as they are stored.
+        var nutrients: NutrientAmounts
+        /// Of all the food's sizes, which the fields don't show everything of.
+        var density: Double?
+        /// What the fields say while nobody has typed in them.
+        var shown: [NutrientID: String]
     }
 
     enum Field: Hashable, Sendable {
@@ -90,6 +102,8 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var source = FoodVersion.Source.owner
     /// The numbers of an older version, whose only size is its serving's. The food's other sizes are not its own.
     var isPast = false
+    /// Nil for a food whose numbers are all typed.
+    private var kept: Kept?
 
     init() {}
 
@@ -107,6 +121,8 @@ struct FoodDraft: Codable, Equatable, Sendable {
         isPast = helping.isPast
         parts = helping.parts
         read(per: version.contents.per, nutrients: version.contents.nutrients ?? [:], sizes: version.contents.sizes + food.sizes, grams: version.contents.grams)
+        // What nothing is known of can be for any amount.
+        if helping.amounts.isEmpty, version.contents.components.isEmpty { kept = nil }
     }
 
     mutating func read(per: FoodAmount, nutrients: NutrientAmounts, sizes: [FoodSize], grams: Double? = nil) {
@@ -137,10 +153,58 @@ struct FoodDraft: Codable, Equatable, Sendable {
             return row
         }
         for index in self.sizes.indices { self.sizes[index].id = UUID(draftRow: index) }
+        kept = Kept(basis: basis, nutrients: nutrients, density: FoodBook.density(sizes), shown: self.nutrients)
+    }
+
+    /// What the numbers can be shown for: what they are kept for, and every amount that can be compared with it. 100 g of
+    /// a drink can't until a cup or spoon of it has a weight.
+    var bases: [NutritionBasis] { NutritionBasis.allCases.filter { $0 == basis || factor($0) != nil } }
+
+    /// Changes what the numbers are shown for or in, a size, or the energy's unit. The ones nobody typed follow, so that
+    /// looking at them another way changes nothing; a typed one was read off a label and stays.
+    mutating func follow(_ change: (inout FoodDraft) -> Void) {
+        change(&self)
+        show()
+    }
+
+    private mutating func show() {
+        guard var kept, let factor = factor(basis) else { return }
+        for (id, amount) in kept.nutrients {
+            let text = NumberText.text(amount * factor / (id == .energy ? energyUnit.toKcal(1) : 1))
+            if nutrients[id] == kept.shown[id] { nutrients[id] = text }
+            kept.shown[id] = text
+        }
+        self.kept = kept
+    }
+
+    /// The amount of the food `basis` is, as far as the fields say.
+    private func amount(_ basis: NutritionBasis) -> FoodAmount {
+        switch basis {
+        case .hundredGrams: return FoodAmount(100, .g)
+        case .hundredMilliliters: return FoodAmount(100, .mL)
+        case .serving:
+            guard let row = sizes.first else { return FoodAmount(servings: 1) }
+            let weight = (NumberText.parse(row.weight) ?? 0) * row.unit.size
+            if weight > 0 { return FoodAmount(weight, row.unit.isVolume ? .mL : .g) }
+            return FoodAmount(servings: NumberText.parse(row.quantity).flatMap { $0 > 0 ? $0 : nil } ?? 1)
+        }
+    }
+
+    /// How many times what the numbers are kept for `basis` is; nil when the two can't be compared.
+    private func factor(_ basis: NutritionBasis) -> Double? {
+        guard let kept, kept.basis != basis else { return 1 }
+        let (shown, own) = (amount(basis), amount(kept.basis))
+        if shown.unit == own.unit { return shown.quantity / own.quantity }
+        let typed = sizes.compactMap { row -> FoodSize? in
+            guard !row.unit.isVolume, let weight = NumberText.parse(row.weight), let quantity = NumberText.parse(row.quantity), quantity > 0 else { return nil }
+            return FoodSize(id: row.size ?? FoodSize.id(row.name), row.name, grams: weight * row.unit.size / quantity)
+        }
+        guard shown.isWeighed, own.isWeighed, let density = FoodBook.density(typed) ?? kept.density else { return nil }
+        return shown.unit == SizeUnit.g.rawValue ? shown.quantity / density / own.quantity : shown.quantity * density / own.quantity
     }
 
     /// Whether the numbers are for this row, which then can't go: the weight they are for stays.
-    func isServing(_ id: UUID) -> Bool { basis == .serving && sizes.first?.id == id }
+    func isServing(_ id: UUID) -> Bool { (basis == .serving || kept?.basis == .serving) && sizes.first?.id == id }
 
     mutating func removeSize(_ id: UUID) {
         guard isServing(id) else { return sizes.removeAll { $0.id == id } }
@@ -156,6 +220,31 @@ struct FoodDraft: Codable, Equatable, Sendable {
         for index in sizes.indices { sizes[index].id = UUID(draftRow: index) }
     }
 
+    /// Takes a new read of the photos, except where the owner changed a field since `baseline`, the draft as the last
+    /// read (or the editor's opening) left it. Name, brand, store, barcode, ingredients, and the parts each move alone, and
+    /// so do the sizes. What the numbers are for only moves with the sizes; when the owner chose another, the numbers
+    /// follow there. Each nutrient moves alone, so fixing calories by hand keeps that fix through a read of one more photo.
+    mutating func merge(_ read: FoodDraft, over baseline: FoodDraft) {
+        if name == baseline.name { name = read.name }
+        if brand == baseline.brand { brand = read.brand }
+        if store == baseline.store { store = read.store }
+        if barcode == baseline.barcode { barcode = read.barcode }
+        if ingredients == baseline.ingredients { ingredients = read.ingredients }
+        if parts == baseline.parts { parts = read.parts }
+        source = read.source
+        if sizes.map(\.fields) == baseline.sizes.map(\.fields) {
+            sizes = read.sizes
+            if basis == baseline.basis { basis = read.basis }
+        }
+        if energyUnit == baseline.energyUnit { energyUnit = read.energyUnit }
+        for id in Set(read.nutrients.keys).union(baseline.nutrients.keys) where nutrients[id] == (kept?.shown ?? baseline.nutrients)[id] {
+            nutrients[id] = read.nutrients[id]
+        }
+        kept = read.kept
+        if factor(basis) == nil { basis = read.basis }
+        show()
+    }
+
     /// The logger's list applied back. What is added comes with the food, and can be left out.
     mutating func setParts(_ list: IngredientList) {
         parts = list.applied(to: parts) { part, old in part.optional = old?.optional ?? .included }
@@ -166,7 +255,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
         let kept = food?.version.contents.components.filter { $0.optional == nil } ?? []
         let sum = (kept.compactMap { try? food?.book.held($0.portion).nutrients } + parts.filter { $0.optional != .extra }.map(\.helping.amounts)).total
         let typed = nutrients.compactMapValues { NumberText.parse($0) }
-        return typed.filled(from: sum).filter { typed[$0.key] == nil }
+        return typed.filled(from: sum).filter { typed[$0.key] == nil }.scaled(by: factor(basis) ?? 1)
     }
 
     var issues: [Field: String] { validate().issues }
@@ -178,15 +267,13 @@ struct FoodDraft: Codable, Equatable, Sendable {
         if name.isEmpty { issues[.name] = "Food name is required" }
 
         var made: [FoodSize] = []
-        var per = basis == .hundredGrams ? FoodAmount(100, .g) : basis == .hundredMilliliters ? FoodAmount(100, .mL) : FoodAmount(servings: 1)
-        for (index, row) in sizes.enumerated() where !row.isBlank {
-            let isServing = basis == .serving && index == 0
+        for row in sizes where !row.isBlank {
+            let isServing = isServing(row.id)
             let quantity = NumberText.parse(row.quantity) ?? 0
             let weight = (NumberText.parse(row.weight) ?? 0) * row.unit.size
             var name = row.name.trimmingCharacters(in: .whitespaces)
             if quantity <= 0 { issues[.sizeQuantity(row.id)] = "Must be greater than 0" }
             if weight <= 0 { issues[.sizeWeight(row.id)] = "Needs a weight or volume" }
-            if isServing { per = FoodAmount(weight, row.unit.isVolume ? .mL : .g) }
             if name.isEmpty {
                 if row.isOnlyAWeight { continue }
                 guard isServing else { issues[.sizeName(row.id)] = "Needs a name"; continue }
@@ -202,10 +289,9 @@ struct FoodDraft: Codable, Equatable, Sendable {
                 made.append(FoodSize(id: id, name, grams: row.unit.isVolume ? nil : weight / quantity, milliliters: row.unit.isVolume ? weight / quantity : nil))
             }
         }
-        if basis == .serving, let first = sizes.first {
-            if first.isBlank || per.unit == FoodAmount.servingUnit { per = FoodAmount(servings: NumberText.parse(first.quantity).flatMap { $0 > 0 ? $0 : nil } ?? 1) }
-            if per.unit == FoodAmount.servingUnit, !made.isEmpty { issues[.sizeWeight(first.id)] = "Needed for the other sizes" }
-        }
+        let factor = factor(basis)
+        let per = amount(factor == nil ? basis : kept?.basis ?? basis)
+        if per.unit == FoodAmount.servingUnit, let first = sizes.first, !made.isEmpty { issues[.sizeWeight(first.id)] = "Needed for the other sizes" }
 
         var amounts = NutrientAmounts()
         for (id, text) in nutrients where !text.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -213,7 +299,11 @@ struct FoodDraft: Codable, Equatable, Sendable {
                 issues[.nutrient(id)] = "Enter a number of 0 or more"
                 continue
             }
-            amounts[id] = id == .energy ? energyUnit.toKcal(value) : value
+            if let kept, let amount = kept.nutrients[id], factor != nil, text == kept.shown[id] {
+                amounts[id] = amount
+            } else {
+                amounts[id] = (id == .energy ? energyUnit.toKcal(value) : value) / (factor ?? 1)
+            }
         }
 
         for part in parts where !part.isValid { issues[.part(part.id)] = "Must be greater than 0" }
