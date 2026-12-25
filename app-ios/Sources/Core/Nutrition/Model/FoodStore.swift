@@ -53,8 +53,9 @@ extension LocalStore {
     }
 
     /// Saves a food the owner made. One with its package, its id, or its name, brand, and place, is that food, which has
-    /// these numbers from now on, or the package becomes a food of its own (`FoodBook.ownFood`); a recipe is always its
-    /// own. Resolves to the food as stored.
+    /// these numbers from now on; a recipe is always its own. A package of a food that others are too becomes its own food
+    /// when its numbers are others (`FoodBook.ownFood`), and else changes nothing, since a label says less than the food
+    /// does. Resolves to the food as stored.
     @discardableResult
     func create(_ made: FoundFood) -> Task<FoundFood, any Error> {
         write { try Self.create(made, in: $0) }
@@ -67,13 +68,12 @@ extension LocalStore {
             try keep(made, in: db)
             return made
         }
-        try keep(made.parts, in: db, at: .now)
         var product = made.product
         product?.foodID = known.id
         if let stored { product?.createdAt = stored.createdAt }
         // First, since a food of its own is named as its package is.
         if let product { try put(product, in: db) }
-        let edit = FoodEdit(known.id, package: stored?.id) { food, version in
+        let edit = FoodEdit(known.id, package: stored?.id, parts: made.parts) { food, version in
             food.sizes = made.food.sizes + food.sizes.filter { old in !made.food.sizes.contains { $0.id == old.id } }
             food.icon = made.food.icon ?? food.icon
             food.image = made.food.image ?? food.image
@@ -81,6 +81,12 @@ extension LocalStore {
             version.contents = made.version.contents
             version.ingredients = made.version.ingredients ?? version.ingredients
             version.source = made.version.source
+        }
+        if let stored, try FoodProduct.filter(Column("food_id") == known.id && Column("id") != stored.id).fetchCount(db) > 0, try FoodBook.all(db).ownFood(of: edit) == nil {
+            var food = known
+            food.isArchived = false
+            if food != known { try food.update(db, from: known) }
+            return FoundFood(food, version, product: product)
         }
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
         product?.foodID = saved.food.id
