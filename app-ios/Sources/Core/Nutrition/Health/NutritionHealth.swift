@@ -31,7 +31,7 @@ final class NutritionHealth {
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var listing: Task<Void, Never>?
 
-    init(target: any DietaryStore, defaults: UserDefaults = .standard, calendar: Calendar = .current) {
+    init(target: any DietaryStore, defaults: UserDefaults = .standard, calendar: Calendar = .autoupdatingCurrent) {
         self.target = target
         self.defaults = defaults
         self.calendar = calendar

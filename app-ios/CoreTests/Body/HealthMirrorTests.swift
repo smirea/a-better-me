@@ -38,6 +38,11 @@ struct HealthMirrorTests {
         #expect(HealthMirror.weighIns(health: [], rows: [logged, edited, dropped], calendar: utc) == HealthMirror.WeighInChanges())
     }
 
+    @Test func aWeighInOfNothingIsNotCopied() {
+        let changes = HealthMirror.weighIns(health: [sample("2026-07-01", kg: 0)], rows: [], calendar: utc)
+        #expect(changes == HealthMirror.WeighInChanges())
+    }
+
     @Test func healthTotalsTakeTheirDaysAndAManualValueStaysOnADayHealthLacks() {
         let rows = [
             BodyMetric(.steps, on: calendarDay("2026-09-30"), value: 7000),

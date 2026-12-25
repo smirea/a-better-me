@@ -21,6 +21,12 @@ struct LiveWorkoutStatus: Codable, Hashable, Sendable {
     var endedAt: Date?
 }
 
+extension Date {
+    /// The whole seconds a pause that began now adds once it ends. None when the clock that ended it is behind: the watch
+    /// and the phone each have their own, and either can be set back.
+    func pausedSeconds(until end: Date) -> Int { max(0, Int(end.timeIntervalSince(self))) }
+}
+
 /// A rest between sets, and the rules the phone and the watch both run it by.
 struct LiveRest: Codable, Hashable, Sendable {
     var endsAt: Date

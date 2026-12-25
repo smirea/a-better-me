@@ -156,7 +156,7 @@ extension WatchWorkout {
             rest = nil
         case .resume:
             guard let pausedAt else { return }
-            pausedSeconds += Int(at.timeIntervalSince(pausedAt))
+            pausedSeconds += pausedAt.pausedSeconds(until: at)
             self.pausedAt = nil
             if let resumed = LiveRest.resumed(frozenRest, at: at) { rest = resumed }
             frozenRest = nil
