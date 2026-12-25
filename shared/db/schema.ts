@@ -1194,7 +1194,8 @@ const unreadable = (issue: Issue): boolean =>
 /**
  * The same columns, refusing only what can't be read. The engine drops a refused row from the phone that wrote it: a
  * workout whose pause the clock made negative, or a version with every meal logged with it. So a unit, a number, or a
- * name that breaks a rule is kept and counted as the phone counted it, and `server/src/food/keeper.ts` reports it.
+ * name that breaks a rule is kept and counted as the phone counted it, and `server/src/food/keeper.ts` reports it. That
+ * goes for a word no rule knows too: the phone that wrote it reads it, and others do once they are updated.
  */
 function readable(columns: Record<string, z.ZodType>) {
   const kept = Object.entries(columns).map(([column, rule]) => [
