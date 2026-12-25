@@ -8,10 +8,12 @@ func sharedFood<T: Decodable>(_ name: String, as _: T.Type) throws -> T {
     return try JSONDecoder().decode(T.self, from: Data(contentsOf: root))
 }
 
-/// `shared/food/cases.json`, whose answers `shared/food/food.ts` gives as well.
-private struct Cases: Decodable {
+/// The rows a file of cases is about.
+struct SharedFoods: Decodable {
     struct FoodRow: Decodable {
         let id: String
+        let versionId: String?
+        let mergedInto: String?
         let sizes: [FoodSize]
     }
 
@@ -32,10 +34,34 @@ private struct Cases: Decodable {
 
     struct ProductRow: Decodable {
         let id: String
+        let foodId: String?
         let grams: Double?
         let milliliters: Double?
     }
 
+    let foods: [FoodRow]
+    let versions: [VersionRow]
+    let products: [ProductRow]
+
+    var book: FoodBook {
+        FoodBook(
+            foods: foods.map { row in
+                var food = Food(id: row.id, .plain, name: row.id, sizes: row.sizes)
+                (food.versionID, food.mergedInto) = (row.versionId, row.mergedInto)
+                return food
+            },
+            versions: versions.map { FoodVersion(id: $0.id, of: $0.foodId, $0.contents) },
+            products: products.map { row in
+                var product = FoodProduct(id: row.id, of: row.foodId ?? "egg", name: row.id)
+                (product.grams, product.milliliters) = (row.grams, row.milliliters)
+                return product
+            }
+        )
+    }
+}
+
+/// `shared/food/cases.json`, whose answers `shared/food/food.ts` gives as well.
+private struct Cases: Decodable {
     struct Resolve: Decodable {
         let name: String
         let portion: FoodPortion
@@ -62,25 +88,9 @@ private struct Cases: Decodable {
         let error: Bool?
     }
 
-    let foods: [FoodRow]
-    let versions: [VersionRow]
-    let products: [ProductRow]
     let resolve: [Resolve]
     let rescaled: [Rescale]
     let withPart: [WithPart]
-
-    var book: FoodBook {
-        FoodBook(
-            foods: foods.map { Food(id: $0.id, .plain, name: $0.id, sizes: $0.sizes) },
-            versions: versions.map { FoodVersion(id: $0.id, of: $0.foodId, $0.contents) },
-            products: products.map { row in
-                var product = FoodProduct(id: row.id, of: "egg", name: row.id)
-                product.grams = row.grams
-                product.milliliters = row.milliliters
-                return product
-            }
-        )
-    }
 }
 
 private func near(_ a: Double?, _ b: Double?) -> Bool {
@@ -94,7 +104,7 @@ struct FoodMathTests {
 
     init() throws {
         cases = try sharedFood("cases.json", as: Cases.self)
-        book = cases.book
+        book = try sharedFood("cases.json", as: SharedFoods.self).book
     }
 
     private func same(_ changes: [FoodChange], _ expected: [FoodChange]?) -> Bool {

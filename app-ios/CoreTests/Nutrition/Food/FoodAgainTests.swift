@@ -2,8 +2,40 @@ import Foundation
 import Testing
 @testable import Core
 
+/// `shared/food/again-cases.json`, whose answers the server's `now` and `editedSizes` give as well.
+private struct Cases: Decodable {
+    struct Now: Decodable {
+        let name: String
+        let portion: FoodPortion
+        let now: FoodPortion?
+    }
+
+    struct Sizes: Decodable {
+        let name: String
+        let from, asked, sizes: [FoodSize]
+        let fromNowOn: Bool
+    }
+
+    let now: [Now]
+    let sizes: [Sizes]
+}
+
 /// What logging a food again starts from.
 struct FoodAgainTests {
+    @Test func aPortionMeansNowWhatTheServerSaysItDoes() throws {
+        let book = try sharedFood("again-cases.json", as: SharedFoods.self).book
+        for one in try sharedFood("again-cases.json", as: Cases.self).now {
+            let again = book.again(one.portion).flatMap { $0.isMeasured ? $0.portion : nil }
+            #expect(again == one.now, "\(one.name)")
+        }
+    }
+
+    @Test func editedSizesAreTheServersForTheSameEdit() throws {
+        for one in try sharedFood("again-cases.json", as: Cases.self).sizes {
+            #expect(FoodSize.settled(one.asked, from: one.from, fixing: !one.fromNowOn) == one.sizes, "\(one.name)")
+        }
+    }
+
     let yogurt = food("Greek Yogurt", kind: .product, per: FoodAmount(170, .g), [.energy: 100], sizes: [FoodSize("cup", grams: 170)])
     let honey = food("Honey", [.energy: 300])
     let small: FoodProduct
@@ -53,71 +85,9 @@ struct FoodAgainTests {
         var broken = honey.food
         broken.versionID = yogurt.version.id
         foods.add(foods: [broken], versions: [])
-        let eaten = honey.portion(20, "g")
-        #expect(foods.now(eaten) == nil)
         #expect(throws: FoodError.self) { try foods.helping(of: broken.id) }
-        #expect(try foods.helping(eaten).amounts[.energy] == 60)
+        #expect(try foods.helping(honey.portion(20, "g")).amounts[.energy] == 60)
         #expect(foods.carried().versions.isEmpty)
-        // In something else it is as it was eaten, not gone.
-        let sweet = [FoodChange.amount(id: "honey", FoodAmount(30, .g), version: honey.version.id)]
-        #expect(foods.now(FoodPortion(version: yogurt.version.id, amount: FoodAmount(200, .g), changes: sweet))?.portion.changes == sweet)
-    }
-
-    /// Of a drink whose density is known, both would do.
-    @Test func aDrinkIsOfferedOfAnotherPackageInMilliliters() {
-        for per in [FoodAmount(240, .mL), FoodAmount(100, .g)] {
-            let milk = food("Milk", kind: .product, per: per, [.energy: 100], sizes: [FoodSize("cup", grams: 247.2)])
-            var (bottle, carton) = (FoodProduct(id: "00000000000004", of: milk.food.id, name: "Milk"), FoodProduct(id: "00000000000005", of: milk.food.id, name: "Milk"))
-            (bottle.milliliters, carton.milliliters) = (236, 1890)
-            var foods = book([milk])
-            foods.add(foods: [Food](), versions: [FoodVersion](), products: [bottle, carton])
-            #expect(foods.now(FoodPortion(version: milk.version.id, product: bottle.id, amount: FoodAmount(1, FoodAmount.containerUnit)), in: carton.id)?.amount == FoodAmount(236, .mL))
-        }
-    }
-
-    @Test func aPackageThatIsAnotherFoodsNowIsLeftOutAndItsContainerIsAWeight() {
-        var foods = foods
-        var moved = small
-        moved.foodID = honey.food.id
-        foods.add(foods: [Food](), versions: [FoodVersion](), products: [moved])
-        #expect(foods.now(eaten(FoodAmount(1, FoodAmount.containerUnit)))?.portion == FoodPortion(version: yogurt.version.id, amount: FoodAmount(150, .g)))
-    }
-
-    @Test func aSizeThatMeansSomethingElseNowIsTheWeightThatWasEaten() {
-        let whey = food("Whey", [.energy: 400], sizes: [FoodSize("scoop", grams: 45)])
-        var merged = whey.version
-        merged.id = "merged"
-        merged.contents.sizes = [FoodSize("scoop", grams: 30)]
-        var foods = book([whey])
-        foods.add(foods: [Food](), versions: [merged])
-        #expect(foods.now(FoodPortion(version: "merged", amount: FoodAmount(2, "scoop")))?.amount == FoodAmount(60, .g))
-        foods.add(honey)
-        let shake = FoodPortion(version: honey.version.id, amount: FoodAmount(200, .g), changes: [.amount(id: "whey", FoodAmount(2, "scoop"), version: "merged")])
-        #expect(foods.now(shake)?.portion.changes == [.amount(id: "whey", FoodAmount(60, .g), version: whey.version.id)])
-
-        var salad = food("Salad", [.energy: 80], sizes: [FoodSize("bowl", grams: 300), FoodSize("side", grams: 120)])
-        salad.food.sizes[1].isHidden = true
-        #expect(book([salad]).now(salad.portion(1, "side"))?.amount == FoodAmount(120, .g))
-    }
-
-    @Test func aCorrectedSizeAndARecipesServingKeepTheirWord() {
-        var whey = food("Whey", [.energy: 400], sizes: [FoodSize("scoop", grams: 30), FoodSize(id: "scoop-2", "scoop", grams: 32)])
-        whey.food.sizes[0].isHidden = true
-        #expect(book([whey]).now(whey.portion(1, "scoop"))?.amount == FoodAmount(1, "scoop-2"))
-        // Also where one was measured into something made with it.
-        let shake = recipe("Shake", [whey.portion(1, "scoop-2"), honey.portion(10, "g")])
-        var double = shake.portion()
-        double.changes = [.amount(id: "line-0", FoodAmount(2, "scoop"))]
-        #expect(book([whey, honey, shake]).now(double)?.portion.changes == [.amount(id: "line-0", FoodAmount(2, "scoop-2"))])
-
-        var stew = recipe("Stew", grams: 400, [honey.portion(100, "g")])
-        var edited = stew.version
-        edited.id = "edited"
-        edited.contents.grams = 500
-        stew.food.versionID = edited.id
-        var foods = book([honey])
-        foods.add(foods: [stew.food], versions: [stew.version, edited])
-        #expect(foods.now(stew.portion())?.amount == FoodAmount(servings: 1))
     }
 
     @Test func anAmountThatNeverHadAWeightStartsOnTheFirstSizeWithOnlyWhatWasAShare() {
@@ -134,13 +104,5 @@ struct FoodAgainTests {
         var last = FoodPortion(version: soup.version.id, amount: FoodAmount(servings: 2), changes: [plain])
         last.changes.append(.amount(id: "honey", FoodAmount(10, .g), version: honey.version.id))
         #expect(foods.now(last)?.portion == FoodPortion(version: "weighed", amount: FoodAmount(1, "bowl"), changes: [plain]))
-    }
-
-    @Test func oneChangeWhosePackageIsGoneTakesNothingElseWithIt() {
-        let kept = FoodChange.amount(id: "honey", FoodAmount(10, .g), version: honey.version.id)
-        let gone = FoodChange.amount(id: "more", FoodAmount(1, FoodAmount.containerUnit), version: yogurt.version.id, product: "00000000000009")
-        let next = foods.now(eaten(FoodAmount(350, .g), [gone, kept]))
-        #expect(next?.amount == FoodAmount(350, .g))
-        #expect(next?.portion.changes == [kept])
     }
 }

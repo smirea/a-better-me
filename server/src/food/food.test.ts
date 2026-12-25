@@ -287,11 +287,7 @@ describe("an agent's changes", () => {
     const server = await kitchen();
     const sizes = [{ id: "scoop", name: "scoop", grams: 50 }];
     expect((await refused(server, "PATCH", "/foods/oats", { sizes })).status).toBe(409);
-    const { food: oats } = await server.ok("PATCH", "/foods/oats", { sizes, apply: "from_now_on" });
-    expect(oats.sizes.map((size: any) => [size.id, size.grams, size.hidden ?? false])).toEqual([
-      ["scoop-2", 50, false],
-      ["scoop", 40, true],
-    ]);
+    await server.ok("PATCH", "/foods/oats", { sizes, apply: "from_now_on" });
     expect(await kcal(server, "2026-12-01")).toBeCloseTo(304, 9);
   });
 
@@ -520,7 +516,6 @@ describe("an agent's changes", () => {
     // A teaspoon of 2 g still says what a milliliter weighs.
     expect([await kcal(server, "2026-12-01"), await kcal(server, "2026-12-02")]).toEqual([160, 240]);
     expect((await current(server, "shake")).contents.components[0].amount).toEqual({ quantity: 1, unit: "scoop-2" });
-    expect((await server.ok("GET", "/foods/shake")).lastPortion.changes).toEqual([{ id: "whey", amount: { quantity: 2, unit: "scoop-2" } }]);
     await becomes(40, "scoop-2", { since: "2026-12-02" });
     expect((await current(server, "shake")).contents.components[0].amount).toEqual({ quantity: 1, unit: "scoop-3" });
     expect([await kcal(server, "2026-12-01"), await kcal(server, "2026-12-02")]).toEqual([160, 320]);
@@ -858,21 +853,6 @@ describe("an agent that runs the log", () => {
     const { entries: [again] } = await server.ok("POST", "/food-entries", { day: "2026-12-10", items: [lastPortion] });
     expect(favorite.amounts.k).toBeCloseTo(228 + 90, 9);
     expect(again.amounts).toEqual(favorite.amounts);
-  });
-
-  test("the portion last eaten of a food merged into another weighs what it did", async () => {
-    const server = testServer();
-    await push(
-      server,
-      food("whey", "whey-v1", { sizes: [{ id: "scoop", name: "scoop", grams: 45 }] }), version("whey-v1", "whey", 400),
-      food("protein", "protein-v1", { sizes: [{ id: "scoop", name: "scoop", grams: 30 }] }), version("protein-v1", "protein", 400),
-      entry("eaten", "2026-12-02", { version: "protein-v1", amount: { quantity: 2, unit: "scoop" } }),
-    );
-    const shake = { version: "milk-v1", amount: grams(200), changes: [{ id: "added", version: "protein-v1", amount: { quantity: 2, unit: "scoop" } }] };
-    await push(server, food("milk", "milk-v1"), version("milk-v1", "milk", 60), entry("shake", "2026-12-01", shake));
-    await server.ok("POST", "/foods/whey/merge", { from: ["protein"] });
-    expect((await server.ok("GET", "/foods/whey")).lastPortion).toEqual({ foodId: "whey", amount: grams(60) });
-    expect((await server.ok("GET", "/foods/milk")).lastPortion.changes).toEqual([{ foodId: "whey", amount: grams(60) }]);
   });
 
   test("an old version can be logged from its package, and never from another food's", async () => {

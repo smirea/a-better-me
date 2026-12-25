@@ -20,7 +20,7 @@ extension FoodBook {
     func amountNow(_ portion: FoodPortion) -> FoodAmount? {
         let unit = portion.amount.unit
         guard let version = versions[portion.version], !version.contents.sizes.contains(where: { $0.id == unit }) else { return nil }
-        if unit == FoodAmount.containerUnit, let package = portion.product.flatMap({ products[$0] }), package.grams != nil || package.milliliters != nil { return nil }
+        if unit == FoodAmount.containerUnit, portion.product.flatMap({ products[$0] })?.isWeighed == true { return nil }
         let sizes = current(version.foodID)?.sizes ?? []
         guard let hidden = sizes.first(where: { $0.id == unit && $0.isHidden }), let instead = sizes.first(where: { !$0.isHidden && $0.name == hidden.name }) else { return nil }
         return FoodAmount(portion.amount.quantity, instead.id)

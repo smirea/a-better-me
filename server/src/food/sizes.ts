@@ -53,20 +53,25 @@ export function joinedSizes(from: FoodSize[], to: FoodSize[]): FoodSize[] {
 export const weight = ({ grams, milliliters }: FoodSize) => (grams ? `${grams} g` : `${milliliters} mL`);
 
 type SizeInput = Omit<FoodSize, "id" | "hidden"> & { id?: string };
+const idOf = ({ id, name }: SizeInput) => id ?? slug(name);
 
 /**
  * The food's sizes once `asked` is its visible list. One left out is hidden, not removed, since past amounts name it.
- * From now on, a changed weight is a size of its own beside the old one: `scoop-2`, then `scoop-3`.
+ * From now on, a changed weight is a size of its own beside the old one: `scoop-2`, then `scoop-3`. So is a hidden one's
+ * that comes back, also as a fix, since what was logged in it was another scoop. `FoodSize.settled` is the same in Swift,
+ * and `again-cases.json` is run by both.
  */
 export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: boolean): FoodSize[] {
   const next: FoodSize[] = [];
-  for (const { id: given, ...input } of asked) {
-    let id = given ?? slug(input.name);
+  for (const size of asked) {
+    const { id: _, ...input } = size;
+    let id = idOf(size);
     const old = now.find((size) => size.id === id);
-    if (old && fromNowOn && !sameWeight(old, { id, ...input })) {
-      if (volume(id))
-        throw new ApiError(422, `"${id}" is a measure, so its weight can only be corrected: send \`apply: "fix"\``);
-      const taken = new Set([...now, ...next].map((size) => size.id));
+    const isMeasure = Boolean(volume(id));
+    const isOther = old && !sameWeight(old, { id, ...input });
+    if (isOther && isMeasure && fromNowOn) throw new ApiError(422, `"${id}" is a measure, so its weight can only be corrected: send \`apply: "fix"\``);
+    if (isOther && !isMeasure && (fromNowOn || old.hidden)) {
+      const taken = new Set([...now.map((size) => size.id), ...asked.map(idOf), ...next.map((size) => size.id)]);
       const first = id.replace(/-\d+$/, "");
       if (taken.has(first)) id = first;
       let number = 2;

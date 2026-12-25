@@ -26,6 +26,9 @@ struct FoodProduct: Stamped {
     var createdAt: Date
     var updatedAt: Date
 
+    /// Whether it is a `container` to measure in.
+    var isWeighed: Bool { (grams ?? 0) > 0 || (milliliters ?? 0) > 0 }
+
     init(id: String, of foodID: String, name: String, at date: Date = .now) {
         self.id = id
         self.foodID = foodID
