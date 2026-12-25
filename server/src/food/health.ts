@@ -162,7 +162,7 @@ function labels(db: Db, reader: FoodReader): Issue[] {
     return [
       {
         kind: "label_disagrees",
-        message: `The label of ${row.name} (${row.id}) isn't ${food.name}'s: ${listed(found)}. Split it off with POST /foods/${food.id}/split`,
+        message: `The label of ${row.name} (${row.id}) doesn't agree with ${food.name}: ${listed(found)}. Split it off with POST /foods/${food.id}/split`,
         foods: [named(food)],
         barcode: row.id,
         ...(typeof found !== "string" && { differences: found }),

@@ -359,7 +359,7 @@ export function checkLabel(db: Db, food: Food, label: RowOf<"food_products">["la
   if (typeof found === "string" || found.length)
     throw new ApiError(
       409,
-      `The label isn't ${food.name}'s: ${listed(found)}. Make it a food of its own (POST /foods with \`package\`), or if ${food.name} itself changed, PATCH /foods/${food.id} with the label's numbers`,
+      `The label doesn't agree with ${food.name}: ${listed(found)}. Make it a food of its own (POST /foods with \`package\`), or if ${food.name} itself changed, PATCH /foods/${food.id} with the label's numbers`,
       { foodId: food.id, ...(typeof found !== "string" && { differences: found }) },
     );
 }
