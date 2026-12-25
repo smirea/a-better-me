@@ -8,7 +8,7 @@ import type { Nutrients } from "../../shared/food/nutrients";
 import { Product } from "../../server/src/food/database";
 import { PLAIN, packageId, type PlainFood } from "../../server/src/food/find";
 import { contradiction, type Label } from "../../server/src/food/label";
-import { stems, words } from "../../server/src/food/words";
+import { stems } from "../../server/src/food/words";
 import {
   brandCollapseKey, checkLabelContradiction, chooseBestName, cleanBrand, hasUsableName, isForeignOffTaggedUs,
   isNonFood, isStaleProduct, isSupplement, mergeNutrition, parseServingCount,
@@ -76,9 +76,11 @@ type UsdaRow = { fdc_id: number; gtin_raw: string; barcode_id: string | null; ba
 
 const PRINTS_SERVINGS = /^(00|01[0-3]|04099100)/;
 const NON_PLAIN_BRAND_RE = /\b(goldfish|chex\s*mix|m&m'?s?|nutella|hi-?chew|nutri-?grain|miss\s+vickie'?s?|popchips|popcorners|doritos|cheetos|oreo|pringles|lay'?s?|arizona|gatorade|monster|red\s+bull|skittles|snickers|reese'?s?|kit\s*kat|rxbar|iqbar|barebells|quest|clif|larabar)\b/i;
-const BENIGN_WORDS = new Set("boneless skinless all natural fresh frozen chewy energy premium gourmet authentic traditional select choice prime grade usda certified kosher individually wrapped pack style brand".split(" "));
-const COLLAPSE_FILLERS = new Set([...BENIGN_WORDS, "the", "pure", "origin", "classic", "bar", "drink", "beverag", "bottl", "can"]);
-const MODIFIER_WORDS = new Set("0% 1% 2% whole skim nonfat lowfat reduced light lite zero free diet unsweetened sweetened unsalted salted spicy mild hot mini thin thick decaf roasted raw cooked smoked vanilla chocolate strawberry blueberry raspberry banana honey maple cinnamon garlic bbq ranch buffalo teriyaki plain crunchy creamy smooth chunky extra dark milk white lemon lime orange peach mango coconut almond peanut caramel mint mocha espresso".split(" "));
+const FORM_WORDS = new Set("bar bite chip cracker snack cereal drink beverage candy treat mix cut sliced slice shredded grated chunk diced chopped cubed halved peeled pitted crumbled".split(" "));
+const HARMLESS_WORDS = new Set([
+  ...FORM_WORDS,
+  ..."all and the of in with for to a an by 100 organic original classic natural pure real authentic traditional premium gourmet select choice prime grade usda certified kosher simply signature deluxe quality finest best brand style flavor flavored taste recipe artisan craft imp imported blend ready eat go chewy energy protein boneless skinless large pack multipack package individually wrapped single serve serving size family party value bonus club bulk mega giant jumbo king share bottle can pouch bag box jar tub carton container tray tin case count".split(" "),
+]);
 
 /** A product's emitted label (`per` + printed nutrients), used by `countsTheSame` and `contradiction`. */
 function productLabel(p: Pick<InternalProduct, "barcodes" | "source" | "perUnit" | "serving" | "nutrients100">): Label {
@@ -177,14 +179,27 @@ function pickPackage(off: OffRow | null, usda: UsdaRow | null, unit: "g" | "mL",
   return net ? (unit === "mL" ? { milliliters: net } : { grams: net }) : undefined;
 }
 
-const nameGroupStems = (name: string, brand?: string | null) => {
-  let s = name.replace(/\b(oat|almond|coconut|soy|cashew|hemp|rice|pea)milks?\b/gi, "$1 milk").replace(/\bprotien\b/gi, "protein").replace(/\bprotein\s+bars?\b/gi, " ");
-  const bSet = brand ? new Set(stems(brand)) : null;
-  const raw = [...new Set(stems(s).filter((w) => !bSet?.has(w)))];
-  const kept = raw.filter((w) => !COLLAPSE_FILLERS.has(w));
+const normForStems = (name: string) =>
+  name.replace(/\b(oat|almond|coconut|soy|cashew|hemp|rice|pea)milks?\b/gi, "$1 milk").replace(/\bprotien\b/gi, "protein").replace(/\bcereal\s+bars?\b/gi, "cerealbar");
+
+const stripBrandStems = (name: string, brand?: string | null, altBrand?: string | null) => {
+  let text = ` ${stems(normForStems(name)).join(" ")} `;
+  for (const b of [brand, altBrand]) {
+    const bs = b ? stems(b).join(" ") : "";
+    if (bs) text = text.replaceAll(` ${bs} `, " ");
+  }
+  return text.trim().split(" ").filter(Boolean);
+};
+
+const nameGroupStems = (name: string, brand?: string | null, altBrand?: string | null) => {
+  const raw = [...new Set(stripBrandStems(name, brand, altBrand))];
+  const kept = raw.filter((w) => !HARMLESS_WORDS.has(w));
   return (kept.length ? kept : raw.length ? raw : [...new Set(stems(name))]).sort();
 };
-const modifiersOf = (name: string) => new Set(words(name).filter((w) => MODIFIER_WORDS.has(w)));
+const formWordsOf = (name: string, brand?: string | null, altBrand?: string | null) =>
+  new Set(stripBrandStems(name, brand, altBrand).filter((w) => FORM_WORDS.has(w)));
+const formsConflict = (a: Set<string>, b: Set<string>) =>
+  [...a].some((w) => !b.has(w)) && [...b].some((w) => !a.has(w));
 const decisionKey = (name: string, brand: string | null) => `${stems(name).join(" ")}|${brandCollapseKey(brand)}`;
 
 function canCollapse(a: InternalProduct, b: InternalProduct): boolean {
@@ -200,16 +215,17 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null): In
   );
   const p = list[0]!;
   const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
+  const servRank = (x: InternalProduct) => Math.min(x.serving?.quantity ?? 0, 15);
   const numOk = (x: InternalProduct) => Object.keys(x.nutrients100).length > 0 && !contradiction(productLabel(x));
   const numList = list.filter(numOk).sort((a, b) =>
-    (b.serving?.quantity ?? 0) - (a.serving?.quantity ?? 0) || freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) ||
+    servRank(b) - servRank(a) || freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) ||
     Number(b.source === "usda") - Number(a.source === "usda") || b.scans - a.scans || a.barcodes[0]!.localeCompare(b.barcodes[0]!),
   );
   const nWin = numList[0] ?? list.find((x) => Object.keys(x.nutrients100).length > 0) ?? p;
   const barcodes = [...new Set(list.flatMap((x) => x.barcodes))].sort();
   const packages: Record<string, { grams?: number; milliliters?: number }> = {};
   const nutrients100: Nutrients = { ...nWin.nutrients100 };
-  const serv = (nWin.serving?.unit === nWin.perUnit ? nWin.serving : null) ?? p.serving ?? list.find((x) => x.serving)?.serving ?? null;
+  const serv = list.find((x) => x.serving && x.serving.unit === nWin.perUnit)?.serving ?? list.find((x) => x.serving)?.serving ?? null;
   for (const x of list) Object.assign(packages, x.packages);
   for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
     for (const [id, v] of Object.entries(x.nutrients100)) {
@@ -518,39 +534,21 @@ async function main() {
     const spellCounts = new Map<string, { n: number; scans: number }>();
     for (const p of items) if (p.brand) { const c = spellCounts.get(p.brand) ?? { n: 0, scans: 0 }; c.n++; c.scans += p.scans; spellCounts.set(p.brand, c); }
     const canonicalBrand = [...spellCounts.entries()].sort((a, b) => b[1].n - a[1].n || b[1].scans - a[1].scans || a[0].localeCompare(b[0]))[0]?.[0] ?? items[0]!.brand;
-    const byKey = new Map<string, InternalProduct[]>();
-    for (const p of items) { const k = nameGroupStems(p.name, canonicalBrand).join(" "); (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(p); }
-    type Cl = { item: InternalProduct; stems: Set<string>; mods: Set<string> };
-    const clusters: Cl[] = [];
+    const byKey = new Map<string, { item: InternalProduct; forms: Set<string> }[]>();
+    for (const p of items) {
+      const k = nameGroupStems(p.name, canonicalBrand, p.brand).join(" ");
+      (byKey.get(k) ?? byKey.set(k, []).get(k)!).push({ item: p, forms: formWordsOf(p.name, canonicalBrand, p.brand) });
+    }
     for (const group of byKey.values()) {
-      const buckets: InternalProduct[][] = [];
-      for (const p of group) { const hit = buckets.find((b) => canCollapse(b[0]!, p)); if (hit) { hit.push(p); collapsedByName++; } else buckets.push([p]); }
-      for (const b of buckets) { const m = mergeGroup(b, canonicalBrand); clusters.push({ item: m, stems: new Set(nameGroupStems(m.name, canonicalBrand)), mods: modifiersOf(m.name) }); }
-    }
-    clusters.sort((a, b) => b.item.scans - a.item.scans || a.item.barcodes[0]!.localeCompare(b.item.barcodes[0]!));
-    const kept: Cl[] = [], byStem = new Map<string, Cl[]>();
-    for (const c of clusters) {
-      let hit: Cl | undefined;
-      if (c.stems.size >= 2) {
-        const seen = new Set<Cl>();
-        for (const s of c.stems) {
-          const list = byStem.get(s);
-          if (!list || list.length > 250) continue;
-          for (const k of list) {
-            if (seen.has(k)) continue;
-            seen.add(k);
-            if (k.stems.size < 2 || k.mods.size !== c.mods.size || ![...k.mods].every((m) => c.mods.has(m))) continue;
-            let inter = 0; for (const x of c.stems) if (k.stems.has(x)) inter++;
-            const isSub = inter === Math.min(c.stems.size, k.stems.size) && Math.abs(c.stems.size - k.stems.size) <= 2;
-            if ((isSub || inter / (c.stems.size + k.stems.size - inter) >= 0.75) && canCollapse(k.item, c.item)) { hit = k; break; }
-          }
-          if (hit) break;
-        }
+      group.sort((a, b) => b.item.scans - a.item.scans || a.item.barcodes[0]!.localeCompare(b.item.barcodes[0]!));
+      const buckets: { items: InternalProduct[]; forms: Set<string> }[] = [];
+      for (const entry of group) {
+        const hit = buckets.find((b) => !formsConflict(b.forms, entry.forms) && canCollapse(b.items[0]!, entry.item));
+        if (hit) { hit.items.push(entry.item); for (const w of entry.forms) hit.forms.add(w); collapsedByName++; }
+        else buckets.push({ items: [entry.item], forms: new Set(entry.forms) });
       }
-      if (hit) { hit.item = mergeGroup([hit.item, c.item], canonicalBrand); collapsedByName++; }
-      else { kept.push(c); for (const s of c.stems) (byStem.get(s) ?? byStem.set(s, []).get(s)!).push(c); }
+      for (const b of buckets) collapsed.push(mergeGroup(b.items, canonicalBrand));
     }
-    for (const k of kept) collapsed.push(k.item);
   }
 
   const { records: liveRecords, nameDecisions, barcodeDecisions, counts: readingCounts } = applyReadingFacts(collapsed, droppedBarcodes, drop);
