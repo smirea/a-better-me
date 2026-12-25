@@ -279,6 +279,9 @@ test("a search lists the food asked for before what only holds it or starts like
   const tuna = made("00072252100900", "Chunk Light Tuna", "Chicken of the Sea", 85, BAR, { scans: 9 });
   const chicken = serverIn({ products: [tuna, made("00072252100917", "Chicken Breast", "Tyson", 85, BAR)] });
   expect((await chicken.search("chicken")).filter((one) => one.food.kind !== "dish").map((one) => one.food.name)).toEqual(["Chicken Breast", "Chunk Light Tuna"]);
+  const seasoning = made("00072252100924", "Clásico Seasoning", "Tajín", 85, BAR, { scans: 9 });
+  const tajin = serverIn({ products: [seasoning, made("00072252100931", "Tajin Peanuts", "Snak Club", 85, BAR)] });
+  expect((await tajin.search("tajin")).map((one) => one.food.name)).toEqual(["Clásico Seasoning", "Tajin Peanuts"]);
 });
 
 test("a half-typed plural finds what the whole word does", async () => {

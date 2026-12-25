@@ -113,8 +113,8 @@ export function foodDatabase(bucket: R2Bucket) {
 /**
  * Whole words before ones only begun, so "egg" is no eggplant. Then a name that opens or closes with them, which is that
  * food and doesn't only hold some: "Chunk Chicken Breast" before "Breaded Chicken Breast Nuggets", and "Extra Virgin Olive
- * Oil" before "Sardines in Olive Oil". What the brand says is left out of that, so a brand's own foods rank by the rest, and
- * one that only the brand fits is no "chicken" for being by Chicken of the Sea.
+ * Oil" before "Sardines in Olive Oil". What the brand says is left out of that, so a brand's own foods rank by the rest. When
+ * the brand says all of it, that is the brand only by its whole name: Chicken of the Sea is no "chicken".
  */
 function rank(words: string[], name: string[], brand: string[]) {
   const whole = words.every((word) => name.includes(word) || brand.includes(word));
@@ -122,5 +122,5 @@ function rank(words: string[], name: string[], brand: string[]) {
   const held = name.findIndex((word) => word === "with" || word === "in");
   const food = held < 0 ? name : name.slice(0, held);
   const isIt = (some: string[]) => some.length === rest.length && some.every((one) => rest.some((word) => one.startsWith(word)));
-  return Number(whole) * 2 + Number(rest.length > 0 && (isIt(food.slice(0, rest.length)) || isIt(food.slice(-rest.length))));
+  return Number(whole) * 2 + Number(rest.length ? isIt(food.slice(0, rest.length)) || isIt(food.slice(-rest.length)) : brand.every((word) => words.includes(word)));
 }
