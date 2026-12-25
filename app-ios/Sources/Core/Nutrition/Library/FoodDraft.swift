@@ -161,6 +161,14 @@ struct FoodDraft: Codable, Equatable, Sendable {
         parts = list.applied(to: parts) { part, old in part.optional = old?.optional ?? .included }
     }
 
+    /// What the nutrients left blank will hold once saved as an edit of `food`: what it is made of, as far as that knows.
+    func blanks(of food: Helping?) -> NutrientAmounts {
+        let kept = food?.version.contents.components.filter { $0.optional == nil } ?? []
+        let sum = (kept.compactMap { try? food?.book.held($0.portion).nutrients } + parts.filter { $0.optional != .extra }.map(\.helping.amounts)).total
+        let typed = nutrients.compactMapValues { NumberText.parse($0) }
+        return typed.filled(from: sum).filter { typed[$0.key] == nil }
+    }
+
     var issues: [Field: String] { validate().issues }
     var valid: Valid? { validate().valid }
 
