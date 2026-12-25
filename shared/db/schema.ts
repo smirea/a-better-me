@@ -893,39 +893,6 @@ export const foodContents = z
   })
   .refine((contents) => contents.nutrients || contents.components, "A version has nutrients, components, or both");
 const minute = z.int().min(0).max(1439);
-/* Retired shapes, for the code still being moved to food versions. */
-/** Where a food snapshot came from. Only the first three are rows of `foods`; recipes and quick adds are snapshots. */
-const FOOD_SOURCES = ["custom", "usda", "open_food_facts", "recipe", "quick_add"] as const;
-export const FOOD_ROW_SOURCES = ["custom", "usda", "open_food_facts"] as const;
-/** `quantity` of this measure is `servings` base servings: `{ name: 'cup', quantity: 1, servings: 2.4 }`. */
-const measure = z.object({ name: z.string().min(1), quantity: positive, servings: positive });
-export const serving = z.object({ measure, quantity: positive });
-export const foodNutrition = z.object({
-  nutrients: nutrientAmounts,
-  baseGrams: positive.optional(),
-  baseMilliliters: positive.optional(),
-  measures: z.array(measure).min(1),
-});
-export const foodSnapshot = z.object({
-  foodID: z.string().optional(),
-  source: z.enum(FOOD_SOURCES),
-  name: z.string().min(1),
-  brand: z.string().optional(),
-  icon: z.string().optional(),
-  /** The food's picture id, drawn in place of its icon. */
-  image: z.string().min(1).optional(),
-  nutrition: foodNutrition,
-});
-/** No `original` is an added food, no `serving` a removed one. */
-export const ingredientAlteration = z
-  .object({
-    id: z.string(),
-    food: foodSnapshot,
-    original: serving.optional(),
-    serving: serving.optional(),
-  })
-  .refine((line) => line.original || line.serving, "An alteration keeps an original or a serving");
-
 const ingredientSection = z.object({ id: z.guid(), name: z.string().min(1), bySize: z.boolean().optional() });
 export const ingredientSections = z.object({
   sections: z.array(ingredientSection).min(1),
