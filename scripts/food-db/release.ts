@@ -8,19 +8,19 @@
  * that isn't in the plain list, stops it before anything is written.
  */
 import { createHash } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE, unscannedKey } from "../../server/src/food/database";
 import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
-import { comparedAt, contradiction, countsTheSame, type Label } from "../../server/src/food/label";
+import { contradiction, countsTheSame, type Label } from "../../server/src/food/label";
 import { stems, words } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
 import { CURATION_FILE, curationKey, labelInGrams } from "./lib";
 
-/** The amount two products are compared at. */
-const amountOf = ({ per, serving }: Product) => comparedAt(serving?.unit === per.unit ? serving.quantity : 100);
+/** The amount two products are compared at: the serving, or 100 where that is a spoonful, which tells too little. */
+const amountOf = ({ per, serving }: Product) => (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100);
 
 /** Filler/format words ignored when deduplicating two records of the SAME brand in search (e.g. "Peanut Butter Chip Bar" vs "Peanut Butter Chip"). */
 const SEARCH_FILLER = new Set("a an the and of in with for to by on bar shake drink beverage flavor flavored style original classic natural pure organic real 100 high pack pouch bottle can cup box bag jar tub carton container".split(" "));
@@ -146,9 +146,11 @@ function* linesOf(bytes: Uint8Array) {
 /** Writes the release of these products to the local folder, unless it is there. */
 export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
   const { names, unscanned, barcodes } = pack(linesOf(await Bun.file(products).bytes()));
+  // The decisions it was built with are part of it, also those that changed nothing yet.
+  const curation = await Bun.file(CURATION_FILE).text();
   const endings = Array.from({ length: 10_000 }, (_, number) => String(number).padStart(4, "0"));
   const files = endings.map((ending) => ({ ending, text: (barcodes.get(ending) ?? []).join("\n") }));
-  const hash = createHash("sha256").update(names).update(`\n\n${unscanned}`);
+  const hash = createHash("sha256").update(names).update(`\n\n${unscanned}\n\n${curation}`);
   for (const { ending, text } of files) hash.update(`\n${ending}\n`).update(text);
   const release = `${statSync(products).mtime.toISOString().slice(0, 10)}-${hash.digest("hex").slice(0, 8)}`;
   const local = localBucket(FOOD_RELEASES);
@@ -157,24 +159,22 @@ export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
   if (!(await local.head(namesKey(release)))) {
     await inParallel(files, ({ ending, text }) => put(barcodesKey(release, ending), text));
     await put(unscannedKey(release), unscanned);
+    await put(curationKey(release), curation);
     await put(namesKey(release), names);
   }
   console.log(`Release ${release} is in ${FOOD_RELEASES}`);
-  return { release, local, keys: [...endings.map((ending) => barcodesKey(release, ending)), unscannedKey(release)] };
+  return { release, local, keys: [...endings.map((ending) => barcodesKey(release, ending)), unscannedKey(release), curationKey(release)] };
 }
 
 async function upload() {
-  if (!existsSync(CURATION_FILE)) throw new Error(`Missing ${CURATION_FILE}; cannot upload release without its curation`);
   const { release, local, keys } = await write();
   const client = await bucket();
   const there = await existing(client, "food/");
   const send = async (key: string) => client.write(key, await new Response((await local.get(key))!.body as unknown as BodyInit).bytes(), { type: "application/gzip" });
   if (!there.has(namesKey(release))) {
     const missing = keys.filter((key) => !there.has(key));
-    console.log(`${missing.length} of ${keys.length} files to upload, curation, and the names`);
+    console.log(`${missing.length} of ${keys.length} files to upload, and the names`);
     await inParallel(missing, send, 64);
-    const curKey = curationKey(release);
-    if (!there.has(curKey)) await client.write(curKey, Bun.gzipSync(await Bun.file(CURATION_FILE).bytes()), { type: "application/gzip" });
     await send(namesKey(release));
   }
   // The server reads one of the older ones until the deploy that names the new one: `RELEASE`, or in a checkout that is

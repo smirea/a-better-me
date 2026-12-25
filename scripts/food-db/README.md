@@ -25,7 +25,9 @@ bun scripts/food-db/release.ts upload             # uploads barcodes, curation.t
 
 - **`out/products.ndjson`**: one JSON object per line matching `Product` in [database.ts](../../server/src/food/database.ts), UTF-8, `\n` only, sorted by scans descending then has-nutrients then first barcode, deterministic for the same input. A record with `plain` keeps its own nutrients, ingredients, and serving.
 - **A serving counts the same** (`countsTheSame` in [label.ts](../../server/src/food/label.ts), which the server uses too) when, for one serving, each present nutrient is within: calories 15 kcal or 10%; protein and fat 2.5 g or 10%; carbs 3 g or 10%; sugar 5 g or 25%; fiber 4 g or 25%; saturated fat 2 g or 25%; sodium 150 mg or 30%. Missing nutrients on either side say nothing.
-- **Comparing against a plain food**: uses the label's serving, or the plain food's first size when the label lacks one or is under 15 g/mL and less than half of that first size (when no serving is given and the first size is under 15 g, uses the largest size ≤ 100 g). When a salted/unsalted twin exists in `plain-foods.json` and fits closer on sodium (without assigning an unsalted plain food when ingredients list salt), the twin is chosen.
+- **Comparing against a plain food**: at `comparedAt` in [label.ts](../../server/src/food/label.ts), as the server does: the label's serving, or the plain food's usual size when the label is per 100 or for a pinch. A label per 100 must also count the same in the serving its package names. A label in mL never matches a plain food that has no cup or spoon, since nothing says what it weighs. When a salted/unsalted twin exists in `plain-foods.json` and fits closer on sodium (without assigning an unsalted plain food when ingredients list salt), the twin is chosen.
+- **Grams or mL**: a serving filed in mL is in grams when the package's own words say so (`isWeighed` in `clean.ts`): "1/2 cup (127 g)", 28 for a quarter cup of pecans, "6 pieces", or a name like "Sardines in Olive Oil".
+- **A container** is what the package it is on says it holds. When joined packages differ, the product has no "1 container" and each package's weight is its own.
 - **Release layout (`food/<release>/`)**: `barcodes/<last four digits>.ndjson.gz` (10,000 files; multi-barcode records appear in each ending; short store codes zero-padded), `names-unscanned.tsv.gz`, `curation.tsv.gz`, and `names.tsv.gz` (written last as the completeness marker).
 
 ## Curation File (`.data/food-db/curation.tsv`)
@@ -36,12 +38,13 @@ Columns (`\t`-separated, header required):
 `barcode	drop	numbers	same	name	short	brand	plain	parts	seen_name	seen_macros`
 
 - **`drop`**: `foreign` or `notfood` — drops the package to `out/dropped.ndjson.gz`.
-- **`numbers`**: `serving` (whole serving typed as per 100 — rescale all nutrients by `100/serving`), `macros` (calories per 100, macros per serving — rescale non-calorie nutrients), or `wrong` (fall back to alternate source, else clear). Skipped as stale when current clean source numbers no longer match `seen_macros` (`k/p/f/c/sug/na`).
-- **`same`**: `<target-barcode>` (merge if numbers agree), `!<target-barcode>` (force-merge regardless of macro disagreement, preferring target), or `^<target-barcode>` (merge if numbers agree, preferring target). Applied before group metadata; dropped stale/empty packages with a live target are adopted as aliases.
+- **`numbers`**: `serving` (whole serving typed as per 100 — rescale all nutrients by `100/serving`), `macros` (calories per 100, macros per serving — rescale non-calorie nutrients), or `wrong` (fall back to alternate source, else clear). Skipped as stale when current clean source numbers no longer match `seen_macros`.
+- **`seen_name`**, **`seen_macros`** (`k/p/f/c/sug/na` per 100): what the sources said when it was decided, on every row. When neither is what they say now, the barcode is another product's, and nothing on the row is applied, nor a `same` that leads to it.
+- **`same`**: `<target-barcode>` (merge if numbers agree), `!<target-barcode>` (force-merge regardless of macro disagreement, preferring target), or `^<target-barcode>` (merge if numbers agree, preferring target). Followed to the end, so A same as B same as C is one product in any order of the rows. Applied before group metadata; dropped stale/empty packages with a live target are adopted as aliases.
 - **`name`**, **`short`**, **`brand`**, **`plain`**, **`parts`**: settled product metadata (`none` clears `short`/`brand` or blocks auto-plain matching). A generic `name` override is skipped as stale if the source later gains strictly more specific words beyond `seen_name`.
 
 ## Publishing a Release
 
-1. Run `bun scripts/food-db/release.ts` and check the printed release name (`<date>-<hash>`).
+1. Run `bun scripts/food-db/release.ts` and check the printed release name (`<date>-<hash>`; the hash covers `curation.tsv` too).
 2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; uploads barcodes, `curation.tsv.gz`, then `names.tsv.gz`, and keeps the last three whole releases including `RELEASE`).
 3. Update `RELEASE` in [database.ts](../../server/src/food/database.ts), test scans and searches locally, then merge and deploy. Changes to [words.ts](../../server/src/food/words.ts) also require a new release.

@@ -8,7 +8,7 @@ import { inStore, itemCode, live, newFood, packageId, PLAIN, plainRows, sameName
 import type { FoodDatabase, Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, fits, isCalled, pers, printsSame, proves, share, type Label } from "./label";
-import { foodNames } from "./lookup";
+import { foodNames, homeOf, lookup } from "./lookup";
 import { foodReader, weighs } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
@@ -73,7 +73,7 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
   const { barcode } = printed;
   const row = barcode ? db.get("food_products", barcode) : undefined;
   const wrong = printed.label && contradiction(printed.label);
-  const said = wrong ? undefined : evidence(printed.label);
+  const said = wrong ? undefined : printed.label;
   const label = said?.nutrients.k === undefined ? undefined : said;
 
   const its = row && live(db, row.foodId);
@@ -265,18 +265,16 @@ export async function scan(db: Db, text: string, database: FoodDatabase, now: st
 
 /** The foods our own database finds by name, each once, whether they are saved or not. */
 export async function searchBranded(db: Db, query: string, limit: number, database: FoodDatabase, now: string): Promise<FoundFood[]> {
-  const hits = await Promise.all((await database.search(query, limit)).map((id) => (PLAIN.has(id) ? id : database.product(id))));
+  const [packages, foods] = [lookup(db, "packages"), lookup(db, "foods")];
+  const savedAs = (barcode: string) => packages[barcode] && homeOf(foods, packages[barcode].foodId);
+  const hits = await Promise.all((await database.search(query, limit, savedAs)).map((id) => (PLAIN.has(id) || savedAs(id) ? id : database.product(id))));
   const found = new Map<string, FoundFood>();
   for (const hit of hits) {
-    const one = typeof hit === "string" ? plainFood(db, hit, now) : hit && fromDatabase(db, hit, now);
+    const one = typeof hit === "string" ? (knownPackage(db, hit) ?? plainFood(db, hit, now)) : hit && fromDatabase(db, hit, now);
     if (one?.version && !found.has(one.food.id)) found.set(one.food.id, one);
   }
   return [...found.values()];
 }
-
-/** Nothing but zeros in an amount nobody weighed is a serving rounded down, or a form left empty, and says nothing. */
-const evidence = (label: Label | undefined) =>
-  label && (label.per.quantity !== 100 || Object.values(label.nutrients).some((value) => value > 0)) ? label : undefined;
 
 /** A reader that also knows rows nobody has saved. */
 function readerOf(db: Db, { food, version }: { food: Food; version?: Version }) {

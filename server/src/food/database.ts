@@ -8,7 +8,7 @@ import { asked, stems } from "./words";
  * built on the Mac by `scripts/food-db` (`docs/decisions/food-data.md`, "Our own food database"). A release is a folder
  * that never changes, so a newer one, or the way back, is a deploy of this line.
  */
-export const RELEASE = "2026-12-25-ddb60eec";
+export const RELEASE = "2026-12-25-1b50b397";
 
 const positive = z.number().positive();
 const text = z.string().min(1);
@@ -108,9 +108,10 @@ export function foodDatabase(bucket: R2Bucket) {
     /**
      * The foods whose name and brand have every word asked for, or a word it begins: a plain food by its id, a product by a
      * barcode. The best match comes first, then the most scanned, and of what is the same food only the first. When those
-     * are few, what nobody has scanned follows, read from its file each time: its names would take 23 MB to keep.
+     * are few, what nobody has scanned follows, read from its file each time: its names would take 23 MB to keep. A package
+     * that was saved is the food it was saved as (`savedAs`), whatever is said of it here, and is answered by its barcode.
      */
-    async search(query: string, limit: number): Promise<string[]> {
+    async search(query: string, limit: number, savedAs: (barcode: string) => string | undefined = () => undefined): Promise<string[]> {
       names ??= read(namesKey(RELEASE)).catch((error: unknown) => {
         names = undefined;
         throw error;
@@ -120,8 +121,11 @@ export function foodDatabase(bucket: R2Bucket) {
       const hitsIn = (some: string, before = 0) => readings.flatMap((words) => hitsOf(some, words)).map((hit) => ({ ...hit, at: before + hit.at }));
       const found = new Map<string, string>();
       const add = (hits: ReturnType<typeof hitsIn>) => {
-        for (const { barcode, same } of hits.toSorted((a, b) => b.rank - a.rank || a.at - b.at))
-          if (!found.has(same || barcode)) found.set(same || barcode, same.startsWith("usda-") ? same : barcode);
+        for (const { barcode, same } of hits.toSorted((a, b) => b.rank - a.rank || a.at - b.at)) {
+          const saved = savedAs(barcode);
+          const food = saved ?? (same ? (savedAs(same) ?? same) : barcode);
+          if (!found.has(food)) found.set(food, !saved && same.startsWith("usda-") ? same : barcode);
+        }
       };
       add(hitsIn(all));
       if (found.size < Math.min(FEW, limit)) {

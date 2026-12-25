@@ -749,6 +749,25 @@ export function parseServingCount(printed: string | undefined): Serving | undefi
   return undefined;
 }
 
+const VOLUMES: Record<string, number> = { cup: 240, tbsp: 15, tsp: 5 };
+/** What is counted out but sold by volume. */
+const COUNTED_LIQUIDS = new Set(["tea bag", ..."shake drop pump creamer gel pop popsicle bar sandwich cube straw spoon spray".split(" ")]);
+const PACKED_IN_RE = /\sin\s.*\b(oil|water|brine|syrup|juice|sauce)\b|\bwater chestnuts?\b/i;
+/**
+ * Whether a serving filed in mL is a weight by the package's own words: "Sardines in Olive Oil", "1/2 cup (127 g)", 28 for
+ * a quarter cup of pecans, "1 scoop (6 g)", or "6 pieces" of oysters. A can or a bottle in grams is one too, unless a drink is in it.
+ */
+export function isWeighed(text: string | undefined, quantity: number | null, name: string, brand: string, cats: string): boolean {
+  if (PACKED_IN_RE.test(name)) return true;
+  if (!text || !quantity) return false;
+  const printed = Number(/([\d.]+)\s*g(?:rams?)?\b/i.exec(text)?.[1]), grams = Math.abs(printed - quantity) <= 0.03 * quantity;
+  const { unit = "", quantity: number = 0 } = parseServingCount(text) ?? {};
+  const volume = (VOLUMES[unit] ?? 0) * number;
+  if (volume) return Math.abs(quantity - volume) > (grams ? 0.03 : 0.25) * volume;
+  if (unit === "piece" || unit === "slice" || (unit && !CONTAINER_UNITS.has(unit) && !COUNTED_LIQUIDS.has(unit))) return true;
+  return grams && (/^(scoop|stick|packet)$/.test(unit) || normalizeLiquidUnit("g", quantity, text, name, brand, cats, "off") === "g");
+}
+
 export const printedNum = (v: number) =>
   v === 0 ? 0 : Number(v.toPrecision(v >= 100 ? Math.trunc(v).toString().length : v >= 1 ? 3 : 2));
 

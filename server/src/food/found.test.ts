@@ -110,6 +110,13 @@ describe("a barcode", () => {
     expect((await server.call("GET", "/food-health?kind=label_disagrees")).body).toEqual([]);
   });
 
+  test("a packet rounded to nothing much is compared in a usual size of its plain food", async () => {
+    const packet = made("00013000006408", "Tomato Ketchup", "Heinz", 9, { k: 10, p: 0, f: 0, c: 2, "269": 2, "307": 85 }, { plain: plain("Ketchup") });
+    const server = serverIn({ products: [packet] });
+    expect((await server.add(packet.barcodes[0]!)).body.food.id).toBe(packet.plain);
+    expect((await server.call("GET", "/food-health?kind=label_disagrees")).body).toEqual([]);
+  });
+
   test("a plain food that was merged away is the food it became, for its packages and in a search", async () => {
     const server = serverIn({ products: [QUAKER] });
     const { id } = (await server.call("POST", "/foods", { kind: "plain", name: "My oats", version: { per: { quantity: 40, unit: "g" }, nutrients: OATS, source: "label" } })).body.food;
@@ -272,6 +279,23 @@ test("a branded search lists each food once: packages of one plain food, and pro
   // One that names a brand is about that brand's own.
   expect(await found("kind oats")).toEqual(["Kind"]);
   expect((await server.search("coconut water")).map((one) => one.food.name)).toEqual(["Pure Coconut Water"]);
+});
+
+test("a package the owner split off is that food in a search, whatever our database calls it", async () => {
+  const store = made("00099482434618", "Rolled Oats", "365", 40, OATS, { plain: QUAKER.plain });
+  const server = serverIn({ products: [QUAKER, store] });
+  const { id } = (await server.add(QUAKER.barcodes[0]!)).body.food;
+  await server.add(store.barcodes[0]!);
+  const own = (await server.call("POST", `/foods/${id}/split`, { name: "My Quaker", packages: [QUAKER.barcodes[0]] })).body.food;
+  expect((await server.search("quaker oats")).map((one) => one.food.id)).toEqual([own.id]);
+  expect((await server.search("365 oats")).map((one) => one.food.id)).toEqual([id]);
+});
+
+test("a drink with nothing in it is found by its barcode and by its name", async () => {
+  const water = made("00073360771422", "Lime Sparkling Water", "LaCroix", 100, { k: 0, p: 0, f: 0, c: 0 }, { per: { quantity: 100, unit: "mL" }, serving: { quantity: 355, unit: "mL" } });
+  const server = serverIn({ products: [water] });
+  expect((await server.look(water.barcodes[0]!)).body.version.contents.nutrients.k).toBe(0);
+  expect((await server.search("lacroix lime")).map((one) => one.food.name)).toEqual(["Lime Sparkling Water"]);
 });
 
 test("a search lists the food asked for before what only holds it or starts like it, and then what is scanned most", async () => {

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PLAIN } from "../../server/src/food/find";
+import { isWeighed } from "./clean";
 import { buildProducts, CURATION_HEADER, loadCuration, parseCuration, type InternalProduct } from "./build";
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
@@ -100,6 +102,56 @@ test("a stale decision isn't applied", () => {
     k: 160, p: 4, f: 4.8, c: 25.6, "269": 4.8, "307": 60,
   });
   expect(finalRecords.find((r) => r.barcodes[0] === "00011110000021")?.name).toBe("Chocolate Peanut Butter Protein Bar");
+});
+
+test("a decision about another product that had the barcode isn't applied", () => {
+  const seen = { seenName: "Diet Cola", seenMacros: "0/0/0/0/0/12" };
+  const { finalRecords } = buildProducts([pkg("00011110000030"), pkg("00011110000031", { brand: "Other" })], curate(
+    ["00011110000030", { drop: "notfood", ...seen }],
+    ["00011110000031", { same: "!00011110000030", ...seen }],
+  ));
+  expect(finalRecords.map((r) => r.barcodes)).toEqual([["00011110000030"], ["00011110000031"]]);
+});
+
+test("a package that is the same as one that is the same as a third is that one, in any order of the rows", () => {
+  const rows: [string, Row][] = [["00011110000040", { same: "!00011110000041" }], ["00011110000041", { same: "!00011110000042" }]];
+  for (const order of [rows, rows.toReversed()]) {
+    const packages = ["Oat Granola", "Granola", "Crunchy Granola"].map((name, at) => pkg(`0001111000004${at}`, { name, brand: `Acme ${at}` }));
+    const { finalRecords } = buildProducts(packages, curate(...order));
+    expect(finalRecords.map((r) => r.barcodes)).toEqual([["00011110000040", "00011110000041", "00011110000042"]]);
+  }
+});
+
+test("a container is as much as the package it is on says, not one it was joined with", () => {
+  const yogurt = (barcode: string, grams: number, more: Partial<InternalProduct>) =>
+    pkg(barcode, { name: "Plain Yogurt", nutrients100: { k: 60, p: 10, f: 0, c: 4 }, serving: { quantity: grams, unit: "g", text: "1 container" }, containers: { [barcode]: { grams } }, ...more });
+  const cup = yogurt("00011110000050", 150, { scans: 9 }), small = yogurt("00011110000051", 100, {});
+  const tub = pkg("00011110000052", { name: "Plain Yogurt", nutrients100: cup.nutrients100, serving: { quantity: 170, unit: "g", text: "3/4 cup" }, packages: { "00011110000052": { grams: 907 } } });
+
+  const [joined] = buildProducts([cup, small, tub], curate()).finalRecords;
+  expect(joined?.size).toBeUndefined();
+  expect(joined?.packages).toEqual({ "00011110000050": { grams: 150 }, "00011110000051": { grams: 100 }, "00011110000052": { grams: 907 } });
+  expect(buildProducts([cup], curate()).finalRecords[0]?.size).toEqual({ quantity: 1, unit: "container" });
+});
+
+test("a package is its plain food by the numbers only, in its own serving too", () => {
+  const called = (plain: string) => [...PLAIN.values()].find((food) => food.name === plain)!.id;
+  const is = (plain: string, more: Partial<InternalProduct>) => {
+    const { finalRecords } = buildProducts([pkg("00011110000060", { name: plain, brand: null, source: "open_food_facts", plainCand: called(plain), ...more })], curate());
+    return finalRecords[0]!.plain === called(plain);
+  };
+  expect(is("Pecans", { nutrients100: { k: 691, p: 9, f: 72, c: 14 } })).toBe(true);
+  expect(is("Coconut water", { nutrients100: { k: 18, p: 0, f: 0, c: 4 }, perUnit: "mL", serving: { quantity: 240, unit: "mL" } })).toBe(true);
+  // Milk chocolate has no cup or spoon, so nothing says what 100 mL of it weigh.
+  expect(is("Milk chocolate", { nutrients100: { k: 535, p: 8, f: 30, c: 59 }, perUnit: "mL", serving: { quantity: 30, unit: "mL" } })).toBe(false);
+  // Three grams of mint chocolate are hardly more than three of mint, but nobody eats three.
+  expect(is("Mint, fresh", { barcodes: ["07310511210007"], nutrients100: { k: 537, p: 4, f: 33, c: 62 }, serving: { quantity: 24, unit: "g" } })).toBe(false);
+});
+
+test("a serving in mL is a weight when the package says so", () => {
+  const weighed = (text: string, quantity: number, name: string) => isWeighed(text, quantity, name, "", "");
+  expect([weighed("1/2 cup (127 g)", 127, "Peaches in Juice"), weighed("1/4 cup", 28, "Pecans"), weighed("6 pieces", 30, "Smoked Oysters"), weighed("1 can", 85, "Sardines in Olive Oil")]).toEqual([true, true, true, true]);
+  expect([weighed("1 cup", 240, "Milk"), weighed("1 can (355 g)", 355, "Cola"), weighed("1 tbsp", 15, "Olive Oil")]).toEqual([false, false, false]);
 });
 
 test("a missing curation file stops the build", () => {

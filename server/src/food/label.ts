@@ -1,4 +1,4 @@
-import type { Resolved } from "../../../shared/food/food";
+import { density, type FoodSize, type Resolved } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import type { RowOf } from "../agent/db";
 import type { FoodReader } from "./reader";
@@ -90,18 +90,29 @@ export function countsTheSame(one: Label, other: Label, amount: number): boolean
     })
   );
 }
-/** The amount that is told by, for a serving in g or mL: the serving, or 100 where that is a spoonful, which tells too little. */
-export const comparedAt = (serving: number) => (serving >= 15 ? serving : 100);
+/**
+ * The amount a package and a plain food are compared at, in what the label is measured in: the label's serving. A label for
+ * 100 g or mL doesn't say what that is, and a pinch tells too little, so then it is the food's usual size. In 3 g, mint
+ * chocolate is fresh mint, so a label for 100 is never compared in less than 5.
+ */
+export function comparedAt({ quantity, unit }: Label["per"], sizes: FoodSize[]): number {
+  if (unit === "serving") return quantity;
+  const weights = sizes.flatMap(({ grams }) => grams ?? []);
+  const [first = 100] = weights;
+  const scale = unit === "mL" ? (density(sizes, "") ?? 1) : 1;
+  if (quantity === 100) return (first < 15 ? Math.max(5, ...weights.filter((grams) => grams <= 100)) : first) / scale;
+  return quantity < 15 && quantity * scale < first / 2 ? first / scale : quantity;
+}
 
 /**
  * Whether a package with this label can be this food. A plain food is many packages, so one is it as long as a serving counts
  * the same, which is also how our own database says what a package is. Any other food is what its label says, but for rounding.
  */
-export function fits(reader: FoodReader, food: Pick<RowOf<"foods">, "kind">, version: string, label: Label): boolean {
+export function fits(reader: FoodReader, food: Pick<RowOf<"foods">, "kind" | "sizes">, version: string, label: Label): boolean {
   if (!differences(reader, version, label).length) return true;
   const { per } = label;
   const read = food.kind === "plain" ? reader.read({ version, amount: per }) : undefined;
-  return read?.error === undefined && read !== undefined && countsTheSame(label, { per, nutrients: read.nutrients }, per.unit === "serving" ? per.quantity : comparedAt(per.quantity));
+  return read?.error === undefined && read !== undefined && countsTheSame(label, { per, nutrients: read.nutrients }, comparedAt(per, food.sizes));
 }
 
 const MACROS = ["k", "p", "f", "c"];
