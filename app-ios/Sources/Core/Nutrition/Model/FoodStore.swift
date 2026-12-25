@@ -52,22 +52,31 @@ extension LocalStore {
         }
     }
 
-    /// Saves a food the owner made. One with its id, or its name, brand, and place, is that food, which has these numbers
-    /// from now on; a recipe is always its own. Resolves to the food as stored.
+    /// Saves a food the owner made. One with its package, its id, or its name, brand, and place, is that food, which has
+    /// these numbers from now on; a recipe is always its own. A package of a food that others are too becomes its own food
+    /// when its numbers are others (`FoodBook.ownFood`), and else changes nothing, since a label says less than the food
+    /// does. Resolves to the food as stored.
     @discardableResult
     func create(_ made: FoundFood) -> Task<FoundFood, any Error> {
         write { try Self.create(made, in: $0) }
     }
 
     nonisolated static func create(_ made: FoundFood, in db: Database) throws -> FoundFood {
-        guard let known = try known(made.food, in: db), let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
+        let stored = try made.product.flatMap { try FoodProduct.fetchOne(db, key: $0.id) }
+        guard let known = try stored.flatMap({ try Food.current($0.foodID, in: db) }) ?? known(made.food, in: db),
+              let version = known.versionID.flatMap({ id in try? FoodVersion.fetchOne(db, key: id) }), version.foodID == known.id else {
             try keep(made, in: db)
             return made
         }
-        try keep(made.parts, in: db, at: .now)
-        let edit = FoodEdit(known.id) { food, version in
+        var product = made.product
+        product?.foodID = known.id
+        if let stored { product?.createdAt = stored.createdAt }
+        // First, since a food of its own is named as its package is.
+        if let product { try put(product, in: db) }
+        let isShared = try stored.map { try FoodProduct.filter(Column("food_id") == known.id && Column("id") != $0.id).fetchCount(db) > 0 } ?? false
+        let edit = FoodEdit(known.id, package: stored?.id, parts: made.parts) { food, version in
             // What a spoon or cup of it weighs also counts for the past, so it isn't corrected without asking.
-            let sizes = made.food.sizes.filter { size in FoodVolume(size.id) == nil || !food.sizes.contains { $0.id == size.id } }
+            let sizes = made.food.sizes.filter { size in isShared || FoodVolume(size.id) == nil || !food.sizes.contains { $0.id == size.id } }
             food.sizes = sizes + food.sizes.filter { old in !sizes.contains { $0.id == old.id } }
             food.icon = made.food.icon ?? food.icon
             food.image = made.food.image ?? food.image
@@ -76,11 +85,14 @@ extension LocalStore {
             version.ingredients = made.version.ingredients ?? version.ingredients
             version.source = made.version.source
         }
+        if isShared, try FoodBook.all(db).ownFood(of: edit) == nil {
+            var food = known
+            food.isArchived = false
+            if food != known { try food.update(db, from: known) }
+            return FoundFood(food, version, product: product)
+        }
         let saved = try save(edit, .fromNowOn, in: db) ?? FoundFood(known, version)
-        guard var product = made.product else { return saved }
-        product.foodID = known.id
-        product.createdAt = try FoodProduct.fetchOne(db, key: product.id)?.createdAt ?? product.createdAt
-        try put(product, in: db)
+        product?.foodID = saved.food.id
         return FoundFood(saved.food, saved.version, product: product)
     }
 

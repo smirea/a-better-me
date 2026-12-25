@@ -169,6 +169,36 @@ struct FoodEditTests {
         #expect(try store.readBlocking { try Food.fetchOne($0, key: merged.food.id) }?.isArchived == true)
     }
 
+    /// Typed under another name, which no food has.
+    @Test func aPackageCreatedAgainWithOtherNumbersIsAFoodOfItsOwnAndItsOthersStay() async throws {
+        let plain = food("Kefir", [.energy: 60, .protein: 3.8])
+        func package(_ energy: Double) -> FoundFood {
+            var made = food("Whole Milk Kefir", kind: .product, id: "gtin-00017077001335", brand: "Lifeway", [.energy: energy])
+            made.product = FoodProduct(id: "00017077001335", of: made.food.id, name: made.food.name)
+            made.product?.brand = made.food.brand
+            return made
+        }
+        store.keep(["00017077001328", "00017077001335"].map { id in
+            var package = plain
+            package.product = FoodProduct(id: id, of: plain.food.id, name: "Kefir")
+            return package
+        })
+        try await store.settled()
+        let before = try #require(try store.readBlocking(Food.one(plain.food.id).fetch)?.version)
+        #expect(try await store.create(package(60)).value.food.id == plain.food.id)
+        // Its label says less than the food does.
+        #expect(try store.readBlocking(Food.one(plain.food.id).fetch)?.version == before)
+
+        let own = try await store.create(package(90)).value
+        #expect(own.food.id != plain.food.id)
+        #expect(own.food.displayName == package(90).food.displayName)
+        #expect(own.version.contents.nutrients == [.energy: 90])
+        let products = try store.readBlocking { try FoodProduct.fetchAll($0) }
+        #expect(products.first { $0.id == "00017077001335" }?.foodID == own.food.id)
+        #expect(products.first { $0.id == "00017077001328" }?.foodID == plain.food.id)
+        #expect(try store.readBlocking(Food.one(plain.food.id).fetch)?.version == before)
+    }
+
     @Test func aFoodCreatedFromALabelPhotoIsLoggedAsThePackageInThePhoto() async throws {
         var tub = food("Skyr", kind: .product, brand: "Siggi's", per: FoodAmount(170, .g), [.energy: 110], sizes: [FoodSize("container", grams: 680)], source: .label)
         tub.product = FoodProduct(id: "00898248001015", of: tub.food.id, name: "Skyr")
