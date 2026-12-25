@@ -126,7 +126,7 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
   const scanned = packaged(food, null);
   return {
     food: is(food, false),
-    ...(version ? { version: is(version, false) } : { problem: wrong ? `Its numbers can't be right: ${wrong}` : "It has no numbers" }),
+    ...(version ? { version: is(version, false) } : { problem: wrong ? `Its numbers can't be right: ${wrong}` : "No nutrition numbers were found" }),
     ...(scanned && { product: scanned }),
     parts,
   };

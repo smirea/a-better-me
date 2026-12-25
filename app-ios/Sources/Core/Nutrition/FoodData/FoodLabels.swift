@@ -1,23 +1,5 @@
 import Foundation
 
-/// What package photos say about one food (`server/src/food/foodLabel.ts`). A field no photo shows is nil.
-struct FoodLabel: Codable, Hashable, Sendable {
-    var name: String?
-    var brand: String?
-    var store: String?
-    var ingredients: String?
-    /// What the numbers are for, in grams or mL when the label says, and the numbers.
-    var per: FoodAmount?
-    var nutrients: NutrientAmounts?
-    /// How it comes: the serving's cookie or scoop, the container.
-    var sizes: [FoodSize]?
-}
-
-/// Reads a food from package photos, all of them in one model call.
-protocol FoodLabelReader: Sendable {
-    func read(jpegs: [Data]) async throws -> FoodLabel
-}
-
 /// Posts package photos to one of the server's label routes with the bundled owner token, the same server and token
 /// sync uses, and decodes what the model read.
 struct LabelClient<Label: Decodable & Sendable>: Sendable {
@@ -32,42 +14,46 @@ struct LabelClient<Label: Decodable & Sendable>: Sendable {
         }
 
         let images: [Image]
+        let barcode: String?
     }
 
-    func read(jpegs: [Data]) async throws -> Label {
+    /// `barcode` is the package's when it was scanned, as 14 digits.
+    func read(jpegs: [Data], barcode: String? = nil) async throws -> Label {
         // A label took 5 to 6 seconds in testing; more photos take longer.
-        let body = Body(images: jpegs.map { Body.Image(image: $0.base64EncodedString()) })
+        let body = Body(images: jpegs.map { Body.Image(image: $0.base64EncodedString()) }, barcode: barcode)
         return try await session.post(body, to: endpoint, token: token, timeout: 60)
     }
 }
 
-/// `POST /api/food-database/label`.
-typealias FoodLabelClient = LabelClient<FoodLabel>
-
-extension LabelClient: FoodLabelReader where Label == FoodLabel {
-    static var live: FoodLabelClient {
-        FoodLabelClient(endpoint: AppEnvironment.apiURL.appending(path: "api/food-database/label"), token: AppEnvironment.ownerToken)
+extension LabelClient where Label == FoodAnswer {
+    /// `POST /api/food-database/label`.
+    static var live: Self {
+        Self(endpoint: AppEnvironment.apiURL.appending(path: "api/food-database/label"), token: AppEnvironment.ownerToken)
     }
 }
 
 extension FoodDraft {
-    /// This draft with what the label found written over it.
-    func reading(_ label: FoodLabel) -> FoodDraft {
+    /// This draft with what the label or a barcode's page says written over it.
+    func reading(_ answer: FoodAnswer) -> FoodDraft {
         var read = self
-        if let name = label.name { read.name = name }
-        if let brand = label.brand { read.brand = brand }
-        if let store = label.store { read.store = store }
-        if let ingredients = label.ingredients { read.ingredients = ingredients }
-        if let per = label.per, let nutrients = label.nutrients {
-            read.read(per: per, nutrients: nutrients, sizes: label.sizes ?? [])
-            read.energyUnit = .kcal
-            read.source = .label
-        }
+        let (food, product) = (answer.food, answer.product)
+        read.name = product?.name ?? food.name
+        if let brand = product?.brand ?? food.brand { read.brand = brand }
+        if let store = product?.store { read.store = store }
+        // A store's own code reads as nothing without its store.
+        if read.barcode.isEmpty, let id = product?.id, id.allSatisfy(\.isNumber) { read.barcode = id }
+        guard let found = answer.found, let helping = found.helping() else { return read }
+        if let ingredients = found.version.ingredients ?? product?.label?.ingredients { read.ingredients = ingredients }
+        // Of a food there already is, the label keeps what it prints itself.
+        read.read(per: product?.label?.per ?? found.version.contents.per, nutrients: product?.label?.nutrients ?? found.version.contents.nutrients ?? [:], sizes: food.sizes)
+        read.parts = helping.parts
+        read.energyUnit = .kcal
+        read.source = found.version.source == .usda ? .label : found.version.source
         return read
     }
 
     /// Takes a new read of the photos, except where the owner changed a field since `baseline`, the draft as the last
-    /// read (or the editor's opening) left it. Name, brand, store, and ingredients each move alone. The serving moves as one, since its fields only mean something together;
+    /// read (or the editor's opening) left it. Name, brand, store, ingredients, and the parts each move alone. The serving moves as one, since its fields only mean something together;
     /// each nutrient moves alone, so fixing calories by hand keeps that fix through a read of one more photo, and energy
     /// moves with its unit, so a kcal read never lands in a field switched to kJ.
     mutating func merge(_ read: FoodDraft, over baseline: FoodDraft) {
@@ -75,6 +61,7 @@ extension FoodDraft {
         if brand == baseline.brand { brand = read.brand }
         if store == baseline.store { store = read.store }
         if ingredients == baseline.ingredients { ingredients = read.ingredients }
+        if parts == baseline.parts { parts = read.parts }
         source = read.source
         if servingFields == baseline.servingFields {
             basis = read.basis

@@ -1,18 +1,6 @@
 import Foundation
 import Observation
 
-/// What a barcode lookup found. The scanner and the manual entry both end here.
-enum BarcodeOutcome: Hashable, Sendable {
-    /// The food, at the package's weight when the barcode carries one.
-    case found(LoggerPick)
-    /// A store item code that the owner's foods from several stores share, by store.
-    case stores([LoggerPick], ScannedBarcode)
-    case notFound(ScannedBarcode)
-    /// Neither 8 to 14 digits once spaces and dashes are gone nor a GS1 element string with a GTIN.
-    case invalid
-    case unreachable
-}
-
 /// What a meal photo added, and the foods it named that nothing in the search matched.
 struct PhotoOutcome: Hashable, Sendable {
     var added: Int
@@ -322,17 +310,10 @@ final class LoggerSession {
         }
     }
 
-    /// A typed or scanned barcode: a stored food first, then the server's databases. A store item is only ever the
-    /// owner's own food.
+    /// `FoodSearch.lookup`, whose failure is a server that can't be reached.
     func lookup(barcode text: String) async -> BarcodeOutcome {
-        guard let barcode = ScannedBarcode(text) else { return .invalid }
         do {
-            if barcode.isStoreItem {
-                let foods = try await search.foods(storeItem: barcode)
-                if foods.count > 1 { return .stores(foods, barcode) }
-                return foods.first.map { .found($0) } ?? .notFound(barcode)
-            }
-            return try await search.lookup(barcode).map { .found($0) } ?? .notFound(barcode)
+            return try await search.lookup(text)
         } catch {
             FoodSearch.log.info("Barcode lookup failed: \(String(describing: error))")
             return .unreachable

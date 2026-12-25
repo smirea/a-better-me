@@ -6,7 +6,7 @@ import SwiftUI
 struct PartRows: View {
     let helping: Helping
     let parts: [FoodPart]
-    /// The parts whose amount is a guess.
+    /// The parts whose amount is a guess, until one is typed.
     var estimated: Set<String> = []
     let change: (Helping) -> Void
     @State private var typing: FoodPart?
@@ -15,7 +15,7 @@ struct PartRows: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(parts) { part in
                 PartRow(
-                    part: part, isEstimated: estimated.contains(part.id),
+                    part: part, isEstimated: estimated.contains(part.id) && [0, 0.5, 1].contains(part.share),
                     set: { share in helping.with(share, of: part).map(change) }, reset: { helping.resetting(part).map(change) }, type: { typing = part }
                 )
             }

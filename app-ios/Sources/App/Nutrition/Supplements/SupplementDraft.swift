@@ -17,6 +17,10 @@ extension LabelClient where Label == SupplementLabel {
     }
 }
 
+extension SupplementLabel: PhotoLabel {
+    var problem: String? { self == SupplementLabel() ? "Nothing to read in the photos" : nil }
+}
+
 typealias SupplementPhotoReader = PhotoReader<SupplementLabel>
 
 extension PhotoReader where Label == SupplementLabel {

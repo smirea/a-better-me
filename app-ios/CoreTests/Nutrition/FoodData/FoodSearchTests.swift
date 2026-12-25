@@ -202,33 +202,76 @@ struct FoodSearchTests {
     }
 
     @Test func aScannedPackageLoggedOnceScansOffline() async throws {
-        let barcode = try #require(ScannedBarcode("0894700010137"))
-        let online = try await search(StubBranded(products: ["00894700010137": chobani]))
-        #expect(try await online.lookup(try #require(ScannedBarcode("0000000000000"))) == nil)
-        let found = try #require(try await online.lookup(barcode))
+        let barcode = "0894700010137"
+        let online = try await search(StubBranded(products: ["00894700010137": FoodAnswer(chobani)]))
+        #expect(try await online.lookup("0000000000000") == .unknown(try #require(ScannedBarcode("0000000000000"))))
+        let found = try #require(try await online.lookup(barcode).pick)
         #expect(found.found == chobani)
         store.log([found.entry(day: monday, minute: 480, section: nil)], keeping: [found.found].compactMap(\.self))
         #expect(try await store.logged(on: monday).map(\.helping.product?.id) == ["00894700010137"])
 
         let offline = try await search(StubBranded(offline: true))
-        #expect(try await offline.lookup(barcode)?.helping.food.name == "Nonfat Greek Yogurt")
-        let unknown = try #require(ScannedBarcode("4000000000006"))
-        await #expect(throws: URLError.self) { try await offline.lookup(unknown) }
+        #expect(try await offline.lookup(barcode).pick?.helping.food.name == "Nonfat Greek Yogurt")
+        await #expect(throws: URLError.self) { try await offline.lookup("4000000000006") }
     }
 
     /// Two farms' eggs are one food: the second carton's scan logs the eggs that are here, as last eaten.
-    @Test func aNewPackageOfAFoodThatIsHereScansAsThatFood() async throws {
+    @Test func aNewPackageOfAFoodThatIsHereScansAsThatFoodAsLastEaten() async throws {
         let eggs = food("Eggs", id: "eggs", [.energy: 143], sizes: [FoodSize("large", grams: 50)])
         store.log(eggs, eggs.portion(2), on: monday, minute: 480)
         var carton = eggs
         carton.product = FoodProduct(id: "00850000000014", of: eggs.food.id, name: "Pasture eggs")
         carton.product?.grams = 600
-        let pick = try #require(try await search(StubBranded(products: ["00850000000014": carton])).lookup(ScannedBarcode("850000000014")!))
+        let pick = try #require(try await search(StubBranded(products: ["00850000000014": FoodAnswer(carton)])).lookup("850000000014").pick)
         #expect(pick.helping.food.id == "eggs")
+        #expect(pick.helping.amount == FoodAmount(2, "large"))
+        #expect(pick.helping.packageText == "Pasture eggs, 1 container (600 g)")
         #expect(pick.helping.at(FoodAmount(1, "container"))?.grams == 600)
         store.log([pick.entry(day: monday, minute: 600, section: nil)], keeping: [pick.found].compactMap(\.self))
         #expect(try await store.logged(on: monday).map(\.food.id) == ["eggs", "eggs"])
         #expect(try store.readBlocking(Food.products(of: "eggs").fetch).map(\.name) == ["Pasture eggs"])
+    }
+
+    @Test func aWholeTubIsNeverWhereAScanStartsAfterASmallCup() async throws {
+        func package(_ id: String, _ grams: Double) -> FoodProduct {
+            var product = FoodProduct(id: id, of: yogurt.food.id, name: "Yogurt")
+            product.grams = grams
+            return product
+        }
+        var cup = yogurt
+        cup.product = package("00850000000021", 150)
+        store.log(cup, cup.portion(), on: monday, minute: 480)
+        let search = try await search(StubBranded(products: [
+            "00850000000038": FoodAnswer(FoundFood(yogurt.food, yogurt.version, product: package("00850000000038", 907))),
+            "00850000000045": FoodAnswer(FoundFood(yogurt.food, yogurt.version, product: package("00850000000045", 150))),
+        ]))
+        #expect(try await search.lookup("850000000021").pick?.helping.grams == 150)
+        #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(100, .g))
+        #expect(try await search.lookup("850000000045").pick?.helping.amount == FoodAmount(1, "container"))
+    }
+
+    /// The server answers a kit with the foods its parts are; logging it has to keep them all, or it can't be read back.
+    /// A weight is what was on the plate, so 100 g without dressing is more of the rest.
+    @Test func aScannedKitIsLoggedWithoutAPartNobodyHadSaved() async throws {
+        let answer = try JSONDecoder().decode(FoodAnswer.self, from: Data(#"""
+        {"food":{"id":"gtin-00850000000052","kind":"product","name":"Chopped Kit","brand":"Farm","versionId":"gtin-00850000000052-v1","sizes":[{"id":"cup","name":"cup","grams":100}],"archived":false,"notes":"","saved":false},
+         "version":{"id":"gtin-00850000000052-v1","foodId":"gtin-00850000000052","source":"open_food_facts","saved":false,"contents":{"per":{"quantity":100,"unit":"g"},"nutrients":{"k":150},
+           "components":[{"id":"dressing","version":"usda-1-v1","amount":{"quantity":20,"unit":"g"},"optional":"included"}]}},
+         "product":{"id":"00850000000052","foodId":"gtin-00850000000052","name":"Chopped Kit","brand":"Farm","grams":300,"label":null,"saved":false},
+         "parts":[{"id":"dressing","estimated":true,"food":{"id":"usda-1","kind":"plain","name":"Dressing","versionId":"usda-1-v1","sizes":[],"archived":false,"notes":"","saved":false},
+           "version":{"id":"usda-1-v1","foodId":"usda-1","source":"usda","contents":{"per":{"quantity":100,"unit":"g"},"nutrients":{"k":400}},"saved":false}}]}
+        """#.utf8))
+        let pick = try #require(try await search(StubBranded(products: ["00850000000052": answer])).lookup("850000000052").pick)
+        #expect(pick.found?.parts.map(\.isEstimated) == [true])
+        let without = try #require(pick.helping.with(0, of: "dressing"))
+        store.log([FoodEntry(without.portion, day: monday, minute: 720)], keeping: [pick.found].compactMap(\.self))
+        #expect(try await store.logged(on: monday).map { $0.helping.amounts[.energy] } == [87.5])
+        #expect(try await search(StubBranded(offline: true)).lookup("850000000052").pick?.helping.amounts[.energy] == 87.5)
+    }
+
+    @Test func aPackageWhoseNumbersCantBeRightIsNoFoodYet() async throws {
+        let walnuts = FoodAnswer(food("Walnuts", kind: .product, nil).food, problem: "Its numbers can't be right")
+        #expect(try await search(StubBranded(products: ["00850000000069": walnuts])).lookup("850000000069") == .unknown(ScannedBarcode("850000000069")!, walnuts))
     }
 
     @Test func aPhotoNameMatchesItsExactDescriptionOrOnlyWordsThatCount() async throws {

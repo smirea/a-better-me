@@ -94,13 +94,13 @@ struct FoodEditTests {
         store.addFavorite(kefir.portion(3))
         try await store.save(try relabeled(), .fromNowOn).value
 
-        let search = try await search(StubBranded(products: ["00017077001328": package], hits: [kefir]))
+        let search = try await search(StubBranded(products: ["00017077001328": FoodAnswer(package)], hits: [kefir]))
         for results in [try search.local(""), try search.local("kefir"), try await search.search("kefir"), search.picks(.hour(8))] {
             #expect(results.map(\.key) == [kefir.food.id])
             #expect(results.first?.helping.amounts[.energy] == 240)
             #expect(results.first?.found == nil)
         }
-        #expect(try await search.lookup(try #require(ScannedBarcode("0017077001328")))?.helping.amounts[.energy] == 240)
+        #expect(try await search.lookup("0017077001328").pick?.helping.amounts[.energy] == 240)
         #expect(try store.readBlocking(FavoriteFood.all.fetch).map { $0.helping.amounts[.energy] } == [360])
     }
 
@@ -133,7 +133,7 @@ struct FoodEditTests {
         #expect(try search.local("kefir").isEmpty)
         #expect(try search.local("").isEmpty)
 
-        let scanned = try #require(try await search.lookup(ScannedBarcode("0017077001328")!))
+        let scanned = try #require(try await search.lookup("0017077001328").pick)
         store.log([scanned.entry(day: today, minute: 900, section: nil)], keeping: [scanned.found].compactMap(\.self))
         #expect(try await self.search().local("kefir").map(\.key) == [kefir.food.id])
     }

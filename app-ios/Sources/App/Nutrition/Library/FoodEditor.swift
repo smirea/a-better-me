@@ -52,7 +52,6 @@ struct FoodEditor: View {
             Form {
                 PhotosSection(
                     reader: photos,
-                    nothingRead: FoodLabel(),
                     chosen: Binding { draft.image.flatMap(UUID.init(uuidString:)) } set: { draft.image = $0?.uuidString.lowercased() }
                 )
                 identity(issues)
@@ -95,6 +94,7 @@ struct FoodEditor: View {
             }
             .onChange(of: photos.state, initial: true) {
                 guard case let .read(label) = photos.state else { return }
+                if editing == nil, draft == baseline, let known = label.known { return join(known) }
                 let read = baseline.reading(label)
                 draft.merge(read, over: baseline)
                 baseline = read
@@ -301,6 +301,19 @@ struct FoodEditor: View {
                     LocalStore.log.error("Creating a food failed: \(String(describing: error))")
                     toasts.show("Couldn't save it")
                 }
+            }
+        }
+    }
+
+    /// The photos are of a food there is already, so the package joins it and there is nothing to create.
+    private func join(_ known: FoundFood) {
+        Task {
+            do {
+                try await store.keep([known]).value
+                finish(known)
+            } catch {
+                LocalStore.log.error("Keeping a package failed: \(String(describing: error))")
+                toasts.show("Couldn't save it")
             }
         }
     }

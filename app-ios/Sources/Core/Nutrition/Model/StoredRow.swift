@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// Rows as JSON by column, the way sync carries them: the foods the server's lookups answer with, and what an unsaved
+/// Rows as JSON by column, the way sync carries them: the foods the server finds (`FoodAnswer`), and what an unsaved
 /// draft keeps so it reads the same after a relaunch.
 struct StoredRow<Record: SyncedRecord>: Codable {
     let record: Record
@@ -75,25 +75,6 @@ struct StoredRow<Record: SyncedRecord>: Codable {
     }
 }
 
-extension FoundFood: Codable {
-    private enum Key: String, CodingKey { case food, version, product }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: Key.self)
-        self.init(
-            try container.decode(StoredRow<Food>.self, forKey: .food).record, try container.decode(StoredRow<FoodVersion>.self, forKey: .version).record,
-            product: try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record
-        )
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: Key.self)
-        try container.encode(StoredRow(food), forKey: .food)
-        try container.encode(StoredRow(version), forKey: .version)
-        try container.encodeIfPresent(product.map(StoredRow.init), forKey: .product)
-    }
-}
-
 extension FoodBook: Codable {
     private enum Key: String, CodingKey { case foods, versions, products }
 
@@ -117,6 +98,8 @@ extension FoodBook: Codable {
 extension FoundFood {
     /// It as one of its first size, or at `amount`, read from itself.
     func helping(_ amount: FoodAmount? = nil) -> Helping? {
-        try? FoodBook(foods: [food], versions: [version], products: [product].compactMap(\.self)).helping(of: food.id, amount, product: product?.id)
+        var book = FoodBook()
+        book.add(self)
+        return try? book.helping(of: food.id, amount, product: product?.id)
     }
 }
