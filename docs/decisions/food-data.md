@@ -52,7 +52,7 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 - **A component holds only shares** of what it is made of itself, so nothing nests deeper than that. An entry made into a recipe becomes lines: itself with its measured changes as shares, and each added food as a line of its own.
 - **A cooked recipe shrinks as a whole.** When a stew of 1,500 g weighs 900 g cooked, 1,000 g of its chicken is 600 g on the plate. That needs the whole list, which a food has when its energy comes from its components.
 - **A weight that can't be true is one nobody knows.** A dish of 100 g made with 150 g of beef has no known weight once the beef is left out, not -50 g. A size, a package, or a dish that weighs 0 g or 0 mL has no weight either, so an amount in it can't be added up, and says so, instead of holding 0 calories.
-- **No honest answer is an error:** a missing row, a unit the food can't be measured in, a plate lighter than what was added to it, a food that contains itself.
+- **No honest answer is an error:** a missing row, a unit the food can't be measured in, a plate lighter than what was added to it, a food that contains itself, less than none of anything, a sum no number can hold. The server keeps a phone's broken row, so the math is what refuses to count it.
 - **The ingredients statement is text.** It is shown and searched, and never counted.
 
 ## Parts that can be left out

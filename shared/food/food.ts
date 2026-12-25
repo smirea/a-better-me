@@ -47,6 +47,9 @@ const isWeighed = (unit: string) => Boolean(WEIGHTS[unit] || volume(unit));
 /** A size, a package, or a dish that weighs 0 has no weight. A phone may have written one. */
 const positive = (weight: number | null | undefined) => (weight && weight > 0 ? weight : undefined);
 
+/** No amount of anything is less than none of it. An agent can't write that, but a phone may have. */
+const isBelowZero = (quantity: number) => !(quantity >= 0);
+
 /** Grams in one milliliter in this state, from any spoon or cup the sizes weigh. */
 export function density(sizes: FoodSize[], state: string) {
   for (const size of sizes) {
@@ -125,6 +128,7 @@ export function foodMath(source: FoodSource) {
   function whole(version: VersionRow, path: string[]): Nutrients {
     const known = wholes.get(version.id);
     if (known) return known;
+    if (Object.values(version.nutrients ?? {}).some(isBelowZero)) throw new FoodError(`Food version ${version.id} holds less than none of a nutrient`);
     const parts = total(included(version).map((line) => lineOf(line, version, path).nutrients));
     const result = version.nutrients ? filled(version.nutrients, parts) : parts;
     wholes.set(version.id, result);
@@ -193,6 +197,8 @@ export function foodMath(source: FoodSource) {
   }
 
   function resolve(portion: Portion, path: string[] = []): Resolved {
+    const amounts = [portion.amount.quantity, ...(portion.changes ?? []).map((change) => ("part" in change ? change.part : change.amount.quantity))];
+    if (amounts.some(isBelowZero)) throw new FoodError(`Less than none of food version ${portion.version}`);
     const all = rows(portion);
     const { version } = all;
     if (path.includes(version.id)) throw new FoodError(`Food version ${version.id} contains itself`);
@@ -201,7 +207,7 @@ export function foodMath(source: FoodSource) {
     const made = count(all, portion.amount, full, changes);
     const plate = measure(portion.amount, all)!;
     const holds = scaled(whole(version, path), made);
-    if (!changes.length) return { nutrients: holds, ...known(times(full, made)), ...known(plate) };
+    if (!changes.length) return finite({ nutrients: holds, ...known(times(full, made)), ...known(plate) }, version);
 
     const was = changes.flatMap((one) => (one.was ? [some(one.was, made)] : []));
     const now = changes.map((one) => one.eaten ?? some(one.share, made));
@@ -216,11 +222,12 @@ export function foodMath(source: FoodSource) {
     const ids = new Set((portion.changes ?? []).map((change) => change.id));
     const kept = total(included(version).filter((line) => !ids.has(line.id)).map((line) => lineOf(line, version, path).nutrients));
     const parts = add(scaled(kept, made), held(now));
-    return {
+    const result = {
       nutrients: version.nutrients ? shifted(scaled(version.nutrients, made), holds, held(was), held(now), parts) : parts,
       ...known({ grams: net("grams"), milliliters: net("milliliters") }),
       ...(isWeighed(portion.amount.unit) ? known(plate) : {}),
     };
+    return finite(result, version);
   }
 
   /**
@@ -268,6 +275,13 @@ export function foodMath(source: FoodSource) {
     rescaled,
     withPart,
   };
+}
+
+/** Numbers near the largest there are, or an amount per almost nothing, add up to more than a number can hold. */
+function finite(all: Resolved, version: VersionRow): Resolved {
+  const { nutrients, ...size } = all;
+  if ([...Object.values(nutrients), ...Object.values(size)].every(Number.isFinite)) return all;
+  throw new FoodError(`Food version ${version.id} adds up to more than a number can hold`);
 }
 
 /** A version's own numbers cover all of it, so what changed moves them by the difference, never below zero. */

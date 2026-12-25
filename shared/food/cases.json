@@ -25,6 +25,8 @@
     { "id": "oil-1", "foodId": "oil", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 900, "f": 100 } },
     { "id": "egg-1", "foodId": "egg", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 140, "p": 12, "f": 10, "304": 12 } },
     { "id": "egg-0", "foodId": "egg", "per": { "quantity": 0, "unit": "g" }, "nutrients": { "k": 140 } },
+    { "id": "egg-minus", "foodId": "egg", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 140, "p": -12 } },
+    { "id": "egg-huge", "foodId": "egg", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 1e308 } },
     { "id": "flour-1", "foodId": "flour", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 360 } },
     { "id": "sugar-1", "foodId": "sugar", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 380, "c": 98 } },
     { "id": "milk-1", "foodId": "milk", "per": { "quantity": 244, "unit": "g" }, "nutrients": { "k": 122, "p": 8 } },
@@ -181,6 +183,11 @@
     { "name": "a package that weighs 0 has no weight", "portion": { "version": "chips-g-1", "product": "00000000000048", "amount": { "quantity": 1, "unit": "container" } }, "nutrients": { "k": 750 }, "grams": 150 },
     { "name": "nor has a size", "portion": { "version": "chips-g-1", "amount": { "quantity": 1, "unit": "bag" } }, "error": true },
     { "name": "numbers for none of it", "portion": { "version": "egg-0", "amount": { "quantity": 50, "unit": "g" } }, "error": true },
+    { "name": "less than none of it", "portion": { "version": "egg-1", "amount": { "quantity": -50, "unit": "g" } }, "error": true },
+    { "name": "less than none of what was added", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": -10, "unit": "g" } }] }, "error": true },
+    { "name": "less than none of a part", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "part": -0.5 }] }, "error": true },
+    { "name": "less than none of a nutrient", "portion": { "version": "egg-minus", "amount": { "quantity": 50, "unit": "g" } }, "error": true },
+    { "name": "more than a number can hold", "portion": { "version": "egg-huge", "amount": { "quantity": 200, "unit": "g" } }, "error": true },
     { "name": "a version that isn't there", "portion": { "version": "gone", "amount": { "quantity": 1, "unit": "g" } }, "error": true },
     { "name": "a version of a food that isn't there", "portion": { "version": "lost-1", "amount": { "quantity": 1, "unit": "g" } }, "error": true },
     { "name": "a package that isn't there", "portion": { "version": "yogurt-1", "product": "00000000000031", "amount": { "quantity": 1, "unit": "container" } }, "error": true }
@@ -200,6 +207,7 @@
   "withPart": [
     { "name": "off", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" } }, "id": "dressing", "part": 0, "changes": [{ "id": "dressing", "part": 0 }] },
     { "name": "back on", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "part": 0 }] }, "id": "dressing", "part": 1, "changes": null },
+    { "name": "back on from less than none", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "part": -0.5 }] }, "id": "dressing", "part": 1, "changes": null },
     { "name": "half, next to something else", "portion": { "version": "salad-1", "amount": { "quantity": 350, "unit": "g" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "id": "dressing", "part": 0.5, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }, { "id": "dressing", "part": 0.5 }] },
     { "name": "an extra on", "portion": { "version": "salad-1", "amount": { "quantity": 2, "unit": "container" } }, "id": "chicken", "part": 1, "changes": [{ "id": "chicken", "part": 1 }] },
     { "name": "an extra off", "portion": { "version": "salad-1", "amount": { "quantity": 2, "unit": "container" }, "changes": [{ "id": "chicken", "part": 1 }] }, "id": "chicken", "part": 0, "changes": null },

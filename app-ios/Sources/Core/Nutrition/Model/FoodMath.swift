@@ -38,6 +38,14 @@ extension FoodBook {
         func scaled(by factor: Double) -> Held {
             factor == 0 ? .nothing : Held(nutrients: nutrients.scaled(by: factor), mass: mass.scaled(by: factor))
         }
+
+        /// Numbers near the largest there are, or an amount per almost nothing, add up to more than a number can hold.
+        fileprivate func finite(of version: FoodVersion) throws -> Held {
+            guard nutrients.values.allSatisfy(\.isFinite), mass.grams?.isFinite ?? true, mass.milliliters?.isFinite ?? true else {
+                throw FoodError("Food version \(version.id) adds up to more than a number can hold")
+            }
+            return self
+        }
     }
 
     func held(_ portion: FoodPortion) throws -> Held { try resolve(portion, path: []) }
@@ -47,7 +55,7 @@ extension FoodBook {
 
     /// How many `per`s of the version a portion is, once what was measured came out of a weighed plate.
     func made(_ portion: FoodPortion) throws -> Double {
-        let rows = try rows(portion.version, portion.product)
+        let rows = try rows(portion)
         let full = full(rows)
         return try count(rows, portion.amount, full, changed(rows, full, portion.changes, path: []))
     }
@@ -115,6 +123,18 @@ extension FoodBook {
         var eaten: Held?
     }
 
+    /// No amount of anything is less than none of it. An agent can't write that, but a phone may have.
+    private func rows(_ portion: FoodPortion) throws -> Rows {
+        let isReal = portion.amount.quantity >= 0 && portion.changes.allSatisfy { change in
+            switch change {
+            case let .part(_, part): part >= 0
+            case let .amount(_, amount, _, _): amount.quantity >= 0
+            }
+        }
+        guard isReal else { throw FoodError("Less than none of food version \(portion.version)") }
+        return try rows(portion.version, portion.product)
+    }
+
     private func rows(_ id: String, _ package: String? = nil) throws -> Rows {
         guard let version = versions[id] else { throw FoodError("No food version \(id)") }
         guard version.contents.per.quantity > 0 else { throw FoodError("Food version \(id) has numbers for no amount of it") }
@@ -169,6 +189,9 @@ extension FoodBook {
     /// `path` is the versions being added up around this one, which it may not contain.
     private func whole(_ version: FoodVersion, path: [String]) throws -> NutrientAmounts {
         if let known = wholes[version.id] { return known }
+        guard version.contents.nutrients?.values.allSatisfy({ $0 >= 0 }) ?? true else {
+            throw FoodError("Food version \(version.id) holds less than none of a nutrient")
+        }
         let parts = try version.contents.included.map { try line($0.portion, of: version, path: path).nutrients }.total
         return version.contents.nutrients.map { $0.filled(from: parts) } ?? parts
     }
@@ -240,7 +263,7 @@ extension FoodBook {
     }
 
     private func resolve(_ portion: FoodPortion, path: [String]) throws -> Held {
-        let rows = try rows(portion.version, portion.product)
+        let rows = try rows(portion)
         let version = rows.version
         guard !path.contains(version.id) else { throw FoodError("Food version \(version.id) contains itself") }
         let full = full(rows)
@@ -249,7 +272,7 @@ extension FoodBook {
         let plate = mass(portion.amount, rows) ?? Mass()
         let holds = try whole(version, path: path).scaled(by: made)
         func onPlate(_ mass: Mass) -> Mass { Mass(grams: plate.grams ?? mass.grams, milliliters: plate.milliliters ?? mass.milliliters) }
-        if changes.isEmpty { return Held(nutrients: holds, mass: onPlate(full.scaled(by: made))) }
+        if changes.isEmpty { return try Held(nutrients: holds, mass: onPlate(full.scaled(by: made))).finite(of: version) }
 
         let was = changes.compactMap { $0.was?.scaled(by: made) }
         let now = changes.map { $0.eaten ?? $0.share!.scaled(by: made) }
@@ -264,10 +287,10 @@ extension FoodBook {
         let (before, after) = (was.map(\.nutrients).total, now.map(\.nutrients).total)
         let parts = kept.scaled(by: made) + after
         let mass = Mass(grams: net(\.grams), milliliters: net(\.milliliters))
-        return Held(
+        return try Held(
             nutrients: version.contents.nutrients.map { $0.scaled(by: made).shifted(holding: holds, from: before, to: after, parts: parts) } ?? parts,
             mass: portion.amount.isWeighed ? onPlate(mass) : mass
-        )
+        ).finite(of: version)
     }
 }
 
