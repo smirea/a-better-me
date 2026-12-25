@@ -55,7 +55,7 @@ enum LibrarySeed {
     /// Protein was added two days ago, so the days before it have less.
     static let overnightOats = FoundFood.recipe(
         "overnight-oats", "Overnight Oats", "cereal", servings: 2, prep: 5,
-        [FoodLogSeed.oats.portion(0.5), fage.portion(1, FoodAmount.containerUnit), FoodLogSeed.banana.portion(), whey.portion()],
+        [(FoodLogSeed.oats, 0.5, nil), (fage, 1, FoodAmount.containerUnit), (FoodLogSeed.banana, 1, nil), (whey, 1, nil)],
         steps: ["Stir the oats, yogurt, and protein together with a splash of water.", "Slice the banana on top, cover, and refrigerate overnight."],
         age: 38
     )
@@ -63,31 +63,32 @@ enum LibrarySeed {
         var before = overnightOats
         before.version.id = DevSeed.key("recipe/overnight-oats/version/before")
         before.version.contents.components.removeLast()
+        before.version.contents.grams = before.version.contents.grams.map { $0 - 31 }
         before.food.versionID = before.version.id
         return before
     }()
     static let chickenRiceBowl = FoundFood.recipe(
         "chicken-rice-bowl", "Chicken Rice Bowl", "bento", servings: 2, cookedGrams: 590, prep: 10, cook: 25,
-        [FoodLogSeed.chicken.portion(2), FoodLogSeed.rice.portion(1.5), FoodLogSeed.salad.portion()],
+        [(FoodLogSeed.chicken, 2, nil), (FoodLogSeed.rice, 1.5, nil), (FoodLogSeed.salad, 1, nil)],
         steps: ["Cook the rice.", "Grill the chicken breasts and slice them.", "Divide the rice, chicken, and salad between two bowls."],
         age: 30
     )
     static let salmonSalad = FoundFood.recipe(
         "salmon-salad", "Salmon Salad", "salad", servings: 1, prep: 5, cook: 15,
-        [FoodLogSeed.salmon.portion(), FoodLogSeed.salad.portion(2), FoodLogSeed.almonds.portion(0.5, "oz")],
+        [(FoodLogSeed.salmon, 1, nil), (FoodLogSeed.salad, 2, nil), (FoodLogSeed.almonds, 0.5, "oz")],
         steps: ["Bake the salmon at 200 °C for 12 to 15 minutes.", "Flake it over the salad and scatter the almonds."],
         age: 14
     )
     static let proteinPancakes = FoundFood.recipe(
         "protein-pancakes", "Protein Pancakes", "pancakes", servings: 2, cookedGrams: 330, prep: 5, cook: 10,
-        [FoodLogSeed.oats.portion(0.5), FoodLogSeed.banana.portion(), whey.portion(), egg.portion(2)],
+        [(FoodLogSeed.oats, 0.5, nil), (FoodLogSeed.banana, 1, nil), (whey, 1, nil), (egg, 2, nil)],
         steps: ["Blend everything into a batter.", "Cook ladlefuls in a hot pan, two minutes a side."],
         age: 6
     )
 
     static let oliveOil = FoundFood.usda("Olive Oil", "olive", [.energy: 884, .protein: 0, .fat: 100, .carbs: 0], grams: 100, sizes: [FoodSize("tbsp", grams: 13.5)])
 
-    private static let sauceParts: [(food: FoundFood, quantity: Double, unit: String?)] = [
+    private static let sauceParts: [FoundFood.Part] = [
         (FoundFood.usda("Ground Beef, 93% Lean", "beef", [.energy: 172, .protein: 21, .fat: 9, .carbs: 0], grams: 113), 0.8, "lb"),
         (FoundFood.usda("Venison Burger", "meat", [.energy: 180, .protein: 23, .fat: 9, .carbs: 0], grams: 113), 12.8, "oz"),
         (FoundFood.usda("San Marzano Tomatoes", "tomato", [.energy: 25, .protein: 1, .fat: 0, .carbs: 5], grams: 113), 12.8, "oz"),
@@ -98,12 +99,12 @@ enum LibrarySeed {
     /// Long ingredient amounts ("1 tbsp, chopped", "0.4 medium"), which the Food Log tile's amount column caps.
     static let pastaSauce = FoundFood.recipe(
         "pasta-sauce", "Pasta Sauce", "pasta", servings: 4, prep: 10, cook: 40,
-        sauceParts.map { $0.food.portion($0.quantity, $0.unit) },
+        sauceParts,
         steps: ["Brown the meats with the shallot.", "Add the tomatoes and squash and simmer for 30 minutes."],
         age: 3
     )
 
-    private static let chilliParts: [(food: FoundFood, quantity: Double, unit: String?)] = [
+    private static let chilliParts: [FoundFood.Part] = [
         (FoundFood.usda("Red bell peppers, raw", "bell-pepper", [.energy: 37, .protein: 1.2, .fat: 0.4, .carbs: 7], grams: 186, sizes: [FoodSize("large (3\" diameter x 3 3/4\")", grams: 186)]), 1, nil),
         (FoundFood.usda("Onion, White, Yellow or Red, Raw", "onion", [.energy: 60, .protein: 1.6, .fat: 0.2, .carbs: 14], grams: 150, sizes: [FoodSize("large", grams: 150)]), 1, nil),
         (labelled("garlic", "Chopped Garlic", "garlic", brand: "Emperor's Kitchen", per: FoodAmount(5, .g), [.energy: 5, .protein: 0, .fat: 0, .carbs: 1], sizes: [FoodSize("tsp", grams: 5)], age: 30), 10, nil),
@@ -126,7 +127,7 @@ enum LibrarySeed {
     /// for the ingredient sections and the group toggle.
     static let chilli = FoundFood.recipe(
         "chilli", "Chilli", "stew", servings: 6, prep: 20, cook: 90,
-        chilliParts.map { $0.food.portion($0.quantity, $0.unit) },
+        chilliParts,
         steps: ["Brown the meats with the onion, peppers, and garlic.", "Stir in the spices, then the beans, tomatoes, and marinara, and simmer for an hour."],
         age: 1
     )

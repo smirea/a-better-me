@@ -21,14 +21,22 @@ extension FoundFood {
         seed("usda/\(name)", .plain, name, icon, source: .usda, FoodContents(per: FoodAmount(grams, .g), nutrients: nutrients), sizes: sizes)
     }
 
+    /// So much of a food, in its first size when no unit is given.
+    typealias Part = (food: FoundFood, quantity: Double, unit: String?)
+
+    /// A recipe as its editor saves it, weighing what its ingredients do unless a cooked weight is given.
     static func recipe(
         _ key: String, _ name: String, _ icon: String, servings: Double, cookedGrams: Double? = nil, prep: Int? = nil, cook: Int? = nil,
-        _ ingredients: [FoodPortion], steps: [String], age days: Int
+        _ ingredients: [Part], steps: [String], age days: Int
     ) -> FoundFood {
+        let portions = ingredients.map { $0.food.portion($0.quantity, $0.unit) }
+        var book = FoodBook()
+        for ingredient in ingredients { book.add(ingredient.food) }
+        let weights = portions.compactMap { book.mass($0.amount, of: $0.version, product: $0.product)?.grams }
         var made = seed("recipe/\(key)", .recipe, name, icon, source: .owner, FoodContents(
-            per: FoodAmount(servings: servings), components: ingredients.enumerated().map { index, portion in
+            per: FoodAmount(servings: servings), components: portions.enumerated().map { index, portion in
                 FoodComponent(id: DevSeed.key("recipe/\(key)/\(index)"), portion)
-            }, grams: cookedGrams
+            }, grams: cookedGrams ?? (weights.count == portions.count ? weights.reduce(0, +) : nil)
         ), age: days)
         made.food.prepMinutes = prep
         made.food.cookMinutes = cook
