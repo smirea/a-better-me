@@ -76,12 +76,22 @@ export async function existing(client: Bun.S3Client, prefix: string): Promise<Se
   return keys;
 }
 
-/** Runs `work` on every item, `workers` at a time. */
+/** Three tries, since the bucket now and then answers one of 10,000 requests with an internal error. */
+const retried = (work: () => Promise<unknown>, more = 2): Promise<unknown> =>
+  work().catch((error) => {
+    if (!more) throw error;
+    return Bun.sleep(1000).then(() => retried(work, more - 1));
+  });
+
+/** Runs `work`, which can be done again, on every item, `workers` at a time. */
 export async function inParallel<T>(items: Iterable<T>, work: (item: T) => Promise<unknown>, workers = UPLOAD_CONCURRENCY) {
   const rest = Iterator.from(items);
   await Promise.all(
     Array.from({ length: workers }, async () => {
-      for (let next = rest.next(); !next.done; next = rest.next()) await work(next.value);
+      for (let next = rest.next(); !next.done; next = rest.next()) {
+        const { value } = next;
+        await retried(() => work(value));
+      }
     }),
   );
 }
