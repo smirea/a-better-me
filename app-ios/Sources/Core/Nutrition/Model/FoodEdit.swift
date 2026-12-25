@@ -86,15 +86,8 @@ extension FoodBook {
         let eating = holding(Set(versions.values.filter { $0.foodID == food.id }.map(\.id) + [version.id]))
         // A part brings the nutrients the food never said, and leaves every number it has as it was.
         let keepsNumbers = version.contents.nutrients != nil && version.contents.nutrients == old.contents.nutrients && version.contents.per == old.contents.per
-        /// Whether it holds something else in this book, nil when it can't be added up there.
         func moves(_ portion: FoodPortion, in after: FoodBook) -> Bool? {
-            guard portion.versions.contains(where: eating.contains), let was = try? held(portion).nutrients else { return false }
-            guard let now = try? after.held(portion).nutrients else { return nil }
-            let ids = keepsNumbers ? was.known : was.known.union(now.known)
-            return ids.contains { id in
-                let (a, b) = (was.counted(id), now.counted(id))
-                return abs(a - b) > 1e-6 * max(1, abs(a))
-            }
+            portion.versions.contains(where: eating.contains) ? self.moves(portion, in: after, orGains: !keepsNumbers) : false
         }
         var impact = FoodImpact()
         let moved = entries.map { (day: $0.day, moves: moves($0.portion, in: after)) }.filter { $0.moves != false }
@@ -115,6 +108,17 @@ extension FoodBook {
             impact.scopes.removeAll { $0 == .fromNowOn }
         }
         return impact
+    }
+
+    /// Whether a portion holds something else in `after`, nil when it can't be added up there. `orGains` counts a nutrient
+    /// only `after` knows.
+    func moves(_ portion: FoodPortion, in after: FoodBook, orGains: Bool = true) -> Bool? {
+        guard let was = try? held(portion).nutrients else { return false }
+        guard let now = try? after.held(portion).nutrients else { return nil }
+        return (orGains ? was.known.union(now.known) : was.known).contains { id in
+            let (a, b) = (was.counted(id), now.counted(id))
+            return abs(a - b) > 1e-6 * max(1, abs(a))
+        }
     }
 
     /// The package's own food, when it was edited as this package, the food isn't its alone (`isShared`), and the new
@@ -142,8 +146,7 @@ extension FoodBook {
     }
 
     /// With a food found in a database or on a label, as storing it leaves them: what is here stays as it is.
-    func keeping(_ found: FoundFood?) -> FoodBook {
-        guard let found else { return self }
+    func keeping(_ found: FoundFood) -> FoodBook {
         var book = self
         book.add(
             foods: foods[found.food.id] == nil ? [found.food] : [], versions: versions[found.version.id] == nil ? [found.version] : [],

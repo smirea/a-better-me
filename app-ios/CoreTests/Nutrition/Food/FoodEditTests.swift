@@ -307,8 +307,8 @@ struct FoodEditTests {
         #expect(try store.readBlocking(Food.one(kefir.food.id).fetch) == stored)
     }
 
-    /// Two tubs of a yogurt whose own container is 150 g, one of them eaten, and what a photo says they weigh.
-    @Test func aPackageOnlyLearnsWhatItWeighsWhenNothingWasLoggedInContainersOfIt() async throws {
+    /// Three tubs of a yogurt whose own container is 150 g, two of them eaten, and what a photo says they weigh.
+    @Test func aPackageOnlyLearnsWhatItWeighsWhenNoLoggedDayMoves() async throws {
         let yogurt = food("Skyr", kind: .product, [.energy: 180], sizes: [FoodSize("container", grams: 150)])
         func tub(_ id: String, _ grams: Double? = nil) -> FoundFood {
             var tub = yogurt
@@ -316,16 +316,40 @@ struct FoodEditTests {
             tub.product?.grams = grams
             return tub
         }
-        let (eaten, other) = ("00017077001328", "00017077001335")
-        store.keep([tub(eaten), tub(other)])
+        let (eaten, inside, other) = ("00017077001328", "00017077001335", "00017077001342")
+        store.keep([tub(eaten), tub(inside), tub(other)])
         store.log(yogurt, FoodPortion(version: yogurt.version.id, product: eaten, amount: FoodAmount(1, "container")), on: yesterday, minute: 480)
-        for id in [eaten, other] {
+        // Alter counts in containers of the recipe's own package, which the entry then doesn't name.
+        let bowl = recipe("Bowl", [FoodPortion(version: yogurt.version.id, product: inside, amount: FoodAmount(100, .g))])
+        var altered = bowl.portion()
+        altered.changes = [.amount(id: "line-0", FoodAmount(1, "container"))]
+        store.log(bowl, altered, on: today, minute: 480)
+        for id in [eaten, inside, other] {
             try await store.join(tub(id, 300)).value
             _ = try await store.create(tub(id, 300)).value
         }
         #expect(try await store.logged(on: yesterday).totals[.energy] == 270)
+        #expect(try await store.logged(on: today).totals[.energy] == 270)
         let weights = try store.readBlocking { try FoodProduct.order(Column("id")).fetchAll($0) }.map(\.grams)
-        #expect(weights == [nil, 300])
+        #expect(weights == [nil, nil, 300])
+    }
+
+    /// A second package, edited with a photo before it is logged: the scan knew its brand, and the photo its weight.
+    @Test func whatAPhotoSaysOfAPackageJustScannedIsKeptWithIt() async throws {
+        store.keep([kefir])
+        var scanned = kefir
+        scanned.product = FoodProduct(id: "00017077001335", of: kefir.food.id, name: "Kefir, 32 oz")
+        scanned.product?.brand = "Lifeway"
+        var seen = kefir
+        seen.product = FoodProduct(id: "00017077001335", of: kefir.food.id, name: "Kefir")
+        seen.product?.milliliters = 946
+        let draft = FoodDraft(try #require(kefir.helping()))
+        let edit = try #require(draft.valid).edit(of: kefir.food.id, package: "00017077001335")
+        _ = try await store.save(edit, .fix, keeping: [scanned, seen]).value
+        let stored = try #require(try store.readBlocking { try FoodProduct.fetchOne($0, key: "00017077001335") })
+        #expect(stored.name == "Kefir, 32 oz")
+        #expect(stored.brand == "Lifeway")
+        #expect(stored.milliliters == 946)
     }
 
     @Test func aLabelAddsThePartsAFoodLacksBesideThoseItHas() async throws {

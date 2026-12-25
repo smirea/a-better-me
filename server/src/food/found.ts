@@ -279,15 +279,16 @@ function partsOf(
   const guesses: { amount: FoodComponent["amount"]; weight: number; nutrients: Nutrients }[] = [];
   // One the model left out is still what the label says.
   const left = (printed.parts ?? []).flatMap(({ name }, at) => (named.some((part) => part.printed === at) ? [] : [{ name, printed: at, closest: undefined, grams: 0, counted: true }]));
-  for (const { name, printed: at, closest, grams, counted } of [...named, ...left]) {
-    const line = slug(name);
-    // The same dressing may be called something else on the next photo.
-    if (components.some((one) => one.id === line) || there.some((one) => one.id === line || (closest && one.food === closest))) continue;
-    const prints = at === undefined ? undefined : printed.parts?.[at];
+  const shown = [...named, ...left]
+    .map((part) => ({ ...part, line: slug(part.name), prints: part.printed === undefined ? undefined : printed.parts?.[part.printed] }))
+    .filter(({ prints, grams }) => (prints?.grams ?? grams) > 0)
+    .filter(({ line }, index, all) => all.findIndex((one) => one.line === line) === index);
+  const lacks = shown.filter(({ line, closest }) => !there.some((one) => (closest && one.food === closest) || isOneName(one.id, line)));
+  // The same dressing may be called something else on the next photo, so none leaves the food more parts than it shows.
+  for (const { name, line, prints, closest, grams, counted } of lacks.slice(0, Math.max(0, shown.length - there.length))) {
     const plain = closest ? plainFood(db, closest, now) : undefined;
     let optional: "included" | "extra" = (prints?.counted ?? counted) ? "included" : "extra";
     const weight = prints?.grams ?? grams;
-    if (!(weight > 0)) continue;
     const guessed = !prints?.grams && { estimated: true as const };
     const like = plain?.version && readerOf(db, plain).read({ version: plain.version.id, amount: { quantity: weight, unit: "g" } });
     const guess = like && like.error === undefined ? like.nutrients : undefined;
@@ -323,6 +324,11 @@ function partsOf(
   return { parts, components };
 }
 
+/** Whether one of these ids has every word of the other: `dressing` and `caesar-dressing`. */
+const isOneName = (a: string, b: string) => {
+  const [some, all] = [a.split("-"), b.split("-")].toSorted((one, two) => one.length - two.length) as [string[], string[]];
+  return some.every((word) => all.includes(word));
+};
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const tidy = (value: number) => Number(value.toPrecision(4));
 const unsaved = <Row extends { saved: boolean }>(row: Row | undefined): Omit<Row, "saved">[] => {

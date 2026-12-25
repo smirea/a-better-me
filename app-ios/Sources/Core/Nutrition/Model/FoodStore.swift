@@ -62,18 +62,15 @@ extension LocalStore {
         }
     }
 
-    /// The package at the weight another reading of it gives, unless something was logged or made in containers of it. That
-    /// would hold another amount then, which nobody was asked about.
+    /// The package at the weight another reading of it gives, unless a logged day would move, which nobody was asked about.
     private nonisolated static func weighing(_ package: FoodProduct, as read: FoodProduct, in db: Database) throws -> FoodProduct {
         guard read.isWeighed, (package.grams, package.milliliters) != (read.grams, read.milliliters) else { return package }
-        let isUsed = try Bool.fetchOne(db, sql: """
-            SELECT EXISTS (SELECT 1 FROM food_entries WHERE instr(portion, :id) AND instr(portion, :container))
-                OR EXISTS (SELECT 1 FROM food_versions WHERE instr(contents, :id) AND instr(contents, :container))
-            """, arguments: ["id": "\"\(package.id)\"", "container": "\"\(FoodAmount.containerUnit)\""]) ?? false
-        guard !isUsed else { return package }
         var weighed = package
         (weighed.grams, weighed.milliliters) = (read.grams, read.milliliters)
-        return weighed
+        let book = try FoodBook.all(db)
+        var after = book
+        after.add(foods: [], versions: [], products: [weighed])
+        return try FoodEntry.readable(db).contains { book.moves($0.portion, in: after) != false } ? package : weighed
     }
 
     /// The foods parts are, which a food made with them names. One that was deleted stays deleted.
@@ -167,20 +164,21 @@ extension LocalStore {
     // MARK: Correcting
 
     /// What saving the edit would do to the days already logged, by itself and inside other foods.
-    func impact(of edit: FoodEdit, keeping found: FoundFood? = nil) async throws -> FoodImpact {
+    func impact(of edit: FoodEdit, keeping found: [FoundFood] = []) async throws -> FoodImpact {
         try await read { db in
-            try FoodBook.all(db).keeping(found).impact(
+            try found.reduce(FoodBook.all(db)) { $0.keeping($1) }.impact(
                 of: edit, on: FoodEntry.readable(db), again: FoodFavorite.readable(db).map(\.portion)
             )
         }
     }
 
-    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. A food found in a
-    /// database that nobody has yet is stored with it. Resolves to the food as stored.
+    /// Saves the edit: over what is there, or from now on, which brings the foods made with it along. `found` is what a
+    /// database and then a photo say it is, stored first, each adding what the ones before left out. Resolves to the food
+    /// as stored.
     @discardableResult
-    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, keeping found: FoundFood? = nil) -> Task<FoundFood?, any Error> {
+    func save(_ edit: FoodEdit, _ scope: FoodEdit.Scope, keeping found: [FoundFood] = []) -> Task<FoundFood?, any Error> {
         write { db in
-            if let found { try Self.keep(found, in: db) }
+            for one in found { try Self.keep(one, in: db) }
             return try Self.save(edit, scope, in: db)
         }
     }

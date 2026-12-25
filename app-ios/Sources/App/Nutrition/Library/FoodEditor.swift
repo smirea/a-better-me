@@ -105,7 +105,7 @@ struct FoodEditor: View {
             .onChange(of: photos.state, initial: true) {
                 guard case var .read(label) = photos.state else { return }
                 if editing == nil, draft == baseline, let known = label.known { return join(known) }
-                agreeing = label.isKnown && label.food.id == editing?.food.id ? label.found : nil
+                agreeing = label.known.flatMap { $0.food.id == editing?.food.id ? $0 : nil }
                 // The food keeps its own name and numbers then, and saving gives the package its label.
                 if agreeing != nil { label.product = nil }
                 var read = baseline.reading(label)
@@ -284,7 +284,7 @@ struct FoodEditor: View {
         let picture = valid.image == opened.image ? nil : pickedPhoto
         if picture == nil, valid.image != nil { valid.image = opened.image }
         saving = FoodSave(
-            editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: found ?? agreeing) }
+            editing.map { .edit(valid.edit(of: $0.food.id, version: $0.isPast ? $0.version.id : nil, package: package), found: [found, agreeing].compactMap(\.self)) }
                 ?? .new(valid.newFood(), add: adding ? onCreateAndAdd : nil),
             picture: picture.map { NewPicture(id: $0.id, jpeg: $0.jpeg) }
         )

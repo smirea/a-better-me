@@ -290,6 +290,26 @@ test("a photo of another package of a food, or of none it can tell, adds what th
   }
 });
 
+test("a measured dressing the next photo calls something else stays one part", async () => {
+  const kit = offProduct("00030223047803", "Caesar Salad Kit", "Taylor", 150, { "energy-kcal": 270, fat: 22, carbohydrates: 12, proteins: 6 });
+  const world: World = { products: [kit] };
+  const server = serverIn(world);
+  const { id } = (await server.add(kit.code)).body.food;
+  const packet = await server.call("POST", "/foods", { kind: "product", name: "Dressing", brand: "Taylor", version: { per: { quantity: 30, unit: "g" }, nutrients: { k: 135, p: 0, f: 14, c: 2 }, source: "label" } });
+  const line = { id: "dressing", foodId: packet.body.food.id, amount: { quantity: 20, unit: "g" }, optional: "included" };
+  expect((await server.call("PATCH", `/foods/${id}`, { version: { components: [line] } })).status).toBe(200);
+  for (const name of ["Caesar dressing", "Vinaigrette packet"]) {
+    world.photo = {
+      name: "Caesar Salad Kit", brand: "Taylor", barcode: "030223047803", serving: { quantity: 1, unit: "bowl", grams: 150 },
+      nutrients: { calories_kcal: 270, protein_g: 6, total_fat_g: 22, total_carbohydrate_g: 12 },
+      parts: [{ name, grams: 30, own: { calories_kcal: 135, protein_g: 0, total_fat_g: 14, total_carbohydrate_g: 2 }, counted: true }],
+    };
+    const { known, version } = (await server.read()).body;
+    expect(known).toBe(true);
+    expect(version.contents.components.map((part: any) => part.id)).toEqual(["dressing"]);
+  }
+});
+
 describe("a part that comes apart", () => {
   const panel = { calories_kcal: 430, protein_g: 20, total_fat_g: 34, total_carbohydrate_g: 12 };
   const salad = { name: "Cobb Salad", brand: "Harvest", serving: { quantity: 1, unit: "bowl", grams: 298 }, nutrients: panel };

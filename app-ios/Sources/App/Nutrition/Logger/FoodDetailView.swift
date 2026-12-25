@@ -115,7 +115,10 @@ struct FoodDetailView: View {
         sheet = LibraryEditorSheet(.edit(amount.base, found: pick.found, package: pick.package), saved: { food in
             Task {
                 let now = try? await session.store.read { db in
-                    logged ? try FoodBook.of([portion], in: db).helping(portion) : try Food.helpings(db, Food.filter(key: food.food.id)).first
+                    // With its package, which a photo may have weighed.
+                    let shown = logged ? portion : FoodPortion(version: food.version.id, product: portion.product, amount: FoodAmount(servings: 1))
+                    let book = try FoodBook.of([shown], in: db)
+                    return logged ? try book.helping(portion) : try book.helping(of: food.food.id, product: portion.product)
                 }
                 if let now { edited(now) }
             }

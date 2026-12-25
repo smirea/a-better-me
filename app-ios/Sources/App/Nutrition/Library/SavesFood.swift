@@ -5,8 +5,8 @@ struct FoodSave {
     enum Change {
         /// `add` takes it into the logger: Create & Add.
         case new(FoundFood, add: ((LoggerPick) -> Void)?)
-        /// With the food itself when it was found in a database and nobody has it yet.
-        case edit(FoodEdit, found: FoundFood? = nil)
+        /// With what a database and then a photo say the food is (`LocalStore.save`).
+        case edit(FoodEdit, found: [FoundFood] = [])
     }
 
     let change: Change
