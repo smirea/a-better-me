@@ -171,6 +171,7 @@ struct RambleTab: View {
             } else if let earlier = before[row.key] {
                 // Only words said after the item's own are a correction; a requote of the same words is the model settling.
                 let changed = earlier.item.name != row.item.name || earlier.item.amount != row.item.amount || earlier.item.unit != row.item.unit
+                    || earlier.item.changes != row.item.changes
                 guard changed, let was = capture.words.span(of: earlier.item.said), span.lowerBound > was.lowerBound else { continue }
                 kind = .correction
             } else {

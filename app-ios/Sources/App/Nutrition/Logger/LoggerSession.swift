@@ -282,8 +282,8 @@ final class LoggerSession {
     }
 
     /// Adds the foods a meal photo shows, in one transaction: each name the server's model gives is matched against the
-    /// local search (history first, then the owner's foods and USDA) and weighed at the model's grams, or left at the
-    /// food's first size when it has no weight. Throws when the server cannot be reached or refuses the photo.
+    /// local search (history first, then the owner's foods and USDA) and taken at the model's amount, as Ramble takes a
+    /// spoken one. Throws when the server cannot be reached or refuses the photo.
     func addPhoto(jpeg: Data, note: String?) async throws -> PhotoOutcome {
         let foods = try await recognizer.recognize(jpeg: jpeg, note: note)
         // Each name scans the 7,300 USDA names a few times and reads their nutrition, too much for one frame.
@@ -297,7 +297,7 @@ final class LoggerSession {
                 continue
             }
             var pick = LoggerPick(result)
-            if let weighed = pick.helping.at(FoodAmount(food.grams, .g)) { pick.helping = weighed }
+            pick.helping = RambleAmount.heard(RambleItem(name: food.search, amount: food.amount.quantity, unit: food.amount.word), in: pick.helping)
             picks.append(pick)
             outcome.added += 1
         }

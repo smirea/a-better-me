@@ -48,10 +48,26 @@ struct RambleRequest: Encodable, Hashable, Sendable {
     var shown: [Shown]
 }
 
+/// How much of a food was said or seen, as the server's models answer it: a measure, or a word the food may have a size
+/// for.
+struct SpokenAmount: Hashable, Decodable, Sendable {
+    var quantity: Double
+    var unit: String
+
+    /// The unit as `RambleItem` has it: nothing for a count of the food itself.
+    var word: String { unit == "piece" ? "" : unit }
+}
+
 /// One line of the model's list, parsed at the boundary: the server's empty strings become nil and its clock a minute.
 struct RambleItem: Decodable, Hashable, Sendable {
     enum Kind: String, Decodable, Sendable {
         case food, copy
+    }
+
+    /// A part of the food the speaker left out (0) or had another share of, by its name.
+    struct Change: Decodable, Hashable, Sendable {
+        var name: String
+        var part: Double
     }
 
     var kind: Kind
@@ -60,6 +76,7 @@ struct RambleItem: Decodable, Hashable, Sendable {
     var amount: Double
     /// "g", "cup", "slice", or "" for a count of the food itself.
     var unit: String
+    var changes: [Change]
     var ref: String?
     /// A multiple of the `ref`'s logged serving ("only half the potatoes" is 0.5); 1 otherwise.
     var scale: Double
@@ -74,14 +91,15 @@ struct RambleItem: Decodable, Hashable, Sendable {
     var said: String
 
     init(
-        kind: Kind = .food, name: String = "", amount: Double = 0, unit: String = "", ref: String? = nil, scale: Double = 1, copy: String? = nil,
-        except: [String] = [], day: Int? = nil, meal: RambleMealKind? = nil, minute: Int? = nil, options: Bool = false,
+        kind: Kind = .food, name: String = "", amount: Double = 0, unit: String = "", changes: [Change] = [], ref: String? = nil,
+        scale: Double = 1, copy: String? = nil, except: [String] = [], day: Int? = nil, meal: RambleMealKind? = nil, minute: Int? = nil, options: Bool = false,
         said: String = ""
     ) {
         self.kind = kind
         self.name = name
         self.amount = amount
         self.unit = unit
+        self.changes = changes
         self.ref = ref
         self.scale = scale
         self.copy = copy
@@ -94,25 +112,26 @@ struct RambleItem: Decodable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, name, amount, unit, ref, scale, copy, except, day, meal, time, options, said
+        case kind, name, amount, changes, ref, scale, copy, except, day, meal, time, options, said
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         kind = try container.decode(Kind.self, forKey: .kind)
         name = try container.decode(String.self, forKey: .name)
-        amount = try container.decode(Double.self, forKey: .amount)
-        unit = try container.decode(String.self, forKey: .unit)
+        let said = try container.decodeIfPresent(SpokenAmount.self, forKey: .amount)
+        amount = said?.quantity ?? 0
+        unit = said?.word ?? ""
+        changes = try container.decode([Change].self, forKey: .changes)
         ref = try container.decodeIfPresent(String.self, forKey: .ref)
-        // A server from before `scale` sends none.
-        scale = try container.decodeIfPresent(Double.self, forKey: .scale) ?? 1
+        scale = try container.decode(Double.self, forKey: .scale)
         copy = try container.decodeIfPresent(String.self, forKey: .copy)
         except = try container.decode([String].self, forKey: .except)
         day = try container.decodeIfPresent(Int.self, forKey: .day)
         meal = RambleMealKind(rawValue: try container.decode(String.self, forKey: .meal))
         minute = Self.minute(try container.decode(String.self, forKey: .time))
         options = try container.decode(Bool.self, forKey: .options)
-        said = try container.decodeIfPresent(String.self, forKey: .said) ?? ""
+        self.said = try container.decodeIfPresent(String.self, forKey: .said) ?? ""
     }
 
     /// What a row's own choices (a pick, a serving, a removal) hold to: a food's name, or a copy's meal.

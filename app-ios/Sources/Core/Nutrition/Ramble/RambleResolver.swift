@@ -293,7 +293,8 @@ struct RambleResolver: Sendable {
         }
         if let entry = refEntry, choice?.option.map({ $0 == entry.food.id }) ?? true {
             var helping = again(entry)
-            helping = item.amount > 0 ? RambleAmount.heard(item, in: helping) : helping.at(helping.amount.scaled(by: item.scale)) ?? helping
+            if item.amount == 0 { helping = helping.at(helping.amount.scaled(by: item.scale)) ?? helping }
+            helping = RambleAmount.heard(item, in: helping)
             helping = choice?.amount.flatMap(helping.at) ?? helping
             return .food(.init(pick: LoggerPick(helping), key: entry.food.id, options: [], showsOptions: false))
         }
@@ -395,14 +396,6 @@ extension RambleResolver {
 
 /// The amount a spoken number and unit mean for a food (docs/decisions/nutrition.md, Ramble logging).
 enum RambleAmount {
-    private static let weights: [String: SizeUnit] = [
-        "g": .g, "gram": .g, "kg": .kg, "kilogram": .kg, "kilo": .kg, "oz": .oz, "ounce": .oz, "lb": .lb, "pound": .lb,
-    ]
-    /// The unit, and how many of it one spoken one is.
-    private static let volumes: [String: (unit: SizeUnit, count: Double)] = [
-        "ml": (.mL, 1), "milliliter": (.mL, 1), "l": (.mL, 1000), "liter": (.mL, 1000), "litre": (.mL, 1000), "fl oz": (.flOz, 1),
-        "cup": (.cup, 1), "tbsp": (.tbsp, 1), "tablespoon": (.tbsp, 1), "tsp": (.tsp, 1), "teaspoon": (.tsp, 1),
-    ]
     /// Words for a container, which a package's net weight sizes.
     private static let containers: Set<String> = ["can", "jar", "bottle", "package", "pack", "box", "bag", "carton", "tub", "container", "pouch", "packet"]
 
@@ -414,28 +407,33 @@ enum RambleAmount {
         return amounts.compactMap(current.at).filter { seen.insert($0.amountText).inserted }
     }
 
-    /// `current` at the amount the item says, or as it is when it says none.
+    /// `current` at the amount the item says, or as it is when it says none, with the parts it says were left out or had
+    /// another share of. A part the food doesn't have is dropped.
     static func heard(_ item: RambleItem, in current: Helping) -> Helping {
+        item.changes.reduce(measured(item, in: current)) { helping, change in
+            let parts = helping.version.contents.components.filter { $0.optional != nil }
+            let part = parts.first { part in
+                helping.book.food(ofVersion: part.portion.version).map { RambleResolver.related($0.displayName, change.name) } == true
+            }
+            return part.flatMap { helping.with(change.part, of: $0.id) } ?? helping
+        }
+    }
+
+    private static func measured(_ item: RambleItem, in current: Helping) -> Helping {
         guard item.amount > 0 else { return current }
         let unit = self.unit(item.unit)
         // "2 eggs" can come back with "eggs" as its unit, which is a count of the food, not a size.
         if unit.isEmpty || Set(FoodText.terms(item.name)).isSuperset(of: FoodText.terms(unit)) { return counted(item, in: current) }
-        if let weight = weights[unit] {
-            if let weighed = current.at(FoodAmount(item.amount, weight)) { return weighed }
-            // Water's density stands in for a food measured only by volume (milk per 100 mL): 200 g is 200 mL.
-            return current.at(FoodAmount((item.amount * weight.size).rounded(), .mL)) ?? current
-        }
-        if let volume = volumes[unit] {
-            let count = item.amount * volume.count
-            if let poured = current.at(FoodAmount(count, volume.unit)) { return poured }
+        if let measure = SizeUnit(rawValue: item.unit) {
+            if let measured = current.at(FoodAmount(item.amount, measure)) { return measured }
             // Dried oregano only knows its spoons as leaves or ground.
-            if let own = current.units().all.first(where: { FoodVolume($0.id)?.unit == volume.unit }), let spooned = current.at(FoodAmount(count, own.id)) { return spooned }
-            // And water's for a food that is only weighed (chia seeds per 100 g): 2 tbsp is 30 g, where two of its 100 g
-            // would be 200 g.
-            return current.at(FoodAmount((count * volume.unit.size).rounded(), .g)) ?? first(item, in: current)
+            if let own = current.units().all.first(where: { FoodVolume($0.id)?.unit == measure }), let spooned = current.at(FoodAmount(item.amount, own.id)) { return spooned }
+            // Water's density stands in for a food measured only by volume (200 g of milk per 100 mL is 200 mL) and for one
+            // that is only weighed (2 tbsp of chia seeds is 30 g, where two of its 100 g would be 200 g).
+            return current.at(FoodAmount((item.amount * measure.size).rounded(), measure.isVolume ? .g : .mL)) ?? first(item, in: current)
         }
         if let size = size(unit, of: current) { return current.at(FoodAmount(item.amount, size)) ?? current }
-        return first(item, in: current)
+        return counted(item, in: current)
     }
 
     /// Whether `unit` counts containers ("can", "jars").

@@ -86,11 +86,11 @@ struct RambleResolverTests {
             RambleItem(name: "oats", amount: 0.5, unit: "cup"),
             RambleItem(name: "blueberries", amount: 50, unit: "g"),
             RambleItem(name: "chia seeds", amount: 2, unit: "tbsp"),
-            RambleItem(name: "kefir", amount: 200, unit: "ml"),
+            RambleItem(name: "kefir", amount: 200, unit: "mL"),
             RambleItem(name: "sourdough", amount: 2, unit: "slices"),
             RambleItem(name: "egg", amount: 2, unit: ""),
-            RambleItem(name: "milk", amount: 250, unit: "ml"),
-            RambleItem(name: "peanut butter", amount: 1, unit: "tablespoon"),
+            RambleItem(name: "milk", amount: 250, unit: "mL"),
+            RambleItem(name: "peanut butter", amount: 1, unit: "tbsp"),
             RambleItem(name: "oats", amount: 0.2, unit: "kg"),
             RambleItem(name: "egg", amount: 1, unit: "egg"),
             RambleItem(name: "blueberries"),
@@ -214,6 +214,23 @@ struct RambleResolverTests {
     @Test func aSizeSaidWithTheFoodPicksTheSizeAndNotAnotherFood() async throws {
         let rows = try await resolver().rows([RambleItem(name: "large egg", amount: 2)], previous: [], choices: [:])
         #expect(describe(rows) == ["Egg: 2 large"])
+    }
+
+    /// The answer is `RambleItem` as `server/src/food/ramble.ts` sends it.
+    @Test func aPartSaidToBeLeftOutIsLeftOutAndOneTheFoodLacksIsDropped() async throws {
+        let (lettuce, dressing) = (food("Lettuce", [.energy: 15]), food("Greek Dressing", [.energy: 400]))
+        var salad = recipe("Greek salad", [lettuce.portion(100, "g"), dressing.portion(30, "g")])
+        salad.version.contents.components[1].optional = .included
+        for food in [lettuce, dressing, salad] { store.log(food, on: today.adding(days: -1), minute: 720) }
+        let outline = try JSONDecoder().decode(RambleOutline.self, from: Data(#"""
+        {"items":[{"kind":"food","name":"greek salad","amount":{"quantity":2,"unit":"piece"},"changes":[{"name":"dressing","part":0},{"name":"lettuce","part":0}],
+        "ref":null,"scale":1,"copy":null,"except":[],"day":null,"meal":"","time":"","options":false,"said":"two greek salads without dressing"}]}
+        """#.utf8))
+        let rows = try await resolver().rows(outline.items, previous: [], choices: [:])
+        let helping = try #require(shown(rows[0])?.pick.helping)
+        #expect(helping.amount == FoodAmount(servings: 2))
+        #expect(helping.name == "Greek salad, no greek dressing")
+        #expect(helping.amounts[.energy] == 30)
     }
 
     @Test func theOwnersLatestFoodHoldingEverySpokenWordBeatsGenericOnesUnlessABrandOrKindIsSaid() async throws {
