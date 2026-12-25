@@ -16,7 +16,6 @@ extension LocalStore {
             )
             try client.migrate()
             try Self.ensureIndexes(in: database.pool)
-            try LegacySupplementImages.move(database.pool, into: .shared)
             try SpaceResync.backUpIfNeeded(database.pool)
         } catch {
             fatalError("Could not open the local database at \(LocalDatabase.url.path): \(error)")
