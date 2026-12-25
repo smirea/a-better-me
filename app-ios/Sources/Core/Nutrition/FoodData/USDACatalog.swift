@@ -70,6 +70,13 @@ final class USDACatalog: Sendable {
         return matches.sorted { ($0.score, -$0.index) > ($1.score, -$1.index) }.prefix(limit).map { entries[$0.index] }
     }
 
+    /// Whether the food with this id has all of `terms` in the first part of a name or of its description. One that isn't
+    /// USDA's always does: the owner named it.
+    func opens(_ id: String, with terms: [String]) -> Bool {
+        guard let entry = entries.first(where: { "usda-\($0.fdcID)" == id }) else { return true }
+        return entry.text.opens(with: terms) || entry.description?.opens(with: terms) == true
+    }
+
     /// The food USDA describes in exactly these words, whatever it is called here. A description of a food's twin, which
     /// differs only in a lab ("with salt"), is that food.
     func id(described description: String) throws -> Int? {

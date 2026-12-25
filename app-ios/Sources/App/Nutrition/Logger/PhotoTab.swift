@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// Photo: a meal photo, taken or picked, and an optional note go to the server's Gemini model, which names each food
-/// and weighs it. The foods are matched against the logger's own search and added at once, and the meal opens so every
+/// and how much of it there is. The foods are matched against the logger's own search and added at once, and the meal opens so every
 /// one can be checked, changed, or removed (docs/decisions/nutrition.md).
 struct PhotoTab: View {
     let session: LoggerSession
@@ -30,7 +30,7 @@ struct PhotoTab: View {
                     ContentUnavailableView {
                         Label("Photograph your meal", systemImage: "camera")
                     } description: {
-                        Text("Gemini names each food and estimates its weight. They're added at once, and the meal opens to check them.")
+                        Text("Gemini names each food and how much of it there is. They're added at once, and the meal opens to check them.")
                     }
                 }
                 HStack(spacing: 10) {
@@ -42,6 +42,7 @@ struct PhotoTab: View {
             }
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 8, leading: Theme.margin, bottom: 8, trailing: Theme.margin))
+            .listRowSeparator(.hidden)
             ThemedSection("Note") {
                 TextField("Optional", text: $note, axis: .vertical)
                     .focused($noteFocused)

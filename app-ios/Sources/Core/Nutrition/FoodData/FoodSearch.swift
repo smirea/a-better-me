@@ -340,20 +340,26 @@ struct FoodIndex: Sendable {
     /// search. Only two kinds of word may go: one no food uses at all ("skinless", "pilaf"), and then the cooking words,
     /// one at a time. Dropping any other word turned "garlic cooked" into cooked rice and a green salad into a
     /// peppercorn dressing, so a food with no honest match is left for the owner to search. A description SR Legacy
-    /// lacks ("Rice, white, long-grain, parboiled, unenriched, cooked") still names its food in the first two parts,
-    /// so those are tried last, where the plain foods come first.
+    /// lacks ("Rice, white, long-grain, parboiled, unenriched, cooked") still names its food in its first parts, so they
+    /// go from the end, down to two, and the cooking words stay: "Chicken, broilers or fryers" by itself is raw giblets.
+    /// USDA's first part is what the food is, so the match opens with it too, by either of its names: "Oil, vegetable,
+    /// unspecified" is no margarine made of "unspecified oils", and "Salad greens" no green goddess dressing.
     func match(_ name: String) throws -> FoodSearchResult? {
         if let id = try catalog.id(described: name), let found = try catalog.foods([id])[id], let hit = library.result(.common, found) { return hit }
-        if let hit = try matchWords(name) { return hit }
-        let parts = name.split(separator: ",").prefix(2)
-        guard parts.count == 2 else { return nil }
-        return try matchWords(parts.joined(separator: ","))
+        let parts = name.split(separator: ",").map { FoodText.terms(String($0)) }
+        let opening = parts.count > 1 ? parts[0] : []
+        if let hit = try matchWords(parts.flatMap(\.self), opening) { return hit }
+        for count in stride(from: parts.count - 1, through: 2, by: -1) {
+            let cooking = parts[count...].joined().filter(Self.preparations.contains)
+            if let hit = try matchWords(parts[..<count].flatMap(\.self) + cooking, opening) { return hit }
+        }
+        return nil
     }
 
-    private func matchWords(_ name: String) throws -> FoodSearchResult? {
-        var terms = FoodText.terms(name).filter { !Self.fillers.contains($0) && uses($0) }
+    private func matchWords(_ words: [String], _ opening: [String]) throws -> FoodSearchResult? {
+        var terms = words.filter { !Self.fillers.contains($0) && uses($0) }
         while terms.contains(where: { !Self.preparations.contains($0) }) {
-            if let hit = try local(terms.joined(separator: " ")).first { return hit }
+            if let hit = try local(terms.joined(separator: " ")).first(where: { catalog.opens($0.key, with: opening) }) { return hit }
             guard let index = terms.lastIndex(where: { Self.preparations.contains($0) }), terms.count > 1 else { return nil }
             terms.remove(at: index)
         }
