@@ -370,7 +370,6 @@ struct RambleResolverTests {
         #expect(rows.lines.map(\.id) == ["\(key)", "\(key) \(entries[0].entry.key)", "\(key) \(entries[1].entry.key)", "\(key) \(entries[2].entry.key)"])
         #expect(rows.lines[2].row.item.name == "sweet potatoes")
         #expect(RambleResolver.related("sweet potatoes", "Potato, baked"))
-        #expect(RambleResolver.singular("berries") == "berry" && RambleResolver.singular("glass") == "glass")
     }
 
     @Test func theOwnersAmountAndRemovalOfAKeptFoodHoldOnTheCopy() async throws {

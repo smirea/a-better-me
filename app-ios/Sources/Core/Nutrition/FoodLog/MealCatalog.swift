@@ -214,9 +214,6 @@ final class MealCatalog {
     private nonisolated static let connectives: Set<String> = ["and", "with", "the", "plus"]
 
     private nonisolated static func words(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count >= 3 && !connectives.contains($0) }.map { word in
-            if word.hasSuffix("ies") { return word.dropLast(3) + "y" }
-            return word.hasSuffix("s") && word.count > 3 ? String(word.dropLast()) : word
-        }
+        text.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count >= 3 && !connectives.contains($0) }.map(FoodText.stem)
     }
 }

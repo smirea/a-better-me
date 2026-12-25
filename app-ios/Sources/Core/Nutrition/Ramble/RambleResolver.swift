@@ -412,15 +412,7 @@ extension RambleResolver {
     }
 
     static func words(_ text: String) -> Set<String> {
-        Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map { singular(String($0)) })
-    }
-
-    /// "potatoes" is "potato" and "berries" is "berry", where dropping the "s" alone made "potatoe".
-    static func singular(_ word: String) -> String {
-        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") else { return word }
-        if word.hasSuffix("ies") { return word.dropLast(3) + "y" }
-        if word.hasSuffix("oes") { return String(word.dropLast(2)) }
-        return String(word.dropLast())
+        Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map { FoodText.stem(String($0)) })
     }
 
     /// Moves the food rows that change or join a copied meal under it, as its children: the foods said right after the

@@ -40,4 +40,13 @@ struct RambleRelatedTests {
         #expect(RambleResolver.related("dates", "medjool date"))
         #expect(!RambleResolver.related("pear", "dates"))
     }
+
+    @Test(arguments: [
+        ("cookie", "cookies"), ("pie", "pies"), ("berry", "berries"), ("potato", "potatoes"), ("peach", "peaches"),
+        ("quiche", "quiches"), ("radish", "radishes"), ("box", "boxes"), ("glass", "glasses"),
+    ])
+    func aFoodSaidInThePluralIsTheSameFood(one: String, many: String) {
+        #expect(RambleResolver.related(one, many))
+        #expect(FoodText(one).holds(FoodText.terms(many)) && FoodText(many).holds(FoodText.terms(one)))
+    }
 }

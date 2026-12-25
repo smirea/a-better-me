@@ -57,14 +57,16 @@ struct FoodText: Sendable {
     }
 
     /// Plural and "-ie" endings, so both sides of a match reduce to one form; a query word also matches any word it
-    /// starts, which covers the rest of what the user has not typed yet.
+    /// starts, which covers the rest of what the user has not typed yet. The "e" of an "-es" goes from the singular too, so
+    /// "quiches" is "quiche" and "peaches" is "peach" without a list of which is which.
     static func stem(_ word: String) -> String {
         guard word.count > 3 else { return word }
-        if word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
+        if word.count > 4, word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
         if word.hasSuffix("ie") { return String(word.dropLast(2)) + "y" }
         var word = word
         if word.hasSuffix("s"), !word.hasSuffix("ss") { word.removeLast() }
         if word.count > 4, word.hasSuffix("oe") { word.removeLast() }
+        if word.count > 3, ["che", "she", "xe", "sse"].contains(where: word.hasSuffix) { word.removeLast() }
         return word
     }
 
