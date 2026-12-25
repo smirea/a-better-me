@@ -17,10 +17,11 @@ import { settingsRoutes } from "./settings";
 import { placeRoutes } from "./places";
 import { supplementRoutes } from "./supplements";
 import { workoutRoutes } from "./workouts";
+import type { GeminiHost } from "../food/gemini";
 import { foodRoutes } from "../food/routes";
 
 /** The complete REST, OpenAPI and MCP operation registry. */
-export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string): Route[] => [
+export const agentRoutes = (host: GeminiHost, guide: string): Route[] => [
   route({
     method: "GET",
     path: "/overview",
@@ -46,12 +47,12 @@ export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string
   ...gymRoutes,
   ...settingsRoutes,
   ...bodyRoutes,
-  ...foodsRoutes(keys),
+  ...foodsRoutes(host),
   ...nutritionRoutes,
   ...placeRoutes,
   ...supplementRoutes,
   ...insightRoutes,
-  ...foodRoutes(keys),
+  ...foodRoutes(host),
 ];
 
 /** What the authenticated root returns besides the docs: enough state that an agent knows where things stand. */

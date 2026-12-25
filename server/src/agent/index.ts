@@ -1,8 +1,8 @@
 import { bearerToken, type Space, type SqlDriver } from "sync-engine/core";
 import { z } from "zod";
-import type { Report } from "../api";
 import { isOwner, sha256Hex } from "../auth";
 import { ApiError, drain, errorResponse as error } from "../http";
+import type { GeminiHost } from "../food/gemini";
 import type { Author, Keeper } from "../food/keeper";
 import { AGENT_TOKEN_PREFIX, agentPath, agentUnauthorized, unauthenticatedAgentRoot } from "./auth";
 import { openDb, openTables, type Tables } from "./db";
@@ -16,13 +16,11 @@ import { agentRoutes, snapshot } from "./routes";
  * What runs the agent API: the space's own host, since bot tokens and every row live in it. `publish` tells every
  * device to pull after a request that advanced the space's head.
  */
-type AgentHost = {
-  report: Report;
+type AgentHost = GeminiHost & {
   space: Space;
   driver: SqlDriver;
   keeper: Keeper;
   ownerToken: string;
-  geminiApiKey: string | null;
   publish(head: number): void;
   /** What the routes read as now; tests pass a clock they control. */
   clock?: () => Date;
@@ -118,7 +116,7 @@ function match(routes: Route[], method: string, path: string) {
  * `/openapi.json` included, answers a bare 401 without a token.
  */
 export function agentApi(host: AgentHost): (request: Request) => Promise<Response> {
-  const routes = agentRoutes({ geminiApiKey: host.geminiApiKey }, domainGuide);
+  const routes = agentRoutes(host, domainGuide);
   const tables = openTables(host.driver);
   const dbFor = (author: Author) =>
     openDb(host.space, host.driver, { as: (write, restores) => host.keeper.as(author, write, restores), change: () => author.change ?? null });

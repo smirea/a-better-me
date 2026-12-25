@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { Db } from "../agent/db";
-import { ApiError } from "../http";
+import type { Report } from "../api";
 import { PLAIN } from "./find";
-import { generateJson } from "./gemini";
-import type { Label } from "./label";
+import { generateJson, type GeminiHost } from "./gemini";
+import { isCalled, type Label } from "./label";
 import { foodNames, homeOf, lookup, type FoodNames } from "./lookup";
 import { RAMBLE_MODEL } from "./ramble";
 import type { Serving, Weighed } from "./sizes";
@@ -47,7 +47,11 @@ export type Identity = {
   parts: { name: string; printed?: number; closest?: string; grams: number; counted: boolean }[];
 };
 
-const TIMEOUT_MS = 15_000;
+/**
+ * A person with the package in hand waits for this, and `called` answers without it. Of 1,640 calls timed on 2026-12-25,
+ * half took 1.1 s and the slowest 4.0 s; giving up on one that would have come can make a food of its own out of a plain one.
+ */
+const TIMEOUT_MS = 5_000;
 /** A few products a call: one call for a search's twenty would answer as slowly as twenty in a row. */
 const BATCH = 5;
 /** The plain foods a product is asked about share a word with it; more than these few share only a common one. */
@@ -169,17 +173,27 @@ const RESPONSE_SCHEMA = {
 
 const brandKey = (brand: string | null | undefined) => words(brand ?? "").join(" ");
 
-/** What each product is, in order. */
-export async function identify(db: Db, products: Printed[], apiKey: string | null): Promise<Identity[]> {
-  if (!products.length) return [];
-  if (!apiKey) throw new ApiError(503, "Finding which food a product is needs GEMINI_API_KEY on the server");
-  const plain = plainFoods(db);
-  const branded = Map.groupBy(foodNames(db).filter((food) => food.kind === "product"), (food) => brandKey(food.brand));
-  const batches = Array.from({ length: Math.ceil(products.length / BATCH) }, (_, at) => products.slice(at * BATCH, (at + 1) * BATCH));
-  return (await Promise.all(batches.map((batch) => ask(batch, plain, branded, apiKey)))).flat();
+/**
+ * What a product is by its printed text alone, for when the model doesn't say: a known label can always be logged. Two
+ * plain foods can go by one name, as cooked and dry rice do, and then it is neither.
+ */
+function called(one: Printed, plain: Map<string, Plain>): Identity {
+  const brand = one.brand ?? null;
+  const [food, another] = [...plain.values()].filter(({ name, aliases }) => isCalled(one.name, [brand], [name, ...aliases]));
+  return { plain: another ? undefined : food?.id, name: one.name, shortName: null, brand, parts: [] };
 }
 
-async function ask(batch: Printed[], plain: Map<string, Plain>, branded: Map<string, FoodNames[]>, apiKey: string): Promise<Identity[]> {
+/** What each product is, in order. Only a server outside production has no key (`config.ts`). */
+export async function identify(db: Db, products: Printed[], { geminiApiKey, report }: GeminiHost): Promise<Identity[]> {
+  if (!products.length) return [];
+  const plain = plainFoods(db);
+  if (!geminiApiKey) return products.map((one) => called(one, plain));
+  const branded = Map.groupBy(foodNames(db).filter((food) => food.kind === "product"), (food) => brandKey(food.brand));
+  const batches = Array.from({ length: Math.ceil(products.length / BATCH) }, (_, at) => products.slice(at * BATCH, (at + 1) * BATCH));
+  return (await Promise.all(batches.map((batch) => ask(batch, plain, branded, geminiApiKey, report)))).flat();
+}
+
+async function ask(batch: Printed[], plain: Map<string, Plain>, branded: Map<string, FoodNames[]>, apiKey: string, report: Report): Promise<Identity[]> {
   const added = batch.some((one) => one.parts?.length || /\b(kit|topping|packet|noodles?|ramen|flip|dressing)\b/i.test(`${one.name} ${one.about} ${one.ingredients}`));
   const offered = new Set([...batch.flatMap((one) => likely(plain.values(), one)), ...(added ? [...plain.values()].filter(({ name }) => ADDED.test(name)) : [])]);
   const savedOf = batch.map((one) => (one.brand && branded.get(brandKey(one.brand))) || []);
@@ -195,6 +209,7 @@ async function ask(batch: Printed[], plain: Map<string, Plain>, branded: Map<str
     ...(one.parts?.length && { parts: one.parts.map(({ name }, at) => ({ number: at + 1, name })) }),
     ...(savedOf[index]!.length && { saved: savedOf[index]!.map((food) => food.name) }),
   }));
+  let failure = "It left them out";
   const { products } = await generateJson(
     RAMBLE_MODEL.model,
     {
@@ -209,10 +224,20 @@ async function ask(batch: Printed[], plain: Map<string, Plain>, branded: Map<str
     },
     Answer,
     { apiKey, signal: AbortSignal.timeout(TIMEOUT_MS) },
-  );
+  ).catch((error) => {
+    failure = String(error);
+    return { products: [] };
+  });
+  const missing = batch.filter((_, index) => !products.some(({ number }) => number === index + 1));
+  if (missing.length)
+    report.captureMessage("Gemini didn't say which food a product is", {
+      level: "warning",
+      extra: { failure: failure.slice(0, 4_000), products: missing.map(({ name, barcode }) => ({ name, barcode })) },
+      fingerprint: ["identify-failed"],
+    });
   return batch.map((one, index) => {
     const answer = products.find(({ number }) => number === index + 1);
-    if (!answer) throw new ApiError(502, `Gemini left out ${one.name}`);
+    if (!answer) return called(one, plain);
     const name = answer.name.trim() || one.name;
     const shortName = answer.shortName.trim();
     const { serving } = answer;

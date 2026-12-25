@@ -26,13 +26,18 @@ type World = {
   products?: ReturnType<typeof offProduct>[];
   /** What the model says each product is, by a word of its name: a plain food's name, or its own name and parts. */
   is?: Record<string, { plain?: string; name?: string; brand?: string; serving?: { quantity: number; unit: string }; parts?: Part[] }>;
+  /** A word in the names of what the model gives no answer for; "" fails the whole call. */
+  silent?: string;
   /** What the photos of a label show. */
   photo?: Record<string, unknown>;
 };
 
 /** A server whose outside world is `world`, and the calls a phone and an agent make to it. */
 function serverIn(world: World) {
-  const { agent, config, phone, phoneWrites } = testServer();
+  const reported: string[] = [];
+  const { agent, config, phone, phoneWrites } = testServer({
+    report: { captureMessage: (message) => reported.push(message), captureException: () => undefined },
+  });
   const text = (answer: unknown) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
   spyOn(globalThis, "fetch").mockImplementation((async (url: URL | string, init?: RequestInit) => {
     const code = /product\/(\d+)/.exec(String(url))?.[1];
@@ -47,8 +52,9 @@ function serverIn(world: World) {
       return text("nutrients" in schema ? world.photo : { ingredients: [], allergens: [] });
     }
     const asked: { number: number; name: string; brand?: string }[] = JSON.parse(request.contents[0].parts[0].text.split("Products:\n")[1]);
+    if (world.silent === "") return new Response("Overloaded", { status: 503 });
     return text({
-      products: asked.map(({ number, name, brand }) => ({
+      products: asked.filter(({ name }) => !world.silent || !name.includes(world.silent)).map(({ number, name, brand }) => ({
         number, name, brand, ...Object.entries(world.is ?? {}).find(([word]) => name.includes(word))?.[1],
       })),
     });
@@ -65,6 +71,7 @@ function serverIn(world: World) {
     call,
     phone,
     phoneWrites,
+    reported,
     add: (barcode: string) => call("POST", "/foods", { package: { barcode } }),
     look: (barcode: string) => call("GET", `/food-database/barcode/${barcode}`),
     read: () => call("POST", "/food-database/label", { images: [{ image: btoa("photo"), mediaType: "image/jpeg" }] }),
@@ -113,6 +120,20 @@ describe("a barcode", () => {
     // Its sodium says what salt is, though nothing else does.
     const salt = offProduct("00052100002118", "Salt", "Morton", 1.5, { "energy-kcal": 0, fat: 0, carbohydrates: 0, proteins: 0, sodium: 0.59 });
     expect((await serverIn({ products: [salt], is: { Salt: { plain: "Salt" } } }).look(salt.code)).body.food).toMatchObject({ kind: "plain" });
+  });
+
+  test("whatever the label of is known can be logged without the model, by what its text says", async () => {
+    const bar = offProduct("00722252100900", "Chocolate Chip Bar", "Clif", 68, { "energy-kcal": 250, fat: 5, carbohydrates: 45, proteins: 9 });
+    const nuts = offProduct("00722252100917", "PEANUT BAR 2.4 OZ", "Clif", 68, { "energy-kcal": 260, fat: 11, carbohydrates: 40, proteins: 11 });
+    const down = serverIn({ products: [QUAKER, bar], silent: "" });
+    expect((await down.add(QUAKER.code)).body.food).toMatchObject({ kind: "plain", name: "Rolled oats, dry" });
+    expect((await down.add(bar.code)).body.food).toMatchObject({ kind: "product", name: "Chocolate Chip Bar", brand: "Clif" });
+    expect(down.reported).toHaveLength(2);
+    // One the model leaves out of a search falls back alone.
+    const partly = serverIn({ products: [nuts, bar], is: { PEANUT: { name: "Peanut Bar" } }, silent: "Chocolate" });
+    const { body } = await partly.call("GET", "/food-database/search?q=clif%20bar");
+    expect(body.map((one: any) => one.food.name)).toEqual(["Peanut Bar", "Chocolate Chip Bar"]);
+    expect(partly.reported).toHaveLength(1);
   });
 
   test("a product's name that was merged away leads to the food it became", async () => {

@@ -4,6 +4,7 @@ import { ApiError } from "../http";
 import { limit, route, type Route } from "../agent/route";
 import { FoodLabelRequest, readFoodLabel } from "./foodLabel";
 import { scan, searchBranded, settle, type FoundFood } from "./found";
+import type { GeminiHost } from "./gemini";
 import { identify } from "./identify";
 import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
 import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
@@ -14,7 +15,7 @@ import { namesStarbucks, searchStarbucks } from "./starbucks";
  * Foods from outside the database: a barcode, a label photo, a branded search. Each answers the food it is as the rows
  * the phone saves, and saves nothing. The third-party clients and keys stay here.
  */
-export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
+export const foodRoutes = (host: GeminiHost): Route[] => [
   route({
     method: "GET",
     path: "/food-database/barcode/{barcode}",
@@ -23,7 +24,7 @@ export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     description:
       "A package the database has is its food as it is now. Any other is looked up on Open Food Facts, and is a plain food when its label agrees with that food's numbers, else a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
     response: M.FoundFood,
-    run: ({ db, params, now }) => scan(db, params.barcode!, keys, now),
+    run: ({ db, params, now }) => scan(db, params.barcode!, host, now),
   }),
   route({
     method: "GET",
@@ -39,7 +40,7 @@ export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
       if (namesStarbucks(query.q) && menu.length === query.limit) return menu;
       let products: FoundFood[];
       try {
-        products = await searchBranded(db, query.q, query.limit, keys, now);
+        products = await searchBranded(db, query.q, query.limit, host, now);
       } catch (error) {
         if (menu.length) return menu;
         throw error;
@@ -61,9 +62,9 @@ export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     body: MealPhotoRequest,
     response: MealPhoto,
     run({ body }) {
-      if (!keys.geminiApiKey)
+      if (!host.geminiApiKey)
         throw new ApiError(503, "Photo logging needs GEMINI_API_KEY on the server");
-      return recognizeMeal(body, keys.geminiApiKey);
+      return recognizeMeal(body, host.geminiApiKey);
     },
   }),
   route({
@@ -76,10 +77,10 @@ export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     body: FoodLabelRequest,
     response: M.FoundFood,
     async run({ db, body, now }) {
-      if (!keys.geminiApiKey)
+      if (!host.geminiApiKey)
         throw new ApiError(503, "Reading labels needs GEMINI_API_KEY on the server");
-      const printed = await readFoodLabel(body, keys.geminiApiKey);
-      const [identity] = await identify(db, [printed], keys.geminiApiKey);
+      const printed = await readFoodLabel(body, host.geminiApiKey);
+      const [identity] = await identify(db, [printed], host);
       return settle(db, printed, identity!, now);
     },
   }),
@@ -93,9 +94,9 @@ export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     body: SupplementLabelRequest,
     response: SupplementLabel,
     run({ body }) {
-      if (!keys.geminiApiKey)
+      if (!host.geminiApiKey)
         throw new ApiError(503, "Reading labels needs GEMINI_API_KEY on the server");
-      return readSupplementLabel(body, keys.geminiApiKey);
+      return readSupplementLabel(body, host.geminiApiKey);
     },
   }),
   route({
@@ -108,9 +109,9 @@ export const foodRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
     body: RambleRequest,
     response: RambleOutline,
     run({ body }) {
-      if (!keys.geminiApiKey)
+      if (!host.geminiApiKey)
         throw new ApiError(503, "Ramble logging needs GEMINI_API_KEY on the server");
-      return outlineRamble(body, keys.geminiApiKey);
+      return outlineRamble(body, host.geminiApiKey);
     },
   }),
 ];

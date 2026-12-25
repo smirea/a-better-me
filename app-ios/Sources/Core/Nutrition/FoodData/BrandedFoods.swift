@@ -76,7 +76,7 @@ struct FoodDatabaseClient: BrandedFoodSource {
         return try decode([FoodAnswer].self, data, response)
     }
 
-    /// The server asks Open Food Facts and then a model, up to 25 seconds together, before it gives up.
+    /// The server asks Open Food Facts and then a model, up to 13 seconds together.
     private func get(_ url: URL) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

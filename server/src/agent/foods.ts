@@ -3,6 +3,7 @@ import { FOOD_KINDS } from "../../../shared/db/schema";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
 import { askedAgain, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, weighs, type PlainFood } from "../food/find";
 import { saveFound, scan } from "../food/found";
+import type { GeminiHost } from "../food/gemini";
 import { foodHealth } from "../food/health";
 import { history, undo } from "../food/history";
 import { differences, printsSame } from "../food/label";
@@ -160,8 +161,8 @@ const comesBack = (db: Db, { id, archived }: Pick<Food, "id" | "archived">, now:
   archived && db.commit(db.patch("foods", id, { archived: false, updatedAt: now }));
 
 /** `POST /foods` with only a barcode: the food it is, saved as a scan would save it. */
-async function createScanned(db: Db, barcode: string, dryRun: boolean, keys: { geminiApiKey: string | null }, now: string): Promise<z.output<typeof M.FoodFound>> {
-  const found = await scan(db, barcode, keys, now);
+async function createScanned(db: Db, barcode: string, dryRun: boolean, host: GeminiHost, now: string): Promise<z.output<typeof M.FoodFound>> {
+  const found = await scan(db, barcode, host, now);
   if (!found.version)
     throw new ApiError(422, `Open Food Facts has ${found.food.name}, but not what is in it. ${found.problem}. Send \`kind\`, \`name\`, and \`version\` with the numbers its label prints`);
   return db.transaction(() => {
@@ -246,7 +247,7 @@ const outcome = "`dryRun` answers the same without keeping anything. `change` is
 
 const answered = (db: Db, { dryRun }: { dryRun: boolean }, impact: Impact) => ({ dryRun, impact, change: dryRun ? null : db.change() });
 
-export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
+export const foodsRoutes = (host: GeminiHost): Route[] => [
   route({
     method: "GET",
     path: "/foods",
@@ -322,7 +323,7 @@ export const foodsRoutes = (keys: { geminiApiKey: string | null }): Route[] => [
       const { id, kind, name, version, package: scanned, dryRun } = body;
       const lookUp = scanned && Object.keys(scanned).length === 1 && !id && !kind && !name && !version;
       // Not `atomic`, since a lookup has to be answered before anything can be written.
-      return lookUp ? createScanned(db, scanned.barcode, dryRun, keys, now) : db.transaction(() => findOrCreate(db, body, now), !dryRun);
+      return lookUp ? createScanned(db, scanned.barcode, dryRun, host, now) : db.transaction(() => findOrCreate(db, body, now), !dryRun);
     },
   }),
   route({

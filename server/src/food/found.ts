@@ -5,6 +5,7 @@ import type { Db, RowOf } from "../agent/db";
 import * as M from "../agent/models";
 import { ApiError } from "../http";
 import { inStore, live, nameKey, newFood, packageId, plainRows, sameName } from "./find";
+import type { GeminiHost } from "./gemini";
 import { identify, plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, isCalled, printsSame, proves, share, type Label } from "./label";
 import { foodNames } from "./lookup";
@@ -138,7 +139,7 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
 }
 
 /** The food a package is, by its barcode: its own when the package is known, else what Open Food Facts says it is. */
-export async function scan(db: Db, text: string, keys: { geminiApiKey: string | null }, now: string): Promise<FoundFood> {
+export async function scan(db: Db, text: string, host: GeminiHost, now: string): Promise<FoundFood> {
   const barcode = packageId(text);
   const there = knownPackage(db, barcode);
   if (there) return there;
@@ -148,17 +149,17 @@ export async function scan(db: Db, text: string, keys: { geminiApiKey: string | 
   const printed = await lookupBarcode(barcode);
   if (!printed)
     throw new ApiError(404, `Neither the database nor Open Food Facts has ${barcode}. If it is a food you find with GET /foods?q=, add it with PUT /food-packages/${barcode} and \`foodId\`. Otherwise use ${byHand}`);
-  const [identity] = await identify(db, [printed], keys.geminiApiKey);
+  const [identity] = await identify(db, [printed], host);
   // Another device may have saved it in the meantime.
   return knownPackage(db, barcode) ?? settle(db, printed, identity!, now);
 }
 
 /** The products a search of Open Food Facts finds that aren't in the database yet, each food once. */
-export async function searchBranded(db: Db, query: string, limit: number, keys: { geminiApiKey: string | null }, now: string): Promise<FoundFood[]> {
+export async function searchBranded(db: Db, query: string, limit: number, host: GeminiHost, now: string): Promise<FoundFood[]> {
   const hits = await searchProducts(query, limit);
   const there = new Set(db.byIds("food_products", hits.map(({ barcode }) => barcode!)).map(({ id }) => id));
   const fresh = hits.filter(({ barcode }) => !there.has(barcode!));
-  const identities = await identify(db, fresh, keys.geminiApiKey);
+  const identities = await identify(db, fresh, host);
   const found = new Map<string, FoundFood>();
   fresh.forEach((printed, index) => {
     const one = settle(db, printed, identities[index]!, now);
