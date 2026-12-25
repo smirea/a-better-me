@@ -105,19 +105,43 @@ function plainServingAmount(pf: PlainEntry, perUnit: "g" | "mL", servingQty: num
 const plainLabel = (pf: PlainEntry, unit: "g" | "mL"): Label =>
   ({ per: { quantity: unit === "mL" ? 100 / pf.density : 100, unit }, nutrients: pf.nutrients });
 
-/** Matches a product label against a plain food via `countsTheSame`, retrying its salt twin when only sodium fails. */
-function matchPlainWithTwin(lbl: Label | null, servingQty: number | null, plainCand: string): { plain?: string; like?: string; twinSwapped?: boolean } {
+const MACRO_KEYS = ["k", "p", "f", "c"] as const;
+const SUB_DROP = ["269", "291", "606"] as const;
+const SUB_FILL = new Set(["269", "291", "606", "307"]);
+const macroLabel = (l: Label): Label => ({
+  per: l.per,
+  nutrients: Object.fromEntries(MACRO_KEYS.flatMap((id) => (l.nutrients[id] === undefined ? [] : [[id, l.nutrients[id]!]]))),
+});
+
+/**
+ * Matches a product label against a plain food via `countsTheSame`, retrying its salt twin when only sodium fails,
+ * or leaving out one far-off subnutrient (sugar, fiber, or saturated fat) when calories and all three macros fit.
+ */
+function matchPlainWithTwin(lbl: Label | null, servingQty: number | null, plainCand: string): { plain?: string; like?: string; twinSwapped?: boolean; dropNutrient?: string } {
   const pf = PLAIN_BY_ID.get(plainCand)!;
   if (!lbl) return { plain: plainCand };
   const unit = lbl.per.unit as "g" | "mL", q = plainServingAmount(pf, unit, servingQty), pfLbl = plainLabel(pf, unit);
   if (countsTheSame(lbl, pfLbl, q)) return { plain: plainCand };
   const twinId = SALT_TWINS.get(plainCand);
-  if (twinId && lbl.nutrients["307"] !== undefined) {
+  const twin = twinId ? PLAIN_BY_ID.get(twinId)! : undefined;
+  if (twin && lbl.nutrients["307"] !== undefined) {
     const noNa = { ...lbl.nutrients }; delete noNa["307"];
-    if (countsTheSame({ per: lbl.per, nutrients: noNa }, pfLbl, q)) {
-      const twin = PLAIN_BY_ID.get(twinId)!;
-      if (countsTheSame(lbl, plainLabel(twin, unit), plainServingAmount(twin, unit, servingQty))) return { plain: twinId, twinSwapped: true };
-    }
+    if (countsTheSame({ per: lbl.per, nutrients: noNa }, pfLbl, q) && countsTheSame(lbl, plainLabel(twin, unit), plainServingAmount(twin, unit, servingQty)))
+      return { plain: twinId, twinSwapped: true };
+  }
+  if (MACRO_KEYS.every((id) => lbl.nutrients[id] !== undefined)) {
+    const tryDrop = (target: PlainEntry, id: string, swapped: boolean) => {
+      const tq = plainServingAmount(target, unit, servingQty), tLbl = plainLabel(target, unit);
+      for (const bad of SUB_DROP) {
+        if (lbl.nutrients[bad] === undefined) continue;
+        const trimmed = { ...lbl.nutrients }; delete trimmed[bad];
+        if (!contradiction({ per: lbl.per, nutrients: trimmed }) && countsTheSame({ per: lbl.per, nutrients: trimmed }, tLbl, tq))
+          return { plain: id, dropNutrient: bad, ...(swapped && { twinSwapped: true }) };
+      }
+      return undefined;
+    };
+    const dropped = tryDrop(pf, plainCand, false) ?? (twin ? tryDrop(twin, twinId!, true) : undefined);
+    if (dropped) return dropped;
   }
   return { like: plainCand };
 }
@@ -166,7 +190,7 @@ const decisionKey = (name: string, brand: string | null) => `${stems(name).join(
 function canCollapse(a: InternalProduct, b: InternalProduct): boolean {
   if (!Object.keys(a.nutrients100).length || !Object.keys(b.nutrients100).length) return true;
   const q = Math.max(a.serving?.quantity ?? 0, b.serving?.quantity ?? 0) || 100;
-  return countsTheSame(productLabel(a), productLabel(b), q);
+  return countsTheSame(macroLabel(productLabel(a)), macroLabel(productLabel(b)), q);
 }
 
 function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null): InternalProduct {
@@ -189,7 +213,8 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null): In
   for (const x of list) Object.assign(packages, x.packages);
   for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
     for (const [id, v] of Object.entries(x.nutrients100)) {
-      if (nutrients100[id] !== undefined) continue;
+      const cur = nutrients100[id];
+      if (cur !== undefined && !(cur === 0 && v > 0 && SUB_FILL.has(id))) continue;
       if ((id === "606" && (nutrients100.f ?? 0) === 0) || ((id === "269" || id === "291") && (nutrients100.c ?? 0) === 0) || (id === "539" && (nutrients100["269"] ?? 0) === 0)) continue;
       const cand = { ...nutrients100, [id]: v };
       if (!checkLabelContradiction(cand, nWin.perUnit, serv?.quantity ?? null, p.name)) nutrients100[id] = v;
@@ -531,7 +556,7 @@ async function main() {
   const { records: liveRecords, nameDecisions, barcodeDecisions, counts: readingCounts } = applyReadingFacts(collapsed, droppedBarcodes, drop);
 
   // Plain-food matching + contract validation (same `Product` & `problem` check as `release.ts`, so release refuses 0)
-  let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0, plainFromNew = 0, likeFromNew = 0, finalStrippedNutrients = 0;
+  let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0, plainSubDropped = 0, plainFromNew = 0, likeFromNew = 0, finalStrippedNutrients = 0;
   const finalRecords: Product[] = [];
   for (const p of liveRecords) {
     const hasN = Object.keys(p.nutrients100).length > 0;
@@ -553,6 +578,7 @@ async function main() {
     if (plainCand && plainCand !== "none" && PLAIN_BY_ID.has(plainCand)) {
       const m = matchPlainWithTwin(nutrients ? { per, nutrients } : null, p.serving?.quantity ?? null, plainCand);
       plain = m.plain; like = m.like;
+      if (m.dropNutrient && nutrients) { nutrients = { ...nutrients }; delete nutrients[m.dropNutrient]; plainSubDropped++; }
       if (plain) { plainMatched++; if (m.twinSwapped) plainTwinSwapped++; if (p.fromNewName) plainFromNew++; }
       else if (like) { plainLiked++; if (p.fromNewName) likeFromNew++; }
     }
@@ -593,7 +619,7 @@ async function main() {
   db.close();
   console.log("[build] Complete:", JSON.stringify({
     uniqueBarcodes: allBarcodes.length, singleProducts: singleProducts.length, collapsedByName, finalProducts: finalRecords.length,
-    scannedProducts: finalRecords.filter((r) => (r.scans ?? 0) > 0).length, plainMatched, plainLiked, plainTwinSwapped, plainFromNew, likeFromNew,
+    scannedProducts: finalRecords.filter((r) => (r.scans ?? 0) > 0).length, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, plainFromNew, likeFromNew,
     finalStrippedNutrients, drops, reading: { ...readingCounts, unmappedNew: Object.keys(readingCounts.unmappedNew).length },
   }, null, 2));
 }
