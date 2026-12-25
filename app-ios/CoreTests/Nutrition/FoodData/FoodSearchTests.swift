@@ -40,7 +40,7 @@ struct FoodSearchTests {
     let monday = calendarDay("2026-10-26")
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "food-search-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
         catalog = try fixtureCatalog(catalogRows)
     }
 

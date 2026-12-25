@@ -41,7 +41,7 @@ struct GlucoseMirrorAndSelectionTests {
     @MainActor
     @Test("Mirroring glucose writes nothing on an unchanged read and deletes dropped days only when Health answered non-empty")
     func mirrorIdempotencyAndEmptyReadSafety() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "glucose-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let lingo = HealthSource(bundle: "com.abbott.lingo", name: "Lingo")
         let from = day("2026-12-18")
         let initial = HealthRead(
@@ -90,7 +90,7 @@ struct GlucoseMirrorAndSelectionTests {
     @MainActor
     @Test("A westward time-zone change at the 30-day cutoff preserves boundary readings by merging them into the prior day")
     func timezoneShiftPreservesBoundaryReadings() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "glucose-tz-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let chicago: Calendar = {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = TimeZone(identifier: "America/Chicago")!
@@ -176,7 +176,7 @@ struct GlucoseMirrorAndSelectionTests {
     @MainActor
     @Test("Pre-logged meals after today's current chart window are omitted instead of clamped onto the right edge")
     func futureMealsExcludedFromTodayWindow() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "glucose-future-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let today = CalendarDay.today
         let nowMin = Date.now.minuteOfDay()
         let pastMin = max(0, nowMin - 60)

@@ -2,6 +2,19 @@ import Foundation
 import GRDB
 @testable import Core
 
+/// Holds every database of a run, and goes with it. Left in the Mac's temporary folder, they had grown to 24 GB.
+private let testFolder: URL = {
+    atexit { try? FileManager.default.removeItem(at: testFolder) }
+    return FileManager.default.temporaryDirectory.appending(path: "core-tests-\(UUID().uuidString)")
+}()
+
+/// A path for a new database, alone in its folder.
+func testDatabase() throws -> URL {
+    let folder = testFolder.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return folder.appending(path: "a.sqlite")
+}
+
 /// UTC with Monday first, the calendar date-based suites compute in.
 let utc: Calendar = {
     var calendar = Calendar(identifier: .gregorian)

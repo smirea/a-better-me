@@ -16,7 +16,7 @@ struct FoodEditTests {
     )
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "food-edit-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
         catalog = try fixtureCatalog([(173944, "Bananas, raw", 8, [.energy: 89], [FoodSize("medium", grams: 118)])])
     }
 

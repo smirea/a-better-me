@@ -5,9 +5,7 @@ import Testing
 struct SymptomTests {
     @MainActor @Test("Drawer corrections keep one local Health identity and note within ten minutes on each logged day")
     func drawerCorrections() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let store = try LocalStore(unsyncedAt: folder.appending(path: "drawer.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         var ping = Ping(name: "Headache", icon: "bolt", kind: .boolean)
         ping.symptom = .headache
         store.savePing(ping)
@@ -77,9 +75,7 @@ struct SymptomTests {
     }
 
     @MainActor @Test func laterGrantsCanRevealOlderHistoryAndOnlyExplicitDeletionsRemoveIt() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let store = try LocalStore(unsyncedAt: folder.appending(path: "grants.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let source = HealthSource(bundle: "com.apple.Health", name: "Health")
         let now = day("2026-11-19", 12)
         let before = now.addingTimeInterval(-86400)
@@ -108,9 +104,7 @@ struct SymptomTests {
     }
 
     @MainActor @Test func aNegativeChecksInWithoutCountingAnOccurrenceAndHealthNeverEchoesOurEdits() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let store = try LocalStore(unsyncedAt: folder.appending(path: "symptom.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let now = day("2026-11-19", 12)
         var ping = Ping(name: "Headache", icon: "bolt", kind: .boolean)
         let no = PingLog(pingID: ping.id, value: 0, at: now)

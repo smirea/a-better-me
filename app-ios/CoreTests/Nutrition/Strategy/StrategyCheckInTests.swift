@@ -107,7 +107,7 @@ struct StrategyCheckInTests {
     /// so the check-in's budget is the engine's smoothing of 1559 toward last week's 1700.
     @MainActor
     @Test func aCheckInRunsEndToEndOnStoredDataAndWritesACheckInRow() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "strategy-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let today = calendarDay("2026-10-26")
         for offset in 1...70 {
             let day = today.adding(days: -offset)
@@ -220,7 +220,7 @@ struct NutrientGoalDraftTests {
     }
 
     @Test func aSavedGoalRoundTripsThroughTheStore() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "nutrient-goal-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         var draft = NutrientGoalDraft(startsOn: calendarDay("2026-10-26"))
         draft.kind = .custom
         draft.range = NutrientRange(floor: 25, target: 38, ceiling: nil)

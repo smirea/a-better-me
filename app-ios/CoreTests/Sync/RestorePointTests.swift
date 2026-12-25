@@ -10,7 +10,7 @@ struct RestorePointTests {
     let store: LocalStore
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "restore-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
     }
 
     func settle() async throws {

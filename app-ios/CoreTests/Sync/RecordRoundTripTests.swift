@@ -11,7 +11,7 @@ struct RecordRoundTripTests {
     static let at = Date(timeIntervalSince1970: 1_761_321_600)
 
     static func migratedPool() throws -> DatabasePool {
-        let pool = try DatabasePool(path: FileManager.default.temporaryDirectory.appending(path: "fresh-\(UUID().uuidString).sqlite").path)
+        let pool = try DatabasePool(path: testDatabase().path)
         let client = SyncClient(database: pool, schema: syncSchema, endpoint: URL(string: "http://localhost")!, token: { nil })
         try client.migrate()
         return pool

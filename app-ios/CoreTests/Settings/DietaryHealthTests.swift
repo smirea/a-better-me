@@ -113,7 +113,7 @@ struct DietaryHealthTests {
     }
 
     @Test func turningTheSettingOnWritesTodayAndALogChangeRewritesIt() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "dietary-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let suite = "dietary-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -141,7 +141,7 @@ struct DietaryHealthTests {
     }
 
     @Test func onlyTheDaysAnEditMovesAreWrittenAgain() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "digest-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let tuesday = monday.adding(days: 1)
         store.log(yogurt, on: monday, minute: 8 * 60)
         store.log(.quickAdd([.energy: 500]), on: tuesday, minute: 12 * 60)
@@ -166,7 +166,7 @@ struct DietaryHealthTests {
     }
 
     @Test func aFoodThatArrivesAfterTheOneMergedIntoItMovesTheDaysThatAteThat() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "late-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         store.log(yogurt, on: monday, minute: 8 * 60)
         try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'skyr'") }.value
         let before = try store.readBlocking(NutritionHealth.dayDigests)
@@ -176,7 +176,7 @@ struct DietaryHealthTests {
     }
 
     @Test func anEntryWhoseDayCantBeReadLeavesTheRestOfTheLog() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "no-day-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         store.log(yogurt, on: monday, minute: 8 * 60)
         store.log(yogurt, on: monday.adding(days: 1), minute: 8 * 60)
         try await store.write { try $0.execute(sql: "UPDATE food_entries SET day = 'not-a-day' WHERE day > ?", arguments: [monday.description]) }.value
@@ -184,7 +184,7 @@ struct DietaryHealthTests {
     }
 
     @Test func aDayWithAnEntryThatCantBeReadKeepsItsSamplesUntilItCan() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "unread-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let suite = "dietary-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -215,7 +215,7 @@ struct DietaryHealthTests {
     }
 
     @Test func turningTheSettingBackOnRewritesAnOldDayChangedWhileItWasOff() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "reenable-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let suite = "dietary-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

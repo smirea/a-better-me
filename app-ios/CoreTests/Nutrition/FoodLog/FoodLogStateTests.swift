@@ -9,7 +9,7 @@ struct FoodLogStateTests {
     let store: LocalStore
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "foodlog-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
     }
 
     func entry(minute: Int, quantity: Double = 1) -> LoggedFood {

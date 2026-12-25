@@ -9,12 +9,11 @@ type Meta = { etag: string; httpMetadata: R2HTTPMetadata; size: number };
 /**
  * The pictures bucket outside Cloudflare, for the Bun server and the tests: a folder that answers the part of R2's
  * binding `images.ts` uses, a create-only put included. `dir` is where it keeps the objects, or null for a temporary
- * folder removed when the process exits. Wrangler's own emulation runs a `workerd` process that outlives the server
+ * folder, which the next test run removes. Wrangler's own emulation runs a `workerd` process that outlives the server
  * (procrastimate tried it), and the real binding still runs under `bun scripts/wrangler-dev.ts`.
  */
 export function localBucket(dir: string | null): R2Bucket {
   const root = dir ?? mkdtempSync(join(tmpdir(), "a-better-me-bucket-"));
-  if (!dir) process.on("exit", () => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "bytes"), { recursive: true });
   mkdirSync(join(root, "meta"), { recursive: true });
   const bytes = (key: string) => Bun.file(join(root, "bytes", key));

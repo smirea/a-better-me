@@ -9,7 +9,7 @@ struct PlaceStoreTests {
     let today = CalendarDay.today
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "place-store-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
     }
 
     /// What `z.url()` in `shared/db/schema.ts` says to each.

@@ -8,7 +8,7 @@ struct WidgetSnapshotTests {
     let monday = calendarDay("2026-10-26")
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "widgets-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
     }
 
     func snapshot() async throws -> NutritionSnapshot {

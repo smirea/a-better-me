@@ -24,7 +24,7 @@ struct RambleResolverTests {
     let store: LocalStore
 
     init() throws {
-        store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "ramble-\(UUID().uuidString)/a.sqlite"))
+        store = try LocalStore(unsyncedAt: testDatabase())
     }
 
     func resolver(context: RambleContext = RambleContext()) async throws -> RambleResolver {

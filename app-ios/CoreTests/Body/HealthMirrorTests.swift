@@ -87,7 +87,7 @@ struct HealthMirrorTests {
 
     @MainActor
     @Test func copyingAnUnchangedHealthReadAgainWritesNothing() async throws {
-        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "mirror-\(UUID().uuidString)/a.sqlite"))
+        let store = try LocalStore(unsyncedAt: testDatabase())
         let read = HealthRead(
             weights: [sample("2026-10-01", plus: 0.123456, kg: 81.93), sample("2026-10-02", plus: 0.9996, kg: 81.2)],
             days: [
