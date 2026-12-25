@@ -27,9 +27,9 @@ type Portion = { food?: Snapshot; foodId?: string; recipeId?: string; serving?: 
 type Linkable = { id: string; placeId: string | null };
 
 /** The columns this file does not write yet, while it moves to food versions. */
-const NO_VERSION = { versionId: null, productId: null, amount: null, changes: null };
+const NO_VERSION = { portion: null };
 const NEW_FOOD = {
-  kind: "product" as const, shortName: null, versionId: null, sizes: [], notes: "",
+  kind: "product" as const, shortName: null, versionId: null, mergedInto: null, sizes: [], notes: "",
   ingredientSections: null, steps: null, prepMinutes: null, cookMinutes: null, link: null,
 };
 
@@ -681,7 +681,7 @@ export const nutritionRoutes: Route[] = [
     run({ db, body, now }) {
       const { id, ...input } = body;
       const row: RowOf<"food_favorites"> = {
-        foodId: null, productId: null, amount: null, changes: null,
+        ...NO_VERSION,
         id: fresh(db, "food_favorites", id),
         ...portion(db, input),
         alterations: null,

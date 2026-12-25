@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { foodAmount, foodChange, foodComponent, foodSize } from "../db/schema";
+import type { foodAmount, foodChange, foodComponent, foodPart, foodPer, foodPortion, foodSize } from "../db/schema";
 import { add, filled, netCarbs, scaled, sugarAlcohols, total, type Nutrients } from "./nutrients";
 
 /**
@@ -8,22 +8,23 @@ import { add, filled, netCarbs, scaled, sugarAlcohols, total, type Nutrients } f
  */
 export type Amount = z.output<typeof foodAmount>;
 export type FoodSize = z.output<typeof foodSize>;
-export type FoodComponent = z.output<typeof foodComponent>;
+export type FoodPart = z.output<typeof foodPart>;
 export type FoodChange = z.output<typeof foodChange>;
+export type FoodComponent = z.output<typeof foodComponent>;
 
 export type FoodRow = { id: string; sizes: FoodSize[] };
 export type VersionRow = {
   id: string;
   foodId: string;
-  per: Amount;
+  per: z.output<typeof foodPer>;
   nutrients?: Nutrients | null;
   components?: FoodComponent[] | null;
   grams?: number | null;
 };
 export type ProductRow = { id: string; grams?: number | null; milliliters?: number | null };
 
-/** What an entry, a favorite, and a component each say: this much of this version, from this package, with these changes. */
-export type Portion = { version: string; product?: string | null; amount: Amount; changes?: FoodChange[] | null };
+/** What an entry, a favorite, and a component each say. */
+export type Portion = z.output<typeof foodPortion>;
 
 export type FoodSource = {
   version(id: string): VersionRow | undefined;
@@ -31,12 +32,11 @@ export type FoodSource = {
   product(id: string): ProductRow | undefined;
 };
 
-export type Resolved = { nutrients: Nutrients; grams?: number; milliliters?: number };
+type Size = { grams?: number; milliliters?: number };
+export type Resolved = { nutrients: Nutrients } & Size;
 
 /** A reference to a row that isn't there, or an amount in a unit the food can't be measured in. Never a wrong number. */
 export class FoodError extends Error {}
-
-type Size = { grams?: number; milliliters?: number };
 
 const WEIGHTS: Record<string, number> = { g: 1, kg: 1000, oz: 28.349523125, lb: 453.59237 };
 const VOLUMES: Record<string, number> = {
@@ -48,9 +48,11 @@ const VOLUMES: Record<string, number> = {
 };
 /** `cup`, `tbsp-ground`: a volume, and what was done to the food in it, which decides what the volume weighs. */
 function volume(unit: string) {
-  const [, name, state] = /^(mL|fl oz|tsp|tbsp|cup)(?:-(.+))?$/.exec(unit) ?? [];
-  return name ? { milliliters: VOLUMES[name]!, state: state ?? "" } : undefined;
+  const [, name, state = ""] = /^(mL|fl oz|tsp|tbsp|cup)$/.exec(unit) ?? /^(tsp|tbsp|cup)-(.+)$/.exec(unit) ?? [];
+  return name ? { milliliters: VOLUMES[name]!, state } : undefined;
 }
+/** A weight or a volume, which says what was on the plate. Any other unit is a count of the food as it is made. */
+const isWeighed = (unit: string) => Boolean(WEIGHTS[unit] || volume(unit));
 
 /** Grams in one milliliter in this state, from any spoon or cup the food's sizes weigh. */
 function density(food: FoodRow, state: string) {
@@ -61,184 +63,217 @@ function density(food: FoodRow, state: string) {
   return undefined;
 }
 
-export function foodMath(source: FoodSource) {
-  const totals = new Map<string, Nutrients>();
-  const open = new Set<string>();
+const KEYS = ["grams", "milliliters"] as const;
+const times = (size: Size, factor: number): Size => ({
+  grams: size.grams === undefined ? undefined : size.grams * factor,
+  milliliters: size.milliliters === undefined ? undefined : size.milliliters * factor,
+});
+/** Nothing of it holds nothing, and says nothing about the nutrients it would have had. */
+const NOTHING: Resolved = { nutrients: {}, grams: 0, milliliters: 0 };
+const some = (one: Resolved, factor: number): Resolved =>
+  factor ? { nutrients: scaled(one.nutrients, factor), ...times(one, factor) } : NOTHING;
+/** Unknown as soon as one of them is. */
+const sum = (sizes: Size[], key: keyof Size) =>
+  sizes.reduce<number | undefined>((all, one) => (all === undefined || one[key] === undefined ? undefined : all + one[key]), 0);
 
-  function rows(portion: { version: string; product?: string | null }) {
-    const version = source.version(portion.version);
-    if (!version) throw new FoodError(`No food version ${portion.version}`);
+/** A component the changes touch: what `per` holds of it, and instead of that a share of `per`, or what was eaten. */
+type Changed = { was?: Resolved } & ({ share: Resolved; eaten?: undefined } | { eaten: Resolved; share?: undefined });
+
+export function foodMath(source: FoodSource) {
+  const wholes = new Map<string, Nutrients>();
+
+  function rows({ version: id, product: package_ }: { version: string; product?: string }) {
+    const version = source.version(id);
+    if (!version) throw new FoodError(`No food version ${id}`);
     const food = source.food(version.foodId);
     if (!food) throw new FoodError(`No food ${version.foodId}`);
-    return { version, food, product: portion.product ? source.product(portion.product) : undefined };
+    const product = package_ ? source.product(package_) : undefined;
+    if (package_ && !product) throw new FoodError(`No package ${package_}`);
+    return { version, food, product };
   }
   type Rows = ReturnType<typeof rows>;
 
-  /** What one `unit` weighs and holds, as far as it is known, or undefined when the food has no such unit. */
-  function unitSize(unit: string, { version, food, product }: Rows): Size | undefined {
+  /** What an amount weighs and what space it takes, as far as it is known, or undefined when the food has no such unit. */
+  function measure({ quantity, unit }: Amount, { version, food, product }: Rows): Size | undefined {
     const plain = density(food, "");
-    const both = ({ grams, milliliters }: { grams?: number | null; milliliters?: number | null }): Size => ({
-      grams: grams ?? (milliliters && plain ? milliliters * plain : undefined),
-      milliliters: milliliters ?? (grams && plain ? grams / plain : undefined),
-    });
-    if (unit === "container" && (product?.grams || product?.milliliters)) return both(product);
-    if (unit === version.per.unit && version.grams) return both({ grams: version.grams / version.per.quantity });
-    const listed = food.sizes.find((size) => size.id === unit);
-    if (listed) return both(listed);
+    const both = ({ grams, milliliters }: { grams?: number | null; milliliters?: number | null }): Size =>
+      times(
+        {
+          grams: grams ?? (milliliters && plain ? milliliters * plain : undefined),
+          milliliters: milliliters ?? (grams && plain ? grams / plain : undefined),
+        },
+        quantity,
+      );
     if (WEIGHTS[unit]) return both({ grams: WEIGHTS[unit] });
     const spoon = volume(unit);
-    if (!spoon) return unit === version.per.unit ? {} : undefined;
-    if (!spoon.state) return both({ milliliters: spoon.milliliters });
-    const packed = density(food, spoon.state);
-    return packed ? { grams: spoon.milliliters * packed } : undefined;
-  }
-
-  const size = (amount: Amount, all: Rows): Size => {
-    const one = unitSize(amount.unit, all);
-    return { grams: one?.grams && one.grams * amount.quantity, milliliters: one?.milliliters && one.milliliters * amount.quantity };
-  };
-
-  /** What one `per` of a version holds. */
-  function whole(id: string): Nutrients {
-    const known = totals.get(id);
-    if (known) return known;
-    if (open.has(id)) throw new FoodError(`Food version ${id} contains itself`);
-    open.add(id);
-    try {
-      const version = source.version(id);
-      if (!version) throw new FoodError(`No food version ${id}`);
-      const parts = total(included(version).map((line) => resolve(line).nutrients));
-      const result = version.nutrients ? filled(version.nutrients, parts) : parts;
-      totals.set(id, result);
-      return result;
-    } finally {
-      open.delete(id);
+    if (spoon) {
+      if (!spoon.state) return both({ milliliters: spoon.milliliters });
+      const packed = density(food, spoon.state);
+      return packed ? times({ grams: spoon.milliliters * packed, milliliters: spoon.milliliters }, quantity) : undefined;
     }
+    if (unit === "container" && (product?.grams || product?.milliliters)) return both(product);
+    if (unit === version.per.unit && version.grams) return both({ grams: version.grams / version.per.quantity });
+    const size = food.sizes.find((one) => one.id === unit);
+    if (size) return both(size);
+    return unit === version.per.unit ? {} : undefined;
   }
 
   const included = (version: VersionRow) => (version.components ?? []).filter((line) => line.optional !== "extra");
+  /** `path` is the versions being added up around this one, which it may not contain. */
+  const lineOf = (line: FoodComponent, version: VersionRow, path: string[]) => resolve(line, [...path, version.id]);
 
-  /** The changed components as eaten. A change to a line the version no longer has says nothing; one that brings its own
-   * food always counts. */
-  function eaten({ version }: Rows, changes: FoodChange[]): Resolved[] {
-    return changes.flatMap((change) => {
-      if (change.version) return [resolve({ ...change, version: change.version })];
+  /** What one `per` of a version holds. */
+  function whole(version: VersionRow, path: string[]): Nutrients {
+    const known = wholes.get(version.id);
+    if (known) return known;
+    const parts = total(included(version).map((line) => lineOf(line, version, path).nutrients));
+    const result = version.nutrients ? filled(version.nutrients, parts) : parts;
+    wholes.set(version.id, result);
+    return result;
+  }
+
+  /**
+   * How much a gram of component weighs once it is in the food: a stew loses water, so 1,000 g of raw chicken is less
+   * than that on the plate. Known only for a food whose components are all there is to it.
+   */
+  function shrinkage({ version }: Rows, full: Size, path: string[]): number | undefined {
+    if (version.nutrients || !full.grams) return 1;
+    const raw = sum(included(version).map((line) => lineOf(line, version, path)), "grams");
+    return raw ? full.grams / raw : undefined;
+  }
+
+  function changed(all: Rows, full: Size, changes: FoodChange[], path: string[]): Changed[] {
+    const { version } = all;
+    const shrunk = shrinkage(all, full, path);
+    const cooked = (part: Resolved): Resolved => ({
+      nutrients: part.nutrients,
+      ...(shrunk ? times(part, shrunk) : {}),
+    });
+    return changes.flatMap((change): Changed[] => {
       const line = version.components?.find((component) => component.id === change.id);
-      return line ? [resolve({ ...line, amount: change.amount })] : [];
+      const was = line && line.optional !== "extra" ? cooked(lineOf(line, version, path)) : undefined;
+      if ("amount" in change && change.version)
+        return [{ was, eaten: resolve({ version: change.version, product: change.product, amount: change.amount }, path) }];
+      // A change to a line a fix removed says nothing.
+      if (!line) return [];
+      if ("part" in change) {
+        return [{ was, share: some(was ?? cooked(lineOf(line, version, path)), change.part) }];
+      }
+      return [{ was, eaten: change.amount.quantity ? cooked(lineOf({ ...line, amount: change.amount }, version, path)) : NOTHING }];
     });
   }
-  /** The components the changes stand in for, as one `per` holds them. */
-  function replaced({ version }: Rows, changes: FoodChange[]): Resolved[] {
-    const ids = new Set(changes.map((change) => change.id));
-    return included(version)
-      .filter((line) => ids.has(line.id))
-      .map(resolve);
-  }
-  const sum = (sizes: Size[], key: keyof Size) => sizes.reduce((all, one) => all + (one[key] ?? 0), 0);
 
   /**
    * How many `per`s were eaten. A count (1 container, 2 servings) is a share of the food as it is made. A weight or a
-   * volume is what was on the plate, changes and all, so what changed comes out of it first.
+   * volume is what was on the plate, changes and all, so what was measured comes out of it first.
    */
-  function count(all: Rows, amount: Amount, changes: FoodChange[]): number {
-    const { per } = all.version;
-    if (amount.unit === per.unit && !(changes.length && isWeighed(amount.unit))) return amount.quantity / per.quantity;
-    const plate = size(amount, all);
-    const full = size(per, all);
-    const key = plate.grams && full.grams ? "grams" : "milliliters";
-    if (!plate[key] || !full[key]) {
-      if (!amount.quantity) return 0;
-      throw new FoodError(`${all.food.id} can't be measured in ${amount.unit}`);
+  function count(all: Rows, amount: Amount, full: Size, changes: Changed[]): number {
+    const { version, food, product } = all;
+    const plate = measure(amount, all);
+    if (!plate) throw new FoodError(`${food.id} has no ${amount.unit}`);
+    const weighed = isWeighed(amount.unit);
+    if (amount.unit === version.per.unit && !(weighed && changes.length)) return amount.quantity / version.per.quantity;
+    for (const key of KEYS) {
+      if (plate[key] === undefined || !full[key]) continue;
+      if (!weighed || !changes.length) return plate[key] / full[key];
+      const was = sum(changes.flatMap((one) => one.was ?? []), key);
+      const share = sum(changes.flatMap((one) => one.share ?? []), key);
+      const eaten = sum(changes.flatMap((one) => one.eaten ?? []), key);
+      if (was === undefined || share === undefined || eaten === undefined) continue;
+      const one = full[key] - was + share;
+      const rest = plate[key] - eaten;
+      if (rest < -1e-9 * plate[key]) throw new FoodError(`${food.id}: ${amount.quantity} ${amount.unit} is less than what was added to it`);
+      if (one > 1e-9 * full[key]) return Math.max(0, rest) / one;
+      if (rest <= 1e-9 * plate[key]) return 0;
+      throw new FoodError(`${food.id}: nothing is left to make up ${amount.quantity} ${amount.unit}`);
     }
-    if (!changes.length || !isWeighed(amount.unit)) return plate[key] / full[key];
-    const rest = full[key] - sum(replaced(all, changes), key);
-    const left = plate[key] - sum(eaten(all, changes), key);
-    return rest > 1e-9 * full[key] && left > 0 ? left / rest : 0;
+    throw new FoodError(`${food.id}${product ? ` (${product.id})` : ""} can't be measured in ${amount.unit}`);
   }
 
-  /** What `times` `per`s hold and weigh with these changes. */
-  function compose(all: Rows, times: number, changes: FoodChange[]): Resolved {
+  function resolve(portion: Portion, path: string[] = []): Resolved {
+    const all = rows(portion);
     const { version } = all;
-    const full = size(version.per, all);
-    if (!changes.length)
-      return {
-        nutrients: scaled(whole(version.id), times),
-        grams: full.grams && full.grams * times,
-        milliliters: full.milliliters && full.milliliters * times,
-      };
-    const now = eaten(all, changes);
-    const was = replaced(all, changes);
-    const net = (key: keyof Size) => full[key] && Math.max(0, times * (full[key] - sum(was, key)) + sum(now, key));
-    const sizes = { grams: net("grams"), milliliters: net("milliliters") };
+    if (path.includes(version.id)) throw new FoodError(`Food version ${version.id} contains itself`);
+    const full = measure(version.per, { ...all, product: undefined })!;
+    const changes = changed(all, full, portion.changes ?? [], path);
+    const made = count(all, portion.amount, full, changes);
+    const plate = measure(portion.amount, all)!;
+    const holds = scaled(whole(version, path), made);
+    if (!changes.length) return { nutrients: holds, ...known(times(full, made)), ...known(plate) };
 
-    const ids = new Set(changes.map((change) => change.id));
-    const kept = total(included(version).filter((line) => !ids.has(line.id)).map((line) => resolve(line).nutrients));
-    const parts = add(scaled(kept, times), total(now.map((line) => line.nutrients)));
-    if (!version.nutrients) return { nutrients: parts, ...sizes };
-    // The version's own numbers cover all of it, so what changed moves them by the difference.
-    const before = scaled(add(kept, total(was.map((line) => line.nutrients))), times);
-    const own = Object.entries(scaled(version.nutrients, times)).map(([id, value]) => {
-      const of = (amounts: Nutrients) => (id === "nc" ? netCarbs(amounts) : id === "sa" ? sugarAlcohols(amounts) : amounts[id]) ?? 0;
-      return [id, Math.max(0, value + of(parts) - of(before))];
-    });
-    return { nutrients: filled(Object.fromEntries(own), parts), ...sizes };
-  }
-
-  function resolve(portion: Portion): Resolved {
-    const all = rows(portion);
-    const changes = portion.changes ?? [];
-    const result = compose(all, count(all, portion.amount, changes), changes);
-    const typed = size(portion.amount, all);
-    return changes.length && !isWeighed(portion.amount.unit) ? result : { ...result, ...defined(typed) };
-  }
-
-  const grown = (changes: FoodChange[], factor: number): FoodChange[] =>
-    changes.map((change) => ({
-      ...change,
-      amount: { ...change.amount, quantity: change.amount.quantity * factor },
-      ...(change.changes && { changes: grown(change.changes, factor) }),
-    }));
-
-  /** The same food at another amount, its changes growing with it: half of a salad with half the dressing keeps half. */
-  function rescaled<P extends Portion>(portion: P, amount: Amount): P {
-    const changes = portion.changes ?? [];
-    if (!changes.length) return { ...portion, amount };
-    const all = rows(portion);
-    const now = resolve(portion);
-    const next = size(amount, all);
-    const key = now.grams && next.grams ? "grams" : "milliliters";
-    const times = count(all, portion.amount, changes);
-    let factor: number;
-    if (amount.unit === portion.amount.unit) factor = amount.quantity / portion.amount.quantity;
-    else if (isWeighed(amount.unit) && next[key] && now[key]) factor = next[key] / now[key];
-    else if (!isWeighed(amount.unit) && times) factor = count(all, amount, []) / times;
-    else throw new FoodError(`${all.food.id} can't go from ${portion.amount.unit} to ${amount.unit}`);
-    return { ...portion, amount, changes: grown(changes, factor) };
+    const was = changes.flatMap((one) => (one.was ? [some(one.was, made)] : []));
+    const now = changes.map((one) => one.eaten ?? some(one.share, made));
+    const held = (all: Resolved[]) => total(all.map((one) => one.nutrients));
+    const net = (key: keyof Size) => {
+      const [before, after] = [sum(was, key), sum(now, key)];
+      return full[key] === undefined || before === undefined || after === undefined ? undefined : full[key] * made - before + after;
+    };
+    const ids = new Set((portion.changes ?? []).map((change) => change.id));
+    const kept = total(included(version).filter((line) => !ids.has(line.id)).map((line) => lineOf(line, version, path).nutrients));
+    const parts = add(scaled(kept, made), held(now));
+    return {
+      nutrients: version.nutrients ? shifted(scaled(version.nutrients, made), holds, held(was), held(now), parts) : parts,
+      ...known({ grams: net("grams"), milliliters: net("milliliters") }),
+      ...(isWeighed(portion.amount.unit) ? known(plate) : {}),
+    };
   }
 
   /**
-   * The portion with a component at `part` of what the food is made with: 0 leaves it out, 0.5 is half, 1 is as made,
-   * and 1 of an extra adds it. The amount stays as it was typed.
+   * The same food at another amount. What was measured grows with it: half of a pancake with 10 g more oil has 5 g more.
+   * Parts are shares, so they stay.
    */
-  function withPart<P extends Portion>(portion: P, id: string, part: number): P {
+  function rescaled<P extends Portion>(portion: P, amount: Amount): P {
+    if (!portion.changes?.some((change) => "amount" in change)) return { ...portion, amount };
     const all = rows(portion);
-    const line = all.version.components?.find((component) => component.id === id);
-    if (!line) throw new FoodError(`${all.food.id} has no component ${id}`);
-    const changes = portion.changes ?? [];
-    const times = count(all, portion.amount, changes);
-    const others = changes.filter((change) => change.id !== id);
-    const asMade = part === (line.optional === "extra" ? 0 : 1);
-    const next = asMade ? others : [...others, { id, amount: { ...line.amount, quantity: line.amount.quantity * part * times } }];
-    if (!next.length) return { ...portion, changes: undefined };
-    if (!isWeighed(portion.amount.unit)) return { ...portion, changes: next };
-    const typed = size(portion.amount, all);
-    const made = compose(all, times, next);
-    const key = typed.grams && made.grams ? "grams" : "milliliters";
-    return { ...portion, changes: grown(next, made[key] ? typed[key]! / made[key] : 1) };
+    const now = resolve(portion);
+    const next = measure(amount, all);
+    let factor: number | undefined;
+    if (amount.unit === portion.amount.unit) factor = amount.quantity / portion.amount.quantity;
+    else if (isWeighed(amount.unit)) {
+      const key = KEYS.find((one) => next?.[one] && now[one]);
+      factor = key && next![key]! / now[key]!;
+    } else {
+      const full = measure(all.version.per, { ...all, product: undefined })!;
+      const made = count(all, portion.amount, full, changed(all, full, portion.changes, []));
+      factor = made && count(all, amount, full, []) / made;
+    }
+    if (!factor || !Number.isFinite(factor)) throw new FoodError(`${all.food.id} can't go from ${portion.amount.unit} to ${amount.unit}`);
+    const changes = portion.changes.map((change) =>
+      "amount" in change ? { ...change, amount: { ...change.amount, quantity: change.amount.quantity * factor } } : change,
+    );
+    return { ...portion, amount, changes };
   }
 
-  return { resolve, whole, rescaled, withPart, count: (portion: Portion) => count(rows(portion), portion.amount, portion.changes ?? []) };
+  /**
+   * The portion with a component at `part` of what the food is made with: 0 leaves it out, 0.5 is half, 1 of an extra
+   * adds it. The amount stays as it was typed.
+   */
+  function withPart<P extends Portion>(portion: P, id: string, part: number): P {
+    const { version, food } = rows(portion);
+    const line = version.components?.find((component) => component.id === id);
+    if (!line) throw new FoodError(`${food.id} has no component ${id}`);
+    const others = (portion.changes ?? []).filter((change) => change.id !== id);
+    const changes = part === (line.optional === "extra" ? 0 : 1) ? others : [...others, { id, part }];
+    return { ...portion, changes: changes.length ? changes : undefined };
+  }
+
+  return {
+    resolve: (portion: Portion) => resolve(portion),
+    whole: (id: string) => whole(rows({ version: id }).version, []),
+    rescaled,
+    withPart,
+  };
 }
 
-const isWeighed = (unit: string) => Boolean(WEIGHTS[unit] || volume(unit));
-const defined = (size: Size): Size => Object.fromEntries(Object.entries(size).filter(([, value]) => value !== undefined));
+/** A version's own numbers cover all of it, so what changed moves them by the difference, never below zero. */
+function shifted(own: Nutrients, holds: Nutrients, was: Nutrients, now: Nutrients, parts: Nutrients): Nutrients {
+  const read = (amounts: Nutrients, id: string) =>
+    (id === "nc" ? netCarbs(amounts) : id === "sa" ? sugarAlcohols(amounts) : amounts[id]) ?? 0;
+  const moved = { ...own };
+  // As in `add`: once a changed part reports one of these, the food's own is written out too.
+  for (const id of ["nc", "sa"]) if (moved[id] === undefined && (was[id] ?? now[id]) !== undefined) moved[id] = read(holds, id);
+  for (const id of Object.keys(moved)) moved[id] = Math.max(0, moved[id]! + read(now, id) - read(was, id));
+  return filled(moved, parts);
+}
+
+const known = (size: Size): Size => Object.fromEntries(Object.entries(size).filter(([, value]) => value !== undefined));

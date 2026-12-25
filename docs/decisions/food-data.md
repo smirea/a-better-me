@@ -12,12 +12,14 @@ Two people use this. The owner tracks a day, wants it accurate, and does not wan
 |---|---|
 | `foods` | something that can be eaten. Its name, look, sizes, place, and preparation. Editing any of these is one write and never makes a version. |
 | `food_versions` | what is known about a food for a stretch of time: `per` an amount, its numbers, what it is made of, its ingredients statement, and where that is from |
-| `food_products` | one package, by barcode, and the food it is |
-| `food_entries` | one time something was eaten: version, package, amount, changes |
-| `food_favorites` | a food to log again, always at its current version |
+| `food_products` | one package, by barcode, and the food it is. When the food's numbers are not this label's, it keeps its own label, as evidence and never counted. |
+| `food_entries` | one time something was eaten: a `portion`, a day, a minute, and a place |
+| `food_favorites` | a `portion` to log again. Its version only says which food: it logs that food's current one. |
 
-- **Kinds.** `plain` is the generic food many packages can be. `product` is one brand's own food, whose label agrees with no plain one. `dish` is cooked and sold ready to eat, and never merges with a plain food, since its butter and oil are part of it. `recipe` is made of components. `quick_add` is typed numbers; each is its own food, and search, the library, and meals skip it.
-- **An entry does not name the food,** only the version, which does. Merging two foods moves versions and packages and touches no entry.
+- **Kinds.** `plain` is the generic food many packages can be. `product` is one brand's own food, whose label agrees with no plain one. `dish` is cooked and sold ready to eat, and never merges with a plain food, since its butter and oil are part of it. `recipe` is made of components. `quick_add` is typed numbers; search, the library, and meals skip it. Each is its own food, so editing one that a copied entry shares makes a new one.
+- **A `portion` says what was eaten in one shape everywhere:** `{ version, product?, amount, changes? }`, in entries, favorites, and components. It is one column, so of two edits made apart the later wins whole. An amount in one food's scoops can't end up on another food's version.
+- **An entry does not name the food,** only the version, which does.
+- **Nothing is deleted.** Foods, versions, and packages are archived or pointed away from, so no reference can dangle.
 - **Ids that two devices would both make are fixed:** `usda-<fdcId>`, `gtin-<14 digits>`, and `<food id>-v1` for such a food's first version. Everything else is a UUID.
 - **A reference to a row that isn't there is an error, not a zero.** Rows can arrive one at a time, so a reader leaves out what it can't resolve and logs it.
 
@@ -29,12 +31,14 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 - the id of one of the food's `sizes`, which are readable words: `scoop`, `container`, `medium`. A spoon or cup whose contents matter says so: `cup-packed`, `tbsp-ground`.
 - `serving`, for a version whose `per` is in servings (a recipe, a dish with no published weight, a quick add)
 
+**`per` is grams or mL whenever they are known, else servings.** Never a size: a label for "1 container (340 g)" is stored per 340 g, so neither a corrected size nor another package can move the numbers.
+
 **Every food offers the same short list,** in this order: what is usually eaten of it, one piece where it comes in pieces, the container, then weights and volumes. Sizes are only the first three; weights and volumes are calculated. One spoon or cup with a weight gives the food its density, so the other spoons, mL, and grams all follow from it.
 
 - **Every size has grams or mL.** A guess is marked `estimated`. It is never what the numbers hang on: a dish published per serving keeps `per` in servings.
 - **Names are one or two lowercase singular words** with no brand and no weight in them. `serving` only when there is no better word.
 - **`container` is the package's when one was scanned,** else the food's.
-- **A size is never reused for another weight.** A new scoop is a new size, and the old one is `hidden`, so past amounts keep meaning what they meant. Correcting a wrong weight edits it in place.
+- **A size is never reused for another weight.** A new scoop is a new size, and the old one is `hidden`, so past amounts keep meaning what they meant. Correcting a wrong weight edits it in place. A package's weight is only ever corrected: a maker who changes how much is in it has to [change the barcode](https://gs1.org/1/gtinrules/en/rule/266/declared-net-content).
 - **The first amount offered is what was last eaten,** else one of the first size.
 
 ## Numbers
@@ -44,20 +48,33 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 - **A version's own number for a nutrient if it has one, otherwise the sum of its components.** A label or published nutrition gives own numbers, a recipe has only components, and a dish can have both.
 - **Nothing calculated is stored.** A cache may be, if it can be thrown away.
 - **A weight is what was on the plate, changes and all.** A count is a share of the food as it is made. So one salad without its 57 g of dressing and 283 g of salad without dressing are the same thing.
-- **Changes are amounts as eaten in that entry:** `{ "id": "dressing", "amount": { "quantity": 0, "unit": "g" } }` left it out. Changing an entry's amount scales them with it (`rescaled`), and switching a part keeps the amount as typed (`withPart`).
+- **A change is a share or an amount.** `{ "id": "dressing", "part": 0 }` left it out, and `0.5` is half; a share needs no arithmetic when the amount changes. `{ "id": "oil", "amount": { "quantity": 14, "unit": "g" } }` is what was measured, as eaten in that entry, and grows with the entry's amount (`rescaled`). With a `version` it is another food, in that component's place or added.
+- **A component holds only shares** of what it is made of itself, so nothing nests deeper than that.
+- **A cooked recipe shrinks as a whole.** When a stew of 1,500 g weighs 900 g cooked, 1,000 g of its chicken is 600 g on the plate.
+- **No honest answer is an error:** a missing row, a unit the food can't be measured in, a plate lighter than what was added to it, a food that contains itself.
 - **The ingredients statement is text.** It is shown and searched, and never counted.
 
 ## Parts that can be left out
 
-A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts as the food was last eaten: with the same parts on, off, or halved, and no other change carried over.
+A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts as the food was last eaten: with the same shares, and no measured change carried over.
 
 ## Correcting and changing
 
-- **A save that changes no number is just saved:** name, icon, photo, sizes, sections, steps, notes, switches.
-- **A save that changes numbers asks once, if the current version was eaten,** by itself or inside something: "Fix past entries" edits the version, so every day and recipe using it follows. "From now on" adds a version, makes it current, and leaves the past alone. The question says how many days a fix moves. A menu item starts on the fix, anything else on "from now on". A version nobody ate is edited without asking.
-- **From now on reaches recipes.** Each food whose current version contains the old one gets the new one the same way, in the same write. Component ids stay the same across versions, so changes and switches carry over.
-- **A fix can't make a food contain itself,** and is refused if it would.
-- **Deleting a food that was eaten archives it.** One that never was is deleted with its versions and packages. Undo restores either.
+- **A save asks once, if it would move a logged day,** by itself or inside something: "Fix past entries" edits the version, so every day and recipe using it follows. "From now on" adds a version, makes it current, and leaves the past alone. Whether it would is calculated, not guessed from which fields changed: the entries that eat this version are added up before and after, and the question says how many days move. A menu item starts on the fix, anything else on "from now on".
+- **Everything else is just saved:** a name, an icon, steps, or the numbers of something never eaten.
+- **From now on reaches recipes.** Every food made with the old version gets the new one, once each and innermost first: in place if its own current version was never eaten, else as a new version. Component ids stay the same, so past changes and switches still apply.
+- **Deleting archives.** Undo brings it back.
+
+## The server keeps it whole
+
+The phone works offline and an agent can write at the same moment, so one place settles what they did. `server/src/food/keeper.ts` runs inside the transaction of every write that touches these tables, from a device or an agent:
+
+- **It carries new versions into recipes** by the rule above. Devices never do: they write the one food the owner edited. Two edits made apart to two ingredients of one recipe both arrive.
+- **It moves stragglers.** A merged food is archived with `merged_into`, and a version or package that still arrives for it goes to the food it became.
+- **It writes down every change** to these tables: when, by whom, why, and the rows before and after, in a table only the server has. An agent can read a food's history and undo one change, unless the rows have changed since.
+- **It never refuses a device's log.** An agent's request is checked whole and refused whole, with what is wrong and what would be right.
+
+Only the server merges and splits, each in one transaction that is dropped unless every affected entry adds up to what it did before. A merge moves versions and packages; when both foods have a size by the same name and another weight, the one that moves gets a new id, and its entries follow.
 
 ## Finding and making
 

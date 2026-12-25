@@ -224,9 +224,11 @@ export const foods = sqliteTable("foods", {
   placeId: text("place_id"),
   /** The version a new log, favorite, or recipe uses. Past entries name their own. */
   versionId: text("version_id"),
+  /** The food this one turned out to be. It is archived, and the server moves whatever still arrives for it there. */
+  mergedInto: text("merged_into"),
   /** `[FoodSize]`, the first the one offered first: `{ id, name, grams?, milliliters?, estimated?, hidden? }`. */
   sizes: json("sizes").notNull().default([]),
-  /** Hidden from the library and search. A food its log uses is archived instead of deleted. */
+  /** Hidden from the library and search. Foods, versions, and packages are never deleted, so no reference can dangle. */
   archived: bool("archived").notNull().default(false),
   notes: text("notes").notNull().default(""),
   /** A recipe's `IngredientSections`, preparation, and page. Null on everything else. */
@@ -254,7 +256,7 @@ export const foods = sqliteTable("foods", {
 export const foodVersions = sqliteTable("food_versions", {
   id: text("id").primaryKey(),
   foodId: text("food_id").notNull(),
-  /** `Amount` the numbers and components are for, as the label prints it: 100 g, 1 container, or a recipe's 4 servings. */
+  /** What the numbers and components are for: grams or mL whenever they are known, else servings (a recipe's 4). */
   per: json("per").notNull().default({ quantity: 1, unit: "serving" }),
   /** Measured or published amounts, sparse. A nutrient missing here is the sum of `components`. */
   nutrients: json("nutrients"),
@@ -262,7 +264,7 @@ export const foodVersions = sqliteTable("food_versions", {
   estimated: json("estimated"),
   /** `[FoodComponent]`: what it is made of, in order. */
   components: json("components"),
-  /** What `per` weighs, when neither its unit nor the food's sizes say: a recipe's cooked weight. */
+  /** What `per` weighs when it is in servings: a recipe's cooked weight. */
   grams: real("grams"),
   /** The ingredients statement as the package prints it. Shown and searched, never counted. */
   ingredients: text("ingredients"),
@@ -288,6 +290,11 @@ export const foodProducts = sqliteTable("food_products", {
   grams: real("grams"),
   milliliters: real("milliliters"),
   image: text("image"),
+  /**
+   * `{ per, nutrients, ingredients? }` as its own label prints them, when the food's numbers are not this label's. Kept
+   * so that the match can be checked again; never counted.
+   */
+  label: json("label"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -356,13 +363,12 @@ export const foodEntries = sqliteTable("food_entries", {
   day: text("day").notNull(),
   /** Minutes since midnight, 0 through 1439. */
   minute: integer("minute").notNull().default(720),
-  versionId: text("version_id"),
-  /** The package it came from, when it was scanned: the only record of what was actually bought. */
-  productId: text("product_id"),
-  /** `Amount`: a number and a unit, as it was typed. */
-  amount: json("amount"),
-  /** `[FoodChange]`: the components eaten in another amount, left out, or added, as amounts eaten in this entry. */
-  changes: json("changes"),
+  /**
+   * `{ version, product?, amount, changes? }`: the version eaten, the package it came from when it was scanned (the only
+   * record of what was bought), the amount as it was typed, and what was different. One column, because the later of two
+   * edits must win whole: an amount in one food's sizes means nothing on another's version.
+   */
+  portion: json("portion"),
   /** The `MealSection` id the entry was logged into, kept when the sections change. Null before sections existed. */
   section: text("section"),
   createdAt: text("created_at").notNull(),
@@ -376,13 +382,11 @@ export const foodEntries = sqliteTable("food_entries", {
   linkedId: text("linked_id"),
 });
 
-/** A food saved to log again, always at its current version. Several may be of one food. */
+/** A food saved to log again. Several may be of one food. */
 const foodFavorites = sqliteTable("food_favorites", {
   id: text("id").primaryKey(),
-  foodId: text("food_id"),
-  productId: text("product_id"),
-  amount: json("amount"),
-  changes: json("changes"),
+  /** As in `food_entries`, but the version only says which food: a favorite logs that food's current version. */
+  portion: json("portion"),
   createdAt: text("created_at").notNull(),
   /** Retired by food versions, read only by `scripts/migrate-food-versions.ts`, and dropped once it has run. */
   food: json("food").notNull().default({}),
@@ -822,11 +826,12 @@ export const nutrientID = z.string().regex(/^([a-z]{1,2}|\d{3})$/);
 export const nutrientAmounts = z.record(nutrientID, amount);
 /** A number and a unit: `g`, `kg`, `oz`, `lb`, `mL`, `fl oz`, a spoon or cup, or the id of one of the food's sizes. */
 export const foodAmount = z.object({ quantity: positive, unit: z.string().min(1) });
-const changedAmount = z.object({ quantity: amount, unit: z.string().min(1) });
+/** What a version's numbers are for. Never one of the food's sizes, so neither a package nor a new size can move them. */
+export const foodPer = z.object({ quantity: positive, unit: z.enum(["g", "mL", "serving"]) });
 /** `id` is what an amount's unit says, so it reads on its own: `scoop`, `container`, `cup-packed`. */
 export const foodSize = z
   .object({
-    id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+    id: z.string().regex(/^(?!(g|kg|oz|lb|ml)$)[a-z0-9]+(-[a-z0-9]+)*$/, "A size id is lowercase words, and not a weight"),
     name: z.string().min(1),
     grams: positive.optional(),
     milliliters: positive.optional(),
@@ -836,36 +841,36 @@ export const foodSize = z
     hidden: z.literal(true).optional(),
   })
   .refine((size) => size.grams || size.milliliters, "A size has grams or milliliters");
-export type FoodChange = {
-  id: string;
-  amount: { quantity: number; unit: string };
-  version?: string;
-  product?: string;
-  changes?: FoodChange[];
-};
+const once = <T extends { id: string }>(items: T[]) => new Set(items.map((item) => item.id)).size === items.length;
+/** A share of what the food is made with: 0 left it out, 0.5 is half, 1 of an extra added it. */
+export const foodPart = z.strictObject({ id: z.string().min(1), part: amount });
 /**
- * What was different about a component, in the amount eaten in this entry: 0 left it out. With `version` it is a food
- * the version doesn't have, and `id` is its own.
+ * What was different about a component in one entry: a share, or an amount as it was eaten. With `version` it is a food
+ * in the component's place, or one the version doesn't have, under an `id` of its own.
  */
-export const foodChange: z.ZodType<FoodChange> = z.lazy(() =>
-  z.object({
+export const foodChange = z.union([
+  foodPart,
+  z.strictObject({
     id: z.string().min(1),
-    amount: changedAmount,
+    amount: z.object({ quantity: amount, unit: z.string().min(1) }),
     version: z.string().min(1).optional(),
     product: z.string().min(1).optional(),
-    changes: z.array(foodChange).min(1).optional(),
   }),
-);
-/**
- * A food inside another, by its exact version. `optional` can be left out with a switch: `included` is in the version's
- * numbers (a salad's dressing), `extra` is not (added chicken).
- */
-export const foodComponent = z.object({
-  id: z.string().min(1),
+]);
+/** This much of this version of a food, from this package, with these changes: what every row that eats a food says. */
+export const foodPortion = z.object({
   version: z.string().min(1),
   product: z.string().min(1).optional(),
   amount: foodAmount,
-  changes: z.array(foodChange).min(1).optional(),
+  changes: z.array(foodChange).min(1).refine(once, "One change for each component").optional(),
+});
+/**
+ * A food inside another, by its exact version. `optional` can be left out with a switch: `included` is in the version's
+ * numbers (a salad's dressing), `extra` is not (added chicken). `id` is the same in every version of the food.
+ */
+export const foodComponent = foodPortion.extend({
+  id: z.string().min(1),
+  changes: z.array(foodPart).min(1).refine(once, "One change for each component").optional(),
   optional: z.enum(["included", "extra"]).optional(),
   section: z.guid().optional(),
   group: z.guid().optional(),
@@ -1020,7 +1025,8 @@ export const schema = defineSchema({
       image: z.string().min(1),
       placeId: z.string().min(1),
       versionId: z.string().min(1),
-      sizes: z.array(foodSize),
+      mergedInto: z.string().min(1),
+      sizes: z.array(foodSize).refine(once, "A size id is used once"),
       ingredientSections,
       steps: z.array(z.string()),
       prepMinutes: count,
@@ -1028,29 +1034,27 @@ export const schema = defineSchema({
     },
     food_versions: {
       foodId: z.string().min(1),
-      per: foodAmount,
+      per: foodPer,
       nutrients: nutrientAmounts,
       estimated: z.array(nutrientID).min(1),
-      components: z.array(foodComponent).min(1),
+      components: z.array(foodComponent).min(1).refine(once, "A component id is used once"),
       grams: positive,
       source: z.enum(FOOD_VERSION_SOURCES),
       sourceUrl: z.url(),
     },
     food_products: {
-      id: z.string().regex(/^(\d{14}|[a-z0-9-]*-\d+)$/),
+      id: z.string().regex(/^(\d{14}|[a-z0-9]+(-[a-z0-9]+)*-\d+)$/),
       foodId: z.string().min(1),
       name: z.string().min(1),
       grams: positive,
       milliliters: positive,
       image: z.string().min(1),
+      label: z.object({ per: foodPer, nutrients: nutrientAmounts, ingredients: z.string().min(1).optional() }),
     },
     food_entries: {
       day,
       minute,
-      versionId: z.string().min(1),
-      productId: z.string().min(1),
-      amount: foodAmount,
-      changes: z.array(foodChange).min(1),
+      portion: foodPortion,
       section: z.string().min(1),
       placeId: z.string().min(1),
     },
@@ -1061,12 +1065,7 @@ export const schema = defineSchema({
       mapsUrl: z.url(),
       url: z.url(),
     },
-    food_favorites: {
-      foodId: z.string().min(1),
-      productId: z.string().min(1),
-      amount: foodAmount,
-      changes: z.array(foodChange).min(1),
-    },
+    food_favorites: { portion: foodPortion },
     nutrition_days: { status: z.enum(DAY_STATUSES), override: nutrientAmounts },
     food_log_notes: { day, minute, title: z.string().min(1), color: z.enum(NOTE_COLORS) },
     body_metrics: {
