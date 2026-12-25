@@ -1,0 +1,4 @@
+{
+	"title": "Shopping list adds up an ingredient a recipe lists twice",
+	"description": "A recipe with two lines of broccoli now asks for two bunches, not one."
+}

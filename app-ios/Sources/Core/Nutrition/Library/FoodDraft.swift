@@ -99,10 +99,11 @@ struct FoodDraft: Codable, Equatable, Sendable {
         nutrients = nutrition.nutrients.mapValues { NumberText.text($0 * factor) }
     }
 
-    /// A copy for Duplicate: the same fields under a new name.
+    /// A copy for Duplicate: the same fields under a new name, without the barcode, which has to find one food.
     func duplicate() -> FoodDraft {
         var copy = self
         copy.name = "\(name) (Copy)"
+        copy.barcode = ""
         copy.measures = measures.map { MeasureDraft(quantity: $0.quantity, name: $0.name, size: $0.size) }
         return copy
     }

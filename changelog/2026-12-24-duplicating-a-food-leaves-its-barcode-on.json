@@ -1,0 +1,4 @@
+{
+	"title": "Duplicating a food leaves its barcode on the original",
+	"description": "Scanning the package now finds one food instead of two."
+}
