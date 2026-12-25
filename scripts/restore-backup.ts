@@ -31,7 +31,7 @@ const backup = (await Bun.file(path).json()) as {
 const dropped = Object.keys(backup.tables).filter((table) => !table.startsWith("_") && !(table in SYNCED_TABLES));
 if (dropped.length)
   throw new Error(
-    `The schema has dropped ${dropped.join(", ")} since this backup. Restore it with the code of its day: git switch --detach $(git rev-list -1 --before=${backup.at} origin/master)`,
+    `The schema has dropped ${dropped.join(", ")} since this backup. Restore it with the code of its day: git switch --detach $(git rev-list -1 --first-parent --before=${backup.at} origin/master)`,
   );
 
 const driver = bunSqlite(file);
