@@ -23,6 +23,7 @@
   "versions": [
     { "id": "oil-1", "foodId": "oil", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 900, "f": 100 } },
     { "id": "egg-1", "foodId": "egg", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 140, "p": 12, "f": 10, "304": 12 } },
+    { "id": "egg-0", "foodId": "egg", "per": { "quantity": 0, "unit": "g" }, "nutrients": { "k": 140 } },
     { "id": "flour-1", "foodId": "flour", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 360 } },
     { "id": "sugar-1", "foodId": "sugar", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 380, "c": 98 } },
     { "id": "milk-1", "foodId": "milk", "per": { "quantity": 244, "unit": "g" }, "nutrients": { "k": 122, "p": 8 } },
@@ -167,6 +168,7 @@
     { "name": "net carbs add up the same in any order", "portion": { "version": "mix-1", "amount": { "quantity": 1, "unit": "serving" } }, "nutrients": { "c": 30, "291": 15, "nc": 25 } },
     { "name": "a version that contains itself", "portion": { "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" } }, "error": true },
     { "name": "itself, changed", "portion": { "version": "loop-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "self", "part": 0.5 }] }, "error": true },
+    { "name": "numbers for none of it", "portion": { "version": "egg-0", "amount": { "quantity": 50, "unit": "g" } }, "error": true },
     { "name": "a version that isn't there", "portion": { "version": "gone", "amount": { "quantity": 1, "unit": "g" } }, "error": true },
     { "name": "a version of a food that isn't there", "portion": { "version": "lost-1", "amount": { "quantity": 1, "unit": "g" } }, "error": true },
     { "name": "a package that isn't there", "portion": { "version": "yogurt-1", "product": "00000000000031", "amount": { "quantity": 1, "unit": "container" } }, "error": true }
@@ -178,7 +180,9 @@
     { "name": "from the container to the scale", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "amount": { "quantity": 700, "unit": "g" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 20, "unit": "g" } }] },
     { "name": "from the scale to the container", "portion": { "version": "salad-1", "amount": { "quantity": 700, "unit": "g" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 20, "unit": "g" } }] }, "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] },
     { "name": "grams to ounces of a recipe", "portion": { "version": "pancake-1", "amount": { "quantity": 64, "unit": "g" }, "changes": [{ "id": "oil", "amount": { "quantity": 14, "unit": "g" } }] }, "amount": { "quantity": 2, "unit": "oz" }, "changes": [{ "id": "oil", "amount": { "quantity": 12.402916367, "unit": "g" } }] },
-    { "name": "to a weight nobody knows", "portion": { "version": "soup-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "amount": { "quantity": 100, "unit": "g" }, "error": true }
+    { "name": "to a weight nobody knows", "portion": { "version": "soup-1", "amount": { "quantity": 1, "unit": "serving" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "amount": { "quantity": 100, "unit": "g" }, "error": true },
+    { "name": "half of a plate lighter than what was added to it", "portion": { "version": "salad-1", "amount": { "quantity": 80, "unit": "g" }, "changes": [{ "id": "chicken", "amount": { "quantity": 100, "unit": "g" } }] }, "amount": { "quantity": 40, "unit": "g" }, "error": true },
+    { "name": "a serving of what contains itself", "portion": { "version": "loop-1", "amount": { "quantity": 2, "unit": "serving" }, "changes": [{ "id": "self", "amount": { "quantity": 1, "unit": "serving" } }] }, "amount": { "quantity": 1, "unit": "serving" }, "error": true }
   ],
   "withPart": [
     { "name": "off", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" } }, "id": "dressing", "part": 0, "changes": [{ "id": "dressing", "part": 0 }] },

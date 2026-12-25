@@ -27,7 +27,7 @@ if (config.sentry)
 
 mkdirSync(dirname(DATA_FILE), { recursive: true });
 const driver = bunSqlite(DATA_FILE);
-const keeper = foodKeeper(() => driver);
+const keeper = foodKeeper(() => driver, Sentry);
 let publishHead: ((head: number) => void) | null = null;
 const space = createSpace(driver, schema, {
   ...config.space,

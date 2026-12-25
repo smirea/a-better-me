@@ -1,7 +1,8 @@
 import type { z } from "zod";
 import { FoodError, foodMath, MEASURES, volume, type FoodSize, type Portion } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
-import type { Db, RowOf } from "../agent/db";
+import { foodRules } from "../../../shared/db/schema";
+import { brokenRule, type Db, type RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { nameKey } from "./find";
 import { differences, listed } from "./label";
@@ -38,7 +39,26 @@ export function foodHealth(db: Db): Issue[] {
     ...guessedSizes(entries, reader),
     ...duplicates(foods, reader),
     ...labels(db, reader),
+    ...brokenRows(db),
   ];
+}
+
+/** What a phone wrote that `foodRules` refuses an agent. It is kept, since refusing it would delete it from the phone. */
+function brokenRows(db: Db): Issue[] {
+  return (Object.keys(foodRules) as (keyof typeof foodRules)[]).flatMap((table) =>
+    db.exec(`SELECT * FROM ${table}`).flatMap((row): Issue[] => {
+      const id = String(row.id);
+      const broken = brokenRule(table, id, row);
+      if (!broken) return [];
+      const food = table === "foods" ? id : (row.food_id as string | undefined);
+      return [{
+        kind: "broken_rule",
+        message: `${table} ${id}: ${broken}`,
+        foods: food ? db.byIds("foods", [food]).map(named) : [],
+        ...(table === "food_entries" && { entryIds: [id] }),
+      }];
+    }),
+  );
 }
 
 function unresolved(entries: RowOf<"food_entries">[], reader: FoodReader): Issue[] {

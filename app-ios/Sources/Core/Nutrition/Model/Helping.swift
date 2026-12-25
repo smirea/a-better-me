@@ -124,8 +124,10 @@ extension FoodBook {
 
     /// Whether one of the unit is as big in both.
     private func weighsTheSame(_ one: FoodPortion, _ other: FoodPortion) -> Bool {
-        guard let one = mass(FoodAmount(1, one.amount.unit), of: one.version, product: one.product),
-              let other = mass(FoodAmount(1, other.amount.unit), of: other.version, product: other.product) else { return false }
+        func size(_ portion: FoodPortion) -> Mass? {
+            try? held(FoodPortion(version: portion.version, product: portion.product, amount: FoodAmount(1, portion.amount.unit))).mass
+        }
+        guard let one = size(one), let other = size(other) else { return false }
         return Mass.keys.contains { key in
             guard let one = one[keyPath: key], let other = other[keyPath: key] else { return false }
             return abs(one - other) <= 0.01 * max(one, other)
@@ -202,7 +204,6 @@ extension Helping {
 
     /// Whether the food can be measured in the unit.
     func measures(_ unit: String) -> Bool { book.measures(unit, of: portion.version, product: portion.product) }
-    func measures(_ unit: SizeUnit) -> Bool { measures(unit.rawValue) }
 }
 
 // MARK: Lines
@@ -295,11 +296,16 @@ extension Helping {
     /// As it is made, without what was different about it.
     var unchanged: Helping { portion.changes.isEmpty ? self : with([]) ?? self }
 
-    /// What it is as foods without changes: itself, or what was eaten of each thing it is made of. A dish with numbers of
-    /// its own has no such foods, so it is taken as it is made.
+    /// What it is as foods without changes: itself, or what was eaten of each thing it is made of. A food with numbers of
+    /// its own can't be taken apart, so it is taken as it is made, beside what was added to it.
     var plainLines: [Helping] {
         if portion.changes.isEmpty { return [self] }
-        return canExplode ? lines.compactMap(\.eaten).flatMap(\.plainLines) : [unchanged]
+        if canExplode { return lines.compactMap(\.eaten).flatMap(\.plainLines) }
+        let added = lines.filter { $0.change == .added }.compactMap(\.eaten)
+        guard !added.isEmpty, amount.isWeighed, let made = try? book.made(portion) else { return [unchanged] + added.flatMap(\.plainLines) }
+        // The plate had what was added on it, which is weighed on its own now.
+        let own = made < 1e-9 ? nil : unchanged.at(version.contents.per.scaled(by: made))
+        return [own].compactMap(\.self) + added.flatMap(\.plainLines)
     }
 
     /// `asLines`, worked out.

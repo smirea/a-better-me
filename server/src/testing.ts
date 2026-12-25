@@ -14,7 +14,7 @@ const silent: Report = { captureMessage: () => undefined, captureException: () =
 /** The whole API over an in-memory space, as `index.ts` serves it, for tests. */
 export function testServer(options: { report?: Report; clock?: () => Date } = {}) {
   const driver = bunSqlite(":memory:");
-  const keeper = foodKeeper(() => driver, options.clock);
+  const keeper = foodKeeper(() => driver, options.report ?? silent, options.clock);
   const space = createSpace(driver, schema, { serverMigration: ABM_SERVER_MIGRATION, hooks: keeper.hooks });
   space.migrate();
   const config = parseConfig({});

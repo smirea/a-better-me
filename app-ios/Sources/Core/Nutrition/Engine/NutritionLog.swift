@@ -24,9 +24,7 @@ struct NutritionLogDay: Equatable, Sendable {
 
     /// Every day with entries or a day row, oldest first.
     static let all = DatabaseQuery([NutritionLogDay]()) { db in
-        let entries = try Dictionary(grouping: FoodBook.all(db).logged(FoodEntry.readable(db)), by: \.day)
-        let rows = try Dictionary(NutritionDay.fetchAll(db).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
-        return Set(entries.keys).union(rows.keys).sorted().map { NutritionLogDay(day: $0, entries: entries[$0] ?? [], row: rows[$0]) }
+        try FoodLogDays.read(db).values.map(\.log).sorted { $0.day < $1.day }
     }
 }
 

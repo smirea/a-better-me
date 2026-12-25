@@ -35,14 +35,14 @@ private struct PartRow: View {
     let type: () -> Void
 
     var body: some View {
-        // The name wraps before the row does, so only an amount grown by the text size moves the control under it.
+        // The name wraps before the row does, so only an amount too long or grown by the text size moves the control under it.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
-                label
+                label(whole: true)
                 control
             }
             VStack(alignment: .leading, spacing: 8) {
-                label
+                label(whole: false)
                 control
             }
         }
@@ -50,7 +50,7 @@ private struct PartRow: View {
         .feedback(self)
     }
 
-    private var label: some View {
+    private func label(whole: Bool) -> some View {
         let isOut = part.eaten == nil
         return HStack(spacing: 10) {
             FoodIcon(food: part.helping.food).opacity(isOut ? 0.5 : 1)
@@ -87,6 +87,7 @@ private struct PartRow: View {
                 }
                 .font(AppFont.rowDetail)
                 .lineLimit(1)
+                .fixedSize(horizontal: whole, vertical: false)
             }
         }
     }

@@ -597,7 +597,7 @@ private struct EntryRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                FoodRow(helping: entry.helping, showsDetail: !hidesDetails)
+                FoodRow(helping: entry.helping, showsDetail: !hidesDetails, showsDifferences: ingredients == nil)
                 if let ingredients {
                     IngredientLines(ingredients: ingredients)
                         // Under the name, past the 28 pt icon and the row's 12 pt spacing.

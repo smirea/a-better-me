@@ -32,7 +32,7 @@ extension FoundFood {
         let portions = ingredients.map { $0.food.portion($0.quantity, $0.unit) }
         var book = FoodBook()
         for ingredient in ingredients { book.add(ingredient.food) }
-        let weights = portions.compactMap { book.mass($0.amount, of: $0.version, product: $0.product)?.grams }
+        let weights = portions.compactMap { try? book.held($0).mass.grams }
         var made = seed("recipe/\(key)", .recipe, name, icon, source: .owner, FoodContents(
             per: FoodAmount(servings: servings), components: portions.enumerated().map { index, portion in
                 FoodComponent(id: DevSeed.key("recipe/\(key)/\(index)"), portion)

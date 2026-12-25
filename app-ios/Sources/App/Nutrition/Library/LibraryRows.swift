@@ -9,6 +9,8 @@ import SwiftUI
 struct FoodRow: View {
     let helping: Helping
     var showsDetail = true
+    /// Off where the lines under the row already show each one.
+    var showsDifferences = true
     var titleColor = Theme.textPrimary
     /// A changed ingredient's amount, which draws yellow as the Food Log's tile draws it.
     var amountColor = Theme.textSecondary
@@ -22,19 +24,20 @@ struct FoodRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 title.font(AppFont.rowTitle).foregroundStyle(titleColor)
                 if showsDetail {
+                    let isDifferent = showsDifferences && helping.differences != nil
                     let amount = amount.foregroundStyle(amountColor)
                     let macros = MacroColumns(amounts: helping.amounts, columns: columns)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
-                            if helping.differences == nil {
-                                amount.frame(idealWidth: 44, maxWidth: .infinity, alignment: .leading)
-                            } else {
+                            if isDifferent {
                                 Text(helping.tightEatenText).foregroundStyle(amountColor).frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                amount.frame(idealWidth: 44, maxWidth: .infinity, alignment: .leading)
                             }
                             macros.layoutPriority(1)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            amount.lineLimit(2)
+                            amount.lineLimit(isDifferent ? nil : 2)
                             macros.frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     }
@@ -52,7 +55,7 @@ struct FoodRow: View {
 
     /// On a tile a recipe's weight often has no room, and half of it would read as another number.
     @ViewBuilder private var amount: some View {
-        let (text, tight) = (helping.eatenText, helping.tightEatenText)
+        let (text, tight) = showsDifferences ? (helping.eatenText, helping.tightEatenText) : (helping.amountText, helping.tightAmountText)
         if text == tight {
             Text(text)
         } else {

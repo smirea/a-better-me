@@ -88,7 +88,8 @@ struct AlterDraft: Equatable {
     /// Why there is no answer: nothing is left to grow or shrink to what the plate weighed, or it is outweighed already.
     var problem: String? {
         if addsUp { return nil }
-        let canMakeUp = rows.contains { $0.usual != nil && !$0.isRemoved && $0.change?.isPart != false }
+        // A food made of nothing makes up for it itself.
+        let canMakeUp = !rows.contains { $0.usual != nil } || rows.contains { $0.usual != nil && !$0.isRemoved && $0.change?.isPart != false }
         return canMakeUp ? "These amounts weigh more than \(opened.tightAmountText)" : "These amounts don't add up to \(opened.tightAmountText)"
     }
 

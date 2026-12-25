@@ -64,8 +64,8 @@ extension Food {
     /// The owner's foods and recipes: what they made, scanned, or eat out, and not foods as the USDA
     /// has them, which are a search away.
     static let library = DatabaseQuery([Helping]()) { db in
-        try helpings(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue))
-            .filter { $0.version.source != .usda }
+        try helpings(db, Food.filter(Column("archived") == false && Column("kind") != Kind.quickAdd.rawValue)
+            .filter(sql: "EXISTS (SELECT 1 FROM food_versions WHERE id = foods.version_id AND source <> ?)", arguments: [FoodVersion.Source.usda.rawValue]))
             .sorted { $0.food.name.localizedCaseInsensitiveCompare($1.food.name) == .orderedAscending }
     }
 
@@ -85,11 +85,20 @@ extension FavoriteFood {
     static func read(_ db: Database) throws -> [FavoriteFood] {
         let favorites = try FoodFavorite.readable(db).sorted { $0.createdAt < $1.createdAt }
         // The version a favorite names says which food; what it logs is that food's current one.
-        return try FoodBook.all(db).favorites(favorites)
+        return try FoodBook.now(favorites.map(\.portion), in: db).favorites(favorites)
     }
 }
 
 extension FoodBook {
+    /// What `now` needs of these portions: they and the current version of everything in them.
+    static func now(_ portions: [FoodPortion], in db: Database) throws -> FoodBook {
+        let past = try of(portions, in: db)
+        let current = Set(portions.flatMap(\.versions).compactMap { past.food(ofVersion: $0)?.versionID }).subtracting(past.versions.keys)
+        var book = try of(current.map { FoodPortion(version: $0, amount: FoodAmount(servings: 1)) }, in: db)
+        book.add(past)
+        return book
+    }
+
     func favorites(_ favorites: [FoodFavorite]) -> [FavoriteFood] {
         favorites.compactMap { favorite in now(favorite.portion).map { FavoriteFood(id: favorite.id, helping: $0) } }
     }

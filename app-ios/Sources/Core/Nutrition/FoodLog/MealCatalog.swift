@@ -22,7 +22,7 @@ struct MealIndex: Equatable, Sendable {
     var names: [String: String] = [:]
     /// Meals whose stored name older instructions wrote (`MealName.version`), which are asked again.
     var stale: Set<String> = []
-    /// The meal sections holding exactly the meal's foods, on any day, plus the entries of the recipe it was saved as.
+    /// Of the meals saved as a recipe: the sections holding exactly its foods, on any day, plus the recipe's own entries.
     var counts: [String: Int] = [:]
 
     /// A meal with neither a recipe nor a stored name shows `fallback`: the model's answer is on its way, or the
@@ -33,44 +33,48 @@ struct MealIndex: Equatable, Sendable {
     }
 
     nonisolated static let read: @Sendable (Database) throws -> MealIndex = { db in
-        let sections = try MealSection.current(db)
-        var meals: [String: [String]] = [:]
-        var recipeEntries: [String: Int] = [:]
-        for row in try Row.fetchAll(db, sql: """
-            SELECT e.day, e.minute, e.section, f.kind, f.id AS food FROM food_entries e
-            JOIN food_versions v ON v.id = json_extract(e.portion, '$.version') JOIN foods f ON f.id = v.food_id
-            WHERE e.place_id IS NULL AND f.kind <> 'quick_add'
-            """) {
-            let food: String = row["food"]
-            if row["kind"] == Food.Kind.recipe.rawValue { recipeEntries[food, default: 0] += 1 }
-            let day: String = row["day"]
-            meals["\(day)/\(sections.section(of: row["section"], minute: row["minute"]).id)", default: []].append(food)
-        }
-
         var index = MealIndex()
-        for keys in meals.values {
-            if let meal = MealComponents(keys: keys) { index.counts[meal.hash, default: 0] += 1 }
+        var foods: [String: (kind: String, into: String?)] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, kind, merged_into FROM foods") { foods[row["id"]] = (row["kind"], row["merged_into"]) }
+        /// The food, or the one it turned out to be, which is what the page reads. Nil for a quick add.
+        func eaten(_ id: String) -> String? {
+            var (home, seen) = (id, Set([id]))
+            while let into = foods[home]?.into, foods[into] != nil, seen.insert(into).inserted { home = into }
+            return foods[home].flatMap { $0.kind == Food.Kind.quickAdd.rawValue ? nil : home }
         }
 
-        var ingredients: [String: (name: String, keys: [String])] = [:]
-        var order: [String] = []
+        // As a recipe is made, so without its extras.
+        var recipes: [(saved: SavedRecipe, foods: Set<String>)] = []
         for row in try Row.fetchAll(db, sql: """
-            SELECT r.id, r.name, f.id AS food FROM foods r
+            SELECT r.id, r.name, part.food_id FROM foods r
             JOIN food_versions v ON v.id = r.version_id JOIN json_each(v.contents, '$.components') line
-            JOIN food_versions part ON part.id = json_extract(line.value, '$.version') JOIN foods f ON f.id = part.food_id
-            WHERE r.kind = 'recipe' AND r.archived = 0 AND f.kind <> 'quick_add' ORDER BY r.updated_at
+            JOIN food_versions part ON part.id = json_extract(line.value, '$.version')
+            WHERE r.kind = 'recipe' AND r.archived = 0 AND ifnull(json_extract(line.value, '$.optional'), '') <> 'extra'
+            ORDER BY r.updated_at, r.id
             """) {
-            let id: String = row["id"]
-            if ingredients[id] == nil { order.append(id) }
-            ingredients[id, default: (row["name"], [])].keys.append(row["food"])
+            let recipe = SavedRecipe(id: row["id"], name: row["name"])
+            if recipes.last?.saved != recipe { recipes.append((recipe, [])) }
+            if let food = eaten(row["food_id"]) { recipes[recipes.count - 1].foods.insert(food) }
         }
+
+        let sections = try MealSection.current(db)
+        var meals: [String: Set<String>] = [:]
+        var logged: [String: Int] = [:]
+        for row in try Row.fetchAll(db, sql: """
+            SELECT e.day, e.minute, e.section, v.food_id FROM food_entries e
+            JOIN food_versions v ON v.id = json_extract(e.portion, '$.version') WHERE e.place_id IS NULL
+            """) {
+            guard let food = eaten(row["food_id"]) else { continue }
+            logged[food, default: 0] += 1
+            let day: String = row["day"]
+            meals["\(day)/\(sections.section(of: row["section"], minute: row["minute"]).id)", default: []].insert(food)
+        }
+        let times = meals.values.reduce(into: [:]) { $0[$1, default: 0] += 1 }
         // Ordered by `updated_at`, so of two recipes made of the same foods the one edited last names the meal.
-        for id in order {
-            guard let recipe = ingredients[id], let meal = MealComponents(keys: recipe.keys) else { continue }
-            index.recipes[meal.hash] = SavedRecipe(id: id, name: recipe.name)
-        }
-        for (hash, recipe) in index.recipes {
-            index.counts[hash, default: 0] += recipeEntries[recipe.id, default: 0]
+        for (recipe, foods) in recipes {
+            guard let meal = MealComponents(keys: foods) else { continue }
+            index.recipes[meal.hash] = recipe
+            index.counts[meal.hash] = times[foods, default: 0] + logged[recipe.id, default: 0]
         }
 
         for row in try Row.fetchAll(db, sql: "SELECT id, name, version FROM meal_names") {
