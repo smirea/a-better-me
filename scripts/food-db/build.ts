@@ -121,10 +121,6 @@ function countsAs(lbl: Label, pf: PlainFood, serving: InternalProduct["serving"]
 const MACRO_KEYS = ["k", "p", "f", "c"] as const;
 const SUB_DROP = ["269", "291", "606"] as const;
 const SUB_FILL = new Set(["269", "291", "606", "307"]);
-const macroLabel = (l: Label): Label => ({
-  per: l.per,
-  nutrients: Object.fromEntries(MACRO_KEYS.flatMap((id) => (l.nutrients[id] === undefined ? [] : [[id, l.nutrients[id]!]]))),
-});
 
 const UNSALTED_PLAIN_RE = /\b(unsalted|no\s+salt\s+added|salt\s+free|low\s+sodium)\b/i;
 const SALT_ING_RE = /\b(?:sea\s+|kosher\s+|himalayan\s+|pink\s+)?salt\b/i;
@@ -290,16 +286,14 @@ const variantsDiffer = (a: string, b: string) => {
 const told = ({ nutrients100: { k, p, f, c } }: InternalProduct) => (k === undefined ? 0 : 4) + [p, f, c].filter((amount) => amount !== undefined).length;
 
 function canCollapse(a: InternalProduct, b: InternalProduct, fromReader = false): boolean {
-  const least = Math.min(told(a), told(b));
-  if (!fromReader && least < 4 && variantsDiffer(a.name, b.name)) return false;
-  if (!least) return true;
-  const la = macroLabel(productLabel(a)), lb = macroLabel(productLabel(b));
+  if (!fromReader && Math.min(told(a), told(b)) < 4 && variantsDiffer(a.name, b.name)) return false;
+  const la = productLabel(a), lb = productLabel(b);
   const sa = a.serving?.quantity ?? 0, sb = b.serving?.quantity ?? 0;
   const validS = [sa, sb].filter((x) => x >= 15 && x <= 360);
-  const q = validS.length ? Math.min(...validS) : Math.max(sa, sb) || 100;
-  if (la.per.unit === lb.per.unit) return countsTheSame(la, lb, q);
-  const names = `${a.name} ${b.name}`;
-  return countsTheSame(labelInGrams(la, names), labelInGrams(lb, names), q);
+  // A serving of either has to count the same, since either can be the one that is logged.
+  const servings = validS.length ? validS : [Math.max(sa, sb) || 100], names = `${a.name} ${b.name}`;
+  const [one, other] = la.per.unit === lb.per.unit ? [la, lb] : [labelInGrams(la, names), labelInGrams(lb, names)];
+  return servings.every((amount) => countsTheSame(one, other, amount));
 }
 
 /** What a container of each package is, by its own label. */
@@ -602,18 +596,20 @@ export function applyCuration(
   const isForced = (rec: InternalProduct) => linked.get(rec.barcodes[0]!)!.force;
   let groups = collect();
   // Each has to count the same as the target, and as the one of them whose numbers the product takes. One that doesn't
-  // leaves with what was linked to it, which can change whose numbers those are.
+  // leaves with what was linked to it, which can change whose numbers those are, so then all is looked at again.
   for (let apart; ; groups = collect()) {
     apart = [...groups].flatMap(([end, { members, prefer }]) => {
       const target = byBc.get(end)!, near = members.filter((x) => isForced(x) || canCollapse(target, x, true));
       const [first] = [target, ...near].sort(byNumbers(prefer ? target : undefined));
-      return members.filter((x) => !isForced(x) && !(near.includes(x) && canCollapse(first!, x, true)));
+      const odd = new Set(members.filter((x) => !isForced(x) && !(near.includes(x) && canCollapse(first!, x, true))).map((x) => x.barcodes[0]!));
+      const leavesWithAnother = (barcode: string): boolean => barcode !== end && (odd.has(barcode) || leavesWithAnother(linked.get(barcode)!.target));
+      return [...odd].filter((barcode) => !leavesWithAnother(linked.get(barcode)!.target));
     });
     if (!apart.length) break;
-    for (const { barcodes: [barcode], name } of apart) {
+    for (const barcode of apart) {
       counts.sameContradictions++;
-      console.warn(`[curation] SAME CONTRADICTION ${barcode} (${name}) vs ${linked.get(barcode!)!.target}`);
-      linked.delete(barcode!);
+      console.warn(`[curation] SAME CONTRADICTION ${barcode} (${byBc.get(barcode)!.name}) vs ${linked.get(barcode)!.target}`);
+      linked.delete(barcode);
     }
   }
   for (const [barcode, { force }] of linked) if (byBc.has(barcode)) { inc(force ? "same:force" : "same"); if (force) byBc.get(barcode)!.labels = []; }
@@ -726,9 +722,18 @@ export function buildProducts(
     if (plainCand && plainCand !== "none" && PLAIN.has(plainCand)) {
       const m = matchPlainWithTwin(nutrients ? { per, nutrients } : null, plainCand, p.serving, p.name, p.ingredients ?? "");
       plain = m.plain; like = m.like;
-      // The plain food's numbers are what is logged then, so each package has to count the same as those too.
-      const isIt = (one: InternalProduct) => countsAs(macroLabel(productLabel(one)), PLAIN.get(plain!)!, one.serving ?? p.serving);
-      if (plain && !(p.labels ?? []).every(isIt)) [plain, like] = [undefined, plain];
+      // The plain food's numbers are what is logged then, so each package has to count the same as those too, or be its own.
+      const isIt = (one: InternalProduct) => {
+        const { per, nutrients } = productLabel(one);
+        return countsAs({ per, nutrients: Object.fromEntries(Object.entries(nutrients).filter(([id]) => id !== m.dropNutrient)) }, PLAIN.get(plain!)!, one.serving ?? p.serving);
+      };
+      const odd = plain ? (p.labels ?? []).filter((one) => !isIt(one)) : [], leaving = new Set(odd.flatMap((one) => one.barcodes));
+      if (odd.length) {
+        const { name, shortName, brand } = p, stay = <T>(by: Record<string, T> = {}) => Object.fromEntries(Object.entries(by).filter(([bc]) => !leaving.has(bc)));
+        collapsed.push(...odd.map((one) => ({ ...one, name, shortName, brand, plainCand })));
+        Object.assign(p, { barcodes: p.barcodes.filter((bc) => !leaving.has(bc)), packages: stay(p.packages), containers: stay(containersOf(p)), scans: odd.reduce((scans, one) => scans - one.scans, p.scans) });
+        if (!p.barcodes.length) continue;
+      }
       if (m.dropNutrient && nutrients) { nutrients = { ...nutrients }; delete nutrients[m.dropNutrient]; plainSubDropped++; }
       if (plain) { plainMatched++; if (m.twinSwapped) plainTwinSwapped++; }
       else if (like) plainLiked++;

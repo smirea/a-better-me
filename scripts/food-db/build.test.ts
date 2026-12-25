@@ -228,11 +228,21 @@ test("every package of a product counts the same as the numbers it has, not as a
   const build = (...rows: [string, Row][]) => buildProducts([low, middle, high].map((one) => ({ ...one })), curate(...rows)).finalRecords.map((r) => r.barcodes).toSorted();
   expect(build()).toEqual(one);
   expect(build([low.barcodes[0]!, { same: middle.barcodes[0] }], [high.barcodes[0]!, { same: middle.barcodes[0] }])).toEqual(one);
+  // The one that changed leaves, and not what was linked to it.
+  const chain = [yogurt("00011110000113", 175, 1, "2026-01-01"), yogurt("00011110000114", 175, 1, "2026-01-01"), yogurt("00011110000115", 225, 1, "2026-01-01")];
+  const [first, second, last] = chain.map((one) => one.barcodes[0]!) as [string, string, string];
+  expect(buildProducts(chain, curate([first, { same: second }], [second, { same: last }])).curationCounts.sameContradictions).toBe(1);
+  // A tub's serving can differ where a spoon of it doesn't, and salt is what tells two juices apart.
+  const apart = (...some: InternalProduct[]) => buildProducts(some, curate()).finalRecords.length;
+  const dip = (barcode: string, k: number, quantity: number) => pkg(barcode, { name: "Guacamole", nutrients100: { k }, serving: { quantity, unit: "g" } });
+  expect([apart(dip("00011110000116", 100, 30), dip("00011110000117", 150, 90)), apart(dip("00011110000116", 100, 30), dip("00011110000117", 105, 90))]).toEqual([2, 1]);
+  const juice = (barcode: string, plainCand: string) => pkg(barcode, { name: "Tomato Juice", plainCand, nutrients100: PLAIN.get(plainCand)!.nutrients, serving: { quantity: 243, unit: "g" } });
+  expect(buildProducts([juice("00011110000118", "usda-170458"), juice("00011110000119", "usda-170545")], curate()).finalRecords.map(({ plain }) => plain).toSorted()).toEqual(["usda-170458", "usda-170545"]);
   // Nor is it a plain food that only some of them are: that one has 598 kcal, and counts the same as 640, but not as 690.
   const butter = (at: number, k: number) => pkg(`0001111000012${at}`, { name: "Peanut Butter", date: `2026-02-0${9 - at}`, plainCand: "usda-172470", nutrients100: { k, p: 22, f: 51, c: 22 }, serving: { quantity: 32, unit: "g" } });
   const plainOf = (...kcal: number[]) => buildProducts(kcal.map((k, at) => butter(at, k)), curate()).finalRecords.map(({ barcodes, plain, like }) => ({ packages: barcodes.length, plain, like }));
   expect(plainOf(640, 620)).toEqual([{ packages: 2, plain: "usda-172470", like: undefined }]);
-  expect(plainOf(640, 690)).toEqual([{ packages: 2, plain: undefined, like: "usda-172470" }]);
+  expect(plainOf(640, 620, 690)).toEqual([{ packages: 2, plain: "usda-172470", like: undefined }, { packages: 1, plain: undefined, like: "usda-172470" }]);
 });
 
 test("a barcode that is another product now isn't what it was, also when nothing but its name is known", () => {
