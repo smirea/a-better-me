@@ -35,19 +35,54 @@ const ALCOHOL_RE = /\b(alcohol|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequi
 const isAlcoholicName = (name: string, cats = "", ing = "") => ALCOHOL_RE.test(`${name} ${cats} ${ing}`);
 const isAlcoholic = (n: Nutrients, name: string, cats = "") =>
   Boolean((n["221"] && n["221"] >= 0.5) || ALCOHOL_RE.test(`${name} ${cats}`));
-const OFF_NON_NUTR_BOTS = new Set(["", "org-database-usda", "usda-ndb-import", "org-usda-test", "fix-code-bot", "categories-llm-bot", "roboto-app", "robotoff", "prepbot", "packbot", "tacinte", "ecoscore-impact-estimator", "org-label-non-gmo-project", "system", "off-bot"]);
+const BASE_OFF_BOTS = ["", "org-database-usda", "usda-ndb-import", "org-usda-test", "fix-code-bot", "categories-llm-bot", "roboto-app", "robotoff", "prepbot", "packbot", "tacinte", "system", "off-bot"];
+const OFF_NON_NUTR_BOTS = new Set([...BASE_OFF_BOTS, "ecoscore-impact-estimator", "org-label-non-gmo-project"]);
+const OFF_BOTS = new Set([...BASE_OFF_BOTS, "new-nutrition-bot", "openfoodfacts-contributors"]);
 const isNonNutrBot = (mod = "") => {
   const m = mod.toLowerCase().trim();
   return OFF_NON_NUTR_BOTS.has(m) || m.startsWith("fix-scanbot") || m.startsWith("org-");
 };
 
+const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar|soup|sauce|dressing)\b/i;
+const OFF_LIQUID_CAT_RE = /\ben:(beverages|drinks|juices|sodas|waters|milks|plant-milks|dairy-drinks|teas|coffees|broths|stocks|wines|beers|ciders|kombuchas|oils|vinegars|liquid-|fruit-juices|vegetable-juices|carbonated-drinks|energy-drinks|sports-drinks|sweetened-beverages|unsweetened-beverages|non-alcoholic-beverages|alcoholic-beverages)\b/i;
+const OFF_SOLID_CAT_RE = /\b(cheeses?|chocolates?|yogurts?|butters?|creams?|breads?|crackers?|chips|pastas?|rices?|cereals?|bars?|cookies?|cakes?|candies|meats?|fishes?|seafood|poultries|nuts|seeds|beans|legumes|fruits?|vegetables?|flours?|powders?|mixes|snacks|desserts|ice-creams|spreads|fermented-milk)\b/i;
+const SOLID_NAME_RE = /\b(rice|pasta|noodles?|spaghetti|macaroni|gnocchi|flour|rolled\s+oats|oatmeal|cereal|granola|quinoa|couscous|barley|lentils?|chocolate\s+chips?|morsels?|cheese|parmesan|cheddar|mozzarella|pecorino|romano|havarti|gouda|brie|feta|gruyere|provolone|ricotta|crackers?|(?:potato|tortilla|corn|apple|banana|pita|veggie|kettle)\s+chips?|pretzels?|popcorn|bread|tortillas?|bagels?|cookies?|(?:protein|granola|energy|cereal|snack|fruit|nut)\s+bars?|chicken|beef|pork|turkey|salmon|tuna|shrimp|steak|bacon|sausage|ham|jerky|tofu|(?:chia|flax|sunflower|pumpkin|hemp|sesame)\s*seeds?)\b/i;
+const LIQUID_NAME_RE = /(?:milk\b|\b(oil|juice|broth|stock|sauce|dressing|vinegar|water|soda|cola|seltzer|tonic|punch|spritz|tea|coffee|drink|beverage|syrup|nectar|smoothie|shake|creamer|wine|beer|soup|liquid|extract|glaze|marinade|cider|kombucha|kefir|lemonade|cream|salsa|yogurt|dip|gravy|stew|chili|chowder|bisque|latte|espresso|matcha|chai|quencher|pepsi|sprite|gatorade|powerade|dr\.?\s*pepper|ginger\s*ale)\b)/i;
+const ML_RE = /(?:^|[\d\s(/])(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i;
+const G_RE = /(?:^|[\d\s(/])(g|gm|grm|kg|oz|onz|lb|lbs)\b/i;
 const LIQUID_DRINK_RE = /\b(soda|cola|coke|pepsi|sprite|dr\.?\s*pepper|fanta|mountain\s+dew|mtn\s+dew|water|juice|milk|oat\s*milk|almond\s*milk|soy\s*milk|coconut\s*milk|tea|coffee|cold\s+brew|latte|espresso|beer|ale|lager|ipa|stout|pilsner|wine|cider|kombucha|lemonade|limeade|punch|nectar|energy\s+drink|sparkling|seltzer|protein\s+shake|nutrition(?:al)?\s+shake|milk\s*shake|smoothie|broth|stock|kefir|gatorade|powerade|bodyarmor|celsius|monster|red\s+bull|olipop|poppi|bai|vitaminwater|smartwater|yerba\s+mate|thirst\s+quencher|beverage|drink|malt|hydration|electrolyte|alani|prime|propel|snapple|arizona|la\s*croix|perrier|san\s*pellegrino|topo\s+chico|liquid\s+death|spindrift|bubly|waterloo|polar|schweppes|canada\s+dry|7up|sunkist|squirt|fresca|root\s+beer|ginger\s+ale|tonic|club\s+soda|coconut\s+water|creamer|vinegar|olive\s+oil|avocado\s+oil|canola\s+oil|vegetable\s+oil|sesame\s+oil|sunflower\s+oil|grapeseed\s+oil|corn\s+oil|peanut\s+oil|soybean\s+oil|safflower\s+oil|mct\s+oil|cooking\s+oil|oil\s+spray|syrup|half\s*(&|and)\s*half|heavy\s+cream|whipping\s+cream|eggnog|horchata|chai|matcha\s+latte|bubbl'r|bloom\s+pop|wtrmln|guinness|michelob|core\s+power|muscle\s+milk|premier\s+protein|ensure|boost|glucerna|pedialyte)\b/i;
 const NOT_LIQUID_RE = /\b(powder|mix|bar|bars|cracker|chip|chips|cereal|granola|candy|gumm|chew|cheese|butter\s+(?:stick|spread|tub|salted|unsalted)|cream\s+cheese|bread|oatmeal|pasta|rice|bean|beans|seed|seeds|nut|nuts|meat|chicken|beef|pork|fish|tuna|salmon|salad|ice\s+cream|gelato|sorbet|frozen\s+dessert|pudding|pops?|popsicle|bag|bags|pods?|k-?cup|ground\s+coffee|whole\s+bean|coffee\s+bean|instant\s+coffee|tea\s+bag|loose\s+leaf|concentrate|bouillon|cube|base|seasoning|spice|rub|flour|crust|dough|waffle|pancake|muffin|donut|bagel|tortilla|wrap|pizza|soup|chili|stew|burrito|sandwich|meal|bowl|bite|bites|puff|puffs|pretzel|popcorn|jerky|sausage|bacon|ham|noodle|ramen|biscuit|wafer|marshmallow|frosting|icing|jell-?o|gelatin|flax|chia|hemp|supplement|capsule|tablet|gummy|stick\s+pack|packet|drops|mints?|gum\b|fruit\s+snack|dried|freeze-?dried|canned\s+(?:tuna|chicken|salmon|beans|corn|peas|peaches|pears|pineapple)|in\s+water|in\s+oil|packed\s+in|coconut\s+(?:oil|butter|flour|flakes?|shredded|chips?|sugar|cream)|chocolate\s+(?:bar|chip|chips|morsel|candy|truffle|bite|cookie|cake|brownie|spread|syrup|covered))\b/i;
+const DENSE_LIQUID_OK_RE = /\b(oil|syrup|honey|molasses|agave|creamer|liqueur|liquor|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequila|brandy|cognac|spirit|concentrate|glaze|dressing|vinaigrette|mayo|mayonnaise|sauce|condensed\s+milk|evaporated\s+milk|heavy\s+cream|whipping\s+cream|half\s*(&|and)\s*half|ghee|butter|extract|vinegar|marinade|tahini|pesto|egg\s*nog)\b/i;
 const FL_OZ_ML = [15, 30, 118.294, 147.868, 177.441, 207.014, 226.792, 226.796, 236.588, 240, 250, 266.162, 295.735, 311.844, 325, 325.308, 330, 340, 340.194, 354.882, 355, 360, 414, 414.029, 450, 473, 473.176, 480, 500, 591, 591.47];
 const isFlOzQty = (q: number | null) => Boolean(q && FL_OZ_ML.some((v) => Math.abs(q - v) <= 0.6));
+const isSolidName = (name: string) => Boolean(name && SOLID_NAME_RE.test(name) && !LIQUID_NAME_RE.test(name));
 
-/** Normalizes liquids/drinks that OFF/USDA mistakenly filed as `g` (e.g. `354.882 g` = 12 fl oz, `226.792 g` = 8 oz) to `mL`. */
-export function normalizeLiquidUnit(
+/** Single solid/liquid unit inference for Open Food Facts rows (shared by `ingest.ts` and `build.ts`). */
+export function inferOffUnit(serving: string, qty: string, cats: string, name = ""): "g" | "mL" {
+  if (isSolidName(name) && !(OFF_LIQUID_CAT_RE.test(cats) && !OFF_SOLID_CAT_RE.test(cats))) return "g";
+  const paren = /\(([^)]+)\)/.exec(serving)?.[1] ?? "";
+  if (paren) {
+    if (ML_RE.test(paren)) return "mL";
+    if (G_RE.test(paren)) return "g";
+  }
+  if (ML_RE.test(serving)) return "mL";
+  if (G_RE.test(serving)) return "g";
+  if (ML_RE.test(qty)) return "mL";
+  if (/(?:^|[\d\s(/])(g|gm|grm|kg|lb|lbs)\b/i.test(qty)) return "g";
+  if (/(?:^|[\d\s(/])oz\b/i.test(qty) && OFF_LIQUID_CAT_RE.test(cats) && !OFF_SOLID_CAT_RE.test(cats)) return "mL";
+  return "g";
+}
+
+/** Single solid/liquid unit inference for USDA rows (shared by `ingest.ts`). */
+export function inferUsdaUnit(rawUnit: string, hh: string, pkg: string, cat: string): ["g" | "mL", number] {
+  const u = rawUnit.trim().toUpperCase();
+  if (u === "ML" || u === "MLT") return ["mL", 0];
+  if (u === "G" || u === "GRM" || u === "GM") return ["g", 0];
+  const liq = /\b(ml|mlt|fl\.?\s*oz|oza|liter|litre|gal|gallon|quart|pint|cup)\b/i.test(`${hh} ${pkg}`) || LIQUID_CAT_RE.test(cat);
+  return [liq && !/\b\d+\s*(g|gm|grm|lb)\b/i.test(hh) ? "mL" : "g", u ? 1 : 0];
+}
+
+function normalizeLiquidUnit(
   perUnit: "g" | "mL", serv: number | null, servText: string, name: string, brand: string, cats: string, source: "off" | "usda",
 ): "g" | "mL" {
   if (perUnit === "mL") return "mL";
@@ -57,12 +92,25 @@ export function normalizeLiquidUnit(
   if (/\b(cake|cookie|cookies|brownie)\b/i.test(text) && !/\b(shake|drink|milk|latte|coffee|smoothie|beverage|creamer|premier\s+protein|core\s+power|fairlife|owyn)\b/i.test(text)) return "g";
   const isYogurtDrink = /\byogurt\b/i.test(text) && /\b(drink|shake|smoothie|kefir)\b/i.test(text);
   if (!isYogurtDrink && !LIQUID_DRINK_RE.test(text) && !/\ben:(beverages|drinks|sodas|waters|juices|milks|plant-milks|teas|coffees|energy-drinks|sports-drinks|alcoholic-beverages|beers|wines)\b/i.test(cats)) return "g";
-  // Oils are commonly labeled in 14 g (1 tbsp = 15 mL); keep 14 g as g unless it's 15 or mL
-  if (/\boil\b/i.test(text) && serv && Math.abs(serv - 14) <= 0.5) return "g";
   if (/\b(bag|bar|piece|gumm|candy|cookie|cracker)\b/i.test(servText)) return "g";
   if (serv && serv <= 15 && /\b(milk|juice|soda|cola|water|tea|coffee|lemonade|beer|wine|kombucha|beverage|drink|shake)\b/i.test(text) && !/\b(creamer|concentrate|syrup|oil|vinegar|extract|espresso|shot)\b/i.test(text)) return "g";
   if (source === "off" || isFlOzQty(serv) || /\b(can|bottle|fl\.?\s*oz|cup|tbsp|tsp|glass|carton|drink)\b/i.test(servText)) return "mL";
   return "g";
+}
+
+/** Single solid/liquid resolver for `build.ts`: infers unit, keeps 14 g/mL oil tbsp in `g`, promotes liquids filed as `g`, and flips dense solids filed as `mL` back to `g`. */
+export function resolveUnit(opts: {
+  source: "off" | "usda"; rawUnit?: "g" | "mL"; serv: number | null; servText: string; qty?: string;
+  name: string; brand: string; cats: string; nutrients: Nutrients;
+}): "g" | "mL" {
+  let unit: "g" | "mL" = opts.source === "off"
+    ? inferOffUnit(opts.servText, opts.qty ?? "", opts.cats, opts.name)
+    : (opts.rawUnit === "mL" && (!isSolidName(opts.name) || LIQUID_CAT_RE.test(opts.cats)) ? "mL" : "g");
+  // Oils labeled per 14 g (1 tbsp ≈ 15 mL) stay in `g`, even when OFF typed `14 mL`.
+  const isOilTbsp = /\boil\b/i.test(`${opts.brand} ${opts.name}`) && opts.serv != null && Math.abs(opts.serv - 14) <= 0.5;
+  if (opts.source === "off" && unit === "mL" && opts.serv === 14 && /\boil\b/i.test(opts.name)) unit = "g";
+  else if (!isOilTbsp) unit = normalizeLiquidUnit(unit, opts.serv, opts.servText, opts.name, opts.brand, opts.cats, opts.source);
+  return unit === "mL" && (opts.nutrients.k ?? 0) > 250 && !DENSE_LIQUID_OK_RE.test(`${opts.brand} ${opts.name}`) ? "g" : unit;
 }
 
 const TINY_SERVING_OK_RE = /\b(spice|salt|pepper|seasoning|herb|rub|cinnamon|garlic|onion|paprika|cumin|oregano|basil|thyme|turmeric|ginger|clove|nutmeg|curry|chili\s+powder|spray|mint|mints|gum\b|sweetener|stevia|monk\s+fruit|splenda|sucralose|aspartame|erythritol|allulose|extract|yeast|baking\s+(?:powder|soda)|cream\s+of\s+tartar|tea\s+bag|pod|k-?cup|espresso|instant\s+coffee|drop|drops|bitters|tabasco|hot\s+sauce|food\s+color|saffron|vanilla\s+bean|bouillon|tic\s+tac|altoids)\b/i;
@@ -87,14 +135,6 @@ export function normalizeServingQty(serv: number | null, servText: string | unde
     }
   }
   return serv;
-}
-
-const DENSE_LIQUID_OK_RE = /\b(oil|syrup|honey|molasses|agave|creamer|liqueur|liquor|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequila|brandy|cognac|spirit|concentrate|glaze|dressing|vinaigrette|mayo|mayonnaise|sauce|condensed\s+milk|evaporated\s+milk|heavy\s+cream|whipping\s+cream|half\s*(&|and)\s*half|ghee|butter|extract|vinegar|marinade|tahini|pesto|egg\s*nog)\b/i;
-/** Flips solids/powders erroneously tagged as `mL` (>250 kcal/100 mL on non-oils/syrups/creamers/liquors) back to `g`. */
-export function fixSolidAsMl(perUnit: "g" | "mL", nutrients: Nutrients, name: string, brand = ""): "g" | "mL" {
-  if (perUnit !== "mL") return perUnit;
-  if ((nutrients.k ?? 0) > 250 && !DENSE_LIQUID_OK_RE.test(`${brand} ${name}`)) return "g";
-  return perUnit;
 }
 
 function roundSlackK(n: Nutrients, serv: number | null): number {
@@ -128,10 +168,9 @@ function roundness(n: Nutrients, scale: number, keys: [string, number][] = [["k"
   return cnt ? sum / cnt : 1;
 }
 
-/** Rescales all non-k nutrients by `100 / serv` and drops any garbled sub-nutrient exceeding its parent. */
-export function rescaleMacrosByServing(n: Nutrients, serv: number): Nutrients {
+function rescaleByServing(n: Nutrients, serv: number, keep: (id: string, v: number) => boolean): Nutrients {
   const factor = 100 / serv, out: Nutrients = {};
-  for (const [id, v] of Object.entries(n)) out[id] = id === "k" ? v : tidy(v * factor);
+  for (const [id, v] of Object.entries(n)) out[id] = keep(id, v) ? v : tidy(v * factor);
   if (out["269"] !== undefined && out.c !== undefined && out["269"] > out.c + 1.5) delete out["269"];
   if (out["291"] !== undefined && out.c !== undefined && out["291"] > out.c + 1.5) delete out["291"];
   if (out["606"] !== undefined && out.f !== undefined && out["606"] > out.f + 1.5) delete out["606"];
@@ -139,16 +178,11 @@ export function rescaleMacrosByServing(n: Nutrients, serv: number): Nutrients {
   return out;
 }
 
+/** Rescales all non-k nutrients by `100 / serv` and drops any garbled sub-nutrient exceeding its parent. */
+export const rescaleMacrosByServing = (n: Nutrients, serv: number) => rescaleByServing(n, serv, (id) => id === "k");
+
 /** Rescales all nutrients (including `k`, keeping ABV-derived `221` alcohol when <=20) from per-serving to per-100. */
-export function rescaleAllByServing(n: Nutrients, serv: number): Nutrients {
-  const factor = 100 / serv, out: Nutrients = {};
-  for (const [id, v] of Object.entries(n)) out[id] = id === "221" && v <= 20 ? v : tidy(v * factor);
-  if (out["269"] !== undefined && out.c !== undefined && out["269"] > out.c + 1.5) delete out["269"];
-  if (out["291"] !== undefined && out.c !== undefined && out["291"] > out.c + 1.5) delete out["291"];
-  if (out["606"] !== undefined && out.f !== undefined && out["606"] > out.f + 1.5) delete out["606"];
-  if (out["539"] !== undefined && out["269"] !== undefined && out["539"] > out["269"] + 1.5) delete out["539"];
-  return out;
-}
+export const rescaleAllByServing = (n: Nutrients, serv: number) => rescaleByServing(n, serv, (id, v) => id === "221" && v <= 20);
 
 function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRescaled: boolean; repaired: boolean; hadAppGuesses: boolean; hadExtremeMicro: boolean } {
   const n: Nutrients = { ...src.nutrients };
@@ -420,7 +454,7 @@ const USDA_SUPP_CATS = new Set(["Vitamins", "Minerals", "Herbal Supplements", "D
 const OFF_SUPP_RE = /\b(en:dietary-supplements|en:vitamin-supplements|en:vitamins|en:mineral-supplements|en:multivitamin-and-mineral-supplements|en:vitamin-and-mineral-supplements|en:vitamin-supplement|en:vitamin-mineral-combinations|en:supplement|en:supplements|en:appetite-control|en:herbal-supplements|en:probiotics|en:fish-oil-supplements|en:omega-3-supplements|en:food-supplements)\b/i;
 const PILL_FORM_RE = /\b(softgels?|caplets?|lozenges?|tinctures?|veg\s*caps?|veggie\s*caps?|vcaps?|sublingual|capsules?|tablets?|tabs\b|pills?|cough\s*drops?|throat\s*drops?)\b/i;
 const FISH_OIL_RE = /\b(fish\s*oil|krill\s*oil|cod\s*liver\s*oil|omega-?3\s*(?:fish|krill|algae|oil|epa|dha|triple|ultra|softgel|caps?|gumm|supplement)?|flaxseed\s*oil\s*(?:softgel|caps?|supplement)|evening\s*primrose\s*oil)\b/i;
-const PURE_SUPP_NAME_RE = /\b(multivitamin|multi-?vitamin|daily\s+multi|prenatal\s*(?:vitamin|multi|1-?daily)|men'?s\s+one\s+a\s+day|women'?s\s+one\s+a\s+day|one\s+a\s+day|centrum\s+silver|vitamin\s+[a-ek0-9]\b|vit(?:\.\s*|\s+)[a-ek0-9]\b|d3\s*\+\s*k2|b-?12\b|b-?complex|magnesium|zinc\b|melatonin|ashwagandha|coq-?10|ubiquinol|glucosamine|chondroitin|berberine|quercetin|resveratrol|l-?theanine|gaba\b|5-?htp|valerian|saw\s*palmetto|milk\s*thistle|st\.?\s*john|lactase|biotin|folic\s*acid|folate|selenium|chromium|iron\s*\d|calcium\s*\d|turmeric\s*curcumin|propolis|elderberry\s*(?:gumm|syrup|extract|caps?|lozenge)|hair\s*skin\s*(?:and|&)\s*nails|immune\s*support|sleep\s*support|joint\s*support|apple\s*cider\s*vinegar\s*(?:gumm|caps?|tab)|detox\s+cleanse|colon\s+cleanse|latte\s+cleanse|adabolic|ada\s+bolic|collagen\s*\+\s*aloe|amino\s+k\.?e\.?m\.?)\b/i;
+const PURE_SUPP_NAME_RE = /\b(multivitamin|multi-?vitamin|daily\s+multi|prenatal\s*(?:vitamin|multi|1-?daily)|one\s+a\s+day|centrum\s+silver|vitamin\s+[a-ek0-9]\b|vit(?:\.\s*|\s+)[a-ek0-9]\b|d3\s*\+\s*k2|b-?12\b|b-?complex|magnesium|zinc\b|melatonin|ashwagandha|coq-?10|ubiquinol|glucosamine|chondroitin|berberine|quercetin|resveratrol|l-?theanine|gaba\b|5-?htp|valerian|saw\s*palmetto|milk\s*thistle|st\.?\s*john|lactase|biotin|folic\s*acid|folate|selenium|chromium|calcium\s*\d|turmeric\s*curcumin|propolis|elderberry\s*(?:gumm|syrup|extract|caps?|lozenge)|hair\s*skin\s*(?:and|&)\s*nails|immune\s*support|sleep\s*support|joint\s*support|detox\s+cleanse|colon\s+cleanse|latte\s+cleanse|adabolic|ada\s+bolic|collagen\s*\+\s*aloe|amino\s+k\.?e\.?m\.?)\b/i;
 const REAL_FOOD_NAME_RE = /\b(protein|whey|casein|collagen|creatine|bar\b|bars\b|puff\b|puffs\b|shake\b|shakes\b|milkshake|smoothie|milk\b|yogurt|yoggies|cottage\s+cheese|cheese\b|granola|cereal|oatmeal|oats\b|chips?\b|crackers?|cookies?|brownie|wafer|pancake|waffle|bread|pasta|biscotti|soda\b|kombucha|tea\b|coffee|espresso|water\b|juice\b|lemonade|drink\b|beverage|electrolyte|hydration|peanut\s+powder|pbfit|pb2|salt\b|seasoning|spice|cinnamon|cacao|chocolate|candy|trail\s+mix|deluxe\s+mix|nuts?\b|seeds?\b|flax|chia|hemp|broth|soup|sauce|liquid\s+aminos|coconut\s+aminos|honey|syrup|greens?\b|supergreens?|superfoods?|fiber|psyllium|metamucil|benefiber|meal\s+replacement|pre-?workout|bcaa|eaa|amino)\b/i;
 const REAL_FOOD_CAT_RE = /\b(en:protein-bars|en:protein-shakes|en:protein-powders|en:bars|en:cereal-bars|en:milks|en:yogurts|en:fermented-milk-products|en:fermented-drinks|en:kombuchas|en:sodas|en:chips-and-fries|en:breakfast-cereals|en:granolas|en:cheeses|en:beverages|en:plant-based-foods)\b/i;
 const ACTIVE_RE = /\b(vitamin\s+[a-ek0-9]\b|vit(?:\.\s*|\s+)[a-ek0-9]\b|magnesium|zinc|calcium|iron|selenium|chromium|biotin|folate|folic\s*acid|niacin|thiamin|riboflavin|b-?12\b|b-?6\b|b-?complex|d-?3\b|k-?2\b|omega-?3|fish\s*oil|krill\s*oil|cod\s*liver|flaxseed\s*oil|evening\s*primrose|probiotic|prebiotic|acidophilus|lactobacillus|melatonin|ashwagandha|turmeric|curcumin|coq-?10|ubiquinol|elderberry|echinacea|glucosamine|chondroitin|msm|berberine|quercetin|resveratrol|l-?theanine|gaba|5-?htp|valerian|saw\s*palmetto|milk\s*thistle|ginseng|ginkgo|maca\s*root|st\.?\s*john|digestive\s*enzyme|lactase|chlorella|chlorophyll|garcinia|tongkat|shilajit|rhodiola|astragalus|lion'?s?\s*mane|reishi|cordyceps)\b/i;
@@ -454,7 +488,7 @@ export function isSupplement(
 }
 
 const NON_FOOD_CAT_RE = /\b(en:non-food-products|en:cosmetics|en:personal-care|en:pet-food|en:dog-food|en:cat-food|en:medicines|en:over-the-counter-drugs|en:tobacco|Other Pet Food)\b/i;
-const NON_FOOD_NAME_RE = /\b(pain\s*(&|and)\s*fever|acetaminophen|ibuprofen|naproxen|aspirin|allergy\s*relief|cold\s*(&|and)\s*flu|cough\s*syrup|antacid|laxative|hand\s*cream|crema\s*manos|body\s*lotion|body\s*wash|shampoo|hair\s*conditioner|hydrating\s*conditioner|hand\s*soap|krems[aå]pe|toothpaste|mouthwash|deodorant|antiperspirant|laundry\s*detergent|dish\s*soap|all\s+free\s+clear|tide\s+pods?|gain\s+flings?|downy|fabric\s+softener|dryer\s+sheets?|clorox|lysol|windex|dawn\s+dish|cascade\s+dish|palmolive|cigarettes?|tobacco|marlboro|dog\s*(food|treats?|biscuits?|chews?)|cat\s*(food|treats?|litter)|puppy\s*food|kitten\s*food|pet\s*food|gift\s*card|waxed\s*floss|dental\s*floss|candylicious\s*bubbles|cbd\s+oil|\bconditioner\b)\b/i;
+const NON_FOOD_NAME_RE = /\b(pain\s*(&|and)\s*fever|acetaminophen|ibuprofen|naproxen|aspirin|allergy\s*relief|cold\s*(&|and)\s*flu|cough\s*syrup|antacid|laxative|hand\s*cream|crema\s*manos|body\s*lotion|body\s*wash|shampoo|conditioner|hand\s*soap|krems[aå]pe|toothpaste|mouthwash|deodorant|antiperspirant|laundry\s*detergent|dish\s*soap|all\s+free\s+clear|tide\s+pods?|downy|fabric\s+softener|dryer\s+sheets?|clorox|lysol|windex|dawn\s+dish|cascade\s+dish|palmolive|cigarettes?|tobacco|marlboro|dog\s*(food|treats?|biscuits?|chews?)|cat\s*(food|treats?|litter)|pet\s*food|gift\s*card|waxed\s*floss|dental\s*floss|candylicious\s*bubbles|cbd\s+oil)\b/i;
 const NON_FOOD_ING_RE = /\b(behentrimonium|cetyl\s+alcohol|sodium\s+lauryl\s+sulfate|sodium\s+laureth\s+sulfate|cocamidopropyl|dimethicone|hair\s+conditioner|hydrating\s+conditioner|arthritis\s+pain)\b/i;
 export const isNonFood = (name: string, brand: string, offCats: string, usdaCat: string, ingredients = "") =>
   NON_FOOD_CAT_RE.test(offCats) || NON_FOOD_CAT_RE.test(usdaCat) || NON_FOOD_NAME_RE.test(`${brand} ${name}`) || (Boolean(ingredients) && NON_FOOD_ING_RE.test(ingredients));
@@ -463,9 +497,9 @@ const NA_TAGS = new Set(["en:united-states", "en:canada", "en:mexico", "en:puert
 const NON_EN_SCRIPT_RE = /\p{Script=Arabic}|\p{Script=Cyrillic}|\p{Script=Greek}|\p{Script=Hebrew}|\p{Script=Devanagari}|\p{Script=Thai}|\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
 const CENTRAL_EU_DIACRITIC_RE = /[łŁřŘěĚůŮőŐűŰąĄęĘśŚćĆźŹżŻńŃšŠčČžŽðÐþÞğĞıİşŞūŪāĀēĒīĪōŌ]/;
 const NORDIC_DIACRITIC_RE = /[äöåÄÖÅ]/;
-const UNAMBIGUOUS_NON_EN_RE = /\b(fritada\s+de|en\s+salsa\s+verde|r[oô]ti\s+de\s+porc|p[aâ]t[eé]\s+de\s+foie|nuggets\s+v[eé]g[eé]tal|k[uü]rbisw[uü]rfel|filet\s+de\s+sardine|con\s+cobertura|gschn[aä]tzlets|salada\s+ateli[eê]|farinha\s+de\s+trigo|semilla\s+de\s+chia|miel\s+pura|origine\s+del\s+latte|siero\s+di\s+latte|latte\s+pastorizzato|caf[eé]\s+d[eé]caf[eé]in[eé])\b/i;
+const UNAMBIGUOUS_NON_EN_RE = /\b(fritada\s+de|en\s+salsa\s+verde|r[oô]ti\s+de\s+porc|p[aâ]t[eé]\s+de\s+foie|nuggets\s+v[eé]g[eé]tal|k[uü]rbisw[uü]rfel|filet\s+de\s+sardine|con\s+cobertura|gschn[aä]tzlets|farinha\s+de\s+trigo|semilla\s+de\s+chia|miel\s+pura|origine\s+del\s+latte|siero\s+di\s+latte)\b/i;
 const NON_EN_WORDS_RE = /\b(eau\s+(min[eé]rale|gazeuse|de\s+table)|lait\s+(frais|demi|entier|uht|[eé]cr[eé]m[eé])|fromage\s+(blanc|herbes)|pains?\s+au|go[uû]t\s+chocolat|bl[eé]\s+complet|sans\s+sucres?|demi[- ]?[eé]cr[eé]m[eé]|sauce\s+tomate|au\s+basilic|fr[eè]res|zutaten\s*:|vollmilch|edelvollmilch|weizenmehl|speisesalz|trinkwasser|sonnenblumen[oö]l|oliven[oö]l|traubenzucker|brathering|zwiebeln|fructosesirup|mit\s+(?:salz|kalbfleisch|s[uü][ßs]kartoffel|bio)|leche\s+(entera|desnatada|semidesnatada)|az[uú]car|harina\s+(?:de\s+trigo|para)|aceite\s+de\s+girasol|queso\s+fresco|mantequilla|tartines?\s+c[eé]r[eé]ales|yaourt\s+(nature|aux|brass[eé])|confiture\s+de|biscuits?\s+au|g[aâ]teau\s+au|jus\s+d['’]orange|cr[eè]me\s+fra[iî]che|jambon\s+de|poulet\s+(r[oô]ti|tropical)|chocolat\s+au\s+lait|noix\s+de\s+coco|pommes?\s+de\s+terre|huile\s+d['’]olive|huile\s+de\s+table|beurre\s+tendre|sel\s+de\s+table|galette\s+de\s+bl[eé]|qualit[eé]\s+sup[eé]rieur|schweinefleisch|schweinshuft|h[aä]hnchen|rinder|k[aä]se|joghurt|schokolade|erd[aä]pfelsalat|n[oö]tf[aä]rs|parmentier\s+de|m[eé]lange\s+pour|prote[ií]na\s+vegetal\s+em\s+p[oó]|proteico|caramello|tomatikastmes|praetud|baguette\s+oliv|varkensbraadworst|rundergehakt|kabeljauw|jugo\s+exprimido|ciruelas\s+pasas|ensalada\s+de|huevos\s+cocidos|yogur\s+parcialmente|mistura\s+para|en\s+aceite|lomo\s+embuchado|paleta\s+bellota|stick\s+de\s+fuet|pean[oø]tter|maisstivelse|rapsolje|surdeigs|sjokolade|kvarg|dos\s+de\s+cabillaud|flavours?|flavoured|yoghurt|hydrolysed|fetta)\b/i;
-const FOREIGN_CHAIN_RE = /\b(m&s(\s+(food|collection|eat\s+well|plant\s+kitchen))?|marks\s*(&|and)\s*spencer'?s?|tesco|sainsbury'?s?|waitrose|asda|morrisons|carrefour|auchan|e\.?\s*leclerc|intermarch[eé]|monoprix|picard|mercadona|hacendado|eroski|migros|denner|rewe|edeka|kaufland|dulano|fin\s+carr[eé]|crownfield|milbona|pilos|jaouda|centrale\s+danone|sidi\s+ali|cristaline|oulm[eè]s|albert\s+heijn|woolworths(?:food)?|coles|esselunga|conad|spar\s+n1|garant|tipiak|soignon|dobra\s+karma|pek[aá]re[nň]|syst[eè]me\s+u|super\s+u|interspar|billa|hofer|delhaize|colruyt|pingo\s+doce|continente|pick\s+n\s+pay|dunnes\s+stores|caf[eé]\s+sol|supervalu|harris\s+farm\s+markets|leader\s+price|co-?op\s+irresistible|mivolis|feneberg|felfel|prozis|bulla|pauls\s+professional|al\s+rawabi|mini\s*stop|newgate\s+express|cowbelle|ashfields|pams\b|biogen)\b/i;
+const FOREIGN_CHAIN_RE = /\b(m&s(\s+(food|collection|eat\s+well|plant\s+kitchen))?|marks\s*(&|and)\s*spencer'?s?|tesco|sainsbury'?s?|waitrose|asda|morrisons|carrefour|auchan|e\.?\s*leclerc|monoprix|picard|mercadona|hacendado|eroski|migros|denner|rewe|edeka|kaufland|dulano|fin\s+carr[eé]|crownfield|milbona|pilos|jaouda|sidi\s+ali|cristaline|oulm[eè]s|albert\s+heijn|woolworths(?:food)?|coles|esselunga|conad|spar\s+n1|garant|tipiak|soignon|dobra\s+karma|super\s+u|billa|hofer|delhaize|colruyt|pingo\s+doce|continente|pick\s+n\s+pay|dunnes\s+stores|caf[eé]\s+sol|supervalu|harris\s+farm\s+markets|leader\s+price|co-?op\s+irresistible|mivolis|feneberg|felfel|prozis|bulla|pauls\s+professional|al\s+rawabi|mini\s*stop|newgate\s+express|cowbelle|ashfields|pams\b|biogen)\b/i;
 const US_ALDI_LIDL_PREFIX_RE = /^(?:04099100|0406145|0406146|0406936|04056489)/;
 const FOREIGN_GS1_UNSCANNED_RE = /^(?:042|043|045|046|047|048|049|050|052|053|056|057|059|0600|062|069|070|073|0750|076|077|078|080|084|0858|086|087|088|089|093|094|0955)/;
 const US_IMPORT_BRAND_RE = /\b(ikea|lindt|barilla|kikkoman|biscoff|lotus|ferrero|nutella|rummo|de\s+cecco|san\s+pellegrino|perrier|evian|kerrygold|foppen|fabbri|lavazza|illy|pocky|nongshim|samyang|maruchan|nissin|haribo|ritter\s+sport|toblerone|loacker|kinder|walkers|twinings|pg\s+tips|yorkshire\s+tea|marmite|vegemite|kewpie|sriracha|huy\s+fong|lee\s+kum\s+kee|goya|jarritos|topo\s+chico|guinness|heineken|corona|modelo|stella\s+artois|peroni|asahi|sapporo|jose\s+andres|prime)\b/i;
@@ -517,7 +551,6 @@ export function usStoreBarcode(itemCode: string | null, brand: string, brandOwne
   return null;
 }
 
-const OFF_BOTS = new Set(["", "org-database-usda", "usda-ndb-import", "org-usda-test", "fix-code-bot", "new-nutrition-bot", "categories-llm-bot", "roboto-app", "robotoff", "prepbot", "packbot", "tacinte", "openfoodfacts-contributors", "system", "off-bot"]);
 export function isStaleProduct(scans: number, hasImage: boolean, lastChange: string, offOnly?: { createdAt: string; modifiedAt: string; modifiedBy: string }): boolean {
   if (scans > 0 || hasImage) return false;
   if (lastChange && lastChange < "2022-01-01") return true;
@@ -557,7 +590,7 @@ const BRAND_ALIASES: [RegExp, string][] = [
   [/^kirkland(\s+(signature|fresh|organic))?$/i, "Kirkland Signature"], [/^great\s+value$/i, "Great Value"], [/^member'?s\s+mark$/i, "Member's Mark"],
   [/^good\s*(&|and)\s*gather$/i, "Good & Gather"], [/^simple\s+truth$/i, "Simple Truth"], [/^simple\s+truth\s+organic$/i, "Simple Truth Organic"],
   [/^nature'?s\s+promise$/i, "Nature's Promise"], [/^iq\s*bar$/i, "IQBAR"], [/^rx\s*bar$/i, "RXBAR"], [/^fage(\s+total)?$/i, "Fage"],
-  [/^fa!rlife$/i, "Fairlife"], [/^core\s+power-ko$/i, "Core Power"], [/^health-ade\s+kombucha$/i, "Health-Ade"], [/^purely\s+elizabeth\.?$/i, "Purely Elizabeth"], [/^dave'?s\s+killer\s+bread$/i, "Dave's Killer Bread"], [/^nature\s+valley\s+protein$/i, "Nature Valley"],
+  [/^fa!rlife$/i, "Fairlife"], [/^health-ade\s+kombucha$/i, "Health-Ade"], [/^purely\s+elizabeth\.?$/i, "Purely Elizabeth"], [/^dave'?s\s+killer\s+bread$/i, "Dave's Killer Bread"], [/^nature\s+valley\s+protein$/i, "Nature Valley"],
   [/^(?:coca[- ]cola(?:\s+(?:zero(?:\s+sugar)?|light\/diet\s+coke|classic|original))?|diet\s+coke|coke)$/i, "Coca-Cola"],
   [/^monster(\s+energy)?$/i, "Monster Energy"], [/^st[o0]k$|^stk$/i, "SToK"], [/^better\s*goods?$/i, "Better Goods"],
   [/^quaker\s+oats$/i, "Quaker"], [/^quest(?:\s+(?:nutrition|bar))?$/i, "Quest"], [/^think\s*thin!?$|^think!?$/i, "think!"],

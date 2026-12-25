@@ -8,7 +8,7 @@
  * that isn't in the plain list, stops it before anything is written.
  */
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE } from "../../server/src/food/database";
@@ -17,6 +17,7 @@ import { contradiction, type Label } from "../../server/src/food/label";
 import { stems, words } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
+import { CURATION_FILE, curationKey, labelInGrams } from "./lib";
 
 /**
  * How far apart two amounts that count the same can be: by this much, or by a share of the larger. Labels round to a gram, get
@@ -58,9 +59,9 @@ const subBrandKeys = (name: string) =>
 /** Same-brand reformulation envelope: collapses old vs current label of the exact same branded product in search (scanning each barcode still uses its own label). */
 function sameBrandedProduct(a: Product, b: Product): boolean {
   const amt = Math.min(amountOf(a), amountOf(b));
-  const oil = /\boil\b/i.test(`${a.name} ${b.name}`);
-  const norm = (p: Product): Label => p.per.unit === "g" ? { per: p.per, nutrients: p.nutrients! } : { per: { quantity: p.per.quantity * (oil ? 0.92 : 1), unit: "g" }, nutrients: p.nutrients! };
-  const [la, lb] = [norm(a), norm(b)];
+  const names = `${a.name} ${b.name}`;
+  const la = labelInGrams({ per: a.per, nutrients: a.nutrients! }, names);
+  const lb = labelInGrams({ per: b.per, nutrients: b.nutrients! }, names);
   if (countsTheSame(la, lb, amt)) return true;
   const at = (l: Label, id: string) => (l.nutrients[id] === undefined ? undefined : (l.nutrients[id]! * amt) / l.per.quantity);
   const near = (id: string, least: number, share: number) => {
@@ -88,6 +89,14 @@ export function problem({ barcodes, per, nutrients, packages = {}, plain, like, 
   if (other) return `its package ${other[0]} is none of its barcodes, or has no weight`;
   if (nutrients && !Object.keys(nutrients).length) return "its numbers are empty";
   return nutrients && contradiction({ per, nutrients });
+}
+
+/** Validates a record against `Product` and `problem`, returning the parsed record or a human-readable error. */
+export function checkRecord(raw: unknown): { product?: Product; error?: string } {
+  const parsed = Product.safeParse(raw);
+  if (!parsed.success) return { error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(", ") };
+  const why = problem(parsed.data);
+  return why ? { error: why } : { product: parsed.data };
 }
 
 /** The files of a release: the names, and the products by the last four digits of their barcodes. */
@@ -176,14 +185,17 @@ export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
 }
 
 async function upload() {
+  if (!existsSync(CURATION_FILE)) throw new Error(`Missing ${CURATION_FILE}; cannot upload release without its curation`);
   const { release, local, keys } = await write();
   const client = await bucket();
   const there = await existing(client, "food/");
   const send = async (key: string) => client.write(key, await new Response((await local.get(key))!.body as unknown as BodyInit).bytes(), { type: "application/gzip" });
   if (!there.has(namesKey(release))) {
     const missing = keys.filter((key) => !there.has(key));
-    console.log(`${missing.length} of ${keys.length} files to upload, and the names`);
+    console.log(`${missing.length} of ${keys.length} files to upload, curation, and the names`);
     await inParallel(missing, send, 64);
+    const curKey = curationKey(release);
+    if (!there.has(curKey)) await client.write(curKey, Bun.gzipSync(await Bun.file(CURATION_FILE).bytes()), { type: "application/gzip" });
     await send(namesKey(release));
   }
   // The server reads one of the older ones until the deploy that names the new one: `RELEASE`, or in a checkout that is

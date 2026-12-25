@@ -9,11 +9,11 @@
  * that is one of the others to anyone but a lab is only a `twins` row, its description and the food it is.
  * `scripts/check-generated.ts` fails when the file is older than this script or that list.
  */
-import { $ } from 'bun';
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { streamCmd, streamCsvRows } from '../../scripts/food-db/lib';
 
 export const DATASET = {
 	name: 'FoodData Central SR Legacy',
@@ -176,36 +176,14 @@ const DEFAULT_SIZES = [/^medium\b/, /^large\b/, /^serving$/];
 type Size = { id: string; name: string; grams: number };
 type Row = Record<string, string>;
 
-/** FoodData Central's CSVs quote every field and escape a quote by doubling it. */
-function parseCsv(text: string): Row[] {
-	const rows: string[][] = [];
-	let row: string[] = [];
-	let field = '';
-	let quoted = false;
-	const endField = () => {
-		row.push(field);
-		field = '';
-	};
-	for (let index = 0; index < text.length; index++) {
-		const char = text[index]!;
-		if (quoted) {
-			if (char !== '"') field += char;
-			else if (text[index + 1] === '"') field += text[index++];
-			else quoted = false;
-		} else if (char === '"') quoted = true;
-		else if (char === ',') endField();
-		else if (char === '\n') {
-			endField();
-			rows.push(row);
-			row = [];
-		} else if (char !== '\r') field += char;
+async function readCsv(zip: string, path: string): Promise<Row[]> {
+	let header: string[] | undefined;
+	const rows: Row[] = [];
+	for await (const values of streamCmd(['unzip', '-p', zip, path], streamCsvRows)) {
+		if (!header) header = values;
+		else rows.push(Object.fromEntries(header.map((name, index) => [name, values[index] ?? ''])));
 	}
-	if (field || row.length) {
-		endField();
-		rows.push(row);
-	}
-	const [header, ...body] = rows;
-	return body.map(values => Object.fromEntries(header!.map((name, index) => [name, values[index] ?? ''])));
+	return rows;
 }
 
 async function download(source: { file: string; url: string; sha256: string }): Promise<string> {
@@ -358,9 +336,8 @@ function mapNutrition(values: Map<string, number>, registry: { id: string }[]): 
 async function generate() {
 	const zip = await download({ ...DATASET, file: `sr-legacy-${DATASET.version}.zip` });
 	const folder = `FoodData_Central_sr_legacy_food_csv_${DATASET.version}`;
-	const read = async (file: string) => parseCsv(await $`unzip -p ${zip} ${`${folder}/${file}`}`.text());
 	const [foods, categories, nutrients, amounts, portions] = await Promise.all(
-		['food.csv', 'food_category.csv', 'nutrient.csv', 'food_nutrient.csv', 'food_portion.csv'].map(read),
+		['food.csv', 'food_category.csv', 'nutrient.csv', 'food_nutrient.csv', 'food_portion.csv'].map(file => readCsv(zip, `${folder}/${file}`)),
 	);
 	const registry: { id: string; unit: string }[] = await Bun.file(REGISTRY).json();
 
@@ -395,9 +372,8 @@ async function generate() {
 	for (const source of SUPPLEMENTAL) {
 		if (!plain.size) break;
 		const extraZip = await download(source);
-		const readExtra = async (file: string) => parseCsv(await $`unzip -p ${extraZip} ${`${source.folder}/${file}`}`.text());
 		const [extraFoods, extraNutrients, extraAmounts] = await Promise.all(
-			['food.csv', 'nutrient.csv', 'food_nutrient.csv'].map(readExtra),
+			['food.csv', 'nutrient.csv', 'food_nutrient.csv'].map(file => readCsv(extraZip, `${source.folder}/${file}`)),
 		);
 		const matched = extraFoods!.filter(
 			food => food.data_type === source.dataType && plain.has(`usda-${food.fdc_id}`),

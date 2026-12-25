@@ -4,22 +4,16 @@
  * saving non-US rows to `stage/dropped-not-us.ndjson.gz`.
  */
 import { Database } from "bun:sqlite";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync } from "node:fs";
 import type { Nutrients } from "../../shared/food/nutrients";
+import { inferOffUnit, inferUsdaUnit } from "./clean";
 import {
   DROPPED_NOT_US_GZ, OFF_FILE, OUT_DIR, STAGE_DIR, USDA_FILE, USDA_VERSION, WORK_DB,
-  openGzipWriter, parseBarcode, parsePos, streamCsvRows, streamTsvRows, tidy,
+  openGzipWriter, parseBarcode, parsePos, streamCmd, streamCsvRows, streamTsvRows, tidy,
 } from "./lib";
 
 const US_OFF_TAGS = ["en:united-states", "en:puerto-rico", "en:virgin-islands-of-the-united-states", "en:united-states-minor-outlying-islands"];
 const PANEL = new Set(["k", "f", "606", "693", "601", "307", "c", "291", "269", "539", "p", "328", "301", "303", "306"]);
-export const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar|soup|sauce|dressing)\b/i;
-const OFF_LIQUID_CAT_RE = /\ben:(beverages|drinks|juices|sodas|waters|milks|plant-milks|dairy-drinks|teas|coffees|broths|stocks|wines|beers|ciders|kombuchas|oils|vinegars|liquid-|fruit-juices|vegetable-juices|carbonated-drinks|energy-drinks|sports-drinks|sweetened-beverages|unsweetened-beverages|non-alcoholic-beverages|alcoholic-beverages)\b/i;
-const OFF_SOLID_CAT_RE = /\b(cheeses?|chocolates?|yogurts?|butters?|creams?|breads?|crackers?|chips|pastas?|rices?|cereals?|bars?|cookies?|cakes?|candies|meats?|fishes?|seafood|poultries|nuts|seeds|beans|legumes|fruits?|vegetables?|flours?|powders?|mixes|snacks|desserts|ice-creams|spreads|fermented-milk)\b/i;
-const SOLID_NAME_RE = /\b(rice|pasta|noodles?|spaghetti|macaroni|gnocchi|flour|rolled\s+oats|oatmeal|cereal|granola|quinoa|couscous|barley|lentils?|chocolate\s+chips?|morsels?|cheese|parmesan|cheddar|mozzarella|pecorino|romano|havarti|gouda|brie|feta|gruyere|provolone|ricotta|crackers?|(?:potato|tortilla|corn|apple|banana|pita|veggie|kettle)\s+chips?|pretzels?|popcorn|bread|tortillas?|bagels?|cookies?|(?:protein|granola|energy|cereal|snack|fruit|nut)\s+bars?|chicken|beef|pork|turkey|salmon|tuna|shrimp|steak|bacon|sausage|ham|jerky|tofu|(?:chia|flax|sunflower|pumpkin|hemp|sesame)\s*seeds?)\b/i;
-const LIQUID_NAME_RE = /(?:milk\b|\b(oil|juice|broth|stock|sauce|dressing|vinegar|water|soda|cola|seltzer|tonic|punch|spritz|tea|coffee|drink|beverage|syrup|nectar|smoothie|shake|creamer|wine|beer|soup|liquid|extract|glaze|marinade|cider|kombucha|kefir|lemonade|cream|salsa|yogurt|dip|gravy|stew|chili|chowder|bisque|latte|espresso|matcha|chai|quencher|pepsi|sprite|gatorade|powerade|dr\.?\s*pepper|ginger\s*ale)\b)/i;
-const ML_RE = /(?:^|[\d\s(/])(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i;
-const G_RE = /(?:^|[\d\s(/])(g|gm|grm|kg|oz|onz|lb|lbs)\b/i;
 
 const OFF_COLS: [string, string, number][] = [
   ["proteins_100g","p",1],["fat_100g","f",1],["carbohydrates_100g","c",1],["fiber_100g","291",1],["sugars_100g","269",1],
@@ -48,32 +42,6 @@ const USDA_MAP = new Map<string, [string, number, number]>([
   ["1215",["506",1,1]],["1216",["507",1,1]],["1217",["508",1,1]],["1218",["509",1,1]],["1219",["510",1,1]],["1221",["512",1,1]],
 ]);
 
-export const isSolidName = (name: string) => Boolean(name && SOLID_NAME_RE.test(name) && !LIQUID_NAME_RE.test(name));
-
-export function inferOffUnit(serving: string, qty: string, cats: string, name = ""): "g" | "mL" {
-  // Solid foods whose OFF label mistakenly typed "mL" for grams (e.g. rice 45 mL, chocolate chips 15 mL, parmesan 5 mL)
-  if (isSolidName(name) && !(OFF_LIQUID_CAT_RE.test(cats) && !OFF_SOLID_CAT_RE.test(cats))) return "g";
-  const paren = /\(([^)]+)\)/.exec(serving)?.[1] ?? "";
-  if (paren) {
-    if (ML_RE.test(paren)) return "mL";
-    if (G_RE.test(paren)) return "g";
-  }
-  if (ML_RE.test(serving)) return "mL";
-  if (G_RE.test(serving)) return "g";
-  if (ML_RE.test(qty)) return "mL";
-  if (/(?:^|[\d\s(/])(g|gm|grm|kg|lb|lbs)\b/i.test(qty)) return "g";
-  if (/(?:^|[\d\s(/])oz\b/i.test(qty) && OFF_LIQUID_CAT_RE.test(cats) && !OFF_SOLID_CAT_RE.test(cats)) return "mL";
-  return "g";
-}
-
-function inferUsdaUnit(rawUnit: string, hh: string, pkg: string, cat: string): ["g" | "mL", number] {
-  const u = rawUnit.trim().toUpperCase();
-  if (u === "ML" || u === "MLT") return ["mL", 0];
-  if (u === "G" || u === "GRM" || u === "GM") return ["g", 0];
-  const liq = /\b(ml|mlt|fl\.?\s*oz|oza|liter|litre|gal|gallon|quart|pint|cup)\b/i.test(`${hh} ${pkg}`) || LIQUID_CAT_RE.test(cat);
-  return [liq && !/\b\d+\s*(g|gm|grm|lb)\b/i.test(hh) ? "mL" : "g", u ? 1 : 0];
-}
-
 function extractOffNutrients(row: string[], idx: Record<string, number>): Nutrients {
   const get = (c: string) => { const i = idx[c]; return i === undefined ? undefined : parsePos(row[i]); };
   const out: Nutrients = {};
@@ -96,9 +64,10 @@ function extractOffNutrients(row: string[], idx: Record<string, number>): Nutrie
 async function main() {
   mkdirSync(STAGE_DIR, { recursive: true });
   mkdirSync(OUT_DIR, { recursive: true });
-  rmSync(WORK_DB, { force: true });
+  const tmpDb = `${WORK_DB}.tmp`;
+  rmSync(tmpDb, { force: true });
 
-  const db = new Database(WORK_DB, { create: true });
+  const db = new Database(tmpDb, { create: true });
   db.run("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -131072;");
   db.run(`
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -130,11 +99,10 @@ async function main() {
   const offIns = db.prepare(`INSERT INTO off_raw VALUES (${Array(24).fill("?").join(",")})`);
   const flushOff = db.transaction((rows: unknown[][]) => { for (const r of rows) offIns.run(...(r as Parameters<typeof offIns.run>)); });
   {
-    const proc = Bun.spawn(["gunzip", "-c", OFF_FILE], { stdout: "pipe", stderr: "inherit" });
     const idx: Record<string, number> = {};
     let header = false, batch: unknown[][] = [];
     const g = (r: string[], k: string) => (idx[k] === undefined ? "" : (r[idx[k]!] ?? ""));
-    for await (const row of streamTsvRows(proc.stdout)) {
+    for await (const row of streamCmd(["gunzip", "-c", OFF_FILE], streamTsvRows)) {
       if (!header) { row.forEach((k, i) => (idx[k] = i)); header = true; continue; }
       stats.off_total!++;
       const ct = g(row, "countries_tags");
@@ -159,22 +127,19 @@ async function main() {
       if (batch.length >= 10000) { flushOff(batch); batch = []; }
     }
     if (batch.length) flushOff(batch);
-    await proc.exited;
   }
 
   // 2. Stream USDA Branded Foods CSV zip
   const folder = `FoodData_Central_branded_food_csv_${USDA_VERSION}`;
   const foodInfo = new Map<number, [string, string]>();
   {
-    const p = Bun.spawn(["unzip", "-p", USDA_FILE, `${folder}/food.csv`], { stdout: "pipe", stderr: "inherit" });
     let hdr = false;
-    for await (const row of streamCsvRows(p.stdout)) {
+    for await (const row of streamCmd(["unzip", "-p", USDA_FILE, `${folder}/food.csv`], streamCsvRows)) {
       if (!hdr) { hdr = true; continue; }
       const mc = row[5] ?? "";
       if (mc && mc !== "United States" && mc !== "US") continue;
       foodInfo.set(Number(row[0]), [(row[2] ?? "").trim(), (row[4] ?? "").trim()]);
     }
-    await p.exited;
   }
 
   type UsdaMeta = {
@@ -184,9 +149,8 @@ async function main() {
   };
   const byGtin = new Map<string, UsdaMeta[]>();
   {
-    const p = Bun.spawn(["unzip", "-p", USDA_FILE, `${folder}/branded_food.csv`], { stdout: "pipe", stderr: "inherit" });
     let hdr = false;
-    for await (const row of streamCsvRows(p.stdout)) {
+    for await (const row of streamCmd(["unzip", "-p", USDA_FILE, `${folder}/branded_food.csv`], streamCsvRows)) {
       if (!hdr) { hdr = true; continue; }
       stats.usda_total!++;
       const fdcId = Number(row[0]), mc = (row[15] ?? "").trim(), fi = foodInfo.get(fdcId);
@@ -210,7 +174,6 @@ async function main() {
       if (!list) byGtin.set(key, [m]);
       else { list.push(m); if (list.length > 2) { list.sort((a, b) => b.sort.localeCompare(a.sort) || b.fdcId - a.fdcId); list.length = 2; } }
     }
-    await p.exited;
   }
   foodInfo.clear();
 
@@ -241,9 +204,8 @@ async function main() {
     if (batch.length >= 10000) { flushUsda(batch); batch = []; }
   };
   {
-    const p = Bun.spawn(["unzip", "-p", USDA_FILE, `${folder}/food_nutrient.csv`], { stdout: "pipe", stderr: "inherit" });
     let hdr = false;
-    for await (const row of streamCsvRows(p.stdout)) {
+    for await (const row of streamCmd(["unzip", "-p", USDA_FILE, `${folder}/food_nutrient.csv`], streamCsvRows)) {
       if (!hdr) { hdr = true; continue; }
       const fdcId = Number(row[1]);
       if (!kept.has(fdcId)) continue;
@@ -255,7 +217,6 @@ async function main() {
       if (!prev || mapped[2] < prev[1]) curN[mapped[0]] = [amt * mapped[1], mapped[2]];
     }
     emit();
-    await p.exited;
   }
   for (const [fdcId, m] of kept) {
     if (written.has(fdcId)) continue;
@@ -269,6 +230,7 @@ async function main() {
   const setMeta = db.prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)");
   for (const [k, v] of Object.entries(stats)) setMeta.run(k, String(v));
   db.close();
+  renameSync(tmpDb, WORK_DB);
   console.log("[ingest] Complete:", stats);
 }
 
