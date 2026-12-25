@@ -6,11 +6,13 @@ import GRDB
 extension LocalStore {
     /// Stores foods found in a database or on a label that are not here yet, as they came. One that is here stays as it
     /// is, and comes back if it was deleted.
-    func keep(_ found: [FoundFood]) {
+    @discardableResult
+    func keep(_ found: [FoundFood]) -> Task<Void, any Error> {
         write { db in for food in found { try Self.keep(food, in: db) } }
     }
 
     nonisolated static func keep(_ found: FoundFood, in db: Database, at date: Date = .now) throws {
+        try keep(found.parts, in: db, at: date)
         if let existing = try Food.fetchOne(db, key: found.food.id) {
             if existing.isArchived, existing.mergedInto == nil {
                 var back = existing
@@ -34,6 +36,22 @@ extension LocalStore {
         }
     }
 
+    /// The foods parts are, which a food made with them names. One that was deleted stays deleted.
+    private nonisolated static func keep(_ parts: [FoundPart], in db: Database, at date: Date) throws {
+        for part in parts {
+            if try !Food.exists(db, key: part.food.id) {
+                var food = part.food
+                (food.createdAt, food.updatedAt) = (date, date)
+                try food.insert(db)
+            }
+            if try !FoodVersion.exists(db, key: part.version.id) {
+                var version = part.version
+                (version.createdAt, version.updatedAt) = (date, date)
+                try version.insert(db)
+            }
+        }
+    }
+
     /// Saves a food the owner made. One with its id, or its name, brand, and place, is that food, which has these numbers
     /// from now on; a recipe is always its own. Resolves to the food as stored.
     @discardableResult
@@ -46,6 +64,7 @@ extension LocalStore {
             try keep(made, in: db)
             return made
         }
+        try keep(made.parts, in: db, at: .now)
         let edit = FoodEdit(known.id) { food, version in
             food.sizes = made.food.sizes + food.sizes.filter { old in !made.food.sizes.contains { $0.id == old.id } }
             food.icon = made.food.icon ?? food.icon

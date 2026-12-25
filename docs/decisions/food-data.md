@@ -56,7 +56,7 @@ An amount is a number and a unit, exactly as it was typed: `{ "quantity": 2, "un
 
 ## Parts that can be left out
 
-A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts as the food was last eaten: with the same shares, and no measured change carried over. The agent API's `lastPortion` repeats it whole, since whoever asks for "the usual" means the milk in it too.
+A component with `optional` is a switch on the food's page and on the logged entry. `included` is in the food's own numbers, so leaving it out subtracts (a salad's dressing). `extra` is not, so it starts off and adds (chicken on a salad). Turning a switch writes the same change Alter writes. A new log starts exactly as the food was last eaten, changes and all, since whoever wants "the usual" means the milk in it too; the agent API's `lastPortion` does the same. Only "1 container" is checked first: it carries over to a package that weighs the same, and otherwise the food starts on its first size.
 
 ## Correcting and changing
 
@@ -112,7 +112,7 @@ One shape, `FoundFood` (`server/src/food/found.ts`), and nothing is saved until 
 
 ### Spoken and photographed amounts
 
-Ramble and the meal photo answer `amount: { quantity, unit }` in the units above: a measure, a singular word the phone looks for among the food's sizes ("scoop", or the food's own word, "egg"), or `piece` for a count without one ("2 bananas"). A word the food has no size for counts like a piece. It is null when none was said. Ramble's `changes: [{ name, part }]` are an entry's changes by the part's name: "without dressing" is `{ "name": "dressing", "part": 0 }`. The phone matches the name to an optional component, and drops one the food doesn't have.
+Ramble and the meal photo answer `amount: { quantity, unit }` in the units above: a measure, a singular word the phone looks for among the food's sizes ("scoop", or the food's own word, "egg"), or `piece` for a count without one ("2 bananas"). A word the food has no size for counts like a piece. It is null when none was said. Ramble's `changes: [{ name, part }]` are an entry's changes by the part's name: "without dressing" is `{ "name": "dressing", "part": 0 }`. The phone finds the component by its food's name or its id, one name holding every word of the other, and the row says so when the food has none ("Couldn't find hot sauce in it").
 
 ## On screen
 
@@ -127,7 +127,7 @@ The owner sees foods and amounts. Versions, packages, and parts show up only whe
 - **Editing after scanning one of several packages is about that package.** If its new numbers don't agree with the food's, it becomes a food of its own by itself, and the other packages stay as they are.
 - **The question after an edit says what changed and what moves:** "Protein 25 → 24 g per scoop. 23 logged days use it." Fix Past Entries, From Now On, Cancel. There is no silent default, since a corrected typo and a new formula are the same edit. No question when no logged day moves.
 - **Sizes are rows in the editor:** "1 scoop = 31 g". A new row needs a name and a weight or volume. Deleting one that was ever used hides it.
-- **A scan opens the food, with the amount ready.** When a new barcode turns out to be a food we have, it opens that food and names the package. When it is new, Create Food opens filled in. The owner is never asked whether two foods are the same: they are only joined when their numbers agree, so a wrong guess could not change a total.
-- **"1 container" is only offered again when it weighs the same.** After a 150 g cup, a 907 g tub starts on its first size, never on the whole tub. Weights and pieces carry over between packages.
+- **A scan opens the food, with the amount ready.** When a new barcode turns out to be a food we have, it opens that food and names the package. A new one opens the same way, with its numbers and parts, and logging it is what saves it. Create Food opens instead when nobody knows the barcode or its numbers can't be right, and says which. The owner is never asked whether two foods are the same: they are only joined when their numbers agree, so a wrong guess could not change a total.
+- **"1 container" is only offered again when it weighs the same.** After a 150 g cup, a 907 g tub starts on its first size, never on the whole tub. Nor does a first scan, unless the container is the label's serving; a food with no other size starts on what its numbers are for (100 g). Weights and pieces carry over between packages.
 - **The library sorts by last eaten** until the owner picks another order.
 - **Not in the app:** merging, splitting, moving a package, the list of a food's packages, going back to an old version, undoing an old change, marking a weight as estimated. An agent does these. The app's own Undo right after an action stays.

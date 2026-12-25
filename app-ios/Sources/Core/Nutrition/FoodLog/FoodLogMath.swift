@@ -415,21 +415,17 @@ enum FoodLog {
     static func dailyAverage(_ entries: [LoggedFood], rows: [NutritionDay], days: [CalendarDay]) -> NutrientAmounts {
         let entriesByDay = Dictionary(grouping: entries, by: \.day)
         let rowsByDay = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
-        var sum = NutrientAmounts()
-        var counted = 0
-        for day in days {
+        let counted = days.compactMap { day -> NutrientAmounts? in
             switch DayIntake(entries: entriesByDay[day] ?? [], day: rowsByDay[day]) {
-            case let .logged(amounts):
-                sum = sum + amounts
-                counted += 1
-            case .fasted:
-                counted += 1
-            case .skipped:
-                break
+            case var .logged(amounts):
+                // As the day shows them, or one day's fiber would come off another's carbs.
+                amounts[.netCarbs] = amounts.amount(of: .netCarbs)
+                return amounts
+            case .fasted: return [:]
+            case .skipped: return nil
             }
         }
-        guard counted > 0 else { return [:] }
-        return sum.mapValues { $0 / Double(counted) }
+        return counted.isEmpty ? [:] : counted.total.mapValues { $0 / Double(counted.count) }
     }
 
     /// Groups the entries into the store calls that land them at `target`, seen from `now`.
@@ -591,7 +587,7 @@ enum FoodLog {
 
     private static func ingredients(_ entry: LoggedFood) -> [RecipeDraft.Ingredient] {
         do {
-            return try entry.helping.asLines().map { RecipeDraft.Ingredient(try entry.helping.book.helping($0)) }
+            return try entry.helping.recipeLines().map { RecipeDraft.Ingredient($0) }
         } catch {
             LocalStore.log.error("\(entry.entry.key) can't be a recipe's ingredient: \(error)")
             return []

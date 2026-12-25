@@ -1,12 +1,12 @@
 import Foundation
 
 /// Alter's ingredients as the owner edits them: each typed amount, whether it was left out, and what the food holds of it
-/// as it is made. Amounts are what was in this entry.
+/// as it is made. Amounts are what is in this portion.
 struct AlterDraft: Equatable {
     struct Row: Identifiable, Equatable {
         var ingredient: RecipeDraft.Ingredient
         /// What the food holds of it as it is made; nil for a food the owner added.
-        let usual: Helping?
+        fileprivate(set) var usual: Helping?
         /// An extra starts left out.
         var isRemoved = false
         /// An extra's usual amount is none, so having it at all is a change.
@@ -23,6 +23,8 @@ struct AlterDraft: Equatable {
         var id: String { ingredient.id }
         /// Eaten and not one of the food's own, or an extra switched on.
         var isAdded: Bool { usual == nil || isExtra && !isRemoved }
+        /// The food's own that another food is in place of.
+        var swapped: Food? { usual.flatMap { $0.food.id == ingredient.helping.food.id ? nil : $0.food } }
 
         fileprivate init(_ line: HelpingLine, change: FoodChange?) {
             ingredient = RecipeDraft.Ingredient(line.helping, id: line.id)
@@ -50,20 +52,57 @@ struct AlterDraft: Equatable {
         }
     }
 
-    var rows: [Row]
+    private let opened: Helping
+    /// The portion as the rows say, or as they last said while they don't add up to a plate that was weighed.
+    private(set) var altered: Helping
+    private var addsUp = true
+    var rows: [Row] {
+        didSet {
+            let next = opened.with(changes, eating: rows.map(\.ingredient.helping))
+            addsUp = next != nil
+            guard let next else { return }
+            altered = next
+            // The rest of a weighed plate makes up for what changed, so the rows nobody measured move with it.
+            guard opened.amount.isWeighed else { return }
+            let lines = Dictionary(altered.lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for index in rows.indices {
+                guard let line = lines[rows[index].id] else { continue }
+                let change = rows[index].change
+                rows[index].usual = line.usual
+                let isAsSaid = rows[index].ingredient.helping.portion == line.helping.portion && rows[index].isRemoved == (line.eaten == nil)
+                guard change?.isPart != false, !isAsSaid else { continue }
+                rows[index] = Row(line, change: change)
+            }
+        }
+    }
 
     init(_ helping: Helping) {
+        opened = helping
+        altered = helping
         let changes = Dictionary(helping.portion.changes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         rows = helping.lines.map { Row($0, change: changes[$0.id]) }
     }
 
     var changes: [FoodChange] { rows.compactMap(\.change) }
-    var isValid: Bool { rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
+    var isValid: Bool { addsUp && rows.allSatisfy { $0.isRemoved || $0.ingredient.isValid } }
+    /// Why there is no answer: nothing is left to grow or shrink to what the plate weighed, or it is outweighed already.
+    var problem: String? {
+        if addsUp { return nil }
+        // A food made of nothing makes up for it itself.
+        let canMakeUp = !rows.contains { $0.usual != nil } || rows.contains { $0.usual != nil && !$0.isRemoved && $0.change?.isPart != false }
+        return canMakeUp ? "These amounts weigh more than \(opened.tightAmountText)" : "These amounts don't add up to \(opened.tightAmountText)"
+    }
 
     /// An added food goes; one of the food's own stays, struck through, so Restore can bring it back.
     mutating func remove(_ id: String) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
         if rows[index].usual == nil { rows.remove(at: index) } else { rows[index].isRemoved = true }
+    }
+
+    /// Another food in its place at the same amount, as it is made: a change names only a food and an amount.
+    mutating func swap(_ id: String, for picked: Helping) {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        rows[index].ingredient.replace(with: picked.unchanged)
     }
 
     /// Back to what the food holds, or an extra switched on.
@@ -77,7 +116,7 @@ struct AlterDraft: Equatable {
 extension AlterDraft {
     /// What the logger lists: every ingredient not left out.
     var ingredientList: IngredientList {
-        IngredientList(rows.filter { !$0.isRemoved }.map(\.ingredient.listItem))
+        IngredientList(rows.filter { !$0.isRemoved }.map(\.ingredient.listItem), holdsShares: false)
     }
 
     /// The logger's list applied back. A row it dropped is removed as Remove does, so one of the food's own stays struck

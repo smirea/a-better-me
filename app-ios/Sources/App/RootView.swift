@@ -108,7 +108,9 @@ struct RootView: View {
         // own sheets (Create Recipe from its Library) lost everything typed whenever the app went to the background.
         .sheet(item: $foodLog.logRequest) { LoggerSheet(start: LoggerStart($0)) }
         .sheet(item: $foodLog.editing) { EntryEditor(entry: $0).environment(foodLog) }
-        .sheet(item: $foodLog.altering) { AlterEntry(entry: $0) }
+        .sheet(item: $foodLog.altering) { entry in
+            AlterFood(entry.helping, day: entry.day, replacing: entry.id) { store.alter(entry.id, to: $0.portion.changes) }
+        }
         .sheet(item: $foodLog.supplementSheet) { sheet in
             switch sheet {
             case let .add(day, listed): AddDaySupplementSheet(day: day, listed: listed)

@@ -26,6 +26,7 @@ extension Food {
         let lead = text.split(separator: /\s+(?i:with|or|in|from)\s+/, maxSplits: 1).first.map(String.init) ?? text
         let words = lead.split(whereSeparator: \.isWhitespace)
         let kept = words.filter { !descriptors.contains($0.lowercased()) && !$0.contains(where: \.isNumber) && $0.contains(where: \.isLetter) }
-        return (kept.isEmpty ? words : kept).suffix(2).joined(separator: " ")
+        let short = (kept.isEmpty ? words : kept).suffix(2).joined(separator: " ")
+        return short.prefix(1).uppercased() + short.dropFirst()
     }
 }

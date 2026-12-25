@@ -125,7 +125,7 @@ final class RambleCapture {
         var rest = rows.filter { $0.day == row.day }.flatMap(\.planned).map(\.pick.helping.amounts)
         let own = row.planned.map(\.pick.helping.amounts)
         for amounts in own { if let index = rest.firstIndex(of: amounts) { rest.remove(at: index) } }
-        return rest.reduce(into: NutrientAmounts()) { $0 = $0 + $1 }
+        return rest.total
     }
     /// What the summary counts: the rows whose match shows.
     var shownPlanned: [RamblePlanned] { rows.filter { !uncounted.contains($0.key) }.flatMap(\.planned) }
@@ -283,13 +283,15 @@ final class RambleCapture {
         resolve()
     }
 
-    /// False when the row no longer holds the food `row` showed, and nothing changed.
+    /// The food of `row` as the owner left it: another amount, a part left out. False when the row no longer holds that
+    /// food, and nothing changed.
     @discardableResult
-    func setAmount(_ amount: FoodAmount, of row: RambleRow) -> Bool {
+    func set(_ helping: Helping, of row: RambleRow) -> Bool {
+        guard case let .food(opened) = row.content else { return false }
         if let entry = row.kept {
             guard holds(row) else { return false }
             var choice = choices[row.id].flatMap { $0.name == row.item.identity ? $0 : nil } ?? RambleChoice(name: row.item.identity)
-            choice.keptAmounts[entry] = amount
+            choice.kept[entry, default: .init()].set(helping, from: opened.pick.helping)
             choices[row.id] = choice
             editedKey = row.key
             edited += 1
@@ -299,17 +301,16 @@ final class RambleCapture {
         }
         // The detail was opened on `row`; a later read may have put another food at its position since, and a unit
         // never moves to a food that does not have it.
-        guard holds(row), let index = rows.firstIndex(where: { $0.id == row.id }), case var .food(food) = rows[index].content,
-              let helping = food.pick.helping.at(amount)
-        else { return false }
+        guard holds(row), let index = rows.firstIndex(where: { $0.id == row.id }), case var .food(food) = rows[index].content else { return false }
         var choice = choices[row.id].flatMap { $0.name == row.item.identity ? $0 : nil } ?? RambleChoice(name: row.item.identity)
         choice.option = food.key
-        choice.amount = amount
+        choice.eaten.set(helping, from: opened.pick.helping)
         choices[row.id] = choice
         editedKey = row.key
         edited += 1
         // Applied to the row now as well, so a log right after it never waits on a resolution to see it.
-        food.pick.helping = helping
+        food.pick.helping = choice.eaten.applied(to: food.pick.helping)
+        if choice.eaten.changes != nil { food.missing = [] }
         rows[index].content = .food(food)
         resolve()
         return true

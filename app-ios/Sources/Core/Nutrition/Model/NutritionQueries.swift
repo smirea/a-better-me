@@ -13,12 +13,18 @@ extension LoggedFood {
             try read(db, FoodEntry.filter(Column("day") >= start.description && Column("day") <= end.description)).inOrder
         }
     }
+}
 
-    /// The tile lines of the day's logged foods that are made of others, by entry id.
-    static func tiles(on day: CalendarDay) -> DatabaseQuery<[UUID: TileIngredients]> {
-        DatabaseQuery([:]) { db in
-            let logged = try read(db, FoodEntry.filter(Column("day") == day.description))
-            return Dictionary(uniqueKeysWithValues: logged.compactMap { food in FoodLog.tileIngredients(food.helping).map { (food.id, $0) } })
+/// A day of the log as its page shows it.
+struct LoggedDay: Equatable, Sendable {
+    var entries: [LoggedFood] = []
+    /// How many more were logged that can't be read yet, so the day never looks complete without them.
+    var unread = 0
+
+    static func on(_ day: CalendarDay) -> DatabaseQuery<LoggedDay> {
+        DatabaseQuery(LoggedDay()) { db in
+            let entries = try LoggedFood.on(day).fetch(db)
+            return LoggedDay(entries: entries, unread: try FoodEntry.filter(Column("day") == day.description).fetchCount(db) - entries.count)
         }
     }
 }

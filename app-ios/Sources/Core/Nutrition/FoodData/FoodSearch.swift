@@ -79,7 +79,7 @@ struct FoodLibrary: Sendable {
         var order: [(food: Food, written: Date?)] = []
         for row in latest {
             guard let food = offered(row["version"]), library.latest[food.id] == nil,
-                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion, measured: false) else { continue }
+                  let portion: FoodPortion = try? row.json("portion"), let helping = book.now(portion) else { continue }
             library.latest[food.id] = helping
             // `latest` leads with the entry's updated_at, a fixed-width instant.
             order.append((food, Instant.parse(String((row["latest"] as String).prefix(24)))))
@@ -95,7 +95,7 @@ struct FoodLibrary: Sendable {
         let sections = settings.mealSections
         func section(_ entry: HourPicks.Entry) -> String { sections.section(of: entry.section, minute: entry.minute).id }
         func results(_ picks: [FoodPortion]) -> [FoodSearchResult] {
-            picks.compactMap { book.now($0, measured: false).map { FoodSearchResult(group: .picks, helping: $0) } }
+            picks.compactMap { book.now($0).map { FoodSearchResult(group: .picks, helping: $0) } }
         }
         library.picks = HourPicks.picks(recent, today: today, by: { $0.minute / 60 }, hidden: settings.hiddenPicks).mapValues(results)
         library.sectionPicks = HourPicks.picks(recent, today: today, by: section, hidden: settings.hiddenSectionPicks).mapValues(results)
@@ -126,10 +126,16 @@ struct FoodLibrary: Sendable {
     /// A stored food as it was last eaten, else as one of its first size.
     func helping(of food: String) -> Helping? { latest[food] ?? (try? book.helping(of: food)) }
 
-    /// A food a search or a scan found, as the one it is here when it is stored.
+    /// The food with this id here, or the one it turned out to be.
+    func food(_ id: String) -> Food? {
+        guard var food = book.foods[id] else { return nil }
+        while let into = food.mergedInto.flatMap({ book.foods[$0] }), into.id != food.id { food = into }
+        return food
+    }
+
+    /// A food a search found, as the one it is here when it is stored.
     func result(_ group: FoodSearchGroup, _ found: FoundFood) -> FoodSearchResult? {
-        if var food = book.foods[found.food.id] {
-            while let into = food.mergedInto.flatMap({ book.foods[$0] }), into.id != food.id { food = into }
+        if let food = food(found.food.id) {
             guard !food.isArchived else { return found.helping().map { FoodSearchResult(group: group, helping: $0, found: found) } }
             return helping(of: food.id).map { FoodSearchResult(group: group, helping: $0) }
         }
@@ -195,59 +201,70 @@ final class FoodSearch {
         var results = try local(query, section: section)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard includeBranded, trimmed.count >= 2 else { return results }
-        let remote: [FoundFood]
+        let remote: [FoodAnswer]
         do {
             remote = try await branded.search(trimmed, limit: Self.limit)
         } catch {
             Self.log.info("Branded search failed, showing local results: \(String(describing: error))")
             return results
         }
-        var shown = Set(results.map(\.key))
+        // By name too: a food logged a minute ago may not have reached the server, which then offers it again.
+        var shown = Set(results.flatMap { [$0.key, $0.helping.food.displayName.lowercased()] })
         let stored = results.count { $0.group == .branded }
-        for result in remote.prefix(max(0, Self.limit - stored)).compactMap({ library.result(.branded, $0) }) where shown.insert(result.key).inserted {
-            results.append(result)
+        for result in remote.prefix(max(0, Self.limit - stored)).compactMap(\.found).compactMap({ library.result(.branded, $0) }) {
+            let names = [result.key, result.helping.food.displayName.lowercased()]
+            if shown.isDisjoint(with: names) { results.append(result) }
+            shown.formUnion(names)
         }
         return results
     }
 
-    /// The food this package is: a stored one works offline, and any other is looked up on the server. Nil when nobody
-    /// knows it; throws when the server is unreachable. Picking it stores what is new.
-    func lookup(_ barcode: ScannedBarcode) async throws -> LoggerPick? {
-        guard let id = barcode.productID() else { return nil }
+    /// The food a typed or scanned barcode is: a stored package offline too, and any other from the server. A store item is
+    /// only ever the owner's own food, since no database knows it. Throws when the server is unreachable. Logging what it
+    /// finds stores what is new.
+    func lookup(_ text: String) async throws -> BarcodeOutcome {
+        guard let barcode = ScannedBarcode(text) else { return .invalid }
         try await refresh()
-        if let (food, _) = library.book.food(ofProduct: id), let pick = pick(food, package: id, barcode) { return pick }
-        guard let found = try await branded.food(barcode: id) else { return nil }
-        return pick(found, barcode)
-    }
-
-    /// The foods with a store's own item code, one per store that uses it. Never online, since no database knows them.
-    func foods(storeItem barcode: ScannedBarcode) async throws -> [LoggerPick] {
-        try await refresh()
-        return library.book.products.values.filter { $0.id.hasSuffix("-\(barcode.code)") }.sorted { ($0.store ?? "", $0.id) < ($1.store ?? "", $1.id) }
-            .compactMap { product in library.book.foods[product.foodID].flatMap { pick($0, package: product.id, barcode) } }
-    }
-
-    /// A stored food from this package, as last eaten.
-    private func pick(_ food: Food, package: String, _ barcode: ScannedBarcode) -> LoggerPick? {
-        guard let last = library.helping(of: food.id), let version = library.book.version(of: food) else { return nil }
-        var portion = last.portion
-        portion.product = package
-        guard let helping = (try? library.book.helping(portion)) ?? (try? library.book.helping(of: food.id, product: package)) else { return nil }
-        // Scanning a deleted food brings it back.
-        return LoggerPick(barcode.helping(helping), found: food.isArchived ? FoundFood(food, version) : nil)
-    }
-
-    private func pick(_ found: FoundFood, _ barcode: ScannedBarcode) -> LoggerPick? {
-        // A new package of a food that is here is that food, as it is here.
-        var found = found
-        var book = FoodBook()
-        if let stored = library.result(.branded, found), stored.found == nil {
-            found = FoundFood(stored.helping.food, stored.helping.version, product: found.product)
-            book = library.book.only([stored.helping.portion])
+        guard let id = barcode.productID() else {
+            let foods = library.book.products.values.filter { $0.id.hasSuffix("-\(barcode.code)") }.sorted { ($0.store ?? "", $0.id) < ($1.store ?? "", $1.id) }
+                .compactMap { product in library.book.foods[product.foodID].flatMap { pick($0, product, barcode) } }
+            if foods.count > 1 { return .stores(foods, barcode) }
+            return foods.first.map { .found($0) } ?? .unknown(barcode)
         }
+        if let (food, product) = library.book.food(ofProduct: id), let pick = pick(food, product, barcode) { return .found(pick) }
+        guard let answer = try await branded.food(barcode: id) else { return .unknown(barcode) }
+        guard let found = answer.found else { return .unknown(barcode, answer) }
+        return .found(try pick(found, barcode))
+    }
+
+    /// A food just made for this barcode, or read from its photos, ready to log.
+    func made(_ found: FoundFood, _ barcode: ScannedBarcode) async throws -> LoggerPick {
+        try await refresh()
+        return try pick(found, barcode)
+    }
+
+    private func pick(_ found: FoundFood, _ barcode: ScannedBarcode) throws -> LoggerPick {
+        var found = found
+        // A new package of a food that is here is that food, as it is here.
+        if let product = found.product, let food = library.food(found.food.id), let pick = pick(food, product, barcode) { return pick }
         found.product?.foodID = found.food.id
+        var book = FoodBook()
         book.add(found)
-        return (try? book.helping(of: found.food.id, product: found.product?.id)).map { LoggerPick(barcode.helping($0), found: found) }
+        guard let helping = book.scanned(found.food, package: found.product?.id) else { throw FoodError("Nothing to log of \(found.food.id)") }
+        return LoggerPick(barcode.helping(helping), found: found)
+    }
+
+    /// A stored food from this package, as last eaten, with the rows it still needs: the package when it is new, and the
+    /// food when it was deleted, which scanning brings back.
+    private func pick(_ food: Food, _ product: FoodProduct, _ barcode: ScannedBarcode) -> LoggerPick? {
+        var (book, product) = (library.book, product)
+        let isNew = book.products[product.id] == nil
+        if isNew {
+            product.foodID = food.id
+            book.add(foods: [], versions: [], products: [product])
+        }
+        guard let version = book.version(of: food), let helping = book.scanned(food, package: product.id, last: library.helping(of: food.id)) else { return nil }
+        return LoggerPick(barcode.helping(helping), found: isNew || food.isArchived ? FoundFood(food, version, product: product) : nil)
     }
 }
 

@@ -118,7 +118,7 @@ private struct LoggerContent: View {
         case let .rambleRow(row):
             if case let .food(food) = row.content {
                 FoodDetailView(session: session, editing: nil, pick: food.pick, prepare: prepare, ramble: RambleEdit(
-                    update: { session.ramble.setAmount($0, of: row) },
+                    update: { session.ramble.set($0, of: row) },
                     day: row.day,
                     others: session.ramble.others(than: row)
                 ))
@@ -227,7 +227,7 @@ private struct MealButton: View {
     }
 
     var body: some View {
-        let count = session.addsIngredients ? session.ingredients.items.count : entries.filter { $0.section == session.section.id }.count
+        let count = session.addsIngredients ? session.ingredients.items.count : session.meal(of: entries).count
         Button(action: open) {
             HStack(spacing: 6) {
                 Image(systemName: "fork.knife")
@@ -251,8 +251,7 @@ extension LoggerSession {
     /// What the banner counts on top of the day: the food detail's amount or the Quick Add being typed, and in a recipe
     /// its ingredients.
     var adding: NutrientAmounts {
-        let base = addsIngredients ? ingredients.totals : NutrientAmounts()
-        return pending.map { base + $0.amounts } ?? base
+        ((addsIngredients ? ingredients.items.map(\.pick.helping.amounts) : []) + [pending?.amounts].compactMap(\.self)).total
     }
 }
 

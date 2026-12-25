@@ -19,30 +19,32 @@ struct AmountTextTests {
     }
 }
 
-struct ChangedFoodNameTests {
+struct DifferencesTests {
     let lettuce = food("Lettuce", [.energy: 15])
     let rice = food("White Rice", [.energy: 130])
     let dressing = food("Dressing", [.energy: 400])
     let chicken = food("Chicken Breast", [.energy: 165])
     let tofu = food("Tofu", kind: .product, brand: "Nasoya", [.energy: 80])
 
-    private func name(_ changes: [FoodChange]) throws -> String {
+    private func said(_ changes: [FoodChange]) throws -> String {
         var salad = recipe("Greek salad", [lettuce.portion(100, "g"), rice.portion(100, "g"), dressing.portion(30, "g"), chicken.portion(120, "g")])
         salad.version.contents.components[2].optional = .included
         salad.version.contents.components[3].optional = .extra
         var portion = salad.portion()
         portion.changes = changes
-        return try book([lettuce, rice, dressing, chicken, tofu, salad]).helping(portion).name
+        return try book([lettuce, rice, dressing, chicken, tofu, salad]).helping(portion).tightEatenText
     }
 
-    @Test func aChangedFoodSaysWhatWasLeftOutAddedAndMuchLessOrMoreOf() throws {
-        #expect(try name([]) == "Greek salad")
-        #expect(try name([.part(id: "line-2", 0)]) == "Greek salad, no dressing")
-        #expect(try name([.part(id: "line-2", 0), .part(id: "line-3", 1)]) == "Greek salad, no dressing, with chicken breast")
-        #expect(try name([.amount(id: "line-1", FoodAmount(90, .g))]) == "Greek salad")
-        #expect(try name([.amount(id: "line-1", FoodAmount(50, .g))]) == "Greek salad, less white rice")
-        #expect(try name([.part(id: "line-2", 2)]) == "Greek salad, more dressing")
-        #expect(try name([.amount(id: "line-1", FoodAmount(90, .g), version: tofu.version.id)]) == "Greek salad, with Tofu")
-        #expect(try name([.part(id: "line-0", 0), .part(id: "line-2", 0), .part(id: "line-3", 1)]) == "Greek salad, no lettuce, no dressing, +1")
+    @Test func whatWasDifferentIsSaidAfterTheAmountInTheFewestWords() throws {
+        #expect(try said([]) == "1 serving")
+        #expect(try said([.part(id: "line-2", 0)]) == "1 serving, no dressing")
+        #expect(try said([.part(id: "line-1", 0.5)]) == "1 serving, half the white rice")
+        #expect(try said([.part(id: "line-2", 0), .part(id: "line-3", 1)]) == "1 serving, no dressing, with chicken breast")
+        #expect(try said([.part(id: "line-3", 0.5)]) == "1 serving, half the chicken breast")
+        #expect(try said([.amount(id: "line-1", FoodAmount(90, .g))]) == "1 serving, less white rice")
+        #expect(try said([.part(id: "line-2", 2)]) == "1 serving, extra dressing")
+        #expect(try said([.amount(id: "line-1", FoodAmount(90, .g), version: tofu.version.id)]) == "1 serving, with Tofu")
+        #expect(try said([.amount(id: "more", FoodAmount(10, .g), version: dressing.version.id)]) == "1 serving, extra dressing")
+        #expect(try said([.part(id: "line-0", 0), .part(id: "line-2", 0), .part(id: "line-3", 1)]) == "1 serving, no lettuce, no dressing, +1")
     }
 }
