@@ -165,6 +165,24 @@ struct DietaryHealthTests {
         #expect(try await digests()[tuesday] != before[tuesday])
     }
 
+    @Test func aFoodThatArrivesAfterTheOneMergedIntoItMovesTheDaysThatAteThat() async throws {
+        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "late-\(UUID().uuidString)/a.sqlite"))
+        store.log(yogurt, on: monday, minute: 8 * 60)
+        try await store.write { try $0.execute(sql: "UPDATE foods SET merged_into = 'skyr'") }.value
+        let before = try store.readBlocking(NutritionHealth.dayDigests)
+        store.keep([food("Skyr", id: "skyr", [.energy: 60])])
+        try await store.settled()
+        #expect(try store.readBlocking(NutritionHealth.dayDigests)[monday] != before[monday])
+    }
+
+    @Test func anEntryWhoseDayCantBeReadLeavesTheRestOfTheLog() async throws {
+        let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "no-day-\(UUID().uuidString)/a.sqlite"))
+        store.log(yogurt, on: monday, minute: 8 * 60)
+        store.log(yogurt, on: monday.adding(days: 1), minute: 8 * 60)
+        try await store.write { try $0.execute(sql: "UPDATE food_entries SET day = 'not-a-day' WHERE day > ?", arguments: [monday.description]) }.value
+        #expect(try store.readBlocking(NutritionLogDay.all.fetch).map(\.day) == [monday])
+    }
+
     @Test func aDayWithAnEntryThatCantBeReadKeepsItsSamplesUntilItCan() async throws {
         let store = try LocalStore(unsyncedAt: FileManager.default.temporaryDirectory.appending(path: "unread-\(UUID().uuidString)/a.sqlite"))
         let suite = "dietary-\(UUID().uuidString)"
