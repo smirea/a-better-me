@@ -91,6 +91,12 @@
       "stuck": ["latte"]
     },
     {
+      "name": "a drink goes on in mL, also when its grams are known",
+      "foods": { "milk": { "version": "milk-1", "sizes": { "cup": 247.2, "glass": 300 } }, "latte": "latte-1" },
+      "versions": { "milk-1": { "unit": "mL" }, "cream-1": { "food": "milk", "unit": "mL", "sizes": { "glass": 206 } }, "latte-1": { "made": { "a": "1 glass cream-1" } } },
+      "carried": { "latte": { "a": "200 mL milk-1" } }
+    },
+    {
       "name": "an id whose contents were corrected since is not used again",
       "foods": { "egg": "egg-2", "milk": "milk-1", "pancake": "pancake-1" },
       "versions": {
