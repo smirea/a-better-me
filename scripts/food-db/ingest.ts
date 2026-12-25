@@ -1,618 +1,267 @@
 #!/usr/bin/env bun
 /**
- * Stage 1A: Streams Open Food Facts CSV (.gz) and USDA FoodData Central Branded Foods CSV (.zip)
- * into a local staging SQLite database (`work.sqlite`), writing non-US rows to `dropped-not-us.ndjson.gz`.
+ * Streams Open Food Facts CSV (.gz) and USDA Branded Foods CSV (.zip) into `stage/work.sqlite`,
+ * saving non-US rows to `stage/dropped-not-us.ndjson.gz`.
  */
 import { Database } from "bun:sqlite";
 import { mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import type { Nutrients } from "../../shared/food/nutrients";
 import {
-  OFF_FILE,
-  OUT_DIR,
-  STAGE_DIR,
-  USDA_BRANDED_FILE,
-  USDA_BRANDED_VERSION,
-  WORK_DB,
-} from "./config";
-import { parseBarcode, streamCsvRows, streamTsvRows, tidy } from "./lib";
-import { extractOffNutrients, parsePositiveNum, USDA_NUTRIENT_MAP } from "./nutrients";
+  DROPPED_NOT_US_GZ, OFF_FILE, OUT_DIR, STAGE_DIR, USDA_FILE, USDA_VERSION, WORK_DB,
+  openGzipWriter, parseBarcode, parsePos, streamCsvRows, streamTsvRows, tidy,
+} from "./lib";
 
-const DROPPED_NOT_US_GZ = join(OUT_DIR, "dropped-not-us.ndjson.gz");
+const US_OFF_TAGS = ["en:united-states", "en:puerto-rico", "en:virgin-islands-of-the-united-states", "en:united-states-minor-outlying-islands"];
+const PANEL = new Set(["k", "f", "606", "693", "601", "307", "c", "291", "269", "539", "p", "328", "301", "303", "306"]);
+const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar)\b/i;
+const ML_RE = /(?:^|[\d\s(/])(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i;
+const G_RE = /(?:^|[\d\s(/])(g|gm|grm|kg|oz|onz|lb|lbs)\b/i;
 
-const US_OFF_TAGS = [
-  "en:united-states",
-  "en:puerto-rico",
-  "en:virgin-islands-of-the-united-states",
-  "en:united-states-minor-outlying-islands",
+const OFF_COLS: [string, string, number][] = [
+  ["proteins_100g","p",1],["fat_100g","f",1],["carbohydrates_100g","c",1],["fiber_100g","291",1],["sugars_100g","269",1],
+  ["added-sugars_100g","539",1],["starch_100g","209",1],["polyols_100g","sa",1],["erythritol_100g","er",1],["maltitol_100g","ma",1],
+  ["sorbitol_100g","so",1],["psicose_100g","au",1],["saturated-fat_100g","606",1],["monounsaturated-fat_100g","645",1],
+  ["polyunsaturated-fat_100g","646",1],["trans-fat_100g","693",1],["omega-3-fat_100g","901",1],["alpha-linolenic-acid_100g","851",1],
+  ["eicosapentaenoic-acid_100g","629",1],["docosahexaenoic-acid_100g","621",1],["omega-6-fat_100g","902",1],["cholesterol_100g","601",1e3],
+  ["caffeine_100g","262",1e3],["sodium_100g","307",1e3],["vitamin-a_100g","320",1e6],["vitamin-d_100g","328",1e6],["vitamin-e_100g","323",1e3],
+  ["vitamin-k_100g","430",1e6],["vitamin-c_100g","401",1e3],["vitamin-b1_100g","404",1e3],["vitamin-b2_100g","405",1e3],["vitamin-pp_100g","406",1e3],
+  ["pantothenic-acid_100g","410",1e3],["vitamin-b6_100g","415",1e3],["vitamin-b9_100g","417",1e6],["vitamin-b12_100g","418",1e6],
+  ["choline_100g","421",1e3],["calcium_100g","301",1e3],["copper_100g","312",1e3],["iron_100g","303",1e3],["magnesium_100g","304",1e3],
+  ["manganese_100g","315",1e3],["phosphorus_100g","305",1e3],["potassium_100g","306",1e3],["selenium_100g","317",1e6],["zinc_100g","309",1e3],["water_100g","255",1],
 ];
 
-function isUsOff(countriesTags: string): boolean {
-  if (!countriesTags) return false;
-  for (const tag of US_OFF_TAGS) {
-    if (countriesTags.includes(tag)) return true;
-  }
-  return false;
-}
+const USDA_MAP = new Map<string, [string, number, number]>([
+  ["1008",["k",1,1]],["2047",["k",1,2]],["2048",["k",1,2]],["1062",["k",1/4.184,3]],["1003",["p",1,1]],["1004",["f",1,1]],["1085",["f",1,2]],
+  ["1005",["c",1,1]],["1050",["c",1,2]],["2039",["c",1,2]],["1079",["291",1,1]],["2033",["291",1,2]],["2000",["269",1,1]],["1063",["269",1,2]],
+  ["1235",["539",1,1]],["1009",["209",1,1]],["1086",["sa",1,1]],["1078",["xy",1,1]],["1056",["so",1,1]],["1258",["606",1,1]],["1326",["606",1,2]],
+  ["1257",["693",1,1]],["1329",["693",1,2]],["1292",["645",1,1]],["1327",["645",1,2]],["1293",["646",1,1]],["1328",["646",1,2]],
+  ["1404",["851",1,1]],["1270",["851",1,2]],["1278",["629",1,1]],["1272",["621",1,1]],["1253",["601",1,1]],["1093",["307",1,1]],["1092",["306",1,1]],
+  ["1087",["301",1,1]],["1089",["303",1,1]],["1090",["304",1,1]],["1091",["305",1,1]],["1095",["309",1,1]],["1098",["312",1,1]],["1101",["315",1,1]],
+  ["1103",["317",1,1]],["1106",["320",1,1]],["2067",["320",1,2]],["1114",["328",1,1]],["1110",["328",0.025,2]],["1109",["323",1,1]],["2068",["323",1,2]],
+  ["1158",["323",1,3]],["1185",["430",1,1]],["1162",["401",1,1]],["1165",["404",1,1]],["1166",["405",1,1]],["1167",["406",1,1]],["1170",["410",1,1]],
+  ["1175",["415",1,1]],["1177",["417",1,1]],["1190",["417",1,2]],["1186",["417",1,3]],["1178",["418",1,1]],["1180",["421",1,1]],["1051",["255",1,1]],
+  ["1057",["262",1,1]],["1018",["221",1,1]],["1210",["501",1,1]],["1211",["502",1,1]],["1212",["503",1,1]],["1213",["504",1,1]],["1214",["505",1,1]],
+  ["1215",["506",1,1]],["1216",["507",1,1]],["1217",["508",1,1]],["1218",["509",1,1]],["1219",["510",1,1]],["1221",["512",1,1]],
+]);
 
-const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar)\b/i;
-
-const ML_UNIT_RE = /(?:^|[\d\s(/])(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i;
-const G_UNIT_RE = /(?:^|[\d\s(/])(g|gm|grm|kg|oz|onz|lb|lbs)\b/i;
-
-export function inferOffUnit(servingSize: string, quantity: string, categories: string): "g" | "mL" {
-  // Check parenthesized metric unit in serving_size first: "8 fl oz (240 ml)" vs "1 cup (240 g)"
-  const paren = /\(([^)]+)\)/.exec(servingSize)?.[1] ?? "";
+export function inferOffUnit(serving: string, qty: string, cats: string): "g" | "mL" {
+  const paren = /\(([^)]+)\)/.exec(serving)?.[1] ?? "";
   if (paren) {
-    if (ML_UNIT_RE.test(paren)) return "mL";
-    if (G_UNIT_RE.test(paren)) return "g";
+    if (ML_RE.test(paren)) return "mL";
+    if (G_RE.test(paren)) return "g";
   }
-  if (ML_UNIT_RE.test(servingSize)) return "mL";
-  if (G_UNIT_RE.test(servingSize)) return "g";
-  if (ML_UNIT_RE.test(quantity)) return "mL";
-  if (/(?:^|[\d\s(/])(g|gm|grm|kg|lb|lbs)\b/i.test(quantity)) return "g";
-  if (/(?:^|[\d\s(/])oz\b/i.test(quantity) && LIQUID_CAT_RE.test(categories)) return "mL";
+  if (ML_RE.test(serving)) return "mL";
+  if (G_RE.test(serving)) return "g";
+  if (ML_RE.test(qty)) return "mL";
+  if (/(?:^|[\d\s(/])(g|gm|grm|kg|lb|lbs)\b/i.test(qty)) return "g";
+  if (/(?:^|[\d\s(/])oz\b/i.test(qty) && LIQUID_CAT_RE.test(cats)) return "mL";
   return "g";
 }
 
-function inferUsdaUnit(
-  rawUnit: string,
-  household: string,
-  packageWeight: string,
-  category: string,
-): { unit: "g" | "mL"; repaired: boolean } {
+function inferUsdaUnit(rawUnit: string, hh: string, pkg: string, cat: string): ["g" | "mL", number] {
   const u = rawUnit.trim().toUpperCase();
-  if (u === "ML" || u === "MLT") return { unit: "mL", repaired: false };
-  if (u === "G" || u === "GRM" || u === "GM") return { unit: "g", repaired: false };
-  // Handle blank or corrupted USDA LI units ("MG", "IU", "MC")
-  const text = `${household} ${packageWeight}`;
-  const isLiquid =
-    /\b(ml|mlt|fl\.?\s*oz|oza|liter|litre|gal|gallon|quart|pint|cup)\b/i.test(text) ||
-    LIQUID_CAT_RE.test(category);
-  const unit: "g" | "mL" = isLiquid && !/\b\d+\s*(g|gm|grm|lb)\b/i.test(household) ? "mL" : "g";
-  return { unit, repaired: u !== "" };
+  if (u === "ML" || u === "MLT") return ["mL", 0];
+  if (u === "G" || u === "GRM" || u === "GM") return ["g", 0];
+  const liq = /\b(ml|mlt|fl\.?\s*oz|oza|liter|litre|gal|gallon|quart|pint|cup)\b/i.test(`${hh} ${pkg}`) || LIQUID_CAT_RE.test(cat);
+  return [liq && !/\b\d+\s*(g|gm|grm|lb)\b/i.test(hh) ? "mL" : "g", u ? 1 : 0];
 }
 
-function createSchema(db: Database) {
-  db.run("PRAGMA journal_mode = OFF");
-  db.run("PRAGMA synchronous = OFF");
-  db.run("PRAGMA temp_store = MEMORY");
-  db.run("PRAGMA cache_size = -131072");
-
-  db.run(`
-    CREATE TABLE meta (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-
-    CREATE TABLE off_raw (
-      rowid_src INTEGER PRIMARY KEY,
-      code TEXT NOT NULL,
-      barcode_id TEXT,
-      barcode_kind TEXT NOT NULL,
-      item_code TEXT,
-      name TEXT NOT NULL,
-      generic_name TEXT NOT NULL,
-      brand TEXT NOT NULL,
-      brand_owner TEXT NOT NULL,
-      quantity TEXT NOT NULL,
-      product_quantity REAL,
-      serving_size TEXT NOT NULL,
-      serving_quantity REAL,
-      per_unit TEXT NOT NULL,
-      ingredients TEXT NOT NULL,
-      categories TEXT NOT NULL,
-      main_category TEXT NOT NULL,
-      countries_tags TEXT NOT NULL,
-      scans INTEGER NOT NULL,
-      has_image INTEGER NOT NULL,
-      created_at TEXT NOT NULL,
-      modified_at TEXT NOT NULL,
-      modified_by TEXT NOT NULL,
-      creator TEXT NOT NULL,
-      dq_errors TEXT NOT NULL,
-      salt_sodium_mg REAL,
-      nutrients_json TEXT NOT NULL
-    );
-
-    CREATE TABLE usda_raw (
-      fdc_id INTEGER PRIMARY KEY,
-      gtin_raw TEXT NOT NULL,
-      barcode_id TEXT,
-      barcode_kind TEXT NOT NULL,
-      item_code TEXT,
-      rev_rank INTEGER NOT NULL,
-      description TEXT NOT NULL,
-      brand_owner TEXT NOT NULL,
-      brand_name TEXT NOT NULL,
-      subbrand_name TEXT NOT NULL,
-      ingredients TEXT NOT NULL,
-      serving_size REAL,
-      per_unit TEXT NOT NULL,
-      unit_repaired INTEGER NOT NULL,
-      household_serving TEXT NOT NULL,
-      category TEXT NOT NULL,
-      data_source TEXT NOT NULL,
-      package_weight TEXT NOT NULL,
-      modified_date TEXT NOT NULL,
-      available_date TEXT NOT NULL,
-      publication_date TEXT NOT NULL,
-      discontinued_date TEXT NOT NULL,
-      nutrients_json TEXT NOT NULL
-    );
-  `);
+function extractOffNutrients(row: string[], idx: Record<string, number>): Nutrients {
+  const get = (c: string) => { const i = idx[c]; return i === undefined ? undefined : parsePos(row[i]); };
+  const out: Nutrients = {};
+  const kj = get("energy-kj_100g") ?? get("energy_100g");
+  const kcal = get("energy-kcal_100g") ?? (kj === undefined ? undefined : kj / 4.184);
+  if (kcal !== undefined) out.k = tidy(kcal);
+  for (const [col, id, scale] of OFF_COLS) {
+    const v = get(col);
+    if (v !== undefined && (v > 0 || PANEL.has(id))) out[id] = tidy(v * scale);
+  }
+  if (out.c === undefined) { const ct = get("carbohydrates-total_100g"); if (ct !== undefined) out.c = tidy(ct); }
+  if (out["417"] === undefined) { const f = get("folates_100g"); if (f) out["417"] = tidy(f * 1e6); }
+  if (out["430"] === undefined) { const p = get("phylloquinone_100g"); if (p) out["430"] = tidy(p * 1e6); }
+  if (out["307"] === undefined) { const s = get("salt_100g"); if (s !== undefined) out["307"] = tidy(s * 400); }
+  const alc = get("alcohol_100g");
+  if (alc) out["221"] = tidy(alc * 0.789);
+  return out;
 }
 
-function openGzipWriter(path: string) {
-  const proc = Bun.spawn(["gzip", "-1", "-c"], {
-    stdin: "pipe",
-    stdout: Bun.file(path),
-    stderr: "inherit",
-  });
-  let buf: string[] = [];
-  let bytes = 0;
-  const flush = () => {
-    if (!buf.length) return;
-    proc.stdin.write(buf.join(""));
-    buf = [];
-    bytes = 0;
-  };
-  return {
-    writeLine(line: string) {
-      buf.push(line + "\n");
-      bytes += line.length + 1;
-      if (bytes >= 262144) flush();
-    },
-    async close() {
-      flush();
-      await proc.stdin.end();
-      const code = await proc.exited;
-      if (code !== 0) throw new Error(`gzip writer exited with ${code}`);
-    },
-  };
-}
-
-async function ingestOff(db: Database, notUsWriter: ReturnType<typeof openGzipWriter>) {
-  console.log("[off] Streaming Open Food Facts CSV...");
-  const t0 = performance.now();
-  const proc = Bun.spawn(["gunzip", "-c", OFF_FILE], { stdout: "pipe", stderr: "inherit" });
-
-  let header: string[] = [];
-  const idx: Record<string, number> = {};
-  const stats = {
-    off_total_rows: 0,
-    off_not_us: 0,
-    off_us_rows: 0,
-    off_us_gtin: 0,
-    off_us_store_packed: 0,
-    off_us_invalid_barcode: 0,
-  };
-
-  const insert = db.prepare(`
-    INSERT INTO off_raw (
-      rowid_src, code, barcode_id, barcode_kind, item_code,
-      name, generic_name, brand, brand_owner,
-      quantity, product_quantity, serving_size, serving_quantity, per_unit,
-      ingredients, categories, main_category, countries_tags,
-      scans, has_image, created_at, modified_at, modified_by, creator, dq_errors,
-      salt_sodium_mg, nutrients_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  let batch: unknown[][] = [];
-  const flushBatch = db.transaction((rows: unknown[][]) => {
-    for (const r of rows) insert.run(...(r as Parameters<typeof insert.run>));
-  });
-
-  const get = (row: string[], k: string) => {
-    const i = idx[k];
-    return i === undefined ? "" : (row[i] ?? "");
-  };
-
-  for await (const row of streamTsvRows(proc.stdout)) {
-    if (!header.length) {
-      header = row;
-      header.forEach((k, i) => {
-        idx[k] = i;
-      });
-      continue;
-    }
-    stats.off_total_rows++;
-    const countries = get(row, "countries_tags");
-    if (!isUsOff(countries)) {
-      stats.off_not_us++;
-      notUsWriter.writeLine(
-        JSON.stringify({
-          source: "off",
-          code: get(row, "code"),
-          reason: "not_us",
-          name: get(row, "product_name").slice(0, 120),
-          brand: get(row, "brands").slice(0, 80),
-          countries: countries.slice(0, 120),
-        }),
-      );
-      continue;
-    }
-    stats.off_us_rows++;
-    const code = get(row, "code").trim();
-    const parsed = parseBarcode(code);
-    if (parsed.kind === "gtin") stats.off_us_gtin++;
-    else if (parsed.kind === "store_packed") stats.off_us_store_packed++;
-    else stats.off_us_invalid_barcode++;
-
-    const servingSize = get(row, "serving_size").trim();
-    const quantity = get(row, "quantity").trim();
-    const categories = get(row, "categories_tags").trim();
-    const perUnit = inferOffUnit(servingSize, quantity, categories);
-    const { nutrients, saltSodiumMg } = extractOffNutrients(row, idx);
-    const scans = Math.max(0, Math.trunc(Number(get(row, "unique_scans_n")) || 0));
-    const hasImage = get(row, "image_url") || get(row, "last_image_t") ? 1 : 0;
-
-    batch.push([
-      stats.off_total_rows,
-      code,
-      parsed.kind === "invalid" ? null : parsed.id,
-      parsed.kind,
-      parsed.kind === "store_packed" ? parsed.itemCode : null,
-      get(row, "product_name").trim(),
-      get(row, "generic_name").trim(),
-      get(row, "brands").trim(),
-      get(row, "brand_owner").trim(),
-      quantity,
-      parsePositiveNum(get(row, "product_quantity")) ?? null,
-      servingSize,
-      parsePositiveNum(get(row, "serving_quantity")) ?? null,
-      perUnit,
-      get(row, "ingredients_text").trim(),
-      categories,
-      get(row, "main_category_en").trim(),
-      countries.trim(),
-      scans,
-      hasImage,
-      get(row, "created_datetime").trim(),
-      get(row, "last_modified_datetime").trim(),
-      get(row, "last_modified_by").trim(),
-      get(row, "creator").trim(),
-      get(row, "data_quality_errors_tags").trim(),
-      saltSodiumMg ?? null,
-      JSON.stringify(nutrients),
-    ]);
-    if (batch.length >= 10000) {
-      flushBatch(batch);
-      batch = [];
-    }
-  }
-  if (batch.length) flushBatch(batch);
-  await proc.exited;
-  console.log(`[off] Done in ${((performance.now() - t0) / 1000).toFixed(1)}s:`, stats);
-  return stats;
-}
-
-type UsdaMeta = {
-  fdcId: number;
-  gtinRaw: string;
-  barcodeId: string | null;
-  barcodeKind: string;
-  itemCode: string | null;
-  description: string;
-  brandOwner: string;
-  brandName: string;
-  subbrandName: string;
-  ingredients: string;
-  servingSize: number | null;
-  perUnit: "g" | "mL";
-  unitRepaired: number;
-  householdServing: string;
-  category: string;
-  dataSource: string;
-  packageWeight: string;
-  modifiedDate: string;
-  availableDate: string;
-  publicationDate: string;
-  discontinuedDate: string;
-  sortDate: string;
-};
-
-async function ingestUsda(db: Database, notUsWriter: ReturnType<typeof openGzipWriter>) {
-  console.log("[usda] Streaming USDA Branded Foods CSV zip...");
-  const t0 = performance.now();
-  const folder = `FoodData_Central_branded_food_csv_${USDA_BRANDED_VERSION}`;
-
-  // Pass 1: Read food.csv for description + publication_date
-  const foodInfo = new Map<number, { desc: string; pubDate: string }>();
-  {
-    const p = Bun.spawn(["unzip", "-p", USDA_BRANDED_FILE, `${folder}/food.csv`], { stdout: "pipe", stderr: "inherit" });
-    let header: string[] = [];
-    for await (const row of streamCsvRows(p.stdout)) {
-      if (!header.length) {
-        header = row;
-        continue;
-      }
-      const fdcId = Number(row[0]);
-      const mc = row[5] ?? "";
-      if (mc && mc !== "United States" && mc !== "US") continue;
-      foodInfo.set(fdcId, { desc: (row[2] ?? "").trim(), pubDate: (row[4] ?? "").trim() });
-    }
-    await p.exited;
-    console.log(`[usda] Pass 1 food.csv: ${foodInfo.size} US food entries (${((performance.now() - t0) / 1000).toFixed(1)}s)`);
-  }
-
-  // Pass 2: Read branded_food.csv, filter to US, keep top 2 newest revisions per raw GTIN
-  // (so if the newest revision has contradictory/empty nutrients we can fall back to the prior one).
-  const stats = {
-    usda_total_rows: 0,
-    usda_not_us: 0,
-    usda_us_rows: 0,
-    usda_us_unique_raw_gtins: 0,
-    usda_us_kept_revisions: 0,
-    usda_us_gtin: 0,
-    usda_us_store_packed: 0,
-    usda_us_invalid_barcode: 0,
-    usda_us_discontinued_latest: 0,
-    usda_us_unit_repaired: 0,
-  };
-
-  const byGtin = new Map<string, UsdaMeta[]>();
-  {
-    const p = Bun.spawn(["unzip", "-p", USDA_BRANDED_FILE, `${folder}/branded_food.csv`], {
-      stdout: "pipe",
-      stderr: "inherit",
-    });
-    let header: string[] = [];
-    for await (const row of streamCsvRows(p.stdout)) {
-      if (!header.length) {
-        header = row;
-        continue;
-      }
-      stats.usda_total_rows++;
-      const fdcId = Number(row[0]);
-      const mc = (row[15] ?? "").trim();
-      const fi = foodInfo.get(fdcId);
-      if (mc !== "United States" && mc !== "US") {
-        stats.usda_not_us++;
-        notUsWriter.writeLine(
-          JSON.stringify({
-            source: "usda",
-            fdcId,
-            code: (row[4] ?? "").trim(),
-            reason: "not_us",
-            name: fi?.desc ?? "",
-            brand: (row[2] || row[1] || "").trim(),
-            countries: mc,
-          }),
-        );
-        continue;
-      }
-      stats.usda_us_rows++;
-      const gtinRaw = (row[4] ?? "").trim();
-      const parsed = parseBarcode(gtinRaw);
-      const household = (row[9] ?? "").trim();
-      const pkgWeight = (row[12] ?? "").trim();
-      const category = (row[10] ?? "").trim();
-      const { unit: perUnit, repaired: unitRepaired } = inferUsdaUnit(row[8] ?? "", household, pkgWeight, category);
-      const modifiedDate = (row[13] ?? "").trim();
-      const availableDate = (row[14] ?? "").trim();
-      const publicationDate = fi?.pubDate ?? "";
-      const discontinuedDate = (row[16] ?? "").trim();
-      const sortDate = modifiedDate || availableDate || publicationDate || "";
-
-      const meta: UsdaMeta = {
-        fdcId,
-        gtinRaw,
-        barcodeId: parsed.kind === "invalid" ? null : parsed.id,
-        barcodeKind: parsed.kind,
-        itemCode: parsed.kind === "store_packed" ? parsed.itemCode : null,
-        description: fi?.desc ?? (row[19] ?? "").trim(),
-        brandOwner: (row[1] ?? "").trim(),
-        brandName: (row[2] ?? "").trim(),
-        subbrandName: (row[3] ?? "").trim(),
-        ingredients: (row[5] ?? "").trim(),
-        servingSize: parsePositiveNum(row[7]) ?? null,
-        perUnit,
-        unitRepaired: unitRepaired ? 1 : 0,
-        householdServing: household,
-        category,
-        dataSource: (row[11] ?? "").trim(),
-        packageWeight: pkgWeight,
-        modifiedDate,
-        availableDate,
-        publicationDate,
-        discontinuedDate,
-        sortDate,
-      };
-
-      const key = gtinRaw || `fdc:${fdcId}`;
-      let list = byGtin.get(key);
-      if (!list) {
-        byGtin.set(key, [meta]);
-      } else {
-        list.push(meta);
-        // Keep only the top 2 newest revisions per raw GTIN
-        if (list.length > 2) {
-          list.sort((a, b) => b.sortDate.localeCompare(a.sortDate) || b.fdcId - a.fdcId);
-          list.length = 2;
-        }
-      }
-    }
-    await p.exited;
-  }
-  foodInfo.clear();
-
-  // Flatten kept fdc_ids
-  const kept = new Map<number, UsdaMeta & { revRank: number }>();
-  stats.usda_us_unique_raw_gtins = byGtin.size;
-  for (const list of byGtin.values()) {
-    list.sort((a, b) => b.sortDate.localeCompare(a.sortDate) || b.fdcId - a.fdcId);
-    const latest = list[0]!;
-    if (latest.barcodeKind === "gtin") stats.usda_us_gtin++;
-    else if (latest.barcodeKind === "store_packed") stats.usda_us_store_packed++;
-    else stats.usda_us_invalid_barcode++;
-    if (latest.discontinuedDate) stats.usda_us_discontinued_latest++;
-    if (latest.unitRepaired) stats.usda_us_unit_repaired++;
-
-    for (let r = 0; r < list.length; r++) {
-      const m = list[r]!;
-      kept.set(m.fdcId, { ...m, revRank: r });
-    }
-  }
-  byGtin.clear();
-  stats.usda_us_kept_revisions = kept.size;
-  console.log(
-    `[usda] Pass 2 branded_food.csv: ${stats.usda_us_unique_raw_gtins} unique US GTINs, ${kept.size} kept revisions (${((performance.now() - t0) / 1000).toFixed(1)}s)`,
-  );
-
-  // Pass 3: Stream food_nutrient.csv (grouped by fdc_id), write directly into SQLite
-  const insert = db.prepare(`
-    INSERT OR REPLACE INTO usda_raw (
-      fdc_id, gtin_raw, barcode_id, barcode_kind, item_code, rev_rank,
-      description, brand_owner, brand_name, subbrand_name, ingredients,
-      serving_size, per_unit, unit_repaired, household_serving, category,
-      data_source, package_weight, modified_date, available_date, publication_date,
-      discontinued_date, nutrients_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  let batch: unknown[][] = [];
-  const flushBatch = db.transaction((rows: unknown[][]) => {
-    for (const r of rows) insert.run(...(r as Parameters<typeof insert.run>));
-  });
-
-  const written = new Set<number>();
-  let curFdc = -1;
-  let curNutrients: Record<string, { v: number; p: number }> = {};
-
-  const emitCurrent = () => {
-    if (curFdc === -1) return;
-    const meta = kept.get(curFdc);
-    if (!meta) return;
-    const out: Record<string, number> = {};
-    for (const [id, entry] of Object.entries(curNutrients)) {
-      out[id] = tidy(entry.v);
-    }
-    batch.push([
-      meta.fdcId,
-      meta.gtinRaw,
-      meta.barcodeId,
-      meta.barcodeKind,
-      meta.itemCode,
-      meta.revRank,
-      meta.description,
-      meta.brandOwner,
-      meta.brandName,
-      meta.subbrandName,
-      meta.ingredients,
-      meta.servingSize,
-      meta.perUnit,
-      meta.unitRepaired,
-      meta.householdServing,
-      meta.category,
-      meta.dataSource,
-      meta.packageWeight,
-      meta.modifiedDate,
-      meta.availableDate,
-      meta.publicationDate,
-      meta.discontinuedDate,
-      JSON.stringify(out),
-    ]);
-    written.add(curFdc);
-    if (batch.length >= 10000) {
-      flushBatch(batch);
-      batch = [];
-    }
-  };
-
-  {
-    const p = Bun.spawn(["unzip", "-p", USDA_BRANDED_FILE, `${folder}/food_nutrient.csv`], {
-      stdout: "pipe",
-      stderr: "inherit",
-    });
-    let header: string[] = [];
-    for await (const row of streamCsvRows(p.stdout)) {
-      if (!header.length) {
-        header = row;
-        continue;
-      }
-      const fdcId = Number(row[1]);
-      if (!kept.has(fdcId)) continue;
-      if (fdcId !== curFdc) {
-        emitCurrent();
-        curFdc = fdcId;
-        curNutrients = {};
-      }
-      const mapped = USDA_NUTRIENT_MAP.get(row[2]!);
-      if (!mapped) continue;
-      const amt = parsePositiveNum(row[3]);
-      if (amt === undefined) continue;
-      const prev = curNutrients[mapped.id];
-      if (!prev || mapped.priority < prev.p) {
-        curNutrients[mapped.id] = { v: amt * mapped.scale, p: mapped.priority };
-      }
-    }
-    emitCurrent();
-    await p.exited;
-  }
-
-  // Emit any kept fdc_ids that had zero rows in food_nutrient.csv
-  for (const [fdcId, meta] of kept) {
-    if (written.has(fdcId)) continue;
-    batch.push([
-      meta.fdcId,
-      meta.gtinRaw,
-      meta.barcodeId,
-      meta.barcodeKind,
-      meta.itemCode,
-      meta.revRank,
-      meta.description,
-      meta.brandOwner,
-      meta.brandName,
-      meta.subbrandName,
-      meta.ingredients,
-      meta.servingSize,
-      meta.perUnit,
-      meta.unitRepaired,
-      meta.householdServing,
-      meta.category,
-      meta.dataSource,
-      meta.packageWeight,
-      meta.modifiedDate,
-      meta.availableDate,
-      meta.publicationDate,
-      meta.discontinuedDate,
-      "{}",
-    ]);
-    if (batch.length >= 10000) {
-      flushBatch(batch);
-      batch = [];
-    }
-  }
-  if (batch.length) flushBatch(batch);
-
-  console.log(`[usda] Done in ${((performance.now() - t0) / 1000).toFixed(1)}s:`, stats);
-  return stats;
-}
-
-if (import.meta.main) {
+async function main() {
   mkdirSync(STAGE_DIR, { recursive: true });
   mkdirSync(OUT_DIR, { recursive: true });
   rmSync(WORK_DB, { force: true });
 
   const db = new Database(WORK_DB, { create: true });
-  createSchema(db);
-  const notUsWriter = openGzipWriter(DROPPED_NOT_US_GZ);
+  db.run("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -131072;");
+  db.run(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE off_raw (
+      rowid_src INTEGER PRIMARY KEY, code TEXT NOT NULL, barcode_id TEXT, barcode_kind TEXT NOT NULL, item_code TEXT,
+      name TEXT NOT NULL, generic_name TEXT NOT NULL, brand TEXT NOT NULL, brand_owner TEXT NOT NULL,
+      quantity TEXT NOT NULL, product_quantity REAL, serving_size TEXT NOT NULL, serving_quantity REAL, per_unit TEXT NOT NULL,
+      ingredients TEXT NOT NULL, categories TEXT NOT NULL, countries_tags TEXT NOT NULL,
+      scans INTEGER NOT NULL, has_image INTEGER NOT NULL, created_at TEXT NOT NULL, modified_at TEXT NOT NULL,
+      modified_by TEXT NOT NULL, creator TEXT NOT NULL, nutrients_json TEXT NOT NULL
+    );
+    CREATE TABLE usda_raw (
+      fdc_id INTEGER PRIMARY KEY, gtin_raw TEXT NOT NULL, barcode_id TEXT, barcode_kind TEXT NOT NULL, item_code TEXT,
+      rev_rank INTEGER NOT NULL, description TEXT NOT NULL, brand_owner TEXT NOT NULL, brand_name TEXT NOT NULL,
+      subbrand_name TEXT NOT NULL, ingredients TEXT NOT NULL, serving_size REAL, per_unit TEXT NOT NULL,
+      unit_repaired INTEGER NOT NULL, household_serving TEXT NOT NULL, category TEXT NOT NULL, package_weight TEXT NOT NULL,
+      modified_date TEXT NOT NULL, available_date TEXT NOT NULL, publication_date TEXT NOT NULL,
+      discontinued_date TEXT NOT NULL, nutrients_json TEXT NOT NULL
+    );
+  `);
 
-  const offStats = await ingestOff(db, notUsWriter);
-  const usdaStats = await ingestUsda(db, notUsWriter);
-  await notUsWriter.close();
+  const notUs = openGzipWriter(DROPPED_NOT_US_GZ);
+  const stats: Record<string, number> = {
+    off_total: 0, off_not_us: 0, off_us: 0, off_gtin: 0, off_store_packed: 0, off_invalid: 0,
+    usda_total: 0, usda_not_us: 0, usda_us: 0, usda_gtin: 0, usda_store_packed: 0, usda_invalid: 0, usda_unit_repaired: 0,
+  };
 
-  console.log("[index] Creating barcode indexes on staging DB...");
-  const tIdx = performance.now();
-  db.run("CREATE INDEX idx_off_barcode ON off_raw (barcode_id)");
-  db.run("CREATE INDEX idx_usda_barcode ON usda_raw (barcode_id)");
-  console.log(`[index] Done in ${((performance.now() - tIdx) / 1000).toFixed(1)}s`);
-
-  const setMeta = db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
-  for (const [k, v] of Object.entries({ ...offStats, ...usdaStats })) {
-    setMeta.run(k, String(v));
+  // 1. Stream OFF CSV
+  const offIns = db.prepare(`INSERT INTO off_raw VALUES (${Array(24).fill("?").join(",")})`);
+  const flushOff = db.transaction((rows: unknown[][]) => { for (const r of rows) offIns.run(...(r as Parameters<typeof offIns.run>)); });
+  {
+    const proc = Bun.spawn(["gunzip", "-c", OFF_FILE], { stdout: "pipe", stderr: "inherit" });
+    const idx: Record<string, number> = {};
+    let header = false, batch: unknown[][] = [];
+    const g = (r: string[], k: string) => (idx[k] === undefined ? "" : (r[idx[k]!] ?? ""));
+    for await (const row of streamTsvRows(proc.stdout)) {
+      if (!header) { row.forEach((k, i) => (idx[k] = i)); header = true; continue; }
+      stats.off_total!++;
+      const ct = g(row, "countries_tags");
+      if (!US_OFF_TAGS.some((t) => ct.includes(t))) {
+        stats.off_not_us!++;
+        notUs.write({ source: "off", code: g(row, "code"), reason: "not_us", name: g(row, "product_name").slice(0, 120), countries: ct.slice(0, 120) });
+        continue;
+      }
+      stats.off_us!++;
+      const code = g(row, "code").trim();
+      const b = parseBarcode(code);
+      stats[b.kind === "gtin" ? "off_gtin" : b.kind === "store_packed" ? "off_store_packed" : "off_invalid"]!++;
+      const serv = g(row, "serving_size").trim(), qty = g(row, "quantity").trim(), cats = g(row, "categories_tags").trim();
+      batch.push([
+        stats.off_total, code, b.kind === "invalid" ? null : b.id, b.kind, b.kind === "store_packed" ? b.itemCode : null,
+        g(row, "product_name").trim(), g(row, "generic_name").trim(), g(row, "brands").trim(), g(row, "brand_owner").trim(),
+        qty, parsePos(g(row, "product_quantity")) ?? null, serv, parsePos(g(row, "serving_quantity")) ?? null, inferOffUnit(serv, qty, cats),
+        g(row, "ingredients_text").trim(), cats, ct.trim(), Math.max(0, Math.trunc(Number(g(row, "unique_scans_n")) || 0)),
+        g(row, "image_url") || g(row, "last_image_t") ? 1 : 0, g(row, "created_datetime").trim(), g(row, "last_modified_datetime").trim(),
+        g(row, "last_modified_by").trim(), g(row, "creator").trim(), JSON.stringify(extractOffNutrients(row, idx)),
+      ]);
+      if (batch.length >= 10000) { flushOff(batch); batch = []; }
+    }
+    if (batch.length) flushOff(batch);
+    await proc.exited;
   }
+
+  // 2. Stream USDA Branded Foods CSV zip
+  const folder = `FoodData_Central_branded_food_csv_${USDA_VERSION}`;
+  const foodInfo = new Map<number, [string, string]>();
+  {
+    const p = Bun.spawn(["unzip", "-p", USDA_FILE, `${folder}/food.csv`], { stdout: "pipe", stderr: "inherit" });
+    let hdr = false;
+    for await (const row of streamCsvRows(p.stdout)) {
+      if (!hdr) { hdr = true; continue; }
+      const mc = row[5] ?? "";
+      if (mc && mc !== "United States" && mc !== "US") continue;
+      foodInfo.set(Number(row[0]), [(row[2] ?? "").trim(), (row[4] ?? "").trim()]);
+    }
+    await p.exited;
+  }
+
+  type UsdaMeta = {
+    fdcId: number; gtinRaw: string; barcodeId: string | null; barcodeKind: string; itemCode: string | null;
+    desc: string; owner: string; brand: string; subbrand: string; ing: string; serv: number | null;
+    unit: "g" | "mL"; rep: number; hh: string; cat: string; pkg: string; mod: string; avail: string; pub: string; disc: string; sort: string;
+  };
+  const byGtin = new Map<string, UsdaMeta[]>();
+  {
+    const p = Bun.spawn(["unzip", "-p", USDA_FILE, `${folder}/branded_food.csv`], { stdout: "pipe", stderr: "inherit" });
+    let hdr = false;
+    for await (const row of streamCsvRows(p.stdout)) {
+      if (!hdr) { hdr = true; continue; }
+      stats.usda_total!++;
+      const fdcId = Number(row[0]), mc = (row[15] ?? "").trim(), fi = foodInfo.get(fdcId);
+      if (mc !== "United States" && mc !== "US") {
+        stats.usda_not_us!++;
+        notUs.write({ source: "usda", fdcId, code: (row[4] ?? "").trim(), reason: "not_us", name: fi?.[0] ?? "", countries: mc });
+        continue;
+      }
+      stats.usda_us!++;
+      const gtinRaw = (row[4] ?? "").trim(), b = parseBarcode(gtinRaw);
+      const hh = (row[9] ?? "").trim(), pkg = (row[12] ?? "").trim(), cat = (row[10] ?? "").trim();
+      const [unit, rep] = inferUsdaUnit(row[8] ?? "", hh, pkg, cat);
+      const mod = (row[13] ?? "").trim(), avail = (row[14] ?? "").trim(), pub = fi?.[1] ?? "";
+      const m: UsdaMeta = {
+        fdcId, gtinRaw, barcodeId: b.kind === "invalid" ? null : b.id, barcodeKind: b.kind, itemCode: b.kind === "store_packed" ? b.itemCode : null,
+        desc: fi?.[0] ?? (row[19] ?? "").trim(), owner: (row[1] ?? "").trim(), brand: (row[2] ?? "").trim(), subbrand: (row[3] ?? "").trim(),
+        ing: (row[5] ?? "").trim(), serv: parsePos(row[7]) ?? null, unit, rep, hh, cat, pkg, mod, avail, pub, disc: (row[16] ?? "").trim(),
+        sort: mod || avail || pub || "",
+      };
+      const key = gtinRaw || `fdc:${fdcId}`, list = byGtin.get(key);
+      if (!list) byGtin.set(key, [m]);
+      else { list.push(m); if (list.length > 2) { list.sort((a, b) => b.sort.localeCompare(a.sort) || b.fdcId - a.fdcId); list.length = 2; } }
+    }
+    await p.exited;
+  }
+  foodInfo.clear();
+
+  const kept = new Map<number, UsdaMeta & { revRank: number }>();
+  for (const list of byGtin.values()) {
+    list.sort((a, b) => b.sort.localeCompare(a.sort) || b.fdcId - a.fdcId);
+    const top = list[0]!;
+    stats[top.barcodeKind === "gtin" ? "usda_gtin" : top.barcodeKind === "store_packed" ? "usda_store_packed" : "usda_invalid"]!++;
+    if (top.rep) stats.usda_unit_repaired!++;
+    list.forEach((m, r) => kept.set(m.fdcId, { ...m, revRank: r }));
+  }
+  byGtin.clear();
+
+  const usdaIns = db.prepare(`INSERT OR REPLACE INTO usda_raw VALUES (${Array(22).fill("?").join(",")})`);
+  const flushUsda = db.transaction((rows: unknown[][]) => { for (const r of rows) usdaIns.run(...(r as Parameters<typeof usdaIns.run>)); });
+  const written = new Set<number>();
+  let curFdc = -1, curN: Record<string, [number, number]> = {}, batch: unknown[][] = [];
+  const emit = () => {
+    const m = kept.get(curFdc);
+    if (!m) return;
+    const out: Nutrients = {};
+    for (const [id, [v]] of Object.entries(curN)) out[id] = tidy(v);
+    batch.push([
+      m.fdcId, m.gtinRaw, m.barcodeId, m.barcodeKind, m.itemCode, m.revRank, m.desc, m.owner, m.brand, m.subbrand,
+      m.ing, m.serv, m.unit, m.rep, m.hh, m.cat, m.pkg, m.mod, m.avail, m.pub, m.disc, JSON.stringify(out),
+    ]);
+    written.add(curFdc);
+    if (batch.length >= 10000) { flushUsda(batch); batch = []; }
+  };
+  {
+    const p = Bun.spawn(["unzip", "-p", USDA_FILE, `${folder}/food_nutrient.csv`], { stdout: "pipe", stderr: "inherit" });
+    let hdr = false;
+    for await (const row of streamCsvRows(p.stdout)) {
+      if (!hdr) { hdr = true; continue; }
+      const fdcId = Number(row[1]);
+      if (!kept.has(fdcId)) continue;
+      if (fdcId !== curFdc) { emit(); curFdc = fdcId; curN = {}; }
+      const mapped = USDA_MAP.get(row[2]!);
+      const amt = mapped ? parsePos(row[3]) : undefined;
+      if (!mapped || amt === undefined) continue;
+      const prev = curN[mapped[0]];
+      if (!prev || mapped[2] < prev[1]) curN[mapped[0]] = [amt * mapped[1], mapped[2]];
+    }
+    emit();
+    await p.exited;
+  }
+  for (const [fdcId, m] of kept) {
+    if (written.has(fdcId)) continue;
+    batch.push([m.fdcId, m.gtinRaw, m.barcodeId, m.barcodeKind, m.itemCode, m.revRank, m.desc, m.owner, m.brand, m.subbrand, m.ing, m.serv, m.unit, m.rep, m.hh, m.cat, m.pkg, m.mod, m.avail, m.pub, m.disc, "{}"]);
+    if (batch.length >= 10000) { flushUsda(batch); batch = []; }
+  }
+  if (batch.length) flushUsda(batch);
+
+  await notUs.close();
+  db.run("CREATE INDEX idx_off_bc ON off_raw (barcode_id); CREATE INDEX idx_usda_bc ON usda_raw (barcode_id);");
+  const setMeta = db.prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)");
+  for (const [k, v] of Object.entries(stats)) setMeta.run(k, String(v));
   db.close();
-  console.log(`[ingest] Complete! Staging DB: ${WORK_DB}`);
+  console.log("[ingest] Complete:", stats);
 }
+
+if (import.meta.main) await main();
