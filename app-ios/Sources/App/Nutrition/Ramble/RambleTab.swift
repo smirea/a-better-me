@@ -721,7 +721,11 @@ private struct RambleLine: View {
                     .contentTransition(.opacity)
             } else {
                 switch row.content {
-                case let .food(food): RambleMacros(amounts: food.pick.helping.amounts)
+                case let .food(food):
+                    RambleMacros(amounts: food.pick.helping.amounts)
+                    if !food.missing.isEmpty {
+                        Text("Couldn't find \(food.missing.formatted(.list(type: .or))) in it").foregroundStyle(Theme.coral)
+                    }
                 case let .copy(copy): RambleMacros(amounts: copy.amounts)
                 case .searching, .unmatched: Text(onlineSearch ? "Searching online…" : "Not found. Tap to search for it.")
                 }
@@ -748,7 +752,7 @@ private struct RambleLine: View {
             let current = food.pick.helping
             Menu {
                 ForEach(RambleAmount.choices(current), id: \.self) { choice in
-                    Toggle(choice.amountText, isOn: Binding(get: { choice == current }, set: { _ in capture.setAmount(choice.amount, of: row) }))
+                    Toggle(choice.amountText, isOn: Binding(get: { choice == current }, set: { _ in capture.set(choice, of: row) }))
                 }
                 Divider()
                 Button("Custom Amount", systemImage: "number", action: open)

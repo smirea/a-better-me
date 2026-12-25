@@ -40,6 +40,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
         var sizes: [FoodSize]
         var source: FoodVersion.Source
         var placeID: UUID?
+        var parts: [RecipeDraft.Ingredient] = []
     }
 
     var icon: String?
@@ -64,6 +65,8 @@ struct FoodDraft: Codable, Equatable, Sendable {
     var energyUnit = NutritionSettings.EnergyUnit.kcal
     var nutrients: [NutrientID: String] = [:]
     var ingredients = ""
+    /// What can be left out of it or added, such as a kit's dressing. Its own numbers stay as they are typed.
+    var parts: [RecipeDraft.Ingredient] = []
     /// The place whose menu item it is; nil for a food of the library.
     var placeID: UUID?
     /// Where the numbers are from: typed, unless a label was read.
@@ -83,6 +86,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
         name = food.name
         brand = food.brand ?? ""
         source = version.source
+        parts = helping.parts
         read(per: version.contents.per, nutrients: version.contents.nutrients ?? [:], sizes: food.sizes)
     }
 
@@ -204,7 +208,7 @@ struct FoodDraft: Codable, Equatable, Sendable {
         guard issues.isEmpty else { return (nil, issues) }
         let valid = Valid(
             name: name, brand: Self.optional(brand), barcode: Self.optional(barcode), store: Self.optional(store), icon: icon, image: image,
-            ingredients: Self.optional(ingredients), per: per, nutrients: amounts, sizes: made, source: source, placeID: placeID
+            ingredients: Self.optional(ingredients), per: per, nutrients: amounts, sizes: made, source: source, placeID: placeID, parts: parts
         )
         return (valid, [:])
     }
@@ -239,6 +243,10 @@ extension FoodDraft.Valid {
         version.contents.per = FoodAmount(per.quantity.unless(typedAs: per.unit == before.per.unit ? before.per.quantity : nil), per.unit)
         version.contents.nutrients = nutrients.isEmpty && !before.components.isEmpty ? nil
             : Dictionary(uniqueKeysWithValues: nutrients.map { ($0.key, $0.value.unless(typedAs: before.nutrients?[$0.key])) })
+        // The rest of what a dish is made of stays around its parts.
+        let kept = Dictionary(parts.map { ($0.id, $0.component) }, uniquingKeysWith: { first, _ in first })
+        let was = Set(before.components.map(\.id))
+        version.contents.components = before.components.compactMap { $0.optional == nil ? $0 : kept[$0.id] } + parts.map(\.component).filter { !was.contains($0.id) }
         version.contents.estimated = before.estimated.filter { version.contents.nutrients?[$0] == before.nutrients?[$0] }
         version.ingredients = ingredients
         version.source = source
@@ -258,7 +266,7 @@ extension FoodDraft.Valid {
         var version = FoodVersion(of: food.id, FoodContents(per: per))
         if code != nil { version.id = "\(food.id)-v1" }
         write(into: &food, &version)
-        return FoundFood(food, version, product: product(of: food.id))
+        return FoundFood(food, version, product: product(of: food.id), parts: parts.map(\.found))
     }
 
     func edit(of food: String) -> FoodEdit {
@@ -271,8 +279,26 @@ extension FoodDraft.Valid {
         var product = FoodProduct(id: code.package, of: food, name: name)
         product.brand = brand
         product.store = store
+        // A store's own label is another weight on every package.
+        if code.food.hasPrefix("gtin-"), let container = sizes.first(where: { $0.id == FoodAmount.containerUnit }) {
+            (product.grams, product.milliliters) = (container.grams, container.milliliters)
+        }
         return product
     }
+}
+
+extension Helping {
+    /// What it is made of that can be left out or added, as an editor lists it.
+    var parts: [RecipeDraft.Ingredient] {
+        version.contents.components.filter { $0.optional != nil }.compactMap { part in
+            (try? book.helping(part.portion)).map { RecipeDraft.Ingredient($0, id: part.id, optional: part.optional, section: part.section, group: part.group) }
+        }
+    }
+}
+
+extension RecipeDraft.Ingredient {
+    /// The rows its food is, to store with what it is a part of.
+    var found: FoundPart { FoundPart(id: id, food: helping.food, version: helping.version) }
 }
 
 extension Double {

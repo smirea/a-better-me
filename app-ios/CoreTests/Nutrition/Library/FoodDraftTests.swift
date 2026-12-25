@@ -99,15 +99,17 @@ struct FoodDraftTests {
 }
 
 struct FoodDraftReadingTests {
-    let panel = FoodLabel(
-        name: "Chicken Tikka", brand: "Whole Foods Market", store: "Whole Foods Market", per: FoodAmount(312, .g),
-        nutrients: [.energy: 600, .protein: 33, .fat: 26], sizes: [FoodSize("ea", grams: 312)]
-    )
+    func label(_ name: String, per: FoodAmount = FoodAmount(312, .g), _ nutrients: NutrientAmounts) -> FoodAnswer {
+        var found = food(name, kind: .product, brand: "Whole Foods Market", per: per, nutrients, sizes: per.unit == "g" ? [FoodSize("ea", grams: 312)] : [], source: .label)
+        found.product = FoodProduct(id: "whole-foods-market-210843", of: found.food.id, name: name)
+        found.product?.store = "Whole Foods Market"
+        return FoodAnswer(found)
+    }
 
     @Test func aReadFillsTheServingAndNutrientsAndKeepsTheBarcode() {
         var opened = FoodDraft()
         opened.barcode = "210843"
-        let read = opened.reading(panel)
+        let read = opened.reading(label("Chicken Tikka", [.energy: 600, .protein: 33, .fat: 26]))
         var draft = opened
         draft.merge(read, over: opened)
         #expect(draft.barcode == "210843")
@@ -119,24 +121,33 @@ struct FoodDraftReadingTests {
 
     @Test func aLaterReadKeepsWhatTheOwnerChangedSinceTheLastOne() {
         let opened = FoodDraft()
-        let first = opened.reading(FoodLabel(name: "Tikka", per: panel.per, nutrients: panel.nutrients, sizes: panel.sizes))
+        let first = opened.reading(label("Tikka", [.energy: 600, .protein: 33, .fat: 26]))
         var draft = opened
         draft.merge(first, over: opened)
         draft.name = "Tikka Bowl"
         draft.nutrients[.energy] = "610"
 
-        var more = panel
-        more.nutrients?[.fiber] = 2
-        let second = first.reading(more)
+        let second = first.reading(label("Chicken Tikka", [.energy: 600, .protein: 33, .fat: 26, .fiber: 2]))
         draft.merge(second, over: first)
         #expect(draft.name == "Tikka Bowl")
         #expect(draft.brand == "Whole Foods Market")
         #expect(draft.nutrients == [.energy: "610", .protein: "33", .fat: "26", .fiber: "2"])
 
         draft.servingName = "bowl"
-        draft.merge(second.reading(FoodLabel(per: FoodAmount(100, .g), nutrients: [.energy: 1])), over: second)
+        draft.merge(second.reading(label("Tikka", per: FoodAmount(100, .g), [.energy: 1])), over: second)
         #expect(draft.servingName == "bowl")
         #expect(draft.basis == .serving)
+    }
+
+    @Test func aPartReadFromTheLabelIsSavedWithTheFoodWhoseNumbersStayWhatWasPrinted() throws {
+        let dressing = food("Dressing", id: "usda-1", [.energy: 400])
+        var kit = food("Kit", kind: .product, [.energy: 150], source: .label)
+        kit.version.contents.components = [FoodComponent(id: "dressing", dressing.portion(20, "g"), optional: .included)]
+        kit.parts = [FoundPart(id: "dressing", food: dressing.food, version: dressing.version, isEstimated: true)]
+        let made = try #require(FoodDraft().reading(FoodAnswer(kit)).valid?.newFood())
+        #expect(made.parts.map(\.food.id) == ["usda-1"])
+        #expect(made.helping(FoodAmount(100, .g))?.amounts[.energy] == 150)
+        #expect(made.helping(FoodAmount(100, .g))?.with(0, of: "dressing")?.amounts[.energy] == 87.5)
     }
 }
 
@@ -145,7 +156,7 @@ struct FoodDraftEnergyAndBarcodeTests {
         let opened = FoodDraft()
         var draft = opened
         draft.energyUnit = .kj
-        draft.merge(opened.reading(FoodLabel(per: FoodAmount(servings: 1), nutrients: [.energy: 600, .protein: 33])), over: opened)
+        draft.merge(opened.reading(FoodAnswer(food("Tikka", per: FoodAmount(servings: 1), [.energy: 600, .protein: 33]))), over: opened)
         #expect(draft.energyUnit == .kj)
         #expect(draft.nutrients[.energy] == nil)
         #expect(draft.nutrients[.protein] == "33")

@@ -6,8 +6,8 @@ import VisionKit
 private typealias ScanPhoto = @MainActor () async -> UIImage?
 
 /// Scan (`log-12-scan-barcode.jpg`): the camera reads a barcode with VisionKit's data scanner, and the keyboard button
-/// takes a typed one (Manual Barcode). A known barcode opens the food detail. An unknown one opens Create Food with the
-/// barcode filled in and the package photo already being read.
+/// takes a typed one (Manual Barcode). A barcode opens its food, ready to log. One nobody knows, or whose numbers can't be
+/// right, opens Create Food, which says why, with what is known filled in and the package photo already being read.
 struct ScanTab: View {
     let session: LoggerSession
     let open: (LoggerPick) -> Void
@@ -79,7 +79,7 @@ struct ScanTab: View {
             Button("New Food") {
                 looking = true
                 Task {
-                    await create(choice.barcode, photo: choice.photo)
+                    await create(choice.barcode, nil, photo: choice.photo)
                     looking = false
                 }
             }
@@ -89,7 +89,9 @@ struct ScanTab: View {
         }
         .sheet(item: $creating) { new in
             FoodEditor(draft: new.draft, photos: new.photos, onSave: { food in
-                if let helping = food.helping() { show(LoggerPick(new.barcode.helping(helping))) }
+                Task {
+                    do { show(try await session.search.made(food, new.barcode)) } catch { problem = "The food was saved, but it can't be opened here." }
+                }
             })
         }
         .feedback(self)
@@ -117,9 +119,9 @@ struct ScanTab: View {
             case let .stores(foods, barcode):
                 looking = false
                 choosing = StoreChoice(foods: foods, barcode: barcode, photo: photo)
-            case let .notFound(barcode):
+            case let .unknown(barcode, answer):
                 typed = ""
-                await create(barcode, photo: photo)
+                await create(barcode, answer, photo: photo)
                 looking = false
             case .invalid:
                 looking = false
@@ -131,13 +133,16 @@ struct ScanTab: View {
         }
     }
 
-    /// Create Food for an unknown barcode, reading the scanner's photo of the package straight away.
-    private func create(_ barcode: ScannedBarcode, photo: ScanPhoto?) async {
+    /// Create Food for a barcode without a food, reading the scanner's photo of the package straight away.
+    private func create(_ barcode: ScannedBarcode, _ answer: FoodAnswer?, photo: ScanPhoto?) async {
         let image = await photo?()
         let upload = await Task.detached { image.flatMap(PhotoUpload.init) }.value
         var draft = FoodDraft()
         draft.barcode = barcode.code
-        creating = NewFood(barcode: barcode, draft: draft, photos: FoodPhotoReader(photos: upload.map { [$0] } ?? []))
+        if let answer { draft = draft.reading(answer) }
+        creating = NewFood(barcode: barcode, draft: draft, photos: FoodPhotoReader(
+            photos: upload.map { [$0] } ?? [], barcode: barcode.productID(), reason: "\(answer?.problem ?? "No food database knows this barcode"). Photograph the nutrition label."
+        ))
     }
 }
 

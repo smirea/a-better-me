@@ -217,20 +217,20 @@ struct RambleResolverTests {
     }
 
     /// The answer is `RambleItem` as `server/src/food/ramble.ts` sends it.
-    @Test func aPartSaidToBeLeftOutIsLeftOutAndOneTheFoodLacksIsDropped() async throws {
-        let (lettuce, dressing) = (food("Lettuce", [.energy: 15]), food("Greek Dressing", [.energy: 400]))
-        var salad = recipe("Greek salad", [lettuce.portion(100, "g"), dressing.portion(30, "g")])
-        salad.version.contents.components[1].optional = .included
-        for food in [lettuce, dressing, salad] { store.log(food, on: today.adding(days: -1), minute: 720) }
+    @Test func aPartSaidToBeDifferentIsAndOneTheFoodLacksIsSaid() async throws {
+        let (vinegar, rice, dressing) = (food("Rice vinegar", [.energy: 20]), food("Rice, brown, cooked", [.energy: 100]), food("Sesame oil", [.energy: 400]))
+        var salad = recipe("Greek salad", [vinegar.portion(10, "g"), rice.portion(100, "g"), dressing.portion(30, "g")])
+        salad.version.contents.components[2].id = "dressing"
+        for food in [vinegar, rice, dressing, salad] { store.log(food, on: today.adding(days: -1), minute: 720) }
         let outline = try JSONDecoder().decode(RambleOutline.self, from: Data(#"""
-        {"items":[{"kind":"food","name":"greek salad","amount":{"quantity":2,"unit":"piece"},"changes":[{"name":"dressing","part":0},{"name":"lettuce","part":0}],
+        {"items":[{"kind":"food","name":"greek salad","amount":{"quantity":2,"unit":"piece"},"changes":[{"name":"dressing","part":0},{"name":"brown rice","part":0.5},{"name":"hot sauce","part":0}],
         "ref":null,"scale":1,"copy":null,"except":[],"day":null,"meal":"","time":"","options":false,"said":"two greek salads without dressing"}]}
         """#.utf8))
         let rows = try await resolver().rows(outline.items, previous: [], choices: [:])
-        let helping = try #require(shown(rows[0])?.pick.helping)
-        #expect(helping.amount == FoodAmount(servings: 2))
-        #expect(helping.name == "Greek salad, no greek dressing")
-        #expect(helping.amounts[.energy] == 30)
+        let shown = try #require(shown(rows[0]))
+        #expect(shown.pick.helping.amount == FoodAmount(servings: 2))
+        #expect(shown.pick.helping.portion.changes == [.part(id: "dressing", 0), .part(id: salad.version.contents.components[1].id, 0.5)])
+        #expect(shown.missing == ["hot sauce"])
     }
 
     @Test func theOwnersLatestFoodHoldingEverySpokenWordBeatsGenericOnesUnlessABrandOrKindIsSaid() async throws {
@@ -371,7 +371,7 @@ struct RambleResolverTests {
         let (context, entries, meal) = dinner()
         let resolver = try await resolver(context: context)
         let copy = RambleItem(kind: .copy, copy: meal, meal: .lunch)
-        let choice = RambleChoice(name: copy.identity, keptAmounts: [entries[0].entry.key: FoodAmount(2, "steak")], keptRemoved: [entries[2].entry.key])
+        let choice = RambleChoice(name: copy.identity, kept: [entries[0].entry.key: .init(amount: FoodAmount(2, "steak"))], keptRemoved: [entries[2].entry.key])
         let rows = try resolver.rows([copy], previous: [], choices: [0: choice])
         #expect(lines(rows) == ["copy \(meal): Beef, top sirloin, steak, Potato, baked", "  Beef, top sirloin, steak: 2 steak", "  Potato, baked: 1 medium"])
         let kept = rows.lines[1].row
@@ -401,7 +401,7 @@ struct RambleResolverTests {
         let picked = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: first, choices: choices)
         #expect(describe(picked) == ["Pizza, veggie: 1 slice"])
 
-        choices[0]?.amount = FoodAmount(3, "slice")
+        choices[0]?.eaten.amount = FoodAmount(3, "slice")
         let grown = try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice"), RambleItem(name: "kefir", amount: 1, unit: "cup")], previous: picked, choices: choices)
         #expect(describe(grown) == ["Pizza, veggie: 3 slice", "Kefir: 1 cup"])
 
@@ -415,7 +415,7 @@ struct RambleResolverTests {
         #expect(removed.map(\.id) == [1])
 
         // An amount set on the veggie pizza never moves to the food a fresh search puts first.
-        let lost = [0: RambleChoice(name: "pizza", option: "gone", amount: FoodAmount(3, "slice"))]
+        let lost = [0: RambleChoice(name: "pizza", option: "gone", eaten: .init(amount: FoodAmount(3, "slice")))]
         #expect(describe(try resolver.rows([RambleItem(name: "pizza", amount: 1, unit: "slice")], previous: [], choices: lost)) == describe(first))
     }
 
