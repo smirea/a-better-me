@@ -1,6 +1,5 @@
 import { Vector3 } from "three";
 import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
-import { everyFrame } from "../checks";
 import type { FormCheck, LoadAttachment } from "../exercise";
 import { holdGrasp, type Grasp } from "../grasp";
 import { hornLoad, leverLoad } from "../levers";
@@ -9,7 +8,8 @@ import { deg, type Vec3 } from "../math";
 import { plantBothFeet, POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, within, type Goal } from "../solver";
-import { controlledReturn, elbowBehind, flareDeg, offPad, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { controlledReturn, elbowBehind, flareDeg, offPad, PULL_PHASES, PULL_TEMPO, chestOnPad } from "./_rows";
+import { feetFlatCheck } from "./_dumbbells";
 
 type Hints = Record<string, number>;
 /** A row machine with two levers (`pullDeg`, `pullDegL/R`) and the seat, thigh pad and chest pad settings it has. */
@@ -101,27 +101,8 @@ export interface SeatedRowConfig {
 function rowChecks(config: SeatedRowConfig, sides: Side[], padOrigin: Vector3, padNormal: Vector3): FormCheck[] {
   const prot = (angles: Record<string, number>, side: Side) => deg(angles[`clavicle_${side}.prot`]);
   return [
-    {
-      id: "chest-on-pad",
-      label: "Chest stays on the pad",
-      cue: config.cue.chest,
-      evaluate: (context) => everyFrame(context, (frame) => offPad(context.body, frame, "chestFront", padOrigin, padNormal), 1.5, " cm off the pad"),
-    },
-    {
-      id: "feet-flat",
-      label: "Feet flat on the floor",
-      cue: config.cue.feet,
-      evaluate: (context) =>
-        everyFrame(
-          context,
-          (frame) =>
-            Math.max(
-              ...SIDES.flatMap((side) => ["heel", "ballIn", "ballOut", "toe"].map((part) => Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y))),
-            ) * 1000,
-          12,
-          " mm off the floor",
-        ),
-    },
+    chestOnPad(config.cue.chest, padOrigin, padNormal),
+    { ...feetFlatCheck(config.cue.feet), label: "Feet flat on the floor" },
     {
       id: "arms-straight",
       label: "Elbows straight at full reach",

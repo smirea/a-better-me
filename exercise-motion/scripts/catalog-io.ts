@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Built, ExerciseSpec } from "../src/exercise";
 import { MEASURED } from "../src/measured";
@@ -92,8 +92,7 @@ export function slugifyName(name: string): string {
     .replaceAll("/", "-")
     .replaceAll("&", "and")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .replace(/-{2,}/g, "-");
+    .replace(/^-+|-+$/g, "");
 }
 
 /** Stable, collision-free kebab-case slug for every catalogId in `exercises.json`. */
@@ -125,6 +124,17 @@ export function catalogSlugMap(): Map<string, string> {
   }
   cachedSlugs = map;
   return map;
+}
+
+/** The slugs that have a spec file in `src/exercises`. */
+export function implementedSlugs(): Set<string> {
+  const dir = join(MOTION_ROOT, "src", "exercises");
+  const out = new Set<string>();
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith(".ts") || file === "index.ts" || file.startsWith("_")) continue;
+    out.add(file.slice(0, -3));
+  }
+  return out;
 }
 
 export function readInstructionMarkdown(catalogId: string): string | null {

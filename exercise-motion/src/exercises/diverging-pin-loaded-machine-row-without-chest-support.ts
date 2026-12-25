@@ -1,15 +1,15 @@
-import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame } from "../body";
+import { anchorPoint, SIDES } from "../body";
 import { pointOnPad } from "../equipment";
 import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
 import { leverLoad } from "../levers";
-import { deg, rad } from "../math";
+import { rad } from "../math";
 import { machineSpec, PIN_ROW_LIFT, pinRowDivergingMachine } from "../machines";
 import { checkFlatBack, POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, plantFootFlat, within } from "../solver";
 import { armsStraight, bladesApart, bladesTogether, controlledReturn, elbowBehind, elbowsReachTorso, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { torsoLean } from "./_g16-pulldown-shared";
 
 const LOAD_KG = 45;
 const SEAT_Z = -0.5;
@@ -23,13 +23,6 @@ const handle = machineSpec("pin-row-diverging").anchors.handles!.handle_L.pos;
  * axles, so each hand carries half the stack.
  */
 const SHARE = PIN_ROW_LIFT["pin-row-diverging"] / Math.hypot(handle[1] - pivots.L.origin[1], handle[2] - pivots.L.origin[2]) / 2;
-
-const up = new Vector3();
-/** How far the torso leans back of vertical, in degrees: negative leans forward. */
-function torsoLean(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.z, up.y));
-}
 
 const checks: FormCheck[] = [
   {

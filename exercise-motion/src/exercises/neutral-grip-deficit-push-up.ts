@@ -1,13 +1,12 @@
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
-import { everyFrame } from "../checks";
+import { anchorPoint, SIDES } from "../body";
 import { footContact, type FormCheck } from "../exercise";
 import { graspProp, holdGrasp } from "../grasp";
 import { propHandles, smallProp } from "../machines";
-import { deg } from "../math";
 import { checkFlatBack, checkNeutralNeck, plantBothToes, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { checkControlledLowering } from "./_tempo";
 import { angleWithin, keepAbove, lockAngle, mirrored, within } from "../solver";
+import { elbowFlareDeg, elbowsStraight, legsStraight, shouldersDown, straightLine, bladesTogether } from "./_g02-push-up";
 
 /**
  * Handles "mildly outside shoulder-width apart", parallel and running fore and aft: each fist sits just outside the
@@ -20,53 +19,6 @@ const FOOT_Z = -1.03;
 const HANDLE_Y = 0.111;
 /** Turned a quarter about Y so each handle runs fore and aft. */
 const ALONG_Z: [number, number, number, number] = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
-
-/** Angle between the upper arm and the torso, viewed from above. 0° is tucked along the body, 90° is a T. */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
-  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const hip = frame.pos[body.index[`hip_${side}`]];
-  const ax = elbow.x - shoulder.x;
-  const az = elbow.z - shoulder.z;
-  const tx = hip.x - shoulder.x;
-  const tz = hip.z - shoulder.z;
-  const arm = Math.hypot(ax, az);
-  const torso = Math.hypot(tx, tz);
-  if (arm < 0.06 || torso < 0.05) return 0;
-  const cos = Math.min(1, Math.max(-1, (ax * tx + az * tz) / (arm * torso)));
-  return (Math.acos(cos) * 180) / Math.PI;
-}
-
-/** How far the hip sits off the shoulder-to-knee line, in the side view. */
-function hipOffLine(body: Body, frame: Frame): number {
-  let worst = 0;
-  for (const side of SIDES) {
-    const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-    const hip = frame.pos[body.index[`hip_${side}`]];
-    const knee = frame.pos[body.index[`knee_${side}`]];
-    const alongY = knee.y - shoulder.y;
-    const alongZ = knee.z - shoulder.z;
-    const len = Math.hypot(alongY, alongZ);
-    const cross = Math.abs(alongZ * (hip.y - shoulder.y) - alongY * (hip.z - shoulder.z));
-    worst = Math.max(worst, cross / len);
-  }
-  return worst;
-}
-
-const elbowsStraight: FormCheck = {
-  id: "elbows-straight",
-  label: "Elbows finish straight",
-  cue: "Finish with your elbows fully straightened.",
-  evaluate: ({ angles, top }) => {
-    const left = deg(angles[top]["elbow_L.flex"]);
-    const right = deg(angles[top]["elbow_R.flex"]);
-    const worst = Math.max(left, right);
-    return {
-      pass: worst <= 10,
-      measured: `elbows ${left.toFixed(0)}° and ${right.toFixed(0)}° bent at the top`,
-    };
-  },
-};
 
 const chestBelowHands: FormCheck = {
   id: "chest-below-hands",
@@ -88,54 +40,6 @@ const elbowFlare: FormCheck = {
     return {
       pass: left >= 30 && left <= 60 && right >= 30 && right <= 60,
       measured: `upper arm to torso ${left.toFixed(0)}° and ${right.toFixed(0)}° at the bottom`,
-    };
-  },
-};
-
-const legsStraight: FormCheck = {
-  id: "legs-straight",
-  label: "Legs stay straight",
-  cue: "While keeping your torso rigid and your legs straight, bend your elbows to lower your chest",
-  evaluate: (context) => {
-    const left = everyFrame(context, (_, a) => deg(a["knee_L.flex"]), 12, "° of left knee bend");
-    const right = everyFrame(context, (_, a) => deg(a["knee_R.flex"]), 12, "° of right knee bend");
-    return {
-      pass: left.pass && right.pass,
-      measured: `${left.measured}; ${right.measured}`,
-    };
-  },
-};
-
-const straightLine: FormCheck = {
-  id: "straight-line",
-  label: "Body stays in a straight line",
-  cue: "you should still be able to draw a straight line from your thighs through your torso at the bottom of the rep.",
-  evaluate: (context) =>
-    everyFrame(context, (frame) => hipOffLine(context.body, frame) * 100, 5, " cm off the shoulder-knee line"),
-};
-
-const shouldersDown: FormCheck = {
-  id: "shoulders-down",
-  label: "Shoulders stay down",
-  cue: "Without shrugging your shoulders up toward your ears, allow your shoulder blades to pull back together as you lower yourself",
-  evaluate: (context) => {
-    const left = everyFrame(context, (_, a) => deg(a["clavicle_L.elev"]), 16, "° of left shrug");
-    const right = everyFrame(context, (_, a) => deg(a["clavicle_R.elev"]), 16, "° of right shrug");
-    return { pass: left.pass && right.pass, measured: `${left.measured}; ${right.measured}` };
-  },
-};
-
-const bladesTogether: FormCheck = {
-  id: "blades-together",
-  label: "Shoulder blades retract at the bottom",
-  cue: "allow your shoulder blades to pull back together as you lower yourself, which will result in you having a “proud chest posture” at the bottom instead of having your shoulders rounded forward.",
-  evaluate: ({ angles, top, bottom }) => {
-    const change = (side: Side) => deg(angles[top][`clavicle_${side}.prot`] - angles[bottom][`clavicle_${side}.prot`]);
-    const left = change("L");
-    const right = change("R");
-    return {
-      pass: left >= 8 && right >= 8,
-      measured: `retraction increases ${left.toFixed(0)}° and ${right.toFixed(0)}° from the top to the bottom`,
     };
   },
 };
@@ -256,9 +160,9 @@ export const spec = composeExercise({
         chestBelowHands,
         elbowFlare,
         legsStraight,
-        straightLine,
+        straightLine("you should still be able to draw a straight line from your thighs through your torso at the bottom of the rep."),
         shouldersDown,
-        bladesTogether,
+        bladesTogether("allow your shoulder blades to pull back together as you lower yourself, which will result in you having a “proud chest posture” at the bottom instead of having your shoulders rounded forward."),
         checkNeutralNeck(
           "Keep your neck near a neutral position, as you would normally do when standing upright, which should direct your gaze to the ground slightly out in front of you.",
         ),

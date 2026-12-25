@@ -1,6 +1,6 @@
 import { clamp, deg, rad, type Vec3 } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, SHINS, slideAlong, slideY, specParam, type MachineSpec } from "./core";
-import { pivotRange, pivotTurn } from "./hip-abductor";
+import { BACK_PAD, defineMachine, FEET, HANDS, SHINS, slideAlong, slideY, specParam, type MachineSpec, pivotRange } from "./core";
+import { pivotTurn } from "./hip-abductor";
 
 /** The hanging thighs fold over the pad's rear edge, which gives about as much as a seat does. */
 const PRONE_ON_PAD = { ...BACK_PAD, thigh_L: 0.035, thigh_R: 0.035, thighShaft_L: 0.035, thighShaft_R: 0.035, upperarm_L: 0.02, upperarm_R: 0.02 };

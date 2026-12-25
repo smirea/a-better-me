@@ -55,8 +55,8 @@ struct PlaceDraft: Codable, Equatable, Sendable {
     }
 
     /// Blank is `.some(nil)`. A link without a scheme gets https, as a pasted "maps.app.goo.gl/abc" should work.
-    static func link(_ text: String) -> String?? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func link(_ text: String, trimming: CharacterSet = .whitespacesAndNewlines) -> String?? {
+        let trimmed = text.trimmingCharacters(in: trimming)
         if trimmed.isEmpty { return .some(nil) }
         let full = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
         guard let url = URL(string: full), let scheme = url.scheme, ["http", "https"].contains(scheme), url.host()?.contains(".") == true else { return nil }

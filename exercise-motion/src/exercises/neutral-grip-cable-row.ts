@@ -1,8 +1,8 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame } from "../body";
+import { anchorPoint, SIDES, type Body } from "../body";
 import { everyFrame } from "../checks";
 import { pointOnPad } from "../equipment";
-import type { CheckContext, FormCheck } from "../exercise";
+import type { FormCheck } from "../exercise";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
 import { deg, rad } from "../math";
 import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, seatedCableRowMachine } from "../machines";
@@ -10,6 +10,9 @@ import { POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, keepApart, lockAngle, mirrored, plantFootFlat, within, type Goal } from "../solver";
 import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { torsoLean, elbowAhead } from "./_g16-pulldown-shared";
+import { span } from "./_g16-cable-row";
+import { elbowsTucked, palmsFace } from "./_g21-pin-row";
 
 const LOAD_KG = 50;
 /**
@@ -23,36 +26,6 @@ const bar = cableAttachment("bar", "prop-v-bar");
 const handles = propHandles("prop-v-bar");
 /** How far the V-bar's eye sits ahead of its handles, toward the pulley. */
 const EYE = cableEye("prop-v-bar")[2];
-
-const up = new Vector3();
-/** How far the torso leans back of vertical, in degrees: negative leans forward. */
-function torsoLean(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(-up.z, up.y));
-}
-
-/** How far an elbow sits in front of the shoulders' plane, in metres; negative is behind the torso. */
-function elbowAhead(body: Body, frame: Frame, side: "L" | "R") {
-  return frame.pos[body.index[`elbow_${side}`]].z - frame.pos[body.index[`shoulder_${side}`]].z;
-}
-
-/** How far an elbow sits out from its shoulder, in metres, seen from above. */
-function elbowOut(body: Body, frame: Frame, side: "L" | "R") {
-  return sideSign(side) * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`shoulder_${side}`]].x);
-}
-
-/** How far a range of a joint angle spans over the rep, in degrees. */
-function span(context: CheckContext, key: string) {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const a of context.angles) {
-    lo = Math.min(lo, deg(a[key]));
-    hi = Math.max(hi, deg(a[key]));
-  }
-  return hi - lo;
-}
-
-const palm = new Vector3();
 
 const checks: FormCheck[] = [
   {
@@ -112,18 +85,7 @@ const checks: FormCheck[] = [
       };
     },
   },
-  {
-    id: "elbows-tucked",
-    label: "Elbows tucked by the sides",
-    cue: "Move your elbows through a path of motion that feels comfortable to you, typically keeping them tucked fairly close to your sides with this neutral grip, rather than flaring them away from your sides.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) => Math.max(...SIDES.map((side) => elbowOut(context.body, frame, side))) * 100,
-        8,
-        " cm of elbow out from the shoulder",
-      ),
-  },
+  elbowsTucked("Move your elbows through a path of motion that feels comfortable to you, typically keeping them tucked fairly close to your sides with this neutral grip, rather than flaring them away from your sides.", 8),
   {
     id: "blades-together",
     label: "Shoulder blades pull together",
@@ -137,24 +99,7 @@ const checks: FormCheck[] = [
       };
     },
   },
-  {
-    id: "palms-in",
-    label: "Palms face each other",
-    cue: "Lean forward at your hips until you can grasp the handles firmly with straight elbows and your palms facing each other.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.map((side) => {
-              palm.set(-sideSign(side), 0, 0).applyQuaternion(frame.rot[context.body.index[`wrist_${side}`]]);
-              return deg(Math.acos(Math.min(1, -sideSign(side) * palm.x)));
-            }),
-          ),
-        30,
-        "° of palm off facing in",
-      ),
-  },
+  palmsFace("Lean forward at your hips until you can grasp the handles firmly with straight elbows and your palms facing each other.", "in"),
   {
     id: "feet-on-plates",
     label: "Feet stay on the footplates",

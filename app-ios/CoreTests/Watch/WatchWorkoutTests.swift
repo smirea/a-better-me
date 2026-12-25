@@ -216,7 +216,6 @@ struct WatchReplicaTests {
         let log = replica.record(.log(rowID: Fixture.id(21), values: LiveValues(weightKg: 100, reps: 5)), at: Fixture.start.addingTimeInterval(60))!
         let skip = replica.record(.skipRest, at: Fixture.start.addingTimeInterval(70))!
         var remote = replica.workout!.applying([])
-        remote.blocks = replica.workout!.blocks
         remote.prefill[Fixture.id(22)] = LiveValues(weightKg: 105, reps: 5)
 
         replica.receive(remote, acknowledged: [start.id, log.id])

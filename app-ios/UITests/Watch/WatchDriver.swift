@@ -41,9 +41,13 @@ final class WatchDriver: XCTestCase {
         switch command.op {
         case "tree":
             return app.debugDescription
-        case "tap":
-            let element = find(args.joined(separator: " "), in: app)
-            guard element.waitForExistence(timeout: 3) else { return "not found: \(args.joined(separator: " "))" }
+        case "tap", "systap":
+            // `systap` names another process first, such as com.apple.Carousel for a system sheet.
+            let isSystem = command.op == "systap"
+            let target = isSystem ? XCUIApplication(bundleIdentifier: args[0]) : app
+            let text = args.dropFirst(isSystem ? 1 : 0).joined(separator: " ")
+            let element = find(text, in: target)
+            guard element.waitForExistence(timeout: 3) else { return "not found: \(text)" }
             let label = element.label
             element.tap()
             return "tapped \(label)"
@@ -88,13 +92,6 @@ final class WatchDriver: XCTestCase {
             return "slept"
         case "systree":
             return XCUIApplication(bundleIdentifier: args[0]).debugDescription
-        case "systap":
-            let system = XCUIApplication(bundleIdentifier: args[0])
-            let element = find(args.dropFirst().joined(separator: " "), in: system)
-            guard element.waitForExistence(timeout: 3) else { return "not found: \(args.dropFirst().joined(separator: " "))" }
-            let label = element.label
-            element.tap()
-            return "tapped \(label)"
         case "quit":
             return "bye"
         default:

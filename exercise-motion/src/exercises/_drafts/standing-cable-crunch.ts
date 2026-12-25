@@ -7,16 +7,18 @@
  * them away, or a stance whose cable line the catalog's frames would allow farther from the spine.
  */
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../../body";
+import { anchorPoint, SIDES, type Body, type Frame } from "../../body";
 import { everyFrame } from "../../checks";
 import { footContact, type FormCheck } from "../../exercise";
 import { holdGrasp } from "../../grasp";
 import { deg } from "../../math";
-import { cableEyeAt, cableRope, cableTether, type CableRope, dualAdjustablePulleyMachine } from "../../machines";
+import { cableEyeAt, cableRope, cableTether, dualAdjustablePulleyMachine } from "../../machines";
 import { plantBothFeet, POSTURE_HINTS } from "../../postures";
 import type { PropDef } from "../../equipment";
 import { composeExercise } from "../../scene";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../../solver";
+import { feetFlatCheck, solesOnFloor, torsoLean } from "../_dumbbells";
+import { handFromChest, ropeCrunchChecks, thumbTowardHub } from "../kneeling-cable-crunch";
 
 /** Heavy for a pin, as cable crunches are loaded: a light cable is outweighed by the forward-leaning torso. */
 const LOAD_KG = 60;
@@ -50,23 +52,6 @@ const trainer = (knot?: PropDef) =>
 const PULLEY = new Vector3(...trainer().pulleys!.pulley_L.pos);
 const ROPE = { strand: STRAND, stopper: "little finger" } as const;
 
-/** How far the spine is curled, lumbar and thoracic together, in degrees: negative is arched. */
-const spineCurl = (angles: Record<string, number>) => deg(angles["lumbar.flex"] + angles["thoracic.flex"]);
-
-const torsoUp = new Vector3();
-/** How far the chest leans forward from upright, in degrees. */
-function chestLean(body: Body, frame: Frame) {
-  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(torsoUp.z, torsoUp.y));
-}
-
-/** A hand's place against the chest, in the chest's frame: the arms hold it there through the set. */
-function handFromChest(body: Body, frame: Frame, side: Side, out = new Vector3()) {
-  return out
-    .subVectors(anchorPoint(body, frame, `grip_${side}`), frame.pos[body.index.thoracic])
-    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-}
-
 const beam = new Vector3();
 const toFeet = new Vector3();
 /** The angle between a line straight out of the middle of the chest and the point between the feet, in degrees. */
@@ -93,57 +78,8 @@ function buttocksOnBeam(body: Body, weight: number): Goal {
   };
 }
 
-const thumb = new Vector3();
-const hubAt = new Vector3();
-const hand = new Vector3();
-function thumbTowardHub(body: Body, rope: CableRope, side: Side, weight: number): Goal {
-  return ({ frame, push }) => {
-    thumb.set(0, 0, 1).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]);
-    hubAt.fromArray(rope.states(frame, PULLEY)[0].pos);
-    anchorPoint(body, frame, `grip_${side}`, hand);
-    push(weight * Math.max(0, 0.3 - thumb.dot(hubAt.sub(hand).normalize())));
-  };
-}
-
 const checks: FormCheck[] = [
-  {
-    id: "arched",
-    label: "Starts with the back arched",
-    cue: "Without moving your hips or arms, arch your back in a controlled manner through the range of motion that feels comfortable to your lower back.",
-    evaluate: ({ angles, top }) => {
-      const curl = spineCurl(angles[top]);
-      return { pass: curl <= -5, measured: `spine ${(-curl).toFixed(0)}° arched at the start` };
-    },
-  },
-  {
-    id: "curled",
-    label: "Finishes with the whole back rounded",
-    cue: "Curl your spine as you pull the bottom of your ribs toward the tops of your hip bones in a controlled manner. Avoid moving your hips or arms as you round your entire back.",
-    evaluate: ({ angles, top, bottom }) => {
-      const end = spineCurl(angles[bottom]);
-      const range = end - spineCurl(angles[top]);
-      return { pass: end >= 35 && range >= 45, measured: `spine curls ${range.toFixed(0)}° to ${end.toFixed(0)}° rounded` };
-    },
-  },
-  {
-    id: "hips-still",
-    label: "The hips stay still",
-    cue: "If you finish the movement with your back fairly flat as opposed to rounded, you most likely are bending at your hips rather than curling your spine. Making sure to avoid sitting your buttocks back can help limit unintended hip motion.",
-    evaluate: ({ angles }) => {
-      const hips = angles.map((a) => deg(a["hip_L.flex"]));
-      const span = Math.max(...hips) - Math.min(...hips);
-      return { pass: span <= 8, measured: `the hips move ${span.toFixed(0)}°` };
-    },
-  },
-  {
-    id: "arms-still",
-    label: "The hands stay put",
-    cue: "Pull your hands down until they are approximately in front of your shoulders with your elbows bent. You will keep your hands in this position throughout your set.",
-    evaluate: (context) => {
-      const start = handFromChest(context.body, context.frames[context.top], "L");
-      return everyFrame(context, (frame) => handFromChest(context.body, frame, "L").distanceTo(start) * 100, 5, " cm of hand travel against the chest");
-    },
-  },
+  ...ropeCrunchChecks,
   {
     id: "laser",
     label: "The chest points toward the feet at the finish",
@@ -159,7 +95,7 @@ const checks: FormCheck[] = [
     label: "A mild forward lean, knees slightly bent",
     cue: "While allowing your knees to bend slightly, mildly lean forward at your hips. Simultaneously sit your buttocks back to contact the cable station's beam.",
     evaluate: ({ body, frames, angles, top }) => {
-      const lean = chestLean(body, frames[top]);
+      const lean = torsoLean(body, frames[top]);
       const knees = Math.max(...SIDES.map((side) => deg(angles[top][`knee_${side}.flex`])));
       return {
         pass: lean >= 10 && lean <= 45 && knees >= 4 && knees <= 30,
@@ -174,23 +110,7 @@ const checks: FormCheck[] = [
     evaluate: (context) =>
       everyFrame(context, (frame) => Math.abs(anchorPoint(context.body, frame, "sacrum").z - BEAM_Z) * 100, 2, " cm off the beam"),
   },
-  {
-    id: "feet-flat",
-    label: "Feet stay flat, near shoulder width",
-    cue: "In a near shoulder width stance, stand under the rope with your back facing the cable station.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.flatMap((side) =>
-              ["heel", "ballIn", "ballOut", "toe"].map((part) => Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y)),
-            ),
-          ) * 1000,
-        12,
-        " mm off the floor",
-      ),
-  },
+  { ...feetFlatCheck("In a near shoulder width stance, stand under the rope with your back facing the cable station."), label: "Feet stay flat, near shoulder width" },
 ];
 
 export const spec = composeExercise({
@@ -243,7 +163,7 @@ export const spec = composeExercise({
           angleWithin(body, `wrist_${side}.dev`, -15, 15, 60),
           // No thumb convention: the strand leaves each fist on the thumb's side, so the thumbs follow the hub.
           ...holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, { weight: 90, align: 16 }),
-          thumbTowardHub(body, rope, side, 100),
+          thumbTowardHub(body, rope, PULLEY, side, 100),
           // The hands sit beside the head, as in the catalog's frames.
           within(({ frame }) => anchorPoint(body, frame, `grip_${side}`).distanceTo(anchorPoint(body, frame, `headSide_${side}`)), 0.06, 0.13, 600),
         ]),
@@ -261,7 +181,7 @@ export const spec = composeExercise({
         start: [
           angleWithin(body, "lumbar.flex", -14, -6, 200),
           angleWithin(body, "thoracic.flex", -12, -4, 200),
-          within(({ frame }) => chestLean(body, frame) / 57, 30 / 57, 45 / 57, 300),
+          within(({ frame }) => torsoLean(body, frame) / 57, 30 / 57, 45 / 57, 300),
         ],
         // The whole back rounds, the chest's part as well as the lower back's.
         end: [angleWithin(body, "lumbar.flex", 30, 42, 200), angleWithin(body, "thoracic.flex", 26, 34, 200)],
@@ -294,13 +214,7 @@ export const spec = composeExercise({
       },
       contacts: { "dual-adjustable-pulley.column_L": { pelvis: 0.035 } },
       required: [
-        ...SIDES.flatMap((side) =>
-          (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-            label: `${side === "L" ? "Left" : "Right"} ${part}`,
-            anchor: `${part}_${side}`,
-            surfaceY: 0,
-          })),
-        ),
+        ...solesOnFloor(),
         { label: "Buttocks on the beam", anchor: "sacrum", part: "dual-adjustable-pulley.column_L" },
       ],
       checks,

@@ -208,21 +208,14 @@ struct HealthGlucoseDay: SyncedRecord {
         guard !readings.isEmpty else {
             return HealthGlucoseDay(id: id, sampleCount: 0, avgMgDl: nil, minMgDl: nil, maxMgDl: nil, sources: sources, readings: [])
         }
-        var sum = 0.0
-        var lo = Double.greatestFiniteMagnitude
-        var hi = -Double.greatestFiniteMagnitude
-        for pt in readings {
-            sum += pt.mgDl
-            lo = min(lo, pt.mgDl)
-            hi = max(hi, pt.mgDl)
-        }
-        let avg = ((sum / Double(readings.count)) * 10).rounded() / 10
+        let values = readings.map(\.mgDl)
+        let avg = ((values.reduce(0, +) / Double(values.count)) * 10).rounded() / 10
         return HealthGlucoseDay(
             id: id,
             sampleCount: readings.count,
             avgMgDl: avg,
-            minMgDl: lo,
-            maxMgDl: hi,
+            minMgDl: values.min(),
+            maxMgDl: values.max(),
             sources: sources,
             readings: readings
         )

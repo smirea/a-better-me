@@ -1,6 +1,6 @@
 import { clamp, rad } from "../math";
-import { defineMachine, FEET, rotX, slideY } from "./core";
-import { legCalfPivotRange, legCalfRail } from "./leg-curl-calf-range";
+import { defineMachine, FEET, rotX, slideY, pivotRange } from "./core";
+import { legCalfRail } from "./leg-curl-calf-range";
 
 export interface TibMachineState {
   /** Dorsiflexion: how far the footplate's toes have tipped up from level (deg, -40..25; negative points the toes down). */
@@ -14,7 +14,7 @@ export const tibMachine = defineMachine<TibMachineState>({
   id: "tib-machine",
   defaults: { dorsiDeg: 0, rollerOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = legCalfPivotRange(spec, "footplate", -1);
+    const [lo, hi] = pivotRange(spec, "footplate", -1);
     return { dorsiDeg: clamp(s.dorsiDeg, lo, hi), rollerOffset: legCalfRail(spec, "roller", s.rollerOffset).t };
   },
   nodes: (s) => ({ footplate: rotX(-rad(s.dorsiDeg)), roller: slideY(s.rollerOffset) }),

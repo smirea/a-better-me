@@ -109,13 +109,7 @@ def _lever_pulldown(mid, name, plate):
     m.beam((0, 0.40, post_z), (0, roll_y, post_z), 0.055, 0.055, node="thigh_pad", up=(0, 0, 1))
     m.beam((0, roll_y, post_z), (0, roll_y, roll_z), 0.05, 0.05, node="thigh_pad")
     A.pop_pin(m, (0, 0.45, post_z + 0.035), (0, 0, 1), node="thigh_pad")
-    for s in (1, -1):
-        m.revolve((s * 0.035, roll_y, roll_z), (s, 0, 0), [(0, 0), (0.052, 0.0), (0.058, 0.01), (0.058, 0.17), (0.05, 0.19), (0, 0.19)], "mat_pad", "thigh_pad", 28)
-    m.tube((-0.04, roll_y, roll_z), (0.04, roll_y, roll_z), 0.02, "mat_chrome", "thigh_pad", 14)
-    m.collider("thigh_pad", "capsule", (0.058, 0.32, 0), (0, roll_y, roll_z), node="thigh_pad")
-    for s, tag in SIDES:
-        m.surface(f"thigh_pad_{tag}", (s * 0.12, roll_y - 0.058, roll_z), (0, -1, 0), (0, 0, 1), node="thigh_pad")
-    m.rail("thigh_pad", (0, roll_y, roll_z), (0, 1, 0), -0.10, 0.10, node="thigh_pad")
+    A.thigh_rollers(m, roll_y, roll_z, -0.10, 0.10)
 
     phi = math.radians(LP_CONVERGE)
     for sx, tag in SIDES:
@@ -230,13 +224,7 @@ def _front_pulldown(mid, name, plate):
     m.beam((0, roll_y, post_z - 0.035), (0, roll_y, roll_z), 0.045, 0.045, node="thigh_pad")
     A.pop_pin(m, (0.035, roll_y, post_z), (1, 0, 0), node="thigh_pad")
     m.box((0, roll_y, post_z), (0.10, 0.10, 0.10), "mat_frame", node="thigh_pad", bevel=0.008)
-    for s in (1, -1):
-        m.revolve((s * 0.035, roll_y, roll_z), (s, 0, 0), [(0, 0), (0.052, 0.0), (0.058, 0.01), (0.058, 0.17), (0.05, 0.19), (0, 0.19)], "mat_pad", "thigh_pad", 28)
-    m.tube((-0.04, roll_y, roll_z), (0.04, roll_y, roll_z), 0.02, "mat_chrome", "thigh_pad", 14)
-    m.collider("thigh_pad", "capsule", (0.058, 0.32, 0), (0, roll_y, roll_z), node="thigh_pad")
-    for s, tag in SIDES:
-        m.surface(f"thigh_pad_{tag}", (s * 0.12, roll_y - 0.058, roll_z), (0, -1, 0), (0, 0, 1), node="thigh_pad")
-    m.rail("thigh_pad", (0, roll_y, roll_z), (0, 1, 0), -0.10, 0.08, node="thigh_pad")
+    A.thigh_rollers(m, roll_y, roll_z, -0.10, 0.08)
 
     # Chest pad: leans back 8° so its top meets the chest of a lifter sitting tall, the face under the sternal notch.
     tilt = math.radians(8)
@@ -379,13 +367,7 @@ def dual_cable_lat_pulldown():
     m.beam((0, 0.42, 0.02), (0, roll_y + 0.0, 0.02), 0.055, 0.055, node="thigh_pad", up=(0, 0, 1))
     m.beam((0, roll_y, 0.02), (0, roll_y, roll_z), 0.05, 0.05, node="thigh_pad")
     A.pop_pin(m, (0, 0.47, 0.055), (0, 0, 1), node="thigh_pad")
-    for s in (1, -1):
-        m.revolve((s * 0.035, roll_y, roll_z), (s, 0, 0), [(0, 0), (0.052, 0.0), (0.058, 0.01), (0.058, 0.17), (0.05, 0.19), (0, 0.19)], "mat_pad", "thigh_pad", 28)
-    m.tube((-0.04, roll_y, roll_z), (0.04, roll_y, roll_z), 0.02, "mat_chrome", "thigh_pad", 14)
-    m.collider("thigh_pad", "capsule", (0.058, 0.32, 0), (0, roll_y, roll_z), node="thigh_pad")
-    for s, tag in SIDES:
-        m.surface(f"thigh_pad_{tag}", (s * 0.12, roll_y - 0.058, roll_z), (0, -1, 0), (0, 0, 1), node="thigh_pad")
-    m.rail("thigh_pad", (0, roll_y, roll_z), (0, 1, 0), -0.10, 0.12, node="thigh_pad")
+    A.thigh_rollers(m, roll_y, roll_z, -0.10, 0.12)
     m.params["stackTravel"] = travel
     return m
 
@@ -408,18 +390,7 @@ def dual_cable_seated_row():
     m.beam((-0.28, 0.042, -0.90), (0.28, 0.042, -0.90), 0.07, 0.06)
     for x in (0.28, -0.28):
         A.floor_foot(m, x, -0.90, 0.07, 0.08)
-    tilt = math.radians(20)
-    fn = Vector((0, math.sin(tilt), -math.cos(tilt)))
-    fu = Vector((0, math.cos(tilt), math.sin(tilt)))
-    m.beam((0, 0.07, 0.30), (0, 0.24, 0.30), 0.06, 0.06, up=(0, 0, 1))
-    m.beam((-0.26, 0.24, 0.32), (0.26, 0.24, 0.32), 0.05, 0.05)
-    for sx, tag in SIDES:
-        c = Vector((sx * 0.15, 0.30, 0.30))
-        m.box(c, (0.17, 0.30, 0.02), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.005, part=f"footplate_{tag}")
-        m.box(c + fn * 0.012, (0.15, 0.28, 0.004), "mat_tread", rot=frame_quat(-fn, fu), bevel=0.001)
-        m.box(c - fu * 0.15 + fn * 0.03, (0.17, 0.02, 0.06), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.004)
-        bottom = c - fu * 0.15 + fn * 0.012
-        m.footplate(f"foot_{tag}", bottom, fn, fu, 0.15, 0.0, 0.30)
+    A.angled_footplates(m, 0.30)
     col_z = 0.70
     travel = None
     for sx, tag in SIDES:

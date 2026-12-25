@@ -1,9 +1,9 @@
 import { Vector3 } from "three";
-import { anchorPoint, clavicleRhythm, SIDES, worldPoint, type Body, type Frame, type PoseHints } from "../body";
+import { anchorPoint, clavicleRhythm, SIDES, type Body, type Frame, type PoseHints } from "../body";
 import { everyFrame } from "../checks";
 import type { CheckContext, FormCheck } from "../exercise";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
-import { clamp, deg, rad } from "../math";
+import { deg, rad } from "../math";
 import {
   cableAttachment,
   cableEye,
@@ -17,6 +17,8 @@ import { plantBothFeet, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
 import { lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
 import { controlledReturn, PULL_PHASES, PULL_TEMPO } from "./_rows";
+import { upperChest } from "./_g16-pulldown-shared";
+import { feetFlatCheck } from "./_dumbbells";
 
 /** Thigh rollers lowered onto the seated thighs. */
 const THIGH_PAD = -0.005;
@@ -32,20 +34,6 @@ const REST_CABLE = 0.15;
 const EYE_ABOVE_GRIPS = 0.07;
 const bar = cableAttachment("bar", "prop-lat-bar");
 const handles = propHandles("prop-lat-bar");
-
-/**
- * Where the bar finishes: the upper chest, a band on the front of the ribcage from just under the collarbones down
- * to the top of the breastbone's body, in the thorax's frame. Where in the band is the lifter's choice.
- */
-const UPPER_CHEST = [new Vector3(0, 0.225, 0.135), new Vector3(0, 0.265, 0.12)];
-const bandLow = new Vector3();
-const bandHigh = new Vector3();
-/** The point of the upper chest level with a height in the world. */
-function upperChest(body: Body, frame: Frame, height: number, out = new Vector3()) {
-  worldPoint(frame, body.index.thoracic, UPPER_CHEST[0], bandLow);
-  worldPoint(frame, body.index.thoracic, UPPER_CHEST[1], bandHigh);
-  return out.lerpVectors(bandLow, bandHigh, clamp((height - bandLow.y) / (bandHigh.y - bandLow.y), 0, 1));
-}
 
 /** Pulls both hands to the upper chest, the bar `clear` in front of it. End key only. */
 function handsAtChest(body: Body, weight: number, clear: number): Goal {
@@ -91,7 +79,7 @@ function barClearOfChest(body: Body, weight: number, clear: number): Goal {
 }
 
 /** Scapulohumeral rhythm: the collarbones rise with the arms and drop as the bar comes down. */
-function claviclesWithArms(weight: number): Goal {
+export function claviclesWithArms(weight: number): Goal {
   return ({ angles: a, push }) => {
     for (const side of SIDES) {
       const want = rad(clavicleRhythm(deg(a[`shoulder_${side}.elev`])));
@@ -128,8 +116,7 @@ function pulldownChecks(cues: PulldownCues): FormCheck[] {
       evaluate: (context) =>
         everyFrame(context, (frame) => {
           // The torso's lean, not the pelvis's: the upper back is what a coach sees rock back.
-          const up = new Vector3(0, 1, 0).applyQuaternion(frame.rot[context.body.index.thoracic]);
-          const lean = deg(Math.atan2(-up.z, up.y));
+          const lean = deg(torsoLean(context.body, frame));
           return Math.max(0, 6 - lean, lean - 18);
         }, 0, "° outside a slight backward lean"),
     },
@@ -188,21 +175,7 @@ function pulldownChecks(cues: PulldownCues): FormCheck[] {
         };
       },
     },
-    {
-      id: "feet-flat",
-      label: "Feet stay flat",
-      cue: cues.feetFlat,
-      evaluate: (context) =>
-        everyFrame(context, (frame) => {
-          let worst = 0;
-          for (const side of SIDES) {
-            for (const part of ["heel", "ballIn", "ballOut", "toe"]) {
-              worst = Math.max(worst, Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y));
-            }
-          }
-          return worst * 1000;
-        }, 12, " mm off the floor"),
-    },
+    feetFlatCheck(cues.feetFlat),
   ];
 }
 
@@ -406,8 +379,6 @@ export function cablePulldown(options: PulldownOptions) {
           end: [handsAtChest(body, 300, chestClear)],
         },
         stiffness: { default: 0.3, root: 0.3 },
-        extras: 0,
-        extraStart: [],
         progress: options.progress
           ? (frame) => options.progress!(body, frame)
           : (frame) => -anchorPoint(body, frame, "grip_L").y,

@@ -100,26 +100,19 @@ struct FoodDetailView: View {
         .onChange(of: portion, preview)
         .onDisappear { session.pending = nil }
         .sheet(item: $recipeSheet) { $0.editor }
-        .sheet(item: $editingFood) { FoodEditor(food: $0, onSave: foodEdited) }
+        .sheet(item: $editingFood) { FoodEditor(food: $0, onSave: { snapshotEdited($0.snapshot) }) }
         .sheet(isPresented: $choosingIcon) {
             FoodIconPicker(selection: Binding(get: { food.icon }, set: setIcon))
         }
         .feedback(self)
     }
 
-    /// The edited food at the same unit, whose grams per serving may have changed. A logged food keeps the snapshot it
-    /// took, as an edit never reaches the log.
-    private func foodEdited(_ saved: Food) {
-        guard editing == nil else { return }
-        food = saved.snapshot
-        measure = saved.nutrition.allMeasures.first { $0.name == measure.name } ?? saved.nutrition.measures[0]
-    }
-
     /// The recipe whose Prepare, Edit, and Duplicate the detail offers: none for an altered one.
     private var actionsRecipe: Recipe? { pick.alterations == nil ? recipe : nil }
 
-    /// The same unit of the edited recipe, whose grams per serving may have changed, at the typed quantity.
-    private func recipeEdited(_ snapshot: FoodSnapshot) {
+    /// The same unit of the edited food or recipe, whose grams per serving may have changed, at the typed quantity. A
+    /// logged food keeps the snapshot it took, as an edit never reaches the log.
+    private func snapshotEdited(_ snapshot: FoodSnapshot) {
         guard editing == nil else { return }
         food = snapshot
         measure = snapshot.nutrition.allMeasures.first { $0.name == measure.name } ?? snapshot.nutrition.measures[0]
@@ -167,7 +160,7 @@ struct FoodDetailView: View {
                         Button("Edit", systemImage: "pencil") { editingFood = ownFood }
                     }
                     if let recipe = actionsRecipe {
-                        RecipeActions(recipe: recipe, session: session, prepare: prepare, present: { recipeSheet = $0 }, edited: recipeEdited)
+                        RecipeActions(recipe: recipe, session: session, prepare: prepare, present: { recipeSheet = $0 }, edited: snapshotEdited)
                     }
                     if let editing {
                         Button("Remove", systemImage: "trash") {

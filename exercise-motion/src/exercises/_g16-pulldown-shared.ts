@@ -28,6 +28,7 @@ export function pelvisTilt(body: Body, frame: Frame) {
   return deg(Math.atan2(-up.z, up.y));
 }
 
+/** How far an elbow finishes below its shoulder, in metres. */
 export const elbowBelow = (body: Body, frame: Frame, side: Side) =>
   frame.pos[body.index[`shoulder_${side}`]].y - frame.pos[body.index[`elbow_${side}`]].y;
 /** How far an elbow sits out from its shoulder, seen from above, in metres. */
@@ -36,6 +37,10 @@ export const elbowOut = (body: Body, frame: Frame, side: Side) =>
 /** How far an elbow sits outside its wrist, seen from the front, in metres. */
 export const elbowOutsideWrist = (body: Body, frame: Frame, side: Side) =>
   sideSign(side) * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`wrist_${side}`]].x);
+
+/** How far an elbow sits in front of the shoulders' plane, in metres; negative is behind the torso. */
+export const elbowAhead = (body: Body, frame: Frame, side: Side) =>
+  frame.pos[body.index[`elbow_${side}`]].z - frame.pos[body.index[`shoulder_${side}`]].z;
 
 const forearm = new Vector3();
 const cable = new Vector3();

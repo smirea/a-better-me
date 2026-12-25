@@ -10,7 +10,7 @@ import { expenditureFor, insightRoutes } from "./insights";
 import { muscleRoutes } from "./muscles";
 import { foodNames } from "../food/lookup";
 import { logDays, nutritionRoutes, wholeLog } from "./nutrition";
-import { programDetail, programRoutes } from "./programs";
+import { omit, programDetail, programRoutes } from "./programs";
 import * as M from "./models";
 import { flag, route, type Route } from "./route";
 import { settingsRoutes } from "./settings";
@@ -53,12 +53,6 @@ export const agentRoutes = (keys: { geminiApiKey: string | null }, guide: string
   ...insightRoutes,
   ...foodRoutes(keys),
 ];
-
-function omit<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
-  const copy = { ...value };
-  delete copy[key];
-  return copy;
-}
 
 /** What the authenticated root returns besides the docs: enough state that an agent knows where things stand. */
 export function snapshot(db: Db, timeZone: string, now: string) {

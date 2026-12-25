@@ -1,9 +1,8 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame } from "../body";
+import { anchorPoint, SIDES } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { holdGrasp } from "../grasp";
-import { deg } from "../math";
 import { rowMachine } from "../machines";
 import { plantBothFeet, POSTURE_HINTS, sitOnSeat } from "../postures";
 import { composeExercise } from "../scene";
@@ -20,6 +19,8 @@ import {
   PULL_PHASES,
   PULL_TEMPO,
 } from "./_rows";
+import { elbowOut } from "./_g16-pulldown-shared";
+import { elbowsTucked, palmsFace, shouldersLevel } from "./_g21-pin-row";
 
 const LOAD_KG = 20;
 /**
@@ -35,13 +36,6 @@ const still = machine();
 const PAD = still.surfaces!.chest;
 const PAD_ORIGIN = new Vector3(...PAD.origin);
 const PAD_NORMAL = new Vector3(...PAD.normal);
-
-/** How far an elbow sits out from its shoulder, in metres, seen from above. */
-function elbowOut(body: Body, frame: Frame, side: "L" | "R") {
-  return sideSign(side) * (frame.pos[body.index[`elbow_${side}`]].x - frame.pos[body.index[`shoulder_${side}`]].x);
-}
-
-const palm = new Vector3();
 
 const checks: FormCheck[] = [
   chestOnPad("Keep your chest in contact with the chest pad throughout the set.", PAD_ORIGIN, PAD_NORMAL),
@@ -63,51 +57,15 @@ const checks: FormCheck[] = [
       ),
   },
   armsStraight("Reach fully forward with straight elbows to grasp the parallel handles firmly with your palms facing each other (i.e., a neutral grip)."),
-  {
-    id: "palms-in",
-    label: "Palms face each other",
-    cue: "Reach fully forward with straight elbows to grasp the parallel handles firmly with your palms facing each other (i.e., a neutral grip).",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.map((side) => {
-              palm.set(-sideSign(side), 0, 0).applyQuaternion(frame.rot[context.body.index[`wrist_${side}`]]);
-              return deg(Math.acos(Math.min(1, -sideSign(side) * palm.x)));
-            }),
-          ),
-        30,
-        "° of palm off facing in",
-      ),
-  },
-  {
-    id: "shoulders-level",
-    label: "Shoulders about level with the handles",
-    cue: "While you can initially adjust the seat to a height that situates your shoulders approximately level with the parallel handles, the seat height that is best for you depends on the specific machine you use, and trying out different positions may be helpful.",
-    evaluate: ({ body, frames, top }) => {
-      const off = (frames[top].pos[body.index.shoulder_L].y - anchorPoint(body, frames[top], "grip_L").y) * 100;
-      return { pass: Math.abs(off) <= 12, measured: `shoulders ${off.toFixed(1)} cm above the handles at full reach` };
-    },
-  },
+  palmsFace("Reach fully forward with straight elbows to grasp the parallel handles firmly with your palms facing each other (i.e., a neutral grip).", "in"),
+  shouldersLevel("While you can initially adjust the seat to a height that situates your shoulders approximately level with the parallel handles, the seat height that is best for you depends on the specific machine you use, and trying out different positions may be helpful."),
   bladesApart(
     "To row through your full range of motion, ideally place the chest pad far enough back that you have to push your shoulder blades forward and apart to grasp the handles with your elbows fully straight.",
   ),
   bladesTogether(
     "Pull the handles back toward the sides of your torso by driving your elbows backward while simultaneously bending them and pulling your shoulder blades together.",
   ),
-  {
-    id: "elbows-tucked",
-    label: "Elbows tucked by the sides",
-    cue: "Move your elbows through a path of motion that feels comfortable to you, which will typically involve keeping them tucked close to your sides with this grip rather than notably flaring your elbows away from your sides.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) => Math.max(...SIDES.map((side) => elbowOut(context.body, frame, side))) * 100,
-        8,
-        " cm of elbow out from the shoulder",
-      ),
-  },
+  elbowsTucked("Move your elbows through a path of motion that feels comfortable to you, which will typically involve keeping them tucked close to your sides with this grip rather than notably flaring your elbows away from your sides.", 8),
   elbowsReachTorso(
     "Pull through your available range of motion, which will typically result in your elbows being level with your torso or slightly behind your torso at the end of the lifting phase.",
   ),

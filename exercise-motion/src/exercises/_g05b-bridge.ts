@@ -12,6 +12,7 @@ import { angleWithin, keepAbove, kneeOffFootLine, lockAngle, mirrored, plantFoot
 import { holdShouldersSet } from "./_arms";
 import { sideName, SOLE_POINTS } from "./_dumbbells";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { pelvisRoll } from "./_g02-donkey-kick";
 
 /**
  * Glute bridges on the floor with a dumbbell lying across the hip crease: both feet flat (`both`), one foot with the
@@ -89,13 +90,6 @@ export function kneeHipShoulder(body: Body, frame: Frame, side: Side): number {
 }
 
 const lowestGlute = (body: Body, frame: Frame) => Math.min(...["glute_L", "glute_R", "gluteLow_L", "gluteLow_R"].map((n) => anchorPoint(body, frame, n).y));
-
-/** The pelvis's roll off level, in degrees: one hip higher than the other. */
-function pelvisRoll(body: Body, frame: Frame): number {
-  const l = frame.pos[body.index.hip_L];
-  const r = frame.pos[body.index.hip_R];
-  return deg(Math.atan2(l.y - r.y, l.x - r.x));
-}
 
 interface Variant {
   id: string;

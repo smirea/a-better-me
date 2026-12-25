@@ -5,7 +5,7 @@ import Testing
 private let benchID: ExerciseID = "19f5c6f170d8808bb424e98de4472a7e"
 private let legExtensionID: ExerciseID = "1a25c6f170d880c59f17ce7802758fc3"
 
-private func sets(_ reps: (Int, Int), _ rirs: [Int]) -> [WorkoutSet] {
+func sets(_ reps: (Int, Int), _ rirs: [Int]) -> [WorkoutSet] {
     rirs.map { WorkoutSet(target: SetTarget(repsMin: reps.0, repsMax: reps.1, rir: $0)) }
 }
 

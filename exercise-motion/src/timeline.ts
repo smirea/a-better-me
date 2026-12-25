@@ -1,15 +1,13 @@
 import { Vector3 } from "three";
 import { contactsOf as everyContact, heldLoads, statics } from "./biomech";
 import { anchorPoint, angles, centerOfMass, continuousTurns, fk, interpolatePose, makePose, newFrame, worldPoint, type Body, type Frame, type PoseHints } from "./body";
-import { movingAccelerations, planBalance, type PlanFrame } from "./dynamics";
+import { G, movingAccelerations, planBalance, type PlanFrame } from "./dynamics";
 import { pathCourse } from "./effort";
 import type { Built, Contact, Ease, ExerciseSpec, Phase, ScheduledTouch, Touch } from "./exercise";
-import { lerp, minJerk } from "./math";
+import { lerp, minJerk, ranges } from "./math";
 import { contactsDown, limbOf, loadScales } from "./schedule";
 import { solve, solvePath, type Goal, type Obstacle, type PathOptions, type SolveOptions } from "./solver";
 
-/** Gravity, in m/s², for the fall of a flight. */
-const G = 9.81;
 /** A part of the rep is posed at one knot for about every this many seconds of it. */
 const KNOT_SPACING = 0.15;
 /** The fewest knots between two keys, and the most. */
@@ -47,9 +45,9 @@ const FALL = 400;
  */
 const BETWEEN = 100;
 const BETWEEN_MARGIN = 0.035;
-/** More angles than a body has, so a bound's residual count never changes. */
 /** How far past both its keys the pelvis may move across the floor in a part, in metres. */
 const ROOT_MARGIN = 0.01;
+/** More angles than a body has, so a bound's residual count never changes. */
 const MAX_BOUNDED = 256;
 /** Below this elevation, in radians, a shoulder's plane says little and is not bounded. */
 const PLANE_DEFINED = 0.6;
@@ -100,7 +98,7 @@ function easeInverse(ease: (u: number) => number, x: number) {
   return (lo + hi) / 2;
 }
 
-const catmullRom = (p0: number, p1: number, p2: number, p3: number, t: number) =>
+export const catmullRom = (p0: number, p1: number, p2: number, p3: number, t: number) =>
   0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
 
 /**
@@ -418,16 +416,6 @@ export function waypointRep(kit: TimelineKit): TimelineRep {
     if (loopMode === "pingpong") sequenceOf([...parts].reverse(), true);
     knotFrame.forEach((frame, i) => (knotFrame[i] = frame % poses.length));
     return { poses, s, phases, down, air, gone, blend, knotFrame };
-  };
-  const ranges = (flags: boolean[]) => {
-    const out: [number, number][] = [];
-    flags.forEach((flag, f) => {
-      if (!flag) return;
-      const last = out[out.length - 1];
-      if (last && last[1] === f - 1) last[1] = f;
-      else out.push([f, f]);
-    });
-    return out;
   };
   // When each touch is down, the lifter in the air and each prop out of the hands, frame by frame: what the knots
   // pose doesn't change it.

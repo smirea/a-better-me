@@ -230,17 +230,6 @@ struct Supplement: Stamped {
         var count: Double = 1
 
         var id: UUID { supplementID }
-
-        init(supplementID: UUID, name: String, serving: Serving, count: Double = 1) {
-            self.supplementID = supplementID
-            self.name = name
-            self.serving = serving
-            self.count = count
-        }
-
-        init(_ supplement: Supplement, count: Double = 1) {
-            self.init(supplementID: supplement.id, name: supplement.name, serving: supplement.serving, count: count)
-        }
     }
 
     enum Status: Hashable, Sendable { case taking, paused, upcoming, stopped }
@@ -312,6 +301,12 @@ struct Supplement: Stamped {
     }
 }
 
+extension Supplement.Member {
+    init(_ supplement: Supplement, count: Double = 1) {
+        self.init(supplementID: supplement.id, name: supplement.name, serving: supplement.serving, count: count)
+    }
+}
+
 /// Per-member adjustment for a group supplement on a single day, stored on `supplement_doses.alterations`.
 /// No `count` means removed/excluded for that day; no `originalCount` means added.
 struct SupplementAlteration: Codable, Hashable, Identifiable, Sendable {
@@ -328,21 +323,6 @@ struct SupplementAlteration: Codable, Hashable, Identifiable, Sendable {
     var id: UUID { supplementID }
     var isRemoved: Bool { count == nil }
 
-    init(supplementID: UUID, name: String, serving: Supplement.Serving, originalCount: Double?, count: Double?) {
-        self.supplementID = supplementID
-        self.name = name
-        self.serving = serving
-        self.originalCount = originalCount
-        self.count = count
-    }
-
-    init(kept member: Supplement.Member) {
-        self.init(
-            supplementID: member.supplementID, name: member.name, serving: member.serving,
-            originalCount: member.count, count: member.count
-        )
-    }
-
     var change: Change {
         switch (originalCount, count) {
         case let (original?, current?): Self.same(original, current) ? .kept : .changed
@@ -353,6 +333,15 @@ struct SupplementAlteration: Codable, Hashable, Identifiable, Sendable {
 
     static func same(_ lhs: Double, _ rhs: Double) -> Bool {
         abs(lhs - rhs) <= 1e-9 * max(abs(lhs), abs(rhs), 1)
+    }
+}
+
+extension SupplementAlteration {
+    init(kept member: Supplement.Member) {
+        self.init(
+            supplementID: member.supplementID, name: member.name, serving: member.serving,
+            originalCount: member.count, count: member.count
+        )
     }
 }
 

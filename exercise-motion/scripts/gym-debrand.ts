@@ -435,10 +435,7 @@ async function buildCleanTextureCache(): Promise<Map<string, CleanTextureResult>
     );
   }
 
-  // Run magick jobs in bounded batches of 12
-  for (let i = 0; i < jobs.length; i += 12) {
-    await Promise.all(jobs.slice(i, i + 12));
-  }
+  await Promise.all(jobs);
 
   // Also pre-downscale any oversized kept textures (>512px) so GLBs stay lean
   const downscaleDir = join(CLEAN_TEX_DIR, "kept");
@@ -474,9 +471,7 @@ async function buildCleanTextureCache(): Promise<Map<string, CleanTextureResult>
       })(),
     );
   }
-  for (let i = 0; i < keptJobs.length; i += 12) {
-    await Promise.all(keptJobs.slice(i, i + 12));
-  }
+  await Promise.all(keptJobs);
 
   console.log(`Prepared ${cache.size} clean/optimized textures in ${CLEAN_TEX_DIR}`);
   return cache;
@@ -541,7 +536,6 @@ function computeSceneBounds(doc: Document): {
   return { min, max };
 }
 
-/** Pick an appropriate triangle budget based on physical volume/category so all 283 run at 60 FPS. */
 /** Drop vertices no longer referenced after simplification so compressed GLBs stay tiny. */
 function compactPrimitive(doc: Document, prim: Primitive, newIndices: Uint32Array): void {
   const pos = prim.getAttribute("POSITION");
@@ -624,6 +618,7 @@ function recomputeVertexNormals(doc: Document, prim: Primitive): void {
   prim.setAttribute("NORMAL", doc.createAccessor().setType("VEC3").setArray(nArr));
 }
 
+/** Pick an appropriate triangle budget based on physical volume/category so all 283 run at 60 FPS. */
 function targetTrianglesFor(size: [number, number, number], zone: string): number {
   const footprint = size[0] * size[2];
   if (zone === "functional" && footprint > 15) return 18_000;

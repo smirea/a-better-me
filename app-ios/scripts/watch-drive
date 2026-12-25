@@ -4,7 +4,7 @@
 // written for it as a file and waits for its answer.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { withBuildLock } from "./build-lock.ts";
+import { alive, withBuildLock } from "./build-lock.ts";
 
 const root = resolve(import.meta.dir, "..");
 const usage = `Usage: scripts/watch-drive <watch-udid|phone-udid> <command> [args]
@@ -53,15 +53,6 @@ function resolveWatch(device: string): string {
     if (pair) return pair.watch.udid;
     console.error(`${device} is neither a watch simulator nor a phone with a paired watch. Pair one with ./scripts/run -t ${device} --pair-watch.`);
     process.exit(1);
-}
-
-function alive(pid: number) {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
 }
 
 async function start() {

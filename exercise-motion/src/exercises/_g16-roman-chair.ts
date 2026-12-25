@@ -7,6 +7,7 @@ import { deg, rad, type Vec3 } from "../math";
 import { backExtensionBenchMachine } from "../machines";
 import { plantFootFlat, within, type Goal } from "../solver";
 import { padGap, sideName, type Pad } from "./_g16-ghd";
+import { pelvisPitch } from "./_g16-ghd-backext";
 
 /**
  * Where along the plate the heel anchor sits, measured from its toe end: the back of the heel 7 mm short of the
@@ -66,20 +67,13 @@ export function hingeOffLegs(body: Body, frame: Frame) {
   return trunk.y < legs.y ? angle : -angle;
 }
 
-const up = new Vector3();
-/** How far the pelvis pitches forward from upright, in radians. */
-export function pelvisForward(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return Math.atan2(up.z, up.y);
-}
-
 /**
  * Keeps the pelvis under 117° of forward pitch. Past 120° the trunk-twist rule reads the pelvis's yaw on another
  * branch, 180° off the way the lifter faces (the engine agents are fixing it); a hinge that starts at 45° on the bench
  * can't be written the GHD's way, turned and rolled 180°, since under 60° the same rule then reads it 180° off.
  */
 export function pelvisUnder120(body: Body): Goal {
-  return within(({ frame }) => pelvisForward(body, frame), -Math.PI, rad(117), 300);
+  return within(({ frame }) => pelvisPitch(body, frame), -Math.PI, rad(117), 300);
 }
 
 /**

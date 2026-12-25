@@ -1300,7 +1300,24 @@ export function balance(
   };
 }
 
-const LEG_JOINTS = /^(hip|knee|ankle|toes)_/;
+/**
+ * The left and right degrees of freedom that mirror each other (`q[left] === sign * q[right]`), for the left joints
+ * `paired` accepts, and the spine's sideways bend and twist, which mirroring holds at zero.
+ */
+export function mirrorPairs(body: Body, paired: (name: string) => boolean): { pairs: [number, number, number][]; centred: number[] } {
+  const pairs: [number, number, number][] = [];
+  const centred: number[] = [];
+  for (const joint of body.joints) {
+    if (joint.side === null && joint.kind === "ball") centred.push(joint.dofStart + 1, joint.dofStart + 2);
+    if (joint.side !== "L" || !paired(joint.name)) continue;
+    const twin = body.joints[body.index[`${joint.name.slice(0, -2)}_R`]];
+    if (joint.kind === "ball") pairs.push([joint.dofStart, twin.dofStart, 1], [joint.dofStart + 1, twin.dofStart + 1, -1], [joint.dofStart + 2, twin.dofStart + 2, -1]);
+    else joint.dofs.forEach((_, n) => pairs.push([joint.dofStart + n, twin.dofStart + n, 1]));
+  }
+  return { pairs, centred };
+}
+
+export const LEG_JOINTS = /^(hip|knee|ankle|toes)_/;
 
 /**
  * Holds a two-sided lift symmetric: each right joint mirrors its left twin and the spine stays in the midline.
@@ -1309,24 +1326,8 @@ const LEG_JOINTS = /^(hip|knee|ankle|toes)_/;
  */
 export function mirrored(body: Body, weight: number, options: { legs?: boolean } = {}): Goal {
   const { legs = true } = options;
-  const pairs: [number, number, number][] = [];
-  const zero: number[] = [0];
-  for (const joint of body.joints) {
-    if (joint.side === null && joint.kind === "ball")
-      zero.push(joint.dofStart + 1, joint.dofStart + 2);
-    if (joint.side !== "L") continue;
-    if (!legs && LEG_JOINTS.test(joint.name)) continue;
-    const twin = body.joints[body.index[`${joint.name.slice(0, -2)}_R`]];
-    if (joint.kind === "ball") {
-      pairs.push(
-        [joint.dofStart, twin.dofStart, 1],
-        [joint.dofStart + 1, twin.dofStart + 1, -1],
-        [joint.dofStart + 2, twin.dofStart + 2, -1],
-      );
-    } else {
-      joint.dofs.forEach((_, n) => pairs.push([joint.dofStart + n, twin.dofStart + n, 1]));
-    }
-  }
+  const { pairs, centred } = mirrorPairs(body, (name) => legs || !LEG_JOINTS.test(name));
+  const zero = [0, ...centred];
   return ({ q, push }) => {
     for (const [left, right, sign] of pairs) push(weight * (q[left] - sign * q[right]));
     for (const index of zero) push(weight * q[index]);

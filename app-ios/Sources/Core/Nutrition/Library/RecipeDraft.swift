@@ -201,7 +201,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         if prep == nil { issues[.prepMinutes] = "Enter whole minutes" }
         let cook = Self.minutes(self.cookMinutes)
         if cook == nil { issues[.cookMinutes] = "Enter whole minutes" }
-        let link = Self.link(self.link)
+        let link = PlaceDraft.link(self.link, trimming: .whitespaces)
         if link == nil { issues[.link] = "Field must be a valid URL" }
 
         guard issues.isEmpty, let servings, let prep, let cook, let link else { return (nil, issues) }
@@ -222,16 +222,6 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         if trimmed.isEmpty { return .some(nil) }
         guard let minutes = Int(trimmed), minutes >= 0 else { return nil }
         return .some(minutes)
-    }
-
-    /// Blank is `.some(nil)`. A link without a scheme gets https, as a pasted "example.com/soup" should work.
-    private static func link(_ text: String) -> String?? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty { return .some(nil) }
-        let candidate = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
-        guard let url = URL(string: candidate), let scheme = url.scheme, ["http", "https"].contains(scheme),
-              let host = url.host(), host.contains(".") else { return nil }
-        return .some(candidate)
     }
 }
 

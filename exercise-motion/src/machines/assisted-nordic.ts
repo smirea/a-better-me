@@ -1,6 +1,6 @@
 import { clamp, rad } from "../math";
-import { defineMachine, FEET, HANDS, rotX, SHINS, slideAlong, slideY, THIGHS } from "./core";
-import { legCalfPivotRange, legCalfRail } from "./leg-curl-calf-range";
+import { defineMachine, FEET, HANDS, rotX, SHINS, slideAlong, slideY, THIGHS, pivotRange } from "./core";
+import { legCalfRail } from "./leg-curl-calf-range";
 
 export interface AssistedNordicState {
   /** How far the lever and the lifter's body have leaned forward from the bind pose (deg, -5..80). */
@@ -16,7 +16,7 @@ export const assistedNordicMachine = defineMachine<AssistedNordicState>({
   id: "assisted-nordic",
   defaults: { leanDeg: 0, padOffset: 0, rollerOffset: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = legCalfPivotRange(spec, "lever", 1);
+    const [lo, hi] = pivotRange(spec, "lever", 1);
     return {
       leanDeg: clamp(s.leanDeg, lo, hi),
       padOffset: legCalfRail(spec, "chest_pad", s.padOffset).t,

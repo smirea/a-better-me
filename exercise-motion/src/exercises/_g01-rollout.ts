@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { anchorPoint, SIDES, sideSign, type Body, type Frame, type PoseHints, type Side } from "../body";
 import { everyFrame } from "../checks";
-import { type Contact, type FormCheck, type RequiredContact, type WaypointSpec } from "../exercise";
+import type { Contact, FormCheck, RequiredContact, WaypointSpec } from "../exercise";
 import { carryProp, graspProp, gripCenter, gripShaft, keepGraspSpan, type Grasp } from "../grasp";
 import { deg } from "../math";
 import { abWheelProp, propHandles, stabilityBallProp } from "../machines";
@@ -9,7 +9,7 @@ import { composeExercise } from "../scene";
 import { angleWithin, keepAbove, restOnBall, restOnPlane, within, type Goal, type GoalContext } from "../solver";
 import type { PropState } from "../equipment";
 import { mirroredAbout, unwound } from "./_g01-lying";
-import { aheadOfShoulder, ARM_X, BALL_R, FOOT_X, hipOffLine, holdWithin, plank, plankHints, toesDown } from "./_g01-front-plank";
+import { aheadOfShoulder, ARM_X, BALL_R, FOOT_X, hipOffLine, holdWithin, plank, plankHints, toesDown, trunkChecks } from "./_g01-front-plank";
 
 const UP = new Vector3(0, 1, 0);
 const FLOOR = new Vector3();
@@ -482,33 +482,6 @@ export interface BallPlankOptions {
   cues: { line: string; sag: string; chest: string; neck: string; feet: string; move: string; still: string };
 }
 
-const plankBodyChecks = (body: Body, cues: BallPlankOptions["cues"]): FormCheck[] => [
-  {
-    id: "straight-line",
-    label: "Straight line from the legs through the hips to the shoulders",
-    cue: cues.line,
-    evaluate: (context) => everyFrame(context, (frame) => Math.abs(hipOffLine(body, frame)) * 100, 4, " cm off the shoulder-ankle line"),
-  },
-  {
-    id: "no-sag",
-    label: "Lower back flat, not arched",
-    cue: cues.sag,
-    evaluate: (context) => everyFrame(context, (_, a) => -deg(a["lumbar.flex"]), 3, "° of lower-back arch"),
-  },
-  {
-    id: "blades-apart",
-    label: "Chest held up, shoulder blades not pinched",
-    cue: cues.chest,
-    evaluate: (context) => everyFrame(context, (_, a) => -Math.min(...SIDES.map((s) => deg(a[`clavicle_${s}.prot`]))), 0, "° of shoulder blade retraction"),
-  },
-  {
-    id: "neutral-neck",
-    label: "Neck near neutral",
-    cue: cues.neck,
-    evaluate: (context) => everyFrame(context, (_, a) => Math.abs(deg(a["neck.flex"])), 15, "° of neck bend"),
-  },
-];
-
 /** The plank on the ball, toes on the floor, the ball where the extras put it. */
 function ballPlank(body: Body, ballRest: [number, number], dims: { x?: number; z: number }, footX = FOOT_X) {
   const ball = rollingBallAt(body, ballRest, dims);
@@ -575,7 +548,7 @@ export function ballPlankRollout(options: BallPlankOptions) {
         required: p.required,
         tempo: { lower: 2.0, bottom: 0.3, raise: 1.5, top: 0.5 },
         checks: [
-          ...plankBodyChecks(body, cues),
+          ...trunkChecks(body, cues, "Straight line from the legs through the hips to the shoulders"),
           {
             id: "elbows-forward",
             label: "Elbows drive the ball forward",
@@ -663,7 +636,7 @@ export function stirThePot(options: BallPlankOptions) {
         support: { kind: "planted", contacts: [...forearmBallContacts("free"), ...p.contacts] },
         required: p.required,
         checks: [
-          ...plankBodyChecks(body, cues),
+          ...trunkChecks(body, cues, "Straight line from the legs through the hips to the shoulders"),
           {
             id: "circle",
             label: "Elbows trace a small circle",
@@ -728,7 +701,7 @@ export function bodySaw(options: BallPlankOptions) {
         required: p.required,
         tempo: { lower: 1.5, bottom: 0.3, raise: 1.5, top: 0.3 },
         checks: [
-          ...plankBodyChecks(body, cues),
+          ...trunkChecks(body, cues, "Straight line from the legs through the hips to the shoulders"),
           {
             id: "rocks-forward",
             label: "Shoulders rock forward past the elbows",

@@ -12,11 +12,11 @@ import {
   flag,
   fresh,
   limit,
+  list,
   offset,
   paged,
   pagedList,
   route,
-  where,
   type Condition,
   type Route,
 } from "./route";
@@ -50,8 +50,7 @@ export const workoutRoutes: Route[] = [
       if (query.library !== undefined)
         conditions.push([`program_id IS ${query.library ? "" : "NOT "}NULL`]);
       if (query.archived !== undefined) conditions.push(["archived = ?", query.archived ? 1 : 0]);
-      const [sql, params] = where(conditions);
-      return db.all("workout_templates", `${sql ?? "1"} ORDER BY created_at`, params);
+      return list(db, "workout_templates", conditions, "created_at");
     },
   }),
   route({

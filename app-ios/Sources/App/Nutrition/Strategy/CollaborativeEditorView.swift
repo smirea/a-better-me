@@ -38,17 +38,15 @@ struct CollaborativeEditorView: View {
     }
 
     private var calories: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                TextField("Calories", value: Binding(get: { Int(day.energy) }, set: { week.setCalories(min(maxKcal, max(0, $0)), on: weekday) }), format: .number)
-                    .keyboardType(.numberPad)
-                    .font(AppFont.number(18))
-                    .accessibilityLabel("Calorie target")
-                Text("cal").foregroundStyle(Theme.textSecondary)
-                Stepper("Calories", onIncrement: { step(25) }, onDecrement: { step(-25) }).labelsHidden()
-            }
-            .card()
+        HStack {
+            TextField("Calories", value: Binding(get: { Int(day.energy) }, set: { week.setCalories(min(maxKcal, max(0, $0)), on: weekday) }), format: .number)
+                .keyboardType(.numberPad)
+                .font(AppFont.number(18))
+                .accessibilityLabel("Calorie target")
+            Text("cal").foregroundStyle(Theme.textSecondary)
+            Stepper("Calories", onIncrement: { step(25) }, onDecrement: { step(-25) }).labelsHidden()
         }
+        .card()
     }
 
     private func step(_ delta: Int) {

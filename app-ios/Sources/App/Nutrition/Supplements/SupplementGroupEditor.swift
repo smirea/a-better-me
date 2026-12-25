@@ -196,16 +196,7 @@ struct SupplementGroupEditor: View {
                 .lineLimit(2)
             Spacer(minLength: 8)
             HStack(spacing: 6) {
-                Button("Decrease \(member.name)", systemImage: "minus") {
-                    if let down { setCount(down / serving.quantity, for: member.supplementID) }
-                }
-                .labelStyle(.iconOnly)
-                .font(.system(size: 11, weight: .bold))
-                .frame(width: 26, height: 26)
-                .background(Theme.surfaceRaised, in: .circle)
-                .buttonStyle(.plain)
-                .disabled(down == nil)
-                .opacity(down == nil ? 0.4 : 1)
+                stepButton("Decrease \(member.name)", systemImage: "minus", count: down.map { $0 / serving.quantity }, for: member.supplementID)
 
                 Text(SupplementFormat.amount(serving, count: member.count))
                     .font(AppFont.rowDetail)
@@ -213,18 +204,23 @@ struct SupplementGroupEditor: View {
                     .monospacedDigit()
                     .frame(minWidth: 52, alignment: .center)
 
-                Button("Increase \(member.name)", systemImage: "plus") {
-                    if let up { setCount(up / serving.quantity, for: member.supplementID) }
-                }
-                .labelStyle(.iconOnly)
-                .font(.system(size: 11, weight: .bold))
-                .frame(width: 26, height: 26)
-                .background(Theme.surfaceRaised, in: .circle)
-                .buttonStyle(.plain)
-                .disabled(up == nil)
-                .opacity(up == nil ? 0.4 : 1)
+                stepButton("Increase \(member.name)", systemImage: "plus", count: up.map { $0 / serving.quantity }, for: member.supplementID)
             }
         }
+    }
+
+    /// A small − or + that sets the member to `count`, disabled when there is no step that way.
+    private func stepButton(_ title: String, systemImage: String, count: Double?, for id: UUID) -> some View {
+        Button(title, systemImage: systemImage) {
+            if let count { setCount(count, for: id) }
+        }
+        .labelStyle(.iconOnly)
+        .font(.system(size: 11, weight: .bold))
+        .frame(width: 26, height: 26)
+        .background(Theme.surfaceRaised, in: .circle)
+        .buttonStyle(.plain)
+        .disabled(count == nil)
+        .opacity(count == nil ? 0.4 : 1)
     }
 
     private var scheduleSection: some View {

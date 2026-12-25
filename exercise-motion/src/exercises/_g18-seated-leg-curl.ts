@@ -1,6 +1,5 @@
 import { Vector3 } from "three";
 import { anchorPoint, sideSign, SIDES, type Body, type Frame, type Side } from "../body";
-import { everyFrame } from "../checks";
 import type { FormCheck, LoadAttachment, RequiredContact } from "../exercise";
 import { holdGrasp } from "../grasp";
 import { padLoad, padOnLimb, restOnPad, type SkinPoint } from "../machine-contacts";
@@ -9,7 +8,7 @@ import { seatedLegCurlMachine } from "../machines";
 import { POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
-import { camShare, checkKneesOnAxle, kneeOffAxle, padHornLoad, shankTurn, sideName } from "./_g18-leg-lever";
+import { camShare, checkKneesOnAxle, kneeOffAxle, padHornLoad, shankTurn, sideName, checkAnkleHeld, checkFreeKnees } from "./_g18-leg-lever";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 
 const still = seatedLegCurlMachine();
@@ -70,26 +69,9 @@ export function seatedLegCurl(o: SeatedLegCurlOptions) {
           return { pass: flex >= 90, measured: `${flex.toFixed(0)}° of knee bend at the end of the curl` };
         },
       },
-      {
-        id: `ankle-held-${side}`,
-        label: `${sideName(side)} ankle pulled up and held`,
-        cue: o.cues.ankles,
-        evaluate: (context) => {
-          const dorsi = context.angles.map((a) => deg(a[`ankle_${side}.dorsi`]));
-          const lo = Math.min(...dorsi);
-          const hi = Math.max(...dorsi);
-          return { pass: lo >= 8 && hi <= 22 && hi - lo <= 6, measured: `ankle dorsiflexed ${lo.toFixed(0)}° to ${hi.toFixed(0)}°` };
-        },
-      },
+      checkAnkleHeld(side, o.cues.ankles),
     ]),
-    ...free.map(
-      (side): FormCheck => ({
-        id: `free-straight-${side}`,
-        label: `${sideName(side)} knee stays straight`,
-        cue: o.cues.free!,
-        evaluate: (context) => everyFrame(context, (_, a) => deg(a[`knee_${side}.flex`]), 5, "° of knee bend"),
-      }),
-    ),
+    ...checkFreeKnees(free, o.cues.free!),
     {
       id: "thighs-still",
       label: "Thighs stay pinned under the pad",

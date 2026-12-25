@@ -1,16 +1,17 @@
 import { Quaternion, Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import type { HandleSpec } from "../contracts";
 import type { CheckContext, FormCheck } from "../exercise";
 import type { PropState } from "../equipment";
-import { graspProp, holdGrasp } from "../grasp";
+import { graspProp, holdGrasp, type Grasp, type LiveProps } from "../grasp";
 import { deg, type Vec3 } from "../math";
 import { powerRackMachine, propHandles, type LoadedImplement } from "../machines";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { kneeOffFootLine, lockAngle, mirrored, within } from "../solver";
 import { hipKneeMomentRatio, hipShoulderLean, trunkLeanAtBottom } from "./_squat";
+import { thighAboveParallel } from "./_smith";
 
 const STANCE_X = 0.24;
 const HEEL_Z = -0.04;
@@ -56,8 +57,72 @@ function barOnTraps(body: Body, frame: Frame, o: SpecialtySquatOptions): PropSta
   return { pos: [pos.x, pos.y, pos.z], quat: [quat.x, quat.y, quat.z, quat.w] };
 }
 
-function thighAboveParallel(body: Body, frame: Frame, side: Side): number {
-  return frame.pos[body.index[`hip_${side}`]].y - frame.pos[body.index[`knee_${side}`]].y;
+/**
+ * The back squat's pose and solver goals, shared with `barbell-back-squat.ts`. Standing, the torso tips forward far
+ * enough to carry the bar over the base of the spine: bolt upright, a bar on the traps sits behind the spine and the
+ * abdominals have to hold the lifter from folding backward. The rep ends where the cue says it may: thighs "fairly
+ * close to parallel", the hip within a few centimetres above the knee or just below it, the trunk leaning at least
+ * `minLean` degrees.
+ */
+export function squatPose(
+  body: Body,
+  live: LiveProps | undefined,
+  o: { arms: Record<string, number>; grasps: Grasp[]; at?: [number, number]; style: "overhand" | "neutral"; minLean: number },
+) {
+  const tall = {
+    ...POSTURE_HINTS.standing,
+    "root.pitch": TOP_PITCH,
+    "hip.flex": TOP_PITCH - 1,
+    "hip.abd": 16,
+    "hip.rot": 8,
+    "knee.flex": 6,
+    "ankle.dorsi": 4,
+    "lumbar.flex": -4,
+    "thoracic.flex": -4,
+    "neck.flex": 0,
+    ...o.arms,
+  };
+  return {
+    hints: {
+      start: tall,
+      end: {
+        ...tall,
+        "root.y": 0.5,
+        "root.z": -0.06,
+        "root.pitch": 42,
+        "hip.flex": 124,
+        "hip.abd": 28,
+        "hip.rot": 20,
+        "knee.flex": 124,
+        "ankle.dorsi": 28,
+      },
+    },
+    goals: [
+      ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.52, 0, 140),
+      mirrored(body, 40),
+      ...SIDES.flatMap((side) => {
+        const i = side === "L" ? 0 : 1;
+        return [
+          ...holdGrasp(body, o.grasps[i], live, { at: o.at?.[i], style: o.style, weight: 80, align: o.style === "neutral" ? 8 : 3 }),
+          within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
+        ];
+      }),
+      lockAngle(body, "lumbar.flex", -4, 60),
+      lockAngle(body, "thoracic.flex", -4, 60),
+      lockAngle(body, "neck.flex", 0, 8),
+    ],
+    effort: true,
+    keyGoals: {
+      start: [lockAngle(body, "knee_L.flex", 6, 60), lockAngle(body, "knee_R.flex", 6, 60)],
+      end: [
+        ...SIDES.map((side) => within(({ frame }) => thighAboveParallel(body, frame, side), -0.02, 0.04, 300)),
+        within(({ frame }) => hipShoulderLean(body, frame), o.minLean, 50, 30),
+      ],
+    },
+    stiffness: { default: 0.3, root: 0.3 },
+    progress: (frame: Frame) => -frame.pos[body.index.hip_L].y,
+    ground: "heel_L",
+  };
 }
 
 /** A back squat in the power rack with a specialty bar on the traps, as `barbell-back-squat.ts` sets it up. */
@@ -121,59 +186,8 @@ export function specialtySquat(o: SpecialtySquatOptions) {
         return h;
       };
       const grasps = [graspProp("L", "bar", handle(o.handles[0])), graspProp("R", "bar", handle(o.handles[1]))];
-      const tall = {
-        ...POSTURE_HINTS.standing,
-        "root.pitch": TOP_PITCH,
-        "hip.flex": TOP_PITCH - 1,
-        "hip.abd": 16,
-        "hip.rot": 8,
-        "knee.flex": 6,
-        "ankle.dorsi": 4,
-        "lumbar.flex": -4,
-        "thoracic.flex": -4,
-        "neck.flex": 0,
-        ...o.arms,
-      };
       return {
-        hints: {
-          start: tall,
-          end: {
-            ...tall,
-            "root.y": 0.5,
-            "root.z": -0.06,
-            "root.pitch": 42,
-            "hip.flex": 124,
-            "hip.abd": 28,
-            "hip.rot": 20,
-            "knee.flex": 124,
-            "ankle.dorsi": 28,
-          },
-        },
-        goals: [
-          ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.52, 0, 140),
-          mirrored(body, 40),
-          ...SIDES.flatMap((side) => {
-            const i = side === "L" ? 0 : 1;
-            return [
-              ...holdGrasp(body, grasps[i], ctx.live, { at: o.at?.[i], style: o.style, weight: 80, align: o.style === "neutral" ? 8 : 3 }),
-              within(({ frame }) => kneeOffFootLine(body, frame, side), -0.025, 0.025, 300),
-            ];
-          }),
-          lockAngle(body, "lumbar.flex", -4, 60),
-          lockAngle(body, "thoracic.flex", -4, 60),
-          lockAngle(body, "neck.flex", 0, 8),
-        ],
-        effort: true,
-        keyGoals: {
-          start: [lockAngle(body, "knee_L.flex", 6, 60), lockAngle(body, "knee_R.flex", 6, 60)],
-          end: [
-            ...SIDES.map((side) => within(({ frame }) => thighAboveParallel(body, frame, side), -0.02, 0.04, 300)),
-            within(({ frame }) => hipShoulderLean(body, frame), 32, 50, 30),
-          ],
-        },
-        stiffness: { default: 0.3, root: 0.3 },
-        progress: (frame) => -frame.pos[body.index.hip_L].y,
-        ground: "heel_L",
+        ...squatPose(body, ctx.live, { arms: o.arms, grasps, at: o.at, style: o.style, minLean: 32 }),
         props: o.loaded.props,
         propState: (frame) => o.loaded.states(barOnTraps(body, frame, o)),
         grasps,

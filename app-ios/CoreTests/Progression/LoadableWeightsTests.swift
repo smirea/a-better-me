@@ -13,10 +13,6 @@ private let barbell = LoadableWeights(loading: .plates(PlateLoading(base: .bar, 
 /// A home rack without 30s.
 private let rack = LoadableWeights(loading: .steps([5, 10, 15, 20, 25, 35, 40, 50]), unit: lb)
 
-private func logged(_ weightLb: Double, _ reps: Int, _ rir: Int) -> SetLog {
-    SetLog(weightKg: lb.toKg(weightLb), reps: reps, rir: rir, completedAt: Date(timeIntervalSinceReferenceDate: 0))
-}
-
 private func warmUps(_ workingLb: Double, reps: Int, mode: WarmUpMode, simplify: Bool, loadable: LoadableWeights = barbell) -> [Double] {
     let context = WarmUpContext(loadable: loadable, workingWeightKg: lb.toKg(workingLb), reps: reps, rir: 0, simplifyPlates: simplify)
     return SessionFlow.warmUps(context, mode: mode, unit: lb).map { (lb.fromKg($0.weightKg) * 100).rounded() / 100 }
@@ -26,7 +22,7 @@ struct LoadableProgressionTests {
     @Test func barbellSuggestionDropsToTheHeaviestLoadableWeight() {
         var drop = WorkoutSet(type: .drop, target: SetTarget(repsMin: 8, repsMax: 12, rir: 2))
         drop.subSets = [SubSet()]
-        let previous = [WorkoutSet(type: .drop, log: logged(205, 10, 0))]
+        let previous = [WorkoutSet(type: .drop, log: CurlFixture.logged(205, 10, 0))]
         let result = SmartProgression.suggest(sets: [drop], previous: previous, settings: ProgressionSettings(), loadable: barbell, rirTracking: true, unit: lb)
         // The increment alone gives 175, which needs 20 lb a side past the 45s.
         #expect(result[drop.id]?.autoText(unit: lb) == "170 lb · 8-12 / 2 RIR")

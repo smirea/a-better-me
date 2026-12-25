@@ -11,6 +11,7 @@ import math
 from mathutils import Vector
 
 import assemblies as A
+from lever_machines import _horn
 from lib import Machine, frame_quat
 
 SIDES = ((1, "L"), (-1, "R"))
@@ -27,16 +28,6 @@ def _axle_hub(m, node, center, axis, r=0.05, thick=0.05, stub=0.05):
     m.disc(c, a, r, thick, "mat_frame", node, 28, chamfer=0.005)
     m.disc(c + a * (thick / 2 + 0.005), a, r * 0.45, 0.01, "mat_accent", node, 20)
     m.tube(c - a * (thick / 2 + stub), c + a * (thick / 2 + 0.012), 0.016, "mat_chrome", None, 14)
-
-
-def _horn(m, node, base, out, tag, length=0.22):
-    """Plate horn along `out`: a collar, then a 50 mm sleeve. Exports `horn_<tag>` and `hornTip_<tag>`."""
-    d = Vector(out).normalized()
-    b = Vector(base)
-    m.disc(b + d * 0.006, d, 0.05, 0.012, "mat_chrome", node, 24, chamfer=0.002)
-    m.tube(b + d * 0.012, b + d * length, 0.0245, "mat_chrome", node, 20, chamfer=0.003)
-    m.point(f"horn_{tag}", b + d * 0.014, node=node)
-    m.point(f"hornTip_{tag}", b + d * length, node=node)
 
 
 def _backrest(m, bottom, length, width, hinge_back=0.08, bind_deg=10, recline=25, thick=0.07):
@@ -605,9 +596,7 @@ def _rh_roller_lever(m, sides, roller_x0, roller_x1, lever_x):
     m.rail("roller", rc, (0, -1, 0), -0.10, 0.10, node="roller")
     # Swinging the roller back and up is a positive turn about +X; the stopper holds it 10° forward of plumb.
     m.pivot("lever", pivot, (1, 0, 0), -10, 100, node="lever")
-    stop_x = sides[0] * lever_x
-    stop = pivot + Vector((stop_x, 0, 0)) + Vector((0, -0.30 * math.cos(math.radians(10)) - 0.035, 0.30 * math.sin(math.radians(10)) + 0.035))
-    stop.x = sides[0] * (lever_x - 0.06)
+    stop = pivot + Vector((sides[0] * (lever_x - 0.06), 0, 0)) + Vector((0, -0.30 * math.cos(math.radians(10)) - 0.035, 0.30 * math.sin(math.radians(10)) + 0.035))
     m.box(stop, (0.05, 0.04, 0.04), "mat_rubber", bevel=0.004)
     m.point("stop_lever", stop)
     m.beam(Vector((sides[0] * 0.33, stop.y, stop.z)), stop, 0.04, 0.04)

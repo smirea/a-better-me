@@ -11,6 +11,7 @@ import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
 import { checkOnAxle, handleReach, holdOnAxle, leverAngles, stackLoads, type LeverRig } from "./_arm-lever";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { spanOf } from "./_standing-cable";
+import { pelvisYaw } from "./_g02-plate-sides";
 
 const MACHINE = "arm-multi-flight";
 const sideName = (side: Side) => (side === "L" ? "Left" : "Right");
@@ -33,12 +34,7 @@ function armForward(body: Body, frame: Frame, side: Side): number {
   return deg(Math.atan2(elbow.z - shoulder.z, shoulder.y - elbow.y));
 }
 
-const facing = new Vector3();
-/** How far the pelvis has turned off facing +Z, in degrees, positive toward the lifter's left. */
-function pelvisYaw(frame: Frame): number {
-  facing.set(0, 0, 1).applyQuaternion(frame.rot[0]);
-  return deg(Math.atan2(facing.x, facing.z));
-}
+export const facing = new Vector3();
 
 function restHandBesideThigh(body: Body, side: Side, weight: number): Goal {
   const hand = new Vector3();
@@ -78,6 +74,22 @@ function squareTrunk(body: Body): Goal[] {
     unwound(body, "neck", 0.3),
     within(({ frame }) => pelvisYaw(frame), -3, 3, 200),
   ];
+}
+
+/** Both feet's heels and balls stay on the step's deck, `deckY` high. */
+function feetOnDeck(body: Body, deckY: number, cue: string): FormCheck {
+  return {
+    id: "feet-on-deck",
+    label: "Feet flat on the foot plate",
+    cue,
+    evaluate: (context) =>
+      everyFrame(
+        context,
+        (frame) => Math.max(...SIDES.flatMap((s) => ["heel", "ballIn"].map((p) => Math.abs(anchorPoint(body, frame, `${p}_${s}`).y - deckY)))) * 100,
+        1.5,
+        " cm off the foot plate",
+      ),
+  };
 }
 
 export interface SideOnOptions {
@@ -206,18 +218,7 @@ export function sideOnFlight(o: SideOnOptions) {
               } satisfies FormCheck,
             ]
           : []),
-        {
-          id: "feet-on-deck",
-          label: "Feet flat on the foot plate",
-          cue: o.cues.feet,
-          evaluate: (context) =>
-            everyFrame(
-              context,
-              (frame) => Math.max(...SIDES.flatMap((s) => ["heel", "ballIn"].map((p) => Math.abs(anchorPoint(body, frame, `${p}_${s}`).y - deck.origin[1])))) * 100,
-              1.5,
-              " cm off the foot plate",
-            ),
-        },
+        feetOnDeck(body, deck.origin[1], o.cues.feet),
         checkControlledLowering(o.cues.lower, "toEnd"),
       ];
       const stand = {
@@ -438,18 +439,7 @@ export function hingedFly(o: HingedFlyOptions) {
               } satisfies FormCheck,
             ]
           : []),
-        {
-          id: "feet-on-deck",
-          label: "Feet flat on the foot plate",
-          cue: o.cues.feet,
-          evaluate: (context) =>
-            everyFrame(
-              context,
-              (frame) => Math.max(...SIDES.flatMap((s) => ["heel", "ballIn"].map((p) => Math.abs(anchorPoint(body, frame, `${p}_${s}`).y - deck.origin[1])))) * 100,
-              1.5,
-              " cm off the foot plate",
-            ),
-        },
+        feetOnDeck(body, deck.origin[1], o.cues.feet),
         checkControlledLowering(o.cues.lower, "toEnd"),
       ];
       const hinge = {

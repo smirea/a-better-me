@@ -8,8 +8,8 @@ import { angleWithin, lockAngle, mirrored } from "../solver";
 import { heldArms, type ChestHold } from "./_g16-chest-weight";
 import { mirroredLegs } from "./_g16-ghd";
 import { BACK_EXTENSION_TEMPO, backExtensionChecks, curlTogether, pelvisPitch } from "./_g16-ghd-backext";
-import { thoraxBelowLevel } from "./_g16-ghr";
 import { faceGap, romanChair } from "./_g16-roman-chair";
+import { thoraxBelowLevel } from "./_g16-ghd-situp";
 
 /**
  * The pad 6 cm up its rail: its top edge 2 cm above the hip joints and a few centimetres under the crest of the hip
@@ -144,7 +144,7 @@ export function rcBackExtension(o: RcBackExtensionOptions) {
               : [angleWithin(body, "lumbar.flex", 34, 40, 200), angleWithin(body, "thoracic.flex", 22, 28, 200), angleWithin(body, "neck.flex", 10, 18, 60)],
         },
         stiffness: { default: 0.3, root: 0.3 },
-        progress: (frame) => rad(thoraxBelowLevel(body, frame)),
+        progress: (frame) => rad(thoraxBelowLevel(body, frame, -1)),
         ground: "heel_L",
         loads: [],
         ...arms.plan,

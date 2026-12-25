@@ -51,18 +51,7 @@ enum SupplementCheckIn {
         lookbackDays: Int = lookbackDays
     ) -> [SupplementCheckInItem] {
         let start = today.adding(days: -max(0, lookbackDays))
-        var byKey: [String: SupplementDose] = [:]
-        var fallbackBefore = lastDosesBeforeWindow
-        for dose in doses {
-            byKey[dose.id] = dose
-            if dose.settles, dose.day < start {
-                if let existing = fallbackBefore[dose.supplementID] {
-                    if dose.day > existing { fallbackBefore[dose.supplementID] = dose.day }
-                } else {
-                    fallbackBefore[dose.supplementID] = dose.day
-                }
-            }
-        }
+        let (byKey, fallbackBefore) = index(doses, before: start, lastDoses: lastDosesBeforeWindow)
         var items: [SupplementCheckInItem] = []
         for supplement in supplements where supplement.status(on: today) != .stopped {
             var last = fallbackBefore[supplement.id]
@@ -90,21 +79,28 @@ enum SupplementCheckIn {
         return items
     }
 
+    /// The doses by id, and `lastDoses` moved up to each supplement's latest settled day before `cutoff`.
+    static func index(
+        _ doses: [SupplementDose], before cutoff: CalendarDay, lastDoses: [UUID: CalendarDay]
+    ) -> (byKey: [String: SupplementDose], lastDoses: [UUID: CalendarDay]) {
+        var byKey: [String: SupplementDose] = [:]
+        var lastDoses = lastDoses
+        for dose in doses {
+            byKey[dose.id] = dose
+            if dose.settles, dose.day < cutoff { lastDoses[dose.supplementID] = max(lastDoses[dose.supplementID] ?? dose.day, dose.day) }
+        }
+        return (byKey, lastDoses)
+    }
+
     /// Groups pending items by supplement (ordered by timing then name), with each supplement's days oldest first.
     static func grouped(_ items: [SupplementCheckInItem]) -> [SupplementCheckInGroup] {
-        let timings = SupplementRegimen.Timing.allCases
-        let rank = { (timing: SupplementRegimen.Timing?) in timing.flatMap(timings.firstIndex) ?? timings.count }
         let bySupplement = Dictionary(grouping: items, by: \.supplement.id)
         return bySupplement.values.compactMap { groupItems -> SupplementCheckInGroup? in
             let sorted = groupItems.sorted { $0.day < $1.day }
             guard let first = sorted.first else { return nil }
             return SupplementCheckInGroup(supplement: first.supplement, timing: first.timing, items: sorted)
         }
-        .sorted { lhs, rhs in
-            let order = (rank(lhs.timing), rank(rhs.timing))
-            guard order.0 == order.1 else { return order.0 < order.1 }
-            return lhs.supplement.name.localizedCaseInsensitiveCompare(rhs.supplement.name) == .orderedAscending
-        }
+        .sorted { SupplementRegimen.Timing.takingOrder(($0.timing, $0.supplement.name), ($1.timing, $1.supplement.name)) }
     }
 
     /// Auto-presents only when at least one pending item hasn't already been dismissed by the user.

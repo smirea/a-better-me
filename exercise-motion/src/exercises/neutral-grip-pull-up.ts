@@ -67,12 +67,7 @@ const checks: FormCheck[] = [
     label: "Legs don't swing",
     cue: "Regardless, avoid swinging your legs during the rep.",
     evaluate: (context) => {
-      const thigh = (frame: Frame) => {
-        const hip = frame.pos[context.body.index.hip_L];
-        const knee = frame.pos[context.body.index.knee_L];
-        return deg(Math.atan2(knee.z - hip.z, hip.y - knee.y));
-      };
-      const all = context.frames.map(thigh);
+      const all = context.frames.map((frame) => deg(thighSwing(context.body, frame)));
       const range = Math.max(...all) - Math.min(...all);
       return { pass: range <= 12, measured: `thighs swing through ${range.toFixed(0)}°` };
     },

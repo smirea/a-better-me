@@ -475,19 +475,9 @@ function jumpToZone(id: ZoneId | "overview", instant = false) {
   for (const b of zoneBar.querySelectorAll<HTMLButtonElement>(".zone-btn")) {
     b.setAttribute("aria-current", String(b.dataset.zone === id));
   }
-  if (id === "overview") {
-    if (instant) {
-      camera.position.copy(overviewPos);
-      controls.target.copy(overviewTarget);
-      controls.update();
-    } else {
-      flyTo(overviewPos, overviewTarget);
-    }
-    return;
-  }
   const zb = plan.zones.find((z) => z.id === id);
-  if (!zb) return;
-  const { pos, target } = zoneCamera(zb);
+  if (id !== "overview" && !zb) return;
+  const { pos, target } = zb ? zoneCamera(zb) : { pos: overviewPos, target: overviewTarget };
   if (instant) {
     camera.position.copy(pos);
     controls.target.copy(target);

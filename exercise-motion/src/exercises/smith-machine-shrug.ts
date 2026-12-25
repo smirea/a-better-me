@@ -8,6 +8,7 @@ import { composeExercise } from "../scene";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, within } from "../solver";
 import { barCentre, barGrasp, elbowsStraight, gripWidth, smithCarriage, soleContacts, stack } from "./_smith";
+import { shrug } from "./standing-machine-shrug";
 
 const LOAD_KG = 80;
 const STANCE_X = 0.12;
@@ -27,9 +28,6 @@ const machine = smithCarriage({ pos: [0, 0, RAIL_Z], safetyY: BOTTOM_BAR - 0.1 }
 function barLead(body: Body, frame: Frame, barZ: number, side: Side): number {
   return barZ - anchorPoint(body, frame, `thighFrontMid_${side}`).z;
 }
-
-const shrug = (body: Body, frame: Frame) =>
-  SIDES.reduce((sum, side) => sum + anchorPoint(body, frame, `shoulderTop_${side}`).y, 0) / 2;
 
 const checks = (body: Body): FormCheck[] => [
   elbowsStraight("Shrug your shoulders upward through your available range of motion to lift the bar upward while keeping your elbows straight."),

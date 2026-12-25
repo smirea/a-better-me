@@ -8,15 +8,15 @@
 export type Day = string;
 type DayValue = { day: Day; value: number };
 
-const DAY_MS = 86_400_000;
-const KG_PER_LB = 0.45359237;
+export const DAY_MS = 86_400_000;
+export const KG_PER_LB = 0.45359237;
 /** `NutritionEngine.kcalPerLb`: one energy density for the expenditure and the weight insights. */
 const KCAL_PER_LB = 3000;
 
 const epochDay = (day: Day) => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 export const addDays = (day: Day, count: number): Day =>
   new Date((epochDay(day) + count) * DAY_MS).toISOString().slice(0, 10);
-const daysBetween = (start: Day, end: Day) => epochDay(end) - epochDay(start);
+export const daysBetween = (start: Day, end: Day) => epochDay(end) - epochDay(start);
 /** ISO weekday, Monday 1 through Sunday 7. */
 export const weekday = (day: Day) => ((new Date(epochDay(day) * DAY_MS).getUTCDay() + 6) % 7) + 1;
 

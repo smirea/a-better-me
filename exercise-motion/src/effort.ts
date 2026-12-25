@@ -106,6 +106,16 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
   const far = new Vector3();
   const centre = new Vector3();
   const feet = new Vector3();
+  /** Writes where a load hangs into `part`: a bar in two hands hangs from its middle. */
+  const holdPoint = (frame: Parameters<Goal>[0]["frame"], load: (typeof carried)[number]) => {
+    const anchor = body.anchors[load.anchor];
+    worldPoint(frame, anchor.joint, anchor.local, part);
+    if (load.with !== undefined) {
+      const other = body.anchors[load.with];
+      part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
+    }
+    return part;
+  };
   const centreOfMass = (frame: Parameters<Goal>[0]["frame"]) => {
     centre.set(0, 0, 0);
     let mass = 0;
@@ -114,13 +124,7 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
       mass += segment.mass;
     }
     for (const load of carried) {
-      const anchor = body.anchors[load.anchor];
-      worldPoint(frame, anchor.joint, anchor.local, part);
-      // A bar in two hands hangs from its middle.
-      if (load.with !== undefined) {
-        const other = body.anchors[load.with];
-        part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
-      }
+      holdPoint(frame, load);
       const kg = (load.share * loadKg + (load.kg ?? 0)) * (load.stop ? stopFactor(load.stop, part) : 1);
       centre.addScaledVector(part, kg);
       mass += kg;
@@ -135,12 +139,7 @@ export function overMidfoot(body: Body, setup: Setup, loadKg: number): Goal[] {
     let momentX = centre.x * weight;
     let momentZ = centre.z * weight;
     for (const load of pulled) {
-      const anchor = body.anchors[load.anchor];
-      worldPoint(frame, anchor.joint, anchor.local, part);
-      if (load.with !== undefined) {
-        const other = body.anchors[load.with];
-        part.add(worldPoint(frame, other.joint, other.local, far)).multiplyScalar(0.5);
-      }
+      holdPoint(frame, load);
       if (load.lever) leverForce(load.lever, part, load.share * loadKg + (load.kg ?? 0), 1, pull);
       else if (load.band && load.pulley) pullForce(load, part, target.set(...load.pulley), load.share * loadKg + (load.kg ?? 0), 1, pull);
       else {

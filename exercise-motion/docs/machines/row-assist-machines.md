@@ -2,7 +2,7 @@
 
 Eleven canonical models built in `scripts/machines/defs/row-assist-machines.py`, with their factories in `src/machines/assisted-dip-chin.ts`, `lever-row.ts`, `pin-row.ts` and `standing-t-bar-row.ts`. The specification is `docs/research/g21-pull-machines-new.md` ("the dossier"); its source tags (`[LF Low Row]`, `[Titan ADC]`, …) are used below. Coordinates are machine space in metres: floor at `y = 0`, the lifter's working position faces `+Z`, the lifter's left at `+X`. *derived* marks a number worked out from the 1.78 m lifter in `src/body.ts`; *unsourced* marks an estimate.
 
-Every lever model exports `lever_L/R` (or `lever`) as both a node and a pivot anchor, and the factory reads its limits from the pivot, so `pullRange(spec, sign)` in `lever-row.ts` is the authority on the range. Each lever factory takes `pullDeg` (both arms) and optional `pullDegL` / `pullDegR`.
+Every lever model exports `lever_L/R` (or `lever`) as both a node and a pivot anchor, and the factory reads its limits from the pivot, so `pivotRange(spec, pivot, sign)` in `core.ts` is the authority on the range. Each lever factory takes `pullDeg` (both arms) and optional `pullDegL` / `pullDegR`.
 
 The exercises on these models share two builders:
 

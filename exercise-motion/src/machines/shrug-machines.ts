@@ -1,11 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { BACK_PAD, defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideY, specParam, type MachineSpec, type NodeStates } from "./core";
-
-/** An arm's lift range in degrees: its axle turns negatively about +X to lift, from the stop at 0. */
-const liftRange = (spec: MachineSpec, pivot: string): [number, number] => {
-  const p = spec.anchors.pivots![pivot];
-  return [-deg(p.maxAngleRad), -deg(p.minAngleRad)];
-};
+import { clamp, rad } from "../math";
+import { BACK_PAD, defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideY, specParam, type NodeStates, pivotRange } from "./core";
 
 export interface LeverShrugState {
   /** How far both arms have lifted off their stops (deg, 0..35). */
@@ -22,7 +16,7 @@ export const leverShrugMachine = defineMachine<LeverShrugState>({
   id: "shrug-machine-lever",
   defaults: { liftDeg: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = liftRange(spec, "arm_L");
+    const [lo, hi] = pivotRange(spec, "arm_L", -1);
     return {
       liftDeg: clamp(s.liftDeg, lo, hi),
       liftDegL: clamp(s.liftDegL ?? s.liftDeg, lo, hi),
@@ -50,7 +44,7 @@ function seatedShrug(id: string, pin: boolean) {
     id,
     defaults: { liftDeg: 0, seatOffset: 0 },
     normalize: (s, spec) => {
-      const [lo, hi] = liftRange(spec, pin ? "lever" : "arm_L");
+      const [lo, hi] = pivotRange(spec, pin ? "lever" : "arm_L", -1);
       const seat = spec.anchors.rails!.seat;
       return {
         liftDeg: clamp(s.liftDeg, lo, hi),

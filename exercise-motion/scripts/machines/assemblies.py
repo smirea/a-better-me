@@ -4,7 +4,7 @@ import math
 
 from mathutils import Vector
 
-from lib import v
+from lib import frame_quat, v
 
 TUBE = 0.075
 PLATE_H = 0.042
@@ -120,3 +120,33 @@ def stack_tower(m, cx, cz, facing, node, height=2.0, plates=15, part=None, shrou
     if part:
         m.collider(part, "box", (w + 0.04, height, d + 0.04), (cx, height / 2, cz), collide=True)
     return travel, top_y
+
+
+def cable(m, points):
+    m.sweep(points, 0.004, "mat_cable", None, 8)
+
+
+def thigh_rollers(m, roll_y, roll_z, lo, hi):
+    """The pair of thigh hold-down rollers on the `thigh_pad` node, which slides `lo` to `hi` up and down."""
+    for s in (1, -1):
+        m.revolve((s * 0.035, roll_y, roll_z), (s, 0, 0), [(0, 0), (0.052, 0.0), (0.058, 0.01), (0.058, 0.17), (0.05, 0.19), (0, 0.19)], "mat_pad", "thigh_pad", 28)
+    m.tube((-0.04, roll_y, roll_z), (0.04, roll_y, roll_z), 0.02, "mat_chrome", "thigh_pad", 14)
+    m.collider("thigh_pad", "capsule", (0.058, 0.32, 0), (0, roll_y, roll_z), node="thigh_pad")
+    for s, tag in ((1, "L"), (-1, "R")):
+        m.surface(f"thigh_pad_{tag}", (s * 0.12, roll_y - 0.058, roll_z), (0, -1, 0), (0, 0, 1), node="thigh_pad")
+    m.rail("thigh_pad", (0, roll_y, roll_z), (0, 1, 0), lo, hi, node="thigh_pad")
+
+
+def angled_footplates(m, z):
+    """Two treaded footplates at `z`, leaning 20° back from vertical toward the lifter, on a crossbar."""
+    tilt = math.radians(20)
+    fn = Vector((0, math.sin(tilt), -math.cos(tilt)))
+    fu = Vector((0, math.cos(tilt), math.sin(tilt)))
+    m.beam((0, 0.07, z), (0, 0.24, z), 0.06, 0.06, up=(0, 0, 1))
+    m.beam((-0.26, 0.24, z + 0.02), (0.26, 0.24, z + 0.02), 0.05, 0.05)
+    for sx, tag in ((1, "L"), (-1, "R")):
+        c = Vector((sx * 0.15, 0.30, z))
+        m.box(c, (0.17, 0.30, 0.02), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.005, part=f"footplate_{tag}")
+        m.box(c + fn * 0.012, (0.15, 0.28, 0.004), "mat_tread", rot=frame_quat(-fn, fu), bevel=0.001)
+        m.box(c - fu * 0.15 + fn * 0.03, (0.17, 0.02, 0.06), "mat_frame", rot=frame_quat(-fn, fu), bevel=0.004)
+        m.footplate(f"foot_{tag}", c - fu * 0.15 + fn * 0.012, fn, fu, 0.15, 0.0, 0.30)

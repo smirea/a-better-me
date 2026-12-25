@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame, type Side, sideSign } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { carryProp, graspProp } from "../grasp";
@@ -8,8 +8,9 @@ import { dumbbellProp, propHandles } from "../machines";
 import { checkFlatBack, checkNeutralNeck, plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
-import { torsoAngle } from "./_smith";
+import { hipsToEndRange, stack, elbowsStraight, shinsVertical, softKnees, hipHinge, stackedTop } from "./_smith";
 import { angleWithin, lockAngle, mirrored, within, type Goal } from "../solver";
+import { soleLift, solesOnFloor } from "./_dumbbells";
 
 const LOAD_KG = 12;
 /** Heels this far either side of the midline: about hip width for this body. */
@@ -22,10 +23,6 @@ const CLEAR_OF_LEG = 0.035;
 const AGAINST_THIGH = 0.18;
 
 const stand = POSTURE_HINTS.standing;
-
-function sideSign(side: Side): number {
-  return side === "L" ? 1 : -1;
-}
 
 /** Keeps the handle outside the thigh's face, not on its centre: the inner heads meet if the hands sit any closer. */
 function besideThigh(body: Body, side: Side, weight: number): Goal {
@@ -47,40 +44,8 @@ function leadOfLeg(body: Body, frame: Frame, side: Side): number {
   return grip.z - Math.max(shin.z, thigh.z);
 }
 
-/** Hip's miss of the shoulder-to-midfoot line, and how far the shoulders sit behind the hips (cm). */
-function stack(body: Body, frame: Frame): { hipCm: number; behindCm: number } {
-  const shoulder = new Vector3()
-    .add(frame.pos[body.index.shoulder_L])
-    .add(frame.pos[body.index.shoulder_R])
-    .multiplyScalar(0.5);
-  const hip = new Vector3().add(frame.pos[body.index.hip_L]).add(frame.pos[body.index.hip_R]).multiplyScalar(0.5);
-  let midZ = 0;
-  let midY = 0;
-  for (const name of ["heel_L", "heel_R", "secondToe_L", "secondToe_R"]) {
-    const p = anchorPoint(body, frame, name);
-    midZ += p.z;
-    midY += p.y;
-  }
-  midZ /= 4;
-  midY /= 4;
-  const t = (hip.y - shoulder.y) / (midY - shoulder.y);
-  const lineZ = shoulder.z + t * (midZ - shoulder.z);
-  return { hipCm: Math.abs(hip.z - lineZ) * 100, behindCm: (hip.z - shoulder.z) * 100 };
-}
-
 const checks: FormCheck[] = [
-  {
-    id: "elbows-straight",
-    label: "Elbows stay straight",
-    cue: "Continue keeping your elbows straight with the dumbbells just in front of your legs.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (_, angles) => Math.max(deg(angles["elbow_L.flex"]), deg(angles["elbow_R.flex"])),
-        12,
-        "° of elbow bend",
-      ),
-  },
+  elbowsStraight("Continue keeping your elbows straight with the dumbbells just in front of your legs."),
   {
     id: "close-to-legs",
     label: "Dumbbells stay against the legs",
@@ -93,39 +58,8 @@ const checks: FormCheck[] = [
         " cm in front of the leg",
       ),
   },
-  {
-    id: "shins-vertical",
-    label: "Shins stay vertical",
-    cue: "Your shins should remain in a vertical position throughout your set.",
-    evaluate: (context) =>
-      everyFrame(context, (frame) => {
-        let worst = 0;
-        for (const side of SIDES) {
-          const knee = frame.pos[context.body.index[`knee_${side}`]];
-          const ankle = frame.pos[context.body.index[`ankle_${side}`]];
-          worst = Math.max(worst, Math.abs(knee.z - ankle.z));
-        }
-        return worst * 100;
-      }, 5, " cm of shin lean"),
-  },
-  {
-    id: "soft-knees",
-    label: "Knees stay softly bent",
-    cue: "While allowing your knees to bend mildly, you should not keep your knees fully straightened.",
-    evaluate: (context) => {
-      let worst = 0;
-      for (const angles of context.angles) {
-        for (const side of SIDES) {
-          const bend = deg(angles[`knee_${side}.flex`]);
-          worst = Math.max(worst, Math.max(0, 8 - bend), Math.max(0, bend - 32));
-        }
-      }
-      return {
-        pass: worst <= 0,
-        measured: worst <= 0 ? "both knees stay mildly bent" : `knee bend misses the mild range by ${worst.toFixed(1)}°`,
-      };
-    },
-  },
+  shinsVertical("Your shins should remain in a vertical position throughout your set."),
+  softKnees("While allowing your knees to bend mildly, you should not keep your knees fully straightened."),
   {
     id: "below-knees",
     label: "Dumbbells pass below the knees",
@@ -144,67 +78,15 @@ const checks: FormCheck[] = [
       };
     },
   },
-  {
-    id: "to-end-range",
-    label: "Hinges to the hamstrings' end range",
-    cue: "Continue hinging at your hips through the full range of motion in which you can comfortably move.",
-    evaluate: ({ body, frames, angles, bottom }) => {
-      const hip = Math.min(deg(angles[bottom]["hip_L.flex"]), deg(angles[bottom]["hip_R.flex"]));
-      const lean = torsoAngle(body, frames[bottom]);
-      return { pass: hip >= 85 && lean >= 65, measured: `hips flex ${hip.toFixed(0)}°, torso ${lean.toFixed(0)}° forward of vertical at the bottom` };
-    },
-  },
+  hipsToEndRange("Continue hinging at your hips through the full range of motion in which you can comfortably move."),
   {
     id: "soles-planted",
     label: "Soles stay planted",
     cue: "Keep the soles of your feet fully planted on the ground.",
-    evaluate: (context) =>
-      everyFrame(context, (frame) => {
-        let worst = 0;
-        for (const side of SIDES) {
-          for (const part of ["heel", "ballIn", "ballOut", "toe"]) {
-            worst = Math.max(worst, Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y));
-          }
-        }
-        return worst * 1000;
-      }, 12, " mm off the floor"),
+    evaluate: (context) => everyFrame(context, (frame) => soleLift(context.body, frame), 12, " mm off the floor"),
   },
-  {
-    id: "stacked-top",
-    label: "Stands stacked at the top",
-    cue: "Draw a straight line from your shoulders through your hips to the middle of your feet. Avoid leaning back at the top.",
-    evaluate: ({ body, frames, top }) => {
-      const { hipCm, behindCm } = stack(body, frames[top]);
-      const pass = hipCm <= 5 && behindCm <= 1;
-      return {
-        pass,
-        measured: `hip is ${hipCm.toFixed(1)} cm off the shoulder-to-midfoot line, shoulders ${behindCm.toFixed(1)} cm behind the hips`,
-      };
-    },
-  },
-  {
-    id: "hip-hinge",
-    label: "The hips do the moving",
-    cue: "Most of the motion should come from your hips.",
-    evaluate: ({ angles }) => {
-      const span = (key: string) => {
-        let lo = Infinity;
-        let hi = -Infinity;
-        for (const a of angles) {
-          const d = deg(a[key]);
-          if (d < lo) lo = d;
-          if (d > hi) hi = d;
-        }
-        return hi - lo;
-      };
-      const hip = Math.min(span("hip_L.flex"), span("hip_R.flex"));
-      const knee = Math.max(span("knee_L.flex"), span("knee_R.flex"));
-      return {
-        pass: hip >= 45 && hip > knee * 2,
-        measured: `hips move ${hip.toFixed(0)}°, knees move ${knee.toFixed(0)}°`,
-      };
-    },
-  },
+  stackedTop("Draw a straight line from your shoulders through your hips to the middle of your feet. Avoid leaning back at the top."),
+  hipHinge("Most of the motion should come from your hips."),
   {
     id: "semi-overhand",
     label: "Palms stay semi-overhand",
@@ -306,13 +188,7 @@ export const spec = composeExercise({
         kind: "standing",
         leans: SIDES.map((side) => ({ anchor: `grip_${side}`, on: `hip_${side}`, within: AGAINST_THIGH })),
       },
-      required: SIDES.flatMap((side) =>
-        (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-          label: `${side === "L" ? "Left" : "Right"} ${part}`,
-          anchor: `${part}_${side}`,
-          surfaceY: 0,
-        })),
-      ),
+      required: solesOnFloor(),
       checks: [
         ...checks,
         checkControlledLowering("While you do not need to perform an extremely slow lowering phase, you should be in clear control of the entire descent.", "toStart"),

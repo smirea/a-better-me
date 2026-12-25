@@ -1,16 +1,18 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, worldPoint, type Body, type Frame, type Side } from "../body";
+import { SIDES, worldPoint, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
-import { footContact, type FormCheck } from "../exercise";
+import type { FormCheck } from "../exercise";
 import { BAR_RADIUS } from "../equipment";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
 import { clamp, deg } from "../math";
-import { adjustableBenchMachine, loadedBarbell, powerRackMachine, propHandles, rackHeightsFor } from "../machines";
-import { PAD_RESTING, plantBothFeet, POSTURE_HINTS, restBackOnPad } from "../postures";
+import { adjustableBenchMachine, loadedBarbell, powerRackMachine, propHandles, rackHeightsFor, benchBoardProp } from "../machines";
+import { PAD_RESTING, plantBothFeet, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { gripWidthCheck } from "./_form";
 import { checkControlledLowering } from "./_tempo";
 import { angleWithin, lockAngle, mirrored, restOnPlane, within, type Goal } from "../solver";
+import { forearmLean, elbowFlareDeg, barCentre, barPastShoulders, LYING_TOP, benchSupport, benchRequired } from "./_specialty-bench";
+import { soleLift } from "./_dumbbells";
 
 const LOAD_KG = 60;
 /**
@@ -29,10 +31,10 @@ const HEEL_Z = 0.5;
  */
 const RACK_Z = -0.2575;
 /**
- * Underside of the shaft once the rep is solved: at lockout, then touching the chest. The J-hooks sit about 5 cm
- * under the locked-out bar, as the instructions ask, and the safeties just under its lowest point.
+ * From the underside of the shaft once the rep is solved, at lockout then touching the chest: the J-hooks sit about
+ * 5 cm under the locked-out bar, as the instructions ask.
  */
-const RACK = { hookY: rackHeightsFor(1.14, 0.685, 0.05).hookY, safetyY: rackHeightsFor(1.14, 0.685).safetyY };
+const HOOK_Y = rackHeightsFor(1.14, 0.685, 0.05).hookY;
 
 /**
  * The lower chest: a band on the front of the ribcage from the bottom of the pecs up to the middle of the
@@ -45,62 +47,49 @@ const lo = new Vector3();
 const hi = new Vector3();
 const out = new Vector3();
 
-function barCentre(body: Body, frame: Frame, at = new Vector3()) {
-  return anchorPoint(body, frame, "press_L", at).add(anchorPoint(body, frame, "press_R")).multiplyScalar(0.5);
-}
-
-/** The point of the lower chest under the bar, and how far the bar's surface sits off it along the chest's normal. */
-function barOffChest(body: Body, frame: Frame): { gap: number; along: number } {
+/** The point of the lower chest under the bar, and how far `face` below the bar's axis sits off it along the chest's normal. */
+export function barOffChest(body: Body, frame: Frame, chest = LOWER_CHEST, face = BAR_RADIUS): { gap: number; along: number } {
   barCentre(body, frame, bar);
-  worldPoint(frame, body.index.thoracic, LOWER_CHEST[0], lo);
-  worldPoint(frame, body.index.thoracic, LOWER_CHEST[1], hi);
+  worldPoint(frame, body.index.thoracic, chest[0], lo);
+  worldPoint(frame, body.index.thoracic, chest[1], hi);
   const span = hi.clone().sub(lo);
   const t = span.dot(bar.clone().sub(lo)) / span.lengthSq();
   out.lerpVectors(lo, hi, clamp(t, 0, 1));
   const normal = new Vector3(0, 0, 1).applyQuaternion(frame.rot[body.index.thoracic]);
-  return { gap: bar.clone().sub(out).dot(normal) - BAR_RADIUS, along: t };
-}
-
-/** Angle between the upper arm and the torso, seen from above the bench. 0° is tucked along the body, 90° is a T. */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
-  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const hip = frame.pos[body.index[`hip_${side}`]];
-  const ax = elbow.x - shoulder.x;
-  const az = elbow.z - shoulder.z;
-  const tx = hip.x - shoulder.x;
-  const tz = hip.z - shoulder.z;
-  const arm = Math.hypot(ax, az);
-  const torso = Math.hypot(tx, tz);
-  if (arm < 0.06 || torso < 0.05) return 0;
-  return deg(Math.acos(clamp((ax * tx + az * tz) / (arm * torso), -1, 1)));
-}
-
-/** How far the forearm leans off vertical seen from the side, toward the head or the feet, in degrees. */
-function forearmLean(body: Body, frame: Frame, side: Side): number {
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const wrist = frame.pos[body.index[`wrist_${side}`]];
-  return deg(Math.atan2(Math.abs(wrist.z - elbow.z), wrist.y - elbow.y));
-}
-
-/** How far the bar sits toward the feet from the shoulder joints, in metres. */
-function barPastShoulders(body: Body, frame: Frame): number {
-  const shoulders = (frame.pos[body.index.shoulder_L].z + frame.pos[body.index.shoulder_R].z) / 2;
-  return barCentre(body, frame).z - shoulders;
+  return { gap: bar.clone().sub(out).dot(normal) - face, along: t };
 }
 
 /** Holds the bar's surface on the lower chest. End key only. */
-function barOnLowerChest(body: Body, weight: number): Goal {
+export function barOnLowerChest(body: Body, weight: number, chest = LOWER_CHEST, face = BAR_RADIUS): Goal {
   return ({ frame, push }) => {
-    const { gap, along } = barOffChest(body, frame);
+    const { gap, along } = barOffChest(body, frame, chest, face);
     push(weight * gap);
     push(weight * (Math.max(0, -along) + Math.max(0, along - 1)) * 0.07);
   };
 }
 
-const checks: FormCheck[] = [
+export interface FlatBenchOptions {
+  id: string;
+  catalogId: string;
+  name: string;
+  /** Where the safeties sit, just under the bar's lowest point. */
+  safetyY: number;
+  /**
+   * A one-board strapped under the bar, whose face, this far below the bar's axis, does the touching. Without it the
+   * bar touches the chest.
+   */
+  boardFace?: number;
+  loweringCue: string;
+  touch: { id: string; label: string; cue: string };
+  forearmCue: string;
+  arcsCue: string;
+  /** The elbows' bend at the bottom, as a hint. */
+  endElbow: number;
+}
+
+const benchChecks = (o: FlatBenchOptions, face: number): FormCheck[] => [
   gripWidthCheck("Firmly grasp the bar with your palms facing forward (resulting in an overhand grip) with your hands moderately outside shoulder width.", 1.4, 1.6),
-  checkControlledLowering("Lower the bar toward your lower chest in a controlled manner.", "toStart"),
+  checkControlledLowering(o.loweringCue, "toStart"),
   {
     id: "lockout",
     label: "Elbows straight, bar over the shoulders",
@@ -115,21 +104,19 @@ const checks: FormCheck[] = [
     },
   },
   {
-    id: "touch-lower-chest",
-    label: "Bar taps the lower chest",
-    cue: "Progressively bend your elbows and allow them to flare out moderately away from each other while descending until you can tap your lower chest lightly with the bar.",
+    ...o.touch,
     evaluate: ({ body, frames, bottom }) => {
-      const { gap, along } = barOffChest(body, frames[bottom]);
+      const { gap, along } = barOffChest(body, frames[bottom], LOWER_CHEST, face);
       return {
         pass: gap <= 0.015 && gap >= -0.01 && along >= -0.15 && along <= 1.15,
-        measured: `bar ${(gap * 100).toFixed(1)} cm off the lower chest, ${(along * 100).toFixed(0)}% up the band`,
+        measured: `${o.boardFace === undefined ? "bar" : "board"} ${(gap * 100).toFixed(1)} cm off the ${o.boardFace === undefined ? "lower chest" : "chest"}, ${(along * 100).toFixed(0)}% up the band`,
       };
     },
   },
   {
     id: "forearms-vertical",
     label: "Forearms stay near vertical",
-    cue: "Strive to keep your elbows stacked underneath your wrists as your forearms remain close to vertical throughout the set when viewed from the side.",
+    cue: o.forearmCue,
     evaluate: (context) =>
       everyFrame(
         context,
@@ -153,7 +140,7 @@ const checks: FormCheck[] = [
   {
     id: "bar-arcs",
     label: "Bar arcs from chest to shoulders",
-    cue: "The bar will arc slightly back toward your face as you press it, so that you finish the rep with the bar over your shoulders instead of your lower chest.",
+    cue: o.arcsCue,
     evaluate: ({ body, frames, top, bottom }) => {
       const shift = (barCentre(body, frames[bottom]).z - barCentre(body, frames[top]).z) * 100;
       return { pass: shift >= 4, measured: `bar touches ${shift.toFixed(1)} cm toward the feet from where it locks out` };
@@ -187,133 +174,115 @@ const checks: FormCheck[] = [
     id: "feet-planted",
     label: "Feet stay planted",
     cue: "From this starting position, your feet should be firmly dug into the ground, while your buttocks, upper back, and head are firmly planted on the bench.",
-    evaluate: (context) =>
-      everyFrame(context, (frame) => {
-        let worst = 0;
-        for (const side of SIDES) {
-          for (const part of ["heel", "ballIn", "ballOut", "toe"]) {
-            worst = Math.max(worst, Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y));
-          }
-        }
-        return worst * 1000;
-      }, 12, " mm off the floor"),
+    evaluate: (context) => everyFrame(context, (frame) => soleLift(context.body, frame), 12, " mm off the floor"),
   },
 ];
 
-export const spec = composeExercise({
+/** The barbell bench press in the power rack. */
+export function flatBenchPress(o: FlatBenchOptions) {
+  const face = o.boardFace ?? BAR_RADIUS;
+  return composeExercise({
+    id: o.id,
+    catalogId: o.catalogId,
+    name: o.name,
+    defaultLoadKg: LOAD_KG,
+    loadUnit: "total",
+    machines: () => [adjustableBenchMachine({ backAngleDeg: 0 }), powerRackMachine({ hookY: HOOK_Y, safetyY: o.safetyY, pos: [0, 0, RACK_Z], yawDeg: 180 })],
+    setup(body, ctx) {
+      const bench = ctx.machines[0];
+      const back = bench.surfaces!.back;
+      const seat = bench.surfaces!.seat;
+      const handle = propHandles("prop-barbell").grip;
+      const loaded = loadedBarbell("bar", LOAD_KG);
+      // The board press attachment, strapped under the middle of the bar, hangs from it toward the chest.
+      const board = o.boardFace === undefined ? undefined : benchBoardProp("board", 1);
+      const grasps = [graspProp("L", "bar", handle, "press"), graspProp("R", "bar", handle, "press")];
+      return {
+        hints: {
+          start: LYING_TOP,
+          end: {
+            ...LYING_TOP,
+            "shoulder.elev": 60,
+            "shoulder.plane": 30,
+            "shoulder.twist": 30,
+            "elbow.flex": o.endElbow,
+            "wrist.flex": -20,
+          },
+        },
+        goals: [
+          // Upper back and head rest on the pad; the buttocks stay on it while the lower back arches off it.
+          ...restBackOnPad(body, back, { sacrumAlong: null, occiputAlong: null, upperBackAlong: 0.55 }),
+          restOnPlane(body, "occiput", new Vector3(...back.origin), new Vector3(...back.normal), 120, 0.008),
+          restOnPlane(body, "pelvisBottom", new Vector3(...seat.origin), new Vector3(...seat.normal), 40, 0.006),
+          ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.3, 0, 120),
+          ...SIDES.flatMap((side) =>
+            holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, {
+              at: side === "L" ? GRIP : -GRIP,
+              style: "overhand",
+              weight: 80,
+              align: 6,
+            }),
+          ),
+          ...SIDES.flatMap((side) => [
+            angleWithin(body, `clavicle_${side}.prot`, -28, -10, 40),
+            angleWithin(body, `wrist_${side}.flex`, -30, 10, 40),
+            within(({ frame }) => forearmLean(body, frame, side), 0, 12, 4),
+          ]),
+          mirrored(body, 40),
+          lockAngle(body, "neck.flex", 4, 8),
+        ],
+        effort: true,
+        keyGoals: {
+          start: [
+            lockAngle(body, "elbow_L.flex", 4, 60),
+            lockAngle(body, "elbow_R.flex", 4, 60),
+            within(({ frame }) => barPastShoulders(body, frame), -0.03, 0.03, 300),
+          ],
+          end: [
+            barOnLowerChest(body, 300, LOWER_CHEST, face),
+            // The board is 10 cm deep: touching the top of the band would put its far edge under the chin.
+            ...(board ? [within(({ frame }) => barOffChest(body, frame, LOWER_CHEST, face).along, 0, 0.35, 60)] : []),
+            ...SIDES.map((side) => within(({ frame }) => elbowFlareDeg(body, frame, side), 45, 75, 2)),
+          ],
+        },
+        stiffness: { default: 0.3, root: 0.3 },
+        progress: (frame) => -barCentre(body, frame).y,
+        ground: "pelvisBottom",
+        props: board ? [...loaded.props, board] : loaded.props,
+        propState: (frame) => {
+          const bar = carryProp(body, frame, loaded.props[0], grasps);
+          return board ? [...loaded.states(bar), { pos: bar.pos, quat: [0, 0, 0, 1] }] : loaded.states(bar);
+        },
+        grasps,
+        // The backs of the shoulders rest on the pad's edges as the elbows drop beside the bench, and a board's face taps
+        // the chest.
+        contacts: {
+          "adjustable-bench.back_pad": { upperarm_L: PAD_RESTING.upperarm_L, upperarm_R: PAD_RESTING.upperarm_R },
+          ...(board && { "board.board": { chest: 0.01 } }),
+        },
+        loads: [{ anchor: "press_L", with: "press_R", share: 1, grip: "press" }],
+        support: benchSupport(),
+        required: benchRequired(),
+        checks: benchChecks(o, face),
+        // From past the feet and above: both arms, the bar and the chest between the rack's uprights, clear of the plates.
+        cameraHint: { view: "Angle", azimuthDeg: -22, elevationDeg: 45, zoom: 1.15 },
+      };
+    },
+  });
+}
+
+export const spec = flatBenchPress({
   id: "barbell-bench-press",
   catalogId: "19f5c6f170d8808bb424e98de4472a7e",
   name: "Barbell Bench Press",
-  defaultLoadKg: LOAD_KG,
-  loadUnit: "total",
-  machines: () => [adjustableBenchMachine({ backAngleDeg: 0 }), powerRackMachine({ ...RACK, pos: [0, 0, RACK_Z], yawDeg: 180 })],
-  setup(body, ctx) {
-    const bench = ctx.machines[0];
-    const back = bench.surfaces!.back;
-    const seat = bench.surfaces!.seat;
-    const handle = propHandles("prop-barbell").grip;
-    const loaded = loadedBarbell("bar", LOAD_KG);
-    const grasps = [graspProp("L", "bar", handle, "press"), graspProp("R", "bar", handle, "press")];
-    const lying = POSTURE_HINTS.supineFlat;
-    const top = {
-      ...lying,
-      "root.y": 0.555,
-      "root.z": 0.08,
-      "root.pitch": -84,
-      "hip.flex": 12,
-      "hip.abd": 14,
-      "knee.flex": 80,
-      "ankle.dorsi": 6,
-      "lumbar.flex": -12,
-      "thoracic.flex": -6,
-      "neck.flex": 6,
-      "clavicle.prot": -18,
-      "clavicle.elev": 0,
-      "shoulder.elev": 88,
-      "shoulder.plane": 80,
-      "shoulder.twist": 20,
-      "elbow.flex": 4,
-      "forearm.pron": 80,
-      "wrist.flex": -15,
-      "wrist.dev": 0,
-    };
-    return {
-      hints: {
-        start: top,
-        end: {
-          ...top,
-          "shoulder.elev": 60,
-          "shoulder.plane": 30,
-          "shoulder.twist": 30,
-          "elbow.flex": 95,
-          "wrist.flex": -20,
-        },
-      },
-      goals: [
-        // Upper back and head rest on the pad; the buttocks stay on it while the lower back arches off it.
-        ...restBackOnPad(body, back, { sacrumAlong: null, occiputAlong: null, upperBackAlong: 0.55 }),
-        restOnPlane(body, "occiput", new Vector3(...back.origin), new Vector3(...back.normal), 120, 0.008),
-        restOnPlane(body, "pelvisBottom", new Vector3(...seat.origin), new Vector3(...seat.normal), 40, 0.006),
-        ...plantBothFeet(body, STANCE_X, HEEL_Z, 0.3, 0, 120),
-        ...SIDES.flatMap((side) =>
-          holdGrasp(body, grasps[side === "L" ? 0 : 1], ctx.live, {
-            at: side === "L" ? GRIP : -GRIP,
-            style: "overhand",
-            weight: 80,
-            align: 6,
-          }),
-        ),
-        ...SIDES.flatMap((side) => [
-          angleWithin(body, `clavicle_${side}.prot`, -28, -10, 40),
-          angleWithin(body, `wrist_${side}.flex`, -30, 10, 40),
-          within(({ frame }) => forearmLean(body, frame, side), 0, 12, 4),
-        ]),
-        mirrored(body, 40),
-        lockAngle(body, "neck.flex", 4, 8),
-      ],
-      effort: true,
-      keyGoals: {
-        start: [
-          lockAngle(body, "elbow_L.flex", 4, 60),
-          lockAngle(body, "elbow_R.flex", 4, 60),
-          within(({ frame }) => barPastShoulders(body, frame), -0.03, 0.03, 300),
-        ],
-        end: [
-          barOnLowerChest(body, 300),
-          ...SIDES.map((side) => within(({ frame }) => elbowFlareDeg(body, frame, side), 45, 75, 2)),
-        ],
-      },
-      stiffness: { default: 0.3, root: 0.3 },
-      progress: (frame) => -barCentre(body, frame).y,
-      ground: "pelvisBottom",
-      props: loaded.props,
-      propState: (frame) => loaded.states(carryProp(body, frame, loaded.props[0], grasps)),
-      grasps,
-      // The backs of the shoulders rest on the pad's edges as the elbows drop beside the bench.
-      contacts: { "adjustable-bench.back_pad": { upperarm_L: PAD_RESTING.upperarm_L, upperarm_R: PAD_RESTING.upperarm_R } },
-      loads: [{ anchor: "press_L", with: "press_R", share: 1, grip: "press" }],
-      support: {
-        kind: "lying",
-        // The shoulder blades are pulled back and pinned between the bar's push and the pad, which carries them.
-        passive: ["lumbar", "thoracic", "neck", "clavicle"],
-        bars: [["press_L", "press_R"]],
-        contacts: SIDES.map((side) => footContact(side)),
-      },
-      required: [
-        { label: "Buttocks", anchor: "pelvisBottom", part: "adjustable-bench.seat_pad" },
-        { label: "Upper back", anchor: "upperBack", part: "adjustable-bench.back_pad" },
-        { label: "Head", anchor: "occiput", part: "adjustable-bench.back_pad" },
-        ...SIDES.flatMap((side) =>
-          (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-            label: `${side === "L" ? "Left" : "Right"} ${part}`,
-            anchor: `${part}_${side}`,
-            surfaceY: 0,
-          })),
-        ),
-      ],
-      checks,
-      // From past the feet and above: both arms, the bar and the chest between the rack's uprights, clear of the plates.
-      cameraHint: { view: "Angle", azimuthDeg: -22, elevationDeg: 45, zoom: 1.15 },
-    };
+  safetyY: rackHeightsFor(1.14, 0.685).safetyY,
+  loweringCue: "Lower the bar toward your lower chest in a controlled manner.",
+  touch: {
+    id: "touch-lower-chest",
+    label: "Bar taps the lower chest",
+    cue: "Progressively bend your elbows and allow them to flare out moderately away from each other while descending until you can tap your lower chest lightly with the bar.",
   },
+  forearmCue: "Strive to keep your elbows stacked underneath your wrists as your forearms remain close to vertical throughout the set when viewed from the side.",
+  arcsCue: "The bar will arc slightly back toward your face as you press it, so that you finish the rep with the bar over your shoulders instead of your lower chest.",
+  endElbow: 95,
 });

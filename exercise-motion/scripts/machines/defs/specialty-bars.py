@@ -409,14 +409,11 @@ def deficit_plate():
     radius, thick = 0.225, 0.038
     t, hub = thick / 2, 0.0255
     m.params.update({"kg": 20, "radius": radius, "thickness": thick})
-    prof = [
-        (hub, -t * 0.75), (hub + 0.012, -t), (radius * 0.30, -t), (radius * 0.33, -t * 0.55), (radius * 0.84, -t * 0.55),
-        (radius * 0.88, -t), (radius - 0.004, -t), (radius, -t + 0.004), (radius, t - 0.004), (radius - 0.004, t),
+    # The underside is flat on the floor: only the upper face keeps the recessed web of a cast plate.
+    prof = [(rr, -t) for rr in (hub, hub + 0.012, radius * 0.30, radius * 0.33, radius * 0.84, radius * 0.88, radius - 0.004, radius)] + [
+        (radius, t - 0.004), (radius - 0.004, t),
         (radius * 0.88, t), (radius * 0.84, t * 0.55), (radius * 0.33, t * 0.55), (radius * 0.30, t), (hub + 0.012, t), (hub, t * 0.75),
     ]
-    # The underside is flat on the floor: only the upper face keeps the recessed web of a cast plate.
-    prof = [(rr, -t if y < 0 else y) for rr, y in prof]
-    prof = [p for i, p in enumerate(prof) if i == 0 or p != prof[i - 1]]
     m.revolve((0, t, 0), (0, 1, 0), prof, "mat_plate", None, 48, closed=True)
     m.collider("plate", "cylinder", (radius, thick, 0), (0, t, 0), quat_from_to((1, 0, 0), (0, 1, 0)), "mat_plate")
     m.surface("top", (0, thick, 0.20), (0, 1, 0), (0, 0, 1))

@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body } from "../body";
+import { anchorPoint, SIDES, sideSign, type Body, otherSide } from "../body";
 import { footContact, type FormCheck, type RequiredContact } from "../exercise";
 import { carried, holdGrasp, type LiveProps } from "../grasp";
 import { pointOnPad } from "../equipment";
@@ -7,7 +7,7 @@ import { leverageLegPressMachine, seatedLegPressMachine } from "../machines";
 import { checkFlatBack, checkNeutralNeck, POSTURE_HINTS, restBackOnPad } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, kneeOffFootLine, lockAngle, mirrored, pin, plantFootFlat, restOnPlane, within, type Goal } from "../solver";
-import { checkKnees, checkKneesOverToes, otherSide, sideName, workingSides, type PressFeet } from "./_g18-press-common";
+import { checkKnees, checkKneesOverToes, sideName, workingSides, type PressFeet } from "./_g18-press-common";
 
 export const ARMS = { "shoulder.elev": 25, "shoulder.plane": 60, "elbow.flex": 20, "forearm.pron": 0, "clavicle.prot": 0, "clavicle.elev": 0 };
 

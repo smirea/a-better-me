@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame } from "../body";
 import { everyFrame } from "../checks";
 import { footContact, type FormCheck } from "../exercise";
 import { deg } from "../math";
@@ -8,6 +8,7 @@ import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, kneeOffFootLine, lockAngle, mirrored, restOnPlane, within } from "../solver";
 import { solesOnFloor } from "./_dumbbells";
+import { thighAboveParallel } from "./_smith";
 
 /** The wall's face, 1 cm behind where the heels stood, before stepping out "two foot lengths" (about 52 cm). */
 const WALL_Z = -0.48;
@@ -16,10 +17,6 @@ const STANCE_X = 0.17;
 const BACK = ["sacrum", "upperBack"] as const;
 
 const wall = wallPanelMachine({ pos: [0, 0, WALL_Z] });
-
-function thighAboveParallel(body: Body, frame: Frame, side: Side): number {
-  return frame.pos[body.index[`hip_${side}`]].y - frame.pos[body.index[`knee_${side}`]].y;
-}
 
 /** How far a body point sits in front of the wall's face, in metres. */
 const offWall = (body: Body, frame: Frame, anchor: string) => anchorPoint(body, frame, anchor).z - WALL_Z;

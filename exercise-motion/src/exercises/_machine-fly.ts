@@ -16,7 +16,8 @@ type Fly = (options: Partial<FlyState> & { drive?: (frame: Frame) => Partial<Fly
 /** How thick the closed fingers are around a handle. */
 const FINGERS = 0.024;
 
-function handGap(body: Body, frame: Frame, grasps: Grasp[]) {
+/** The gap between the two closed hands, in metres. */
+export function handGap(body: Body, frame: Frame, grasps: Grasp[]) {
   const [l, r] = grasps.map((g) => gripCenter(body, frame, g.side, g.grip, g.handle.radius));
   return l.distanceTo(r) - grasps.reduce((sum, g) => sum + g.handle.radius + FINGERS, 0);
 }

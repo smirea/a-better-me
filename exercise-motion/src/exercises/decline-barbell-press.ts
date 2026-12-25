@@ -1,17 +1,20 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, worldPoint, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, type Body, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import type { FormCheck } from "../exercise";
 import { BAR_RADIUS, pointOnPad } from "../equipment";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
-import { clamp, deg } from "../math";
+import { deg } from "../math";
 import { loadedBarbell, propHandles } from "../machines";
 import { declineBenchMachine } from "../machines/decline-bench";
 import { PAD_RESTING, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
-import { angleWithin, lockAngle, mirrored, pin, restOnPlane, within, type Goal } from "../solver";
+import { angleWithin, lockAngle, mirrored, pin, restOnPlane, within } from "../solver";
 import { gripWidthCheck } from "./_form";
 import { checkControlledLowering } from "./_tempo";
+import { forearmLean, barCentre, barPastShoulders } from "./_specialty-bench";
+import { barOffChest, barOnLowerChest } from "./barbell-bench-press";
+import { elbowFlareDeg } from "./45-deg-incline-barbell-press";
 
 const LOAD_KG = 60;
 /** Half the grip between the middles of the hands: about 1.5 shoulder widths, "moderately outside shoulder width". */
@@ -27,57 +30,6 @@ const ROLLER_R = 0.056;
 
 /** The lower chest and lower breastbone, in the thorax's frame. */
 const LOWER_CHEST = [new Vector3(0, 0.04, 0.142), new Vector3(0, 0.13, 0.145)];
-
-const bar = new Vector3();
-const lo = new Vector3();
-const hi = new Vector3();
-const out = new Vector3();
-
-function barCentre(body: Body, frame: Frame, at = new Vector3()) {
-  return anchorPoint(body, frame, "press_L", at).add(anchorPoint(body, frame, "press_R")).multiplyScalar(0.5);
-}
-
-/** The point of the lower chest nearest the bar, and how far the bar's surface sits off it along the chest's normal. */
-function barOffChest(body: Body, frame: Frame): { gap: number; along: number } {
-  barCentre(body, frame, bar);
-  worldPoint(frame, body.index.thoracic, LOWER_CHEST[0], lo);
-  worldPoint(frame, body.index.thoracic, LOWER_CHEST[1], hi);
-  const span = hi.clone().sub(lo);
-  const t = span.dot(bar.clone().sub(lo)) / span.lengthSq();
-  out.lerpVectors(lo, hi, clamp(t, 0, 1));
-  const normal = new Vector3(0, 0, 1).applyQuaternion(frame.rot[body.index.thoracic]);
-  return { gap: bar.clone().sub(out).dot(normal) - BAR_RADIUS, along: t };
-}
-
-/** Angle between the upper arm and the torso seen square onto the chest: 0 tucked at the side, 90 a "T". */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
-  const q = frame.rot[body.index.thoracic];
-  const up = new Vector3(0, 1, 0).applyQuaternion(q);
-  const left = new Vector3(1, 0, 0).applyQuaternion(q);
-  const arm = frame.pos[body.index[`elbow_${side}`]].clone().sub(frame.pos[body.index[`shoulder_${side}`]]);
-  return deg(Math.atan2((side === "L" ? 1 : -1) * arm.dot(left), -arm.dot(up)));
-}
-
-/** How far the forearm leans off vertical seen from the side, in degrees. */
-function forearmLean(body: Body, frame: Frame, side: Side): number {
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const wrist = frame.pos[body.index[`wrist_${side}`]];
-  return deg(Math.atan2(Math.abs(wrist.z - elbow.z), wrist.y - elbow.y));
-}
-
-/** How far the bar sits forward (toward the feet) of plumb over the shoulder joints, in metres. */
-function barPastShoulders(body: Body, frame: Frame): number {
-  const shoulders = (frame.pos[body.index.shoulder_L].z + frame.pos[body.index.shoulder_R].z) / 2;
-  return barCentre(body, frame).z - shoulders;
-}
-
-function barOnLowerChest(body: Body, weight: number): Goal {
-  return ({ frame, push }) => {
-    const { gap, along } = barOffChest(body, frame);
-    push(weight * gap);
-    push(weight * (Math.max(0, -along) + Math.max(0, along - 1)) * 0.07);
-  };
-}
 
 const checks: FormCheck[] = [
   gripWidthCheck("Firmly grasp the bar with your palms facing forward (resulting in an overhand grip) with your hands moderately outside shoulder width.", 1.4, 1.6),
@@ -97,7 +49,7 @@ const checks: FormCheck[] = [
     label: "Bar taps the lower chest",
     cue: "Descend until you are able to tap your lower chest or lower breastbone lightly with the bar.",
     evaluate: ({ body, frames, bottom }) => {
-      const { gap, along } = barOffChest(body, frames[bottom]);
+      const { gap, along } = barOffChest(body, frames[bottom], LOWER_CHEST);
       return {
         pass: gap <= 0.015 && gap >= -0.01 && along >= -0.15 && along <= 1.15,
         measured: `bar ${(gap * 100).toFixed(1)} cm off the lower chest, ${(along * 100).toFixed(0)}% up the band`,
@@ -222,7 +174,7 @@ export const spec = composeExercise({
           lockAngle(body, "elbow_R.flex", 5, 60),
           within(({ frame }) => barPastShoulders(body, frame), -0.03, 0.03, 300),
         ],
-        end: [barOnLowerChest(body, 300), ...SIDES.map((side) => within(({ frame }) => elbowFlareDeg(body, frame, side), 45, 75, 2))],
+        end: [barOnLowerChest(body, 300, LOWER_CHEST), ...SIDES.map((side) => within(({ frame }) => elbowFlareDeg(body, frame, side), 45, 75, 2))],
       },
       stiffness: { default: 0.3, root: 0.3 },
       tempo: { lower: 2.2, bottom: 0.3, raise: 2, top: 0.4 },

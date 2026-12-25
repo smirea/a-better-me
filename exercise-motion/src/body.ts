@@ -648,8 +648,7 @@ export function createSkeleton(height = 1.78, mass = 80): Body {
 }
 
 /** Adds what is fitted to the drawn mesh: the capsules the solver keeps apart, the skin's floor points, skin anchors. */
-function fitToSkin(skeleton: Body): Body {
-  const body = skeleton;
+function fitToSkin(body: Body): Body {
   const k = body.height / 1.78;
   const { index, joints } = body;
   const colliders: Collider[] = [];

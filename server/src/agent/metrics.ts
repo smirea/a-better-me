@@ -27,15 +27,7 @@ export function volumeKg(set: WorkoutSet, exercise: Exercise) {
   return exercise.metrics.some((metric) => metric.includes("PerSide")) ? total * 2 : total;
 }
 
-export type ExerciseStats = {
-  exerciseID: string;
-  name: string;
-  loggedSets: number;
-  workingSets: number;
-  volumeKg: number;
-  bestReps: number | null;
-  bestEstimatedOneRepMaxKg: number | null;
-};
+export type ExerciseStats = z.output<typeof M.ExerciseStats>;
 
 /** `SessionRecords.stats(of:)`, over every listing of the exercise in the blocks. */
 function exerciseStats(sets: WorkoutSet[], exercise: Exercise): ExerciseStats {

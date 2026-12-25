@@ -8,6 +8,7 @@ import type { PropState } from "../equipment";
 import { composeExercise } from "../scene";
 import { angleWithin, keepAbove, lockAngle, palmFlatOn, restOnPlane, within } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { pelvisDrop } from "./weighted-hip-hike";
 
 const FLOOR = new Vector3();
 const UP = new Vector3(0, 1, 0);
@@ -30,13 +31,6 @@ const thighRaise = (body: Body, frame: Frame) => {
   seg.subVectors(frame.pos[body.index.knee_R], frame.pos[body.index.hip_R]);
   return deg(Math.acos(Math.max(-1, Math.min(1, -seg.y / seg.length()))));
 };
-
-const across = new Vector3();
-/** The pelvis's roll off level, in degrees. */
-function pelvisRoll(body: Body, frame: Frame): number {
-  across.set(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
-  return deg(Math.asin(Math.max(-1, Math.min(1, across.y))));
-}
 
 const toHip = new Vector3();
 const toAnkle = new Vector3();
@@ -169,7 +163,7 @@ export const spec = composeExercise({
         within(({ frame }) => frame.pos[body.index.knee_L].x - frame.pos[body.index.knee_R].x, 0.27, 0.33, 200),
         within(({ frame }) => frame.pos[body.index.ankle_L].x - frame.pos[body.index.ankle_R].x, 0.27, 0.35, 200),
         // The hips stay level: the kicking thigh swings out from the hip, the pelvis doesn't tip to let it.
-        within(({ frame }) => pelvisRoll(body, frame), -2, 2, 60),
+        within(({ frame }) => pelvisDrop(body, frame), -2, 2, 60),
         keepAbove(body, "kneecap_R", 0.015, 120),
         ...["toe_R", "toeTip_R", "secondToe_R", "forefoot_R", "heel_R"].map((anchor) => keepAbove(body, anchor, 0.015, 150)),
         within(({ frame }) => offVertical(body, frame, "hip_L", "knee_L"), 0, 8, 20),

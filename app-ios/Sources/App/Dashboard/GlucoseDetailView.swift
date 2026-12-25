@@ -64,50 +64,20 @@ struct GlucoseDetailView: View {
         let optPct = snapshot.totalCount > 0 ? Int((Double(snapshot.optimalCount) / Double(total) * 100).rounded()) : 0
         let aboveCount = snapshot.elevatedCount + snapshot.highCount
         let abovePct = snapshot.totalCount > 0 ? Int((Double(aboveCount) / Double(total) * 100).rounded()) : 0
-        return VStack(spacing: 8) {
-            GeometryReader { geo in
-                HStack(spacing: 2) {
-                    if snapshot.lowCount > 0 {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(GlucoseZone.low.color)
-                            .frame(width: geo.size.width * CGFloat(snapshot.lowCount) / CGFloat(total))
-                    }
-                    if snapshot.optimalCount > 0 {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(GlucoseZone.optimal.color)
-                            .frame(width: geo.size.width * CGFloat(snapshot.optimalCount) / CGFloat(total))
-                    }
-                    if snapshot.elevatedCount > 0 {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(GlucoseZone.elevated.color)
-                            .frame(width: geo.size.width * CGFloat(snapshot.elevatedCount) / CGFloat(total))
-                    }
-                    if snapshot.highCount > 0 {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(GlucoseZone.high.color)
-                            .frame(width: geo.size.width * CGFloat(snapshot.highCount) / CGFloat(total))
-                    }
-                }
-            }
-            .frame(height: 6)
-
-            HStack {
-                zoneStat("Low <70", lowPct, GlucoseZone.low.color)
-                Spacer()
-                zoneStat("Optimal 70–140", optPct, GlucoseZone.optimal.color)
-                Spacer()
-                zoneStat("High >140", abovePct, snapshot.highCount > 0 ? GlucoseZone.high.color : GlucoseZone.elevated.color)
-            }
-        }
+        return ZoneBreakdown(
+            segments: [
+                (snapshot.lowCount, GlucoseZone.low.color),
+                (snapshot.optimalCount, GlucoseZone.optimal.color),
+                (snapshot.elevatedCount, GlucoseZone.elevated.color),
+                (snapshot.highCount, GlucoseZone.high.color),
+            ],
+            stats: [
+                ("Low <70", "\(lowPct)%", GlucoseZone.low.color),
+                ("Optimal 70–140", "\(optPct)%", GlucoseZone.optimal.color),
+                ("High >140", "\(abovePct)%", snapshot.highCount > 0 ? GlucoseZone.high.color : GlucoseZone.elevated.color),
+            ]
+        )
         .feedback("Time in Range", data: (low: lowPct, optimal: optPct, high: abovePct))
-    }
-
-    private func zoneStat(_ title: String, _ percent: Int, _ color: Color) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(title).font(AppFont.caption()).foregroundStyle(Theme.textSecondary)
-            Text("\(percent)%").font(AppFont.number(12))
-        }
     }
 
     private func metricsGrid(_ snapshot: GlucoseDaySnapshot) -> some View {
@@ -119,6 +89,42 @@ struct GlucoseDetailView: View {
             InsightTile(value: snapshot.cvPercent.map { "\(Int($0.rounded()))" } ?? "--", unit: "%", title: "Variability"),
             InsightTile(value: snapshot.stdDevMgDl.map { "\(Int($0.rounded()))" } ?? "--", unit: "mg/dL", title: "Std Dev"),
         ])
+    }
+}
+
+/// Time in each zone: a bar split in proportion to the segments' weights, an empty one left out, over dot, label, and
+/// value stats.
+struct ZoneBreakdown: View {
+    let segments: [(weight: Int, color: Color)]
+    let stats: [(title: String, value: String, color: Color)]
+
+    var body: some View {
+        let total = max(1, segments.map(\.weight).reduce(0, +))
+        VStack(spacing: 8) {
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                        if segment.weight > 0 {
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(segment.color)
+                                .frame(width: geo.size.width * CGFloat(segment.weight) / CGFloat(total))
+                        }
+                    }
+                }
+            }
+            .frame(height: 6)
+
+            HStack {
+                ForEach(Array(stats.enumerated()), id: \.offset) { index, stat in
+                    if index > 0 { Spacer() }
+                    HStack(spacing: 5) {
+                        Circle().fill(stat.color).frame(width: 7, height: 7)
+                        Text(stat.title).font(AppFont.caption()).foregroundStyle(Theme.textSecondary)
+                        Text(stat.value).font(AppFont.number(12))
+                    }
+                }
+            }
+        }
     }
 }
 

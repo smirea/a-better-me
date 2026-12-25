@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame, type Side } from "../body";
+import { anchorPoint, SIDES, sideSign, type Frame, type Side } from "../body";
 import { everyFrame } from "../checks";
 import { footContact, palmContact, type FormCheck } from "../exercise";
 import { deg } from "../math";
@@ -7,27 +7,13 @@ import { checkNeutralNeck, plantBothToes, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, braceHandOnSurface, keepAbove, mirrored, within } from "../solver";
 import { bothWithinAt, girdleRhythm, hipOffLine, straightLineCheck } from "./_g01-p3";
+import { elbowFlareDeg } from "./_g02-push-up";
 
 /** "mildly outside shoulder width", the push-up's hands (`push-up.ts`). */
 const HAND_X = 0.31;
 const HAND_Z = 0.25;
 const FOOT_X = 0.1;
 const FOOT_Z = -1.12;
-
-/** Upper arm to torso seen from above: 0° tucked along the body, 90° a T. */
-function elbowFlareDeg(body: Body, frame: Frame, side: Side): number {
-  const shoulder = frame.pos[body.index[`shoulder_${side}`]];
-  const elbow = frame.pos[body.index[`elbow_${side}`]];
-  const hip = frame.pos[body.index[`hip_${side}`]];
-  const ax = elbow.x - shoulder.x;
-  const az = elbow.z - shoulder.z;
-  const tx = hip.x - shoulder.x;
-  const tz = hip.z - shoulder.z;
-  const arm = Math.hypot(ax, az);
-  const torso = Math.hypot(tx, tz);
-  if (arm < 0.06 || torso < 0.05) return 0;
-  return deg(Math.acos(Math.min(1, Math.max(-1, (ax * tx + az * tz) / (arm * torso)))));
-}
 
 const LINE = "While motion occurs at your elbows and shoulder girdles, the rest of your body should remain stationary throughout the set, so you should still be able to draw a straight line from your legs through your hips to your torso at the bottom of the rep.";
 

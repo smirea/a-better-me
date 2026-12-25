@@ -1,5 +1,5 @@
 import { clamp, deg, rad } from "../math";
-import { defineMachine, FEET, HANDS, rotX, slideAlong, slideY, specParam, THIGHS, type MachineSpec } from "./core";
+import { defineMachine, FEET, HANDS, rotX, slideAlong, slideY, specParam, THIGHS, railTravel } from "./core";
 
 export interface MultiHipState {
   /** Arm angle about the hub from hanging straight down (deg); positive swings the roller toward -Z. */
@@ -16,11 +16,6 @@ export interface MultiHipState {
 
 /** Stack lift per radian the arm turns past its start pin (cam radius). */
 const CAM = 0.1;
-
-const railTravel = (spec: MachineSpec, rail: string, t: number) => {
-  const r = spec.anchors.rails![rail];
-  return clamp(t, r.minTravel, r.maxTravel);
-};
 
 /**
  * Multi-hip: one arm on a hub at the working hip's height, its roller pushed by the thigh forward (flexion), back

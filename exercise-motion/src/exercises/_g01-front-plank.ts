@@ -63,7 +63,6 @@ export function toesDown(body: Body, side: Side, x = sideSign(side) * FOOT_X, we
   };
 }
 
-/** A point in the pelvis's frame, from the pelvis joint. */
 /** The palm's anchors all lie down its middle, so it could roll onto an edge with them on the floor: face it down. */
 const palmDown = (body: Body, side: Side) =>
   holdWithin((frame) => new Vector3(-sideSign(side), 0, 0).applyQuaternion(frame.rot[body.index[`wrist_${side}`]]).y, -1, -0.985, 200);
@@ -250,10 +249,11 @@ export const checkFeetWidth = (body: Body, cue: string, lo = 0.15, hi = 0.3): Fo
   },
 });
 
-export const plankChecks = (body: Body, arms: PlankArms, cues: { line: string; sag: string; chest: string; neck: string; arms: string }): FormCheck[] => [
+/** What any plank asks of the line, the lower back, the shoulder blades and the neck. */
+export const trunkChecks = (body: Body, cues: { line: string; sag: string; chest: string; neck: string }, lineLabel: string): FormCheck[] => [
   {
     id: "straight-line",
-    label: "Straight line from the legs through the hips to the torso",
+    label: lineLabel,
     cue: cues.line,
     evaluate: (context) => everyFrame(context, (frame) => Math.abs(hipOffLine(body, frame)) * 100, 4, " cm off the shoulder-ankle line"),
   },
@@ -275,6 +275,10 @@ export const plankChecks = (body: Body, arms: PlankArms, cues: { line: string; s
     cue: cues.neck,
     evaluate: (context) => everyFrame(context, (_, a) => Math.abs(deg(a["neck.flex"])), 15, "° of neck bend"),
   },
+];
+
+export const plankChecks = (body: Body, arms: PlankArms, cues: { line: string; sag: string; chest: string; neck: string; arms: string }): FormCheck[] => [
+  ...trunkChecks(body, cues, "Straight line from the legs through the hips to the torso"),
   {
     id: "arms-placed",
     label: arms === "longLever" ? "Elbows forward, under the eyes" : arms === "tall" ? "Hands under the shoulders" : "Elbows under the shoulders",

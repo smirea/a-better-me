@@ -1,15 +1,5 @@
-import { clamp, deg, rad } from "../math";
-import { defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideAlong, slideY, specParam, type MachineSpec } from "./core";
-
-const limits = (spec: MachineSpec, pivot: string): [number, number] => {
-  const p = spec.anchors.pivots![pivot];
-  return [deg(p.minAngleRad), deg(p.maxAngleRad)];
-};
-
-const footBar = (spec: MachineSpec, offset: number) => {
-  const r = spec.anchors.rails!.foot_bar;
-  return clamp(offset, r.minTravel, r.maxTravel);
-};
+import { clamp, rad } from "../math";
+import { defineMachine, FEET, HANDS, rotX, SEAT_PAD, slideAlong, slideY, specParam, pivotRange, railTravel } from "./core";
 
 const CONTACTS = (p: string): Record<string, Record<string, number>> => ({
   [`${p}.seat_pad`]: SEAT_PAD,
@@ -48,8 +38,8 @@ export const seatedBackExtensionMachine = defineMachine<BackCrunchState>({
   id: "seated-back-extension",
   defaults: { mode: "extension", backDeg: 30, backStartDeg: 30, handleDeg: 40, handleStartDeg: 0, footBar: 0 },
   normalize: (s, spec) => {
-    const [blo, bhi] = limits(spec, "lever");
-    const [hlo, hhi] = limits(spec, "handle_arm_L");
+    const [blo, bhi] = pivotRange(spec, "lever");
+    const [hlo, hhi] = pivotRange(spec, "handle_arm_L");
     if (s.mode !== "extension" && s.mode !== "crunch") throw new Error(`seated-back-extension: unknown mode "${s.mode}"`);
     return {
       mode: s.mode,
@@ -57,7 +47,7 @@ export const seatedBackExtensionMachine = defineMachine<BackCrunchState>({
       backStartDeg: clamp(s.backStartDeg, blo, bhi),
       handleDeg: clamp(s.handleDeg, hlo, hhi),
       handleStartDeg: clamp(s.handleStartDeg, hlo, hhi),
-      footBar: footBar(spec, s.footBar),
+      footBar: railTravel(spec, "foot_bar", s.footBar),
     };
   },
   nodes: (s, spec) => {
@@ -79,8 +69,8 @@ export const plateLoadedSeatedBackExtensionMachine = defineMachine<BackExtension
   id: "plate-loaded-seated-back-extension",
   defaults: { backDeg: 30, backStartDeg: 30, footBar: 0 },
   normalize: (s, spec) => {
-    const [lo, hi] = limits(spec, "lever");
-    return { backDeg: clamp(s.backDeg, lo, hi), backStartDeg: clamp(s.backStartDeg, lo, hi), footBar: footBar(spec, s.footBar) };
+    const [lo, hi] = pivotRange(spec, "lever");
+    return { backDeg: clamp(s.backDeg, lo, hi), backStartDeg: clamp(s.backStartDeg, lo, hi), footBar: railTravel(spec, "foot_bar", s.footBar) };
   },
   nodes: (s) => ({ lever: rotX(rad(s.backDeg)), foot_bar: slideAlong([0, 0, 1], s.footBar) }),
   contacts: CONTACTS,

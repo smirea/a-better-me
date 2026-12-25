@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, sideSign, type Body, type Frame, type PoseHints, type Side } from "../body";
+import { anchorPoint, SIDES, sideSign, type Body, type PoseHints } from "../body";
 import { everyFrame } from "../checks";
 import { footContact, type FormCheck } from "../exercise";
 import { carryProp, graspProp } from "../grasp";
@@ -12,20 +12,12 @@ import { angleWithin, kneeOffFootLine, lockAngle, mirrored, restOnPlane, within,
 import { DUMBBELL_REACH, dumbbellsOffTrunk, feetFlatCheck, solesOnFloor, upperArmOut } from "./_dumbbells";
 import { holdShouldersSet } from "./_arms";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { thighAboveParallel } from "./_smith";
+import { WALL_Z, HEEL_Z, offWall } from "./_g02-wall-sit";
 
-/** Hip joint above the knee joint, in metres: zero is a thigh parallel to the floor. */
-function thighAboveParallel(body: Body, frame: Frame, side: Side): number {
-  return frame.pos[body.index[`hip_${side}`]].y - frame.pos[body.index[`knee_${side}`]].y;
-}
-
-/** The wall's face, 1 cm behind where the heels stood before stepping out "two foot lengths" (about 52 cm). */
-const WALL_Z = -0.48;
-const HEEL_Z = WALL_Z + 0.52;
 /** "Near shoulder width apart". */
 const STANCE_X = 0.17;
 const BACK = ["sacrum", "upperBack"] as const;
-
-const offWall = (body: Body, frame: Frame, anchor: string) => anchorPoint(body, frame, anchor).z - WALL_Z;
 
 /** A hex head's corner radius: how far it reaches round its handle at most. */
 const HEAD_CORNER = 0.0935;

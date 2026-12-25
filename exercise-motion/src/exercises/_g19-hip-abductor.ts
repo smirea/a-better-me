@@ -17,6 +17,7 @@ import { bodyBrace, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
 import { angleWithin, mirrored, plantFootFlat, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { trunkLean } from "./_g19-glute-kickback";
 
 export type AbductorPosture = "upright" | "leaned" | "reclined";
 
@@ -37,13 +38,6 @@ export interface HipAbductorOptions {
   adduction: boolean;
   checks?: FormCheck[];
   cues: { torso: string; lower: string };
-}
-
-const up = new Vector3();
-/** How far the chest leans forward of vertical, in degrees (back past vertical is negative). */
-export function trunkLean(body: Body, frame: Frame) {
-  up.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.atan2(up.z, up.y));
 }
 
 const kneeSpread = (body: Body, frame: Frame) => frame.pos[body.index.knee_L].x - frame.pos[body.index.knee_R].x;

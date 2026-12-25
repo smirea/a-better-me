@@ -7,22 +7,10 @@
   font-optical-sizing: auto;
 }
 
-* {
-  box-sizing: border-box;
-}
-
 html,
 body,
 #root {
   margin: 0;
   width: 100%;
   min-height: 100%;
-}
-
-body,
-button,
-input,
-select,
-textarea {
-  font: inherit;
 }

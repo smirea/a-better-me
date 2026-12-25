@@ -1,23 +1,33 @@
 import SwiftUI
 import WidgetKit
 
-/// A nutrient's day as a ring: the tint's faint track and the share of the goal eaten.
-struct NutrientRing<Label: View>: View {
-    let progress: NutrientProgress
+/// A day's goal as a ring: a faint track, the share of the goal reached, and a label inside.
+struct ProgressRing<Label: View>: View {
+    let fraction: Double
+    let color: Color
+    let track: Color
     var lineWidth: CGFloat = 8
     @ViewBuilder var label: Label
 
     var body: some View {
         ZStack {
-            Circle().stroke(progress.nutrient.tint.color.opacity(0.22), lineWidth: lineWidth)
+            Circle().stroke(track, lineWidth: lineWidth)
             Circle()
-                .trim(from: 0, to: progress.fraction)
-                .stroke(progress.nutrient.tint.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .trim(from: 0, to: fraction)
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .widgetAccentable()
             label.padding(lineWidth)
         }
         .padding(lineWidth / 2)
+    }
+}
+
+extension ProgressRing {
+    /// A nutrient's day, in its tint.
+    init(progress: NutrientProgress, lineWidth: CGFloat = 8, @ViewBuilder label: () -> Label) {
+        let color = progress.nutrient.tint.color
+        self.init(fraction: progress.fraction, color: color, track: color.opacity(0.22), lineWidth: lineWidth, label: label)
     }
 }
 
@@ -47,33 +57,38 @@ struct NutrientBarRow: View {
     }
 }
 
-/// What a nutrition widget shows when it has no day to draw.
-struct NutritionNotice: View {
-    let state: NutritionEntry.State
+/// What a widget shows when it has nothing to draw.
+struct WidgetNotice: View {
+    let symbol: String
+    let message: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: "fork.knife").foregroundStyle(Theme.accent)
+            Image(systemName: symbol).foregroundStyle(Theme.accent)
             Text(message)
                 .font(AppFont.caption(13))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+}
 
-    private var message: String {
-        switch state {
+extension WidgetNotice {
+    /// A nutrition widget with no day to draw.
+    init(state: NutritionEntry.State) {
+        let message = switch state {
         case .stale: "Open A Better Me to refresh today's targets."
         case .empty, .ready: "Open A Better Me to start tracking."
         }
+        self.init(symbol: "fork.knife", message: message)
     }
 }
 
 extension View {
-    func nutritionWidgetChrome() -> some View {
+    func widgetChrome(opening action: QuickAction) -> some View {
         foregroundStyle(Theme.textPrimary)
             .containerBackground(Theme.background, for: .widget)
-            .widgetURL(QuickAction.foodLog.url)
+            .widgetURL(action.url)
     }
 }
 

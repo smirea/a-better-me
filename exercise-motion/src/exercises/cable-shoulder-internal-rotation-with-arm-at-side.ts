@@ -1,15 +1,16 @@
 import { Vector3 } from "three";
-import { anchorPoint, SIDES, type Body, type Frame } from "../body";
-import { everyFrame } from "../checks";
+import { anchorPoint, type Body, type Frame } from "../body";
 import type { FormCheck } from "../exercise";
 import { carryProp, graspProp, holdGrasp } from "../grasp";
 import { deg, rad } from "../math";
 import { cableAttachment, cableEye, cableEyeAt, cableTether, propHandles, singleCableTowerMachine } from "../machines";
 import { plantBothFeet, POSTURE_HINTS } from "../postures";
 import { composeExercise } from "../scene";
-import { kneeBend, legsAlike, shinLean } from "./_standing-cable";
+import { kneeBend, legsAlike, shinLean, torsoTilt } from "./_standing-cable";
 import { angleWithin, lockAngle, within, type Goal } from "../solver";
 import { checkControlledLowering, hypertrophyTempo } from "./_tempo";
+import { upperArm, forearmHeading, pelvisYaw, palmOffBack, forearmToAbdomen, armAtSideChecks, pivotChecks, stillGoals } from "./_shoulder-rotation";
+import { feetFlatCheck, solesOnFloor } from "./_dumbbells";
 
 const LOAD_KG = 7.5;
 /**
@@ -36,59 +37,12 @@ const facing = rad(STATION_DEG);
 const toStation = new Vector3(-Math.sin(facing), 0, Math.cos(facing));
 const pulleyTarget = new Vector3(-0.19, PULLEY_Y, 0.02).addScaledVector(toStation, STATION_DISTANCE);
 
-/** The working (right) upper arm's angles from hanging straight down, against the chest: forward of it, and out to the side. */
-function upperArm(body: Body, frame: Frame) {
-  const d = new Vector3()
-    .subVectors(frame.pos[body.index.elbow_R], frame.pos[body.index.shoulder_R])
-    .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-  return { forward: deg(Math.atan2(d.z, -d.y)), out: deg(Math.atan2(-d.x, -d.y)) };
-}
-
-const forearm = new Vector3();
-/** How far the working forearm points above level, in degrees. */
-function forearmPitch(body: Body, frame: Frame) {
-  forearm.subVectors(frame.pos[body.index.wrist_R], frame.pos[body.index.elbow_R]);
-  return deg(Math.asin(forearm.y / forearm.length()));
-}
-
-/** The forearm's heading round the elbow seen from above, in radians: 0 points across the body, π/2 straight ahead. */
-function forearmHeading(body: Body, frame: Frame) {
-  forearm.subVectors(frame.pos[body.index.wrist_R], frame.pos[body.index.elbow_R]);
-  return Math.atan2(forearm.z, forearm.x);
-}
-
-const torsoUp = new Vector3();
-/** How far the torso tips from upright, any way, in degrees. */
-function torsoTilt(body: Body, frame: Frame) {
-  torsoUp.set(0, 1, 0).applyQuaternion(frame.rot[body.index.thoracic]);
-  return deg(Math.acos(Math.min(1, torsoUp.y)));
-}
-
 const elbow = new Vector3();
 /** Where the working elbow sits from its shoulder, in the chest's frame. */
 function elbowFromShoulder(body: Body, frame: Frame) {
   return elbow
     .subVectors(frame.pos[body.index.elbow_R], frame.pos[body.index.shoulder_R])
     .applyQuaternion(frame.rot[body.index.thoracic].clone().invert());
-}
-
-const ahead = new Vector3();
-/** Which way the hips face, in radians about the vertical. */
-function pelvisYaw(body: Body, frame: Frame) {
-  ahead.set(0, 0, 1).applyQuaternion(frame.rot[body.index.pelvis]);
-  return Math.atan2(ahead.x, ahead.z);
-}
-
-const palm = new Vector3();
-/** How far the working palm turns from facing straight backward, in degrees. */
-function palmOffBack(body: Body, frame: Frame) {
-  palm.set(1, 0, 0).applyQuaternion(frame.rot[body.index.wrist_R]);
-  return deg(Math.acos(Math.max(-1, Math.min(1, -palm.z))));
-}
-
-/** How far in front of the abdomen the middle of the working forearm sits, in metres. */
-function forearmToAbdomen(body: Body, frame: Frame) {
-  return anchorPoint(body, frame, "forearmMid_R").z - anchorPoint(body, frame, "belly").z;
 }
 
 /** The free arm hangs relaxed, its hand by the outside of the thigh. Its angles are undefined while it hangs. */
@@ -105,40 +59,7 @@ function restHandBesideThigh(body: Body, weight: number): Goal {
 }
 
 const checks: FormCheck[] = [
-  {
-    id: "upper-arm-still",
-    label: "Upper arm stays at the side, slightly forward",
-    cue: "On the side holding the handle, position your upper arm by your side and slightly forward while bending your elbow to approximately 90 degrees and keeping your wrist in a fairly straight position. Maintain this position throughout your set.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) => {
-          const { forward, out } = upperArm(context.body, frame);
-          return Math.max(0, 2 - forward, forward - 30, out - 15);
-        },
-        0,
-        "° outside a slightly forward upper arm at the side",
-      ),
-  },
-  {
-    id: "elbow-90",
-    label: "Elbow stays near 90°",
-    cue: "Bending your elbow to approximately 90 degrees and keeping your wrist in a fairly straight position. Maintain this position throughout your set.",
-    evaluate: (context) =>
-      everyFrame(context, (_, a) => Math.abs(deg(a["elbow_R.flex"]) - 90), 15, "° from a right-angled elbow"),
-  },
-  {
-    id: "wrist-straight",
-    label: "Wrist stays fairly straight",
-    cue: "Keeping your wrist in a fairly straight position. Maintain this position throughout your set.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (_, a) => Math.max(Math.abs(deg(a["wrist_R.flex"])), Math.abs(deg(a["wrist_R.dev"]))),
-        20,
-        "° of wrist bend",
-      ),
-  },
+  ...armAtSideChecks,
   {
     id: "across-abdomen",
     label: "Forearm finishes across the abdomen, palm back",
@@ -162,44 +83,8 @@ const checks: FormCheck[] = [
       return { pass: end - start >= 80, measured: `the shoulder turns in ${(end - start).toFixed(0)}° (${start.toFixed(0)}° to ${end.toFixed(0)}°)` };
     },
   },
-  {
-    id: "upright",
-    label: "Stands upright and still",
-    cue: "All of this movement should occur from shoulder rotation, and your upper arm should not raise away from your torso.",
-    evaluate: (context) => everyFrame(context, (frame) => torsoTilt(context.body, frame), 8, "° of torso tilt"),
-  },
-  {
-    id: "clock-hand",
-    label: "The forearm sweeps level, like a clock's hand",
-    cue: "When thinking about this technique, it can be helpful to view your forearm as a clock's hand, while your elbow is the center about which rotation occurs without any side-to-side motion.",
-    evaluate: (context) => everyFrame(context, (frame) => Math.abs(forearmPitch(context.body, frame)), 15, "° of forearm tilt from level"),
-  },
-  {
-    id: "elbow-pivot",
-    label: "The elbow stays put as the pivot",
-    cue: "It can be helpful to view your forearm as a clock's hand, while your elbow is the center about which rotation occurs without any side-to-side motion.",
-    evaluate: (context) => {
-      const start = context.frames[context.top].pos[context.body.index.elbow_R];
-      return everyFrame(context, (frame) => frame.pos[context.body.index.elbow_R].distanceTo(start) * 100, 4, " cm of elbow travel");
-    },
-  },
-  {
-    id: "feet-flat",
-    label: "Feet stay flat",
-    cue: "While standing with your chest facing near a 135-degree angle away from the cable station, grasp the handle with your hand on the side closer to the cable.",
-    evaluate: (context) =>
-      everyFrame(
-        context,
-        (frame) =>
-          Math.max(
-            ...SIDES.flatMap((side) =>
-              ["heel", "ballIn", "ballOut", "toe"].map((part) => Math.abs(anchorPoint(context.body, frame, `${part}_${side}`).y)),
-            ),
-          ) * 1000,
-        12,
-        " mm off the floor",
-      ),
-  },
+  ...pivotChecks,
+  feetFlatCheck("While standing with your chest facing near a 135-degree angle away from the cable station, grasp the handle with your hand on the side closer to the cable."),
 ];
 
 export const spec = composeExercise({
@@ -267,17 +152,7 @@ export const spec = composeExercise({
         lockAngle(body, "elbow_L.flex", 10, 20),
         lockAngle(body, "wrist_L.flex", 0, 10),
         lockAngle(body, "wrist_L.dev", 0, 10),
-        lockAngle(body, "lumbar.flex", -2, 22),
-        lockAngle(body, "thoracic.flex", -2, 20),
-        lockAngle(body, "lumbar.twist", 0, 60),
-        lockAngle(body, "thoracic.twist", 0, 60),
-        within(({ frame }) => pelvisYaw(body, frame), -0.05, 0.05, 200),
-        lockAngle(body, "neck.flex", 0, 8),
-        lockAngle(body, "neck.bend", 0, 20),
-        lockAngle(body, "neck.twist", 0, 10),
-        lockAngle(body, "lumbar.bend", 0, 40),
-        lockAngle(body, "thoracic.bend", 0, 40),
-        within(({ frame }) => forearmPitch(body, frame) / 57, -8 / 57, 8 / 57, 300),
+        ...stillGoals(body),
       ],
       effort: true,
       steady: [
@@ -309,13 +184,7 @@ export const spec = composeExercise({
       // A 2:1 pulley: the hand feels the pinned weight times the cable's travel ratio.
       loads: [{ anchor: "grip_R", share: machine.pulleys!.pulley.travelRatio ?? 1, grip: "hang", pulley, eye: EYE, rest: REST_CABLE }],
       support: { kind: "standing" },
-      required: SIDES.flatMap((side) =>
-        (["heel", "ballIn", "ballOut", "toe"] as const).map((part) => ({
-          label: `${side === "L" ? "Left" : "Right"} ${part}`,
-          anchor: `${part}_${side}`,
-          surfaceY: 0,
-        })),
-      ),
+      required: solesOnFloor(),
       checks: [...checks, checkControlledLowering("Reverse the motion by rotating your forearm outward as you bring the handle closer toward the cable station in a controlled manner until you have returned to the starting position.", "toEnd")],
       cameraHint: { view: "Front", azimuthDeg: 15, elevationDeg: 30, zoom: 1.1 },
     };

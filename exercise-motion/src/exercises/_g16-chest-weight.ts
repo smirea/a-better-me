@@ -26,7 +26,7 @@ const handsOffChest = (body: Body, frame: Frame) => {
 };
 
 /** Each palm turned toward the other hand, as the bell's vertical horns need. */
-function palmsFacing(body: Body, weight: number): Goal {
+export function palmsFacing(body: Body, weight: number): Goal {
   return ({ frame, push }) => {
     const across = frame.pos[body.index.wrist_R].clone().sub(frame.pos[body.index.wrist_L]).normalize();
     for (const side of SIDES) {

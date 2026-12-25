@@ -23,7 +23,7 @@ const step = aerobicStepMachine({ height: STEP_Y, pos: [DECK_END_X + DECK_HALF_L
 
 const across = new Vector3();
 /** How far the right hip bone sits below the left, in degrees: positive dropped, negative hiked. */
-function pelvisDrop(body: Body, frame: Frame): number {
+export function pelvisDrop(body: Body, frame: Frame): number {
   across.set(1, 0, 0).applyQuaternion(frame.rot[body.index.pelvis]);
   return deg(Math.asin(Math.max(-1, Math.min(1, across.y))));
 }

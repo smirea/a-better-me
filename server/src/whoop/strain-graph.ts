@@ -1,6 +1,7 @@
 import type { Db } from "../agent/db";
-import { decodeResampledHrRuns, resampleHrMs, type Hr6sRun, type HrSampleMs } from "./hr6s";
+import { decodeHr6sRuns, resampleHrMs, type Hr6sRun, type HrSampleMs } from "./hr6s";
 import type { StrainContributors } from "./parse";
+import { utcDaysCovering } from "./sync";
 
 export interface StrainGraphWorkout {
   activityId: string;
@@ -52,16 +53,6 @@ export interface StrainGraphResult {
   days: StrainGraphDay[];
 }
 
-function utcDaysCovering(startMs: number, endMs: number): string[] {
-  const days: string[] = [];
-  const DAY_MS = 86_400_000;
-  const first = Math.floor(startMs / DAY_MS) * DAY_MS;
-  for (let t = first; t < endMs; t += DAY_MS) {
-    days.push(new Date(t).toISOString().slice(0, 10));
-  }
-  return days;
-}
-
 /**
  * Reads and resamples stored 6-second heart-rate runs from `_whoop_hr_6s` one UTC day at a time,
  * never materializing all raw 6s samples across a multi-month range in DO memory.
@@ -73,7 +64,7 @@ function readResampledHrForCycle(
   stepSeconds: 6 | 60 | 600,
 ): HrSampleMs[] {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
-  const utcDays = utcDaysCovering(startMs, endMs);
+  const utcDays = utcDaysCovering(startMs, endMs).map(({ day }) => day);
   if (utcDays.length === 0) return [];
   const placeholders = utcDays.map(() => "?").join(", ");
   const rows = db.exec(
@@ -85,7 +76,7 @@ function readResampledHrForCycle(
     if (typeof row.runs !== "string") continue;
     try {
       const runs = JSON.parse(row.runs) as Hr6sRun[];
-      samples.push(...decodeResampledHrRuns(runs, stepSeconds, startMs, endMs));
+      samples.push(...resampleHrMs(decodeHr6sRuns(runs, startMs, endMs), stepSeconds));
     } catch {
       // Ignore corrupt cache row.
     }
