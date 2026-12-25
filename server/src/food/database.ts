@@ -30,7 +30,7 @@ export const Product = z.strictObject({
   ingredients: text.optional(),
   /** The plain food it is, by its name and its numbers. */
   plain: text.optional(),
-  /** The plain food it is by its name alone. */
+  /** The plain food it is by its name alone. A search lists those that count the same once. */
   like: text.optional(),
   parts: z.array(z.strictObject({ name: text, closest: text.optional(), grams: positive, counted: z.boolean() })).optional(),
   source: z.enum(["open_food_facts", "usda"]),
