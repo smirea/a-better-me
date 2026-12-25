@@ -68,7 +68,8 @@ export function editedSizes(now: FoodSize[], asked: SizeInput[], fromNowOn: bool
 /** What a label's serving is counted in: "2 Tbsp (32 g)" is 2 `tbsp`. */
 export type Serving = { quantity: number; unit: string };
 export type Weighed = { grams?: number; milliliters?: number };
-const GENERIC = new Set(["serving", "portion", "ea", "each", "unit", "item", "g", "gram", "ml", "oz", "fl oz", "ounce", "fluid ounce", "lb", "kg"]);
+// The last four are how Open Food Facts' imported US labels write oz, fl oz, g, and mL.
+const GENERIC = new Set(["serving", "portion", "ea", "each", "unit", "item", "g", "gram", "ml", "oz", "fl oz", "ounce", "fluid ounce", "lb", "kg", "onz", "oza", "grm", "mlt"]);
 const SPOONS: Record<string, string> = { teaspoon: "tsp", tablespoon: "tbsp", tbs: "tbsp" };
 
 /**
