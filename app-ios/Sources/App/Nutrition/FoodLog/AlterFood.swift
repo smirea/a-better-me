@@ -69,6 +69,8 @@ struct AlterFood: View {
             }
         }
         .interactiveDismissDisabled(draft != opened)
+        // A food made of nothing has only something to add to it.
+        .onAppear { if opened.rows.isEmpty { picker = .add } }
         .feedback(self)
     }
 

@@ -34,7 +34,7 @@ struct FoodRow: View {
                             macros.layoutPriority(1)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            amount.lineLimit(2)
+                            amount.lineLimit(helping.differences == nil ? 2 : nil)
                             macros.frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     }
