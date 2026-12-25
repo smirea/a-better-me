@@ -104,6 +104,11 @@ struct FoodAgainTests {
         var whey = food("Whey", [.energy: 400], sizes: [FoodSize("scoop", grams: 30), FoodSize(id: "scoop-2", "scoop", grams: 32)])
         whey.food.sizes[0].isHidden = true
         #expect(book([whey]).now(whey.portion(1, "scoop"))?.amount == FoodAmount(1, "scoop-2"))
+        // Also where one was measured into something made with it.
+        let shake = recipe("Shake", [whey.portion(1, "scoop-2"), honey.portion(10, "g")])
+        var double = shake.portion()
+        double.changes = [.amount(id: "line-0", FoodAmount(2, "scoop"))]
+        #expect(book([whey, honey, shake]).now(double)?.portion.changes == [.amount(id: "line-0", FoodAmount(2, "scoop-2"))])
 
         var stew = recipe("Stew", grams: 400, [honey.portion(100, "g")])
         var edited = stew.version

@@ -114,13 +114,17 @@ extension FoodBook {
                 return .amount(id: id, eaten.amount, version: eaten.version, product: eaten.product)
             case let .amount(id, amount, nil, product):
                 let product = product.flatMap { products[$0] }?.id
-                guard let line = components[id]?.portion, measures(amount.unit, of: line.version, product: product ?? line.product) else { return nil }
-                return .amount(id: id, amount, product: product)
+                guard var line = components[id]?.portion else { return nil }
+                line.product = product ?? line.product
+                line.amount = amount
+                line.amount = amountNow(line) ?? amount
+                return measures(line.amount.unit, of: line.version, product: line.product) ? .amount(id: id, line.amount, product: product) : nil
             }
         }
-        if let unit = unit(of: portion, as: next, food) {
-            next.amount.unit = unit
-            if let helping = try? helping(next) { return helping }
+        if let amount = word(of: portion, as: next, food) {
+            var same = next
+            same.amount = amount
+            if let helping = try? helping(same) { return helping }
         }
         if let weight = weight(of: portion, as: next) {
             next.amount = weight
@@ -131,22 +135,21 @@ extension FoodBook {
         return try? helping(next)
     }
 
-    /// The unit that says now what the portion's said: itself, or the size that corrected it. Nil when the word means
-    /// something else: the container of another package, a size from before its food was merged into this one, or a
-    /// deleted size.
-    private func unit(of portion: FoodPortion, as next: FoodPortion, _ food: Food) -> String? {
+    /// The amount whose word says now what the portion's said (`amountNow`). Nil when the word means something else: the
+    /// container of another package, a size from before its food was merged into this one, or a deleted size.
+    private func word(of portion: FoodPortion, as next: FoodPortion, _ food: Food) -> FoodAmount? {
         guard let version = versions[portion.version] else { return nil }
-        var (unit, next) = (portion.amount.unit, next)
-        let isContainer = unitName(unit, of: portion.version) == FoodAmount.containerUnit
-        let isOther = isContainer && next.product != portion.product || version.foodID != food.id || version.contents.sizes.contains { $0.id == unit }
-        if isContainer, next.product != nil {
-            unit = FoodAmount.containerUnit
-        } else if let size = food.sizes.first(where: { $0.id == unit }), size.isHidden {
-            guard let corrected = food.sizes.first(where: { !$0.isHidden && $0.name == size.name }) else { return nil }
-            unit = corrected.id
+        let unit = portion.amount.unit
+        var (was, next) = (portion, next)
+        was.product = next.product
+        if let now = amountNow(was) {
+            next.amount = now
+        } else {
+            let package = unit == FoodAmount.containerUnit ? next.product.flatMap { products[$0] } : nil
+            guard package?.grams != nil || package?.milliliters != nil || !food.sizes.contains(where: { $0.id == unit && $0.isHidden }) else { return nil }
         }
-        next.amount.unit = unit
-        return !isOther || weighsTheSame(portion, next) ? unit : nil
+        let isOther = unit == FoodAmount.containerUnit && next.product != portion.product || version.foodID != food.id || version.contents.sizes.contains { $0.id == unit }
+        return !isOther || weighsTheSame(portion, next) ? next.amount : nil
     }
 
     /// Whether both are as much, as far as it is known.
