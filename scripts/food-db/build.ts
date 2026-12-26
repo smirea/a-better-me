@@ -125,7 +125,15 @@ function countsAs(lbl: Label, pf: PlainFood, serving: InternalProduct["serving"]
   if (grams === undefined) return false;
   const food: Label = { per: { quantity: 100 / grams, unit: lbl.per.unit }, nutrients: pf.nutrients };
   const own = lbl.per.quantity === 100 && serving?.unit === lbl.per.unit ? serving.quantity : 0;
-  return countsTheSame(lbl, food, comparedAt(lbl.per, pf.sizes)) && countsTheSame(lbl, food, own);
+  if (!countsTheSame(lbl, food, comparedAt(lbl.per, pf.sizes)) || !countsTheSame(lbl, food, own)) return false;
+  // A 62 g bun and a 44 g bun can agree per 100 g. Logging "1 bun" would still use the plain food's weight.
+  if (!serving || serving.unit !== lbl.per.unit) return true;
+  const count = parseServingCount(serving.text);
+  if (!count || count.unit === "container" || count.unit === "serving") return true;
+  const each = pf.sizes.find((s) => s.id === count.unit)?.grams;
+  if (!each) return true;
+  const portion = { per: serving, nutrients: scaled(pf.nutrients, count.quantity * each / 100) };
+  return countsTheSame(lbl, portion, serving.quantity);
 }
 
 const MACRO_KEYS = ["k", "p", "f", "c"] as const;

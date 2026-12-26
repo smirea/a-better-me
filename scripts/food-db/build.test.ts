@@ -226,6 +226,9 @@ test("a package is its plain food by the numbers only, in its own serving too", 
   expect(is("Milk chocolate", { nutrients100: { k: 535, p: 8, f: 30, c: 59 }, perUnit: "mL", serving: { quantity: 30, unit: "mL" } })).toBe(false);
   // Three grams of mint chocolate are hardly more than three of mint, but nobody eats three.
   expect(is("Mint, fresh", { barcodes: ["07310511210007"], nutrients100: { k: 537, p: 4, f: 33, c: 62 }, serving: { quantity: 24, unit: "g" } })).toBe(false);
+  const bun = "Hamburger bun", nutrients100 = PLAIN.get(called(bun))!.nutrients;
+  expect(is(bun, { nutrients100, serving: { quantity: 62, unit: "g", text: "1 bun" } })).toBe(false);
+  expect(is(bun, { nutrients100, serving: { quantity: 90, unit: "g", text: "2 buns" } })).toBe(true);
 });
 
 test("a serving in mL is a weight when the package says so", () => {
