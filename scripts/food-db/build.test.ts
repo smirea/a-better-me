@@ -414,7 +414,7 @@ test("a rejected label cannot lend a serving, container or extra nutrients to it
     const { finalRecords } = buildProducts([good(), bad], curate(["00011110000352", decision]));
     expect(finalRecords).toHaveLength(1);
     expect(finalRecords[0]?.serving?.quantity).toBe(28);
-    expect(finalRecords[0]?.packages).toEqual({ "00011110000352": { grams: 680 } });
+    expect(finalRecords[0]?.packages?.["00011110000352"]).toEqual({ grams: 680 });
     expect(finalRecords[0]?.nutrients?.["307"]).toBeUndefined();
   }
 });
@@ -477,7 +477,8 @@ test("two packages can share a product and retain exactly what each serving prin
   const portion = JSON.stringify({ quantity: 355, unit: "mL", text: "1 can", ...panel });
   const [joined] = buildProducts([soda(bottle, 5), soda(can, 1)], curate([can, { same: "^" + bottle, portion }])).finalRecords;
   expect(joined?.barcodes).toEqual([bottle, can]);
-  expect(joined?.packages?.[can]?.panel).toEqual(panel);
+  const { ingredients, ...amounts } = panel;
+  expect(joined?.packages?.[can]).toMatchObject({ ingredients, panel: { ...amounts, source: "label" } });
   const [single] = buildProducts([soda(can, 1)], curate([can, { portion }])).finalRecords;
   expect(single).toMatchObject(panel);
   expect(() => curate([can, { portion: portion.replace('"c":39', '"c":990') }])).toThrow("portion");
@@ -496,4 +497,22 @@ test("a tub of yogurt missing nutrition cannot inherit a yogurt drink's panel", 
   expect(finalRecords.map((p) => [p.barcodes, p.per.unit, p.nutrients?.k])).toEqual([
     [drink.barcodes, "mL", 150], [tub.barcodes, "g", undefined],
   ]);
+});
+
+test("joined packages keep their own reported label and ingredients, including a package without a list", () => {
+  const [first, next, unknown] = ["00011110000391", "00011110000392", "00011110000393"] as const;
+  const { finalRecords } = buildProducts([
+    pkg(first, { scans: 9, ingredients: "Oats, honey" }),
+    pkg(next, { source: "open_food_facts", serving: { quantity: 50, unit: "g", text: "1 bar" },
+      nutrients100: { k: 410, p: 12, f: 12, c: 63 }, ingredients: "Oats, honey, peanuts" }),
+    pkg(unknown, { ingredients: undefined }),
+  ], []);
+  expect(finalRecords).toHaveLength(1);
+  const [food] = finalRecords;
+  expect(food?.ingredients).toBeUndefined();
+  expect(food?.packages?.[first]?.ingredients).toBe("Oats, honey");
+  expect(food?.packages?.[next]).toMatchObject({
+    ingredients: "Oats, honey, peanuts", serving: { quantity: 50 }, panel: { nutrients: { k: 205, p: 6, f: 6, c: 31.5 }, source: "open_food_facts" },
+  });
+  expect(food?.packages?.[unknown]?.ingredients).toBeUndefined();
 });

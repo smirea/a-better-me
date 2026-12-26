@@ -15,7 +15,11 @@ const positive = z.number().positive();
 const text = z.string().min(1);
 const measured = z.strictObject({ quantity: positive, unit: z.enum(["g", "mL"]) });
 const serving = measured.extend({ text: text.optional() });
-export const PackagePanel = z.strictObject({ nutrients: nutrientAmounts, sourceUrl: z.url(), ingredients: text.optional() });
+export const PackagePanel = z.strictObject({
+  nutrients: nutrientAmounts,
+  source: z.enum(["open_food_facts", "usda", "label"]),
+  sourceUrl: z.url().optional(),
+});
 const size = z.strictObject({ quantity: positive, unit: text });
 /** One product, as a line of a release holds it. The release step refuses any other. */
 export const Product = z.strictObject({
@@ -32,9 +36,12 @@ export const Product = z.strictObject({
   serving: serving.optional(),
   /** What one serving counts, as `Identity.serving`. */
   size: size.optional(),
-  /** Per-package weight and, when it differs from the product's, its own printed serving and count. */
+  /** Only the details which vary by package. A missing ingredient list stays unknown. */
   packages: z
-    .record(z.string(), z.strictObject({ grams: positive.optional(), milliliters: positive.optional(), serving: serving.optional(), size: size.optional(), panel: PackagePanel.optional() }))
+    .record(z.string(), z.strictObject({
+      grams: positive.optional(), milliliters: positive.optional(), serving: serving.optional(), size: size.optional(),
+      panel: PackagePanel.optional(), ingredients: text.optional(),
+    }))
     .optional(),
   ingredients: text.optional(),
   /** The plain food it is, by its name and its numbers. */
@@ -306,7 +313,7 @@ export function foodDatabase(bucket: R2Bucket) {
           const own = details.packages?.[id]?.serving;
           return size ? size.matches(packageAmount(details, id)) : !own || own.quantity === details.serving?.quantity;
         });
-        barcode = available.find((id) => details.packages?.[id]?.panel) ?? available.find(retailCode) ?? available[0] ?? barcode;
+        barcode = available.find((id) => details.packages?.[id]?.panel?.source === "label") ?? available.find(retailCode) ?? available[0] ?? barcode;
       }
       return { barcode, product: details };
     }));

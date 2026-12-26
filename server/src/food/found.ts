@@ -222,11 +222,12 @@ function partsLacking(db: Db, found: FoundFood, version: Version, printed: Print
  * built, so its label isn't compared again. A package a dish was saved as stays the dish's, and the product is there without it.
  */
 function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: Product }, now: string): FoundFood {
-  const { barcodes, brand, per, nutrients, serving, size, packages, ingredients, plain, parts = [], source } = product;
+  const { barcodes, brand, per, nutrients, serving, size, packages, plain, parts = [] } = product;
   const suffix = product.market ? ` (${marketName(product.market)})` : "";
   const name = product.name + suffix, shortName = product.shortName ? product.shortName + suffix : null;
   const isTaken = Boolean(db.get("food_products", barcode));
-  const { serving: own, size: count, panel, ...whole } = packages?.[barcode] ?? {};
+  const { serving: own, size: count, panel, ingredients, ...whole } = packages?.[barcode] ?? {};
+  const { source, sourceUrl } = panel ?? product;
   let label = nutrients && { per, nutrients };
   if (own && panel) {
     label = { per: { quantity: own.quantity, unit: own.unit }, nutrients: panel.nutrients };
@@ -246,9 +247,8 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
     db,
     {
       barcode: isTaken ? undefined : barcode, name, brand, store: storeOf(barcode, brand), serving: own ?? serving, whole,
-      ingredients: panel?.ingredients ?? ingredients,
-      label, source: panel ? "label" : source,
-      sourceUrl: panel?.sourceUrl ?? product.sourceUrl ?? (source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined),
+      ingredients: ingredients ?? product.ingredients, label, source,
+      sourceUrl: sourceUrl ?? (source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined),
     },
     { is: another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: own ? count : size, parts: portions },
     now,

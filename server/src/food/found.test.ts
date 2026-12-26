@@ -538,7 +538,7 @@ test("a package amount finds the corresponding barcode and its own serving, even
     packages: {
       [bottle]: { milliliters: 591 },
       [cans]: { milliliters: 2130, serving: ml(355) },
-      [mini]: { milliliters: 1330, serving: ml(222), panel: { nutrients: { k: 100, c: 26 }, sourceUrl: "https://example.org/mini" } },
+      [mini]: { milliliters: 1330, serving: ml(222), panel: { source: "label", nutrients: { k: 100, c: 26 }, sourceUrl: "https://example.org/mini" } },
     },
   });
   const server = serverIn({ products: [cola] });
@@ -565,7 +565,7 @@ test("sizes compare rounded US weights and explicit protein amounts, without mat
 test("a printed panel wins over a scaled serving for the requested size only", async () => {
   const [small, regular, first, printed] = ["00011110000740", "00011110000741", "00011110000742", "00011110000743"] as const;
   const size = (quantity: number) => ({ quantity, unit: "mL" as const });
-  const panel = (k: number) => ({ nutrients: { k }, sourceUrl: "https://example.org/panel" });
+  const panel = (k: number) => ({ source: "label" as const, nutrients: { k }, sourceUrl: "https://example.org/panel" });
   const server = serverIn({ products: [made(small, "Cola", "Maker", 355, { k: 149 }, {
     barcodes: [small, regular, first, printed], per: size(355), serving: size(355),
     packages: { [small]: { serving: size(222) }, [first]: { serving: size(222), panel: panel(100) },
@@ -869,16 +869,16 @@ test("an earlier weak match for the same food does not move a tied result up", a
 
 test("a verified can uses the calories printed for that can even when a bottle's serving is slightly larger", async () => {
   const bottle = "00011110000381", can = "00011110000382";
-  const panel = { nutrients: { k: 150, c: 39, p: 0, f: 0, "307": 35 }, sourceUrl: "https://example.org/can", ingredients: "Water, cane sugar, lemon juice" };
+  const panel = { nutrients: { k: 150, c: 39, p: 0, f: 0, "307": 35 }, source: "label" as const, sourceUrl: "https://example.org/can" };
   const serving = { quantity: 355, unit: "mL" as const, text: "1 can" };
   const soda = made(bottle, "Lemon Lime Soda", "Soda", 360, { k: 150, c: 39, p: 0, f: 0 }, {
     per: { quantity: 360, unit: "mL" }, serving: { quantity: 360, unit: "mL" },
-    barcodes: [bottle, can], ingredients: "Water, corn syrup", packages: { [can]: { serving, size: { quantity: 1, unit: "can" }, panel } },
+    barcodes: [bottle, can], ingredients: "Water, corn syrup", packages: { [can]: { serving, size: { quantity: 1, unit: "can" }, ingredients: "Water, cane sugar, lemon juice", panel } },
   });
   const server = serverIn({ products: [soda] });
   const hit = (await server.look(can)).body;
   expect(hit.version).toMatchObject({ contents: { per: { quantity: 355, unit: "mL" }, nutrients: panel.nutrients }, source: "label", sourceUrl: panel.sourceUrl });
-  expect(hit.version.ingredients).toBe(panel.ingredients);
+  expect(hit.version.ingredients).toBe("Water, cane sugar, lemon juice");
   expect((await server.look(bottle)).body.version.ingredients).toBe(soda.ingredients);
   expect((await server.look(bottle)).body.version.contents.per.quantity).toBe(360);
   const saved = (await server.add(bottle)).body;
@@ -893,4 +893,22 @@ test("a name search prefers a retail code with a valid check digit without losin
     expect((await server.search("hearth"))[0]).toMatchObject({ product: { id: retail }, food: { id: `gtin-${codes[0]}` } });
     expect((await server.look(codes[0]!)).body.product.id).toBe(codes[0]);
   }
+});
+
+test("a scanned package keeps its own source, ingredients and macros instead of scaling a sibling's label", async () => {
+  const first = "00011110000391", next = "00011110000392", unknown = "00011110000393";
+  const nutrients = { k: 205, p: 6, f: 6, c: 31.5 };
+  const food = made(first, "Granola", "Acme", 40, { k: 160, p: 4, f: 4.8, c: 25.6 }, {
+    source: "usda", barcodes: [first, next, unknown], packages: {
+      [first]: { ingredients: "Oats, honey" },
+      [next]: { ingredients: "Oats, honey, peanuts", serving: { unit: "g", quantity: 50 }, panel: { nutrients, source: "open_food_facts" } },
+    },
+  });
+  const server = serverIn({ products: [food] });
+  expect((await server.look(first)).body.version.ingredients).toBe("Oats, honey");
+  expect((await server.look(next)).body.version).toMatchObject({
+    ingredients: "Oats, honey, peanuts", source: "open_food_facts", sourceUrl: "https://world.openfoodfacts.org/product/" + next,
+    contents: { per: { quantity: 50, unit: "g" }, nutrients },
+  });
+  expect((await server.look(unknown)).body.version.ingredients).toBeNull();
 });
