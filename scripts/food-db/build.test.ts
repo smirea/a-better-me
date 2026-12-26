@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAIN } from "../../server/src/food/find";
 import { isCleanIngredients, isWeighed } from "./clean";
-import { buildProducts, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
+import { buildProducts, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
   return {
@@ -280,4 +280,39 @@ test("a missing curation file stops the build", () => {
 test("an ingredients list is kept under its English heading, and a French one is not", () => {
   expect(isCleanIngredients("INGREDIENTS: OATS, HONEY, SALT.")).toBe("OATS, HONEY, SALT.");
   expect(isCleanIngredients("Ingrédients : avoine, miel, sel.")).toBeUndefined();
+});
+
+test("a recent metadata edit cannot give an old US panel, or a copy of it, fresh numbers", () => {
+  const old = { source: "usda" as const, date: "2020-04-01", name: "Oat Granola", perUnit: "g" as const, servingQty: 40, nutrients: { k: 400, p: 10, f: 12, c: 64, "307": 90 }, ingredients: "" };
+  const copy = { ...old, source: "off" as const, date: "2025-01-01", isStaleUsdaCopy: true };
+  expect(currentNutrition(copy, [old], false).nutrients).toEqual({});
+  expect(currentNutrition(null, [old], true).nutrients.k).toBe(400);
+  const current = { ...copy, nutrients: { k: 390, p: 10, f: 12, c: 62 }, isStaleUsdaCopy: false };
+  expect(currentNutrition(current, [old], false).nutrients).toEqual(current.nutrients);
+  expect(currentNutrition({ ...current, date: "2020-01-01" }, [{ ...old, date: "2026-01-01" }], false).primarySource).toBe("usda");
+});
+
+test("a barcode without a current label cannot inherit numbers from a similarly named product", () => {
+  const old = pkg("00011110000007", { scans: 0, hasImage: false, nameOnly: true, nutrients100: {}, ingredients: undefined });
+  const { finalRecords } = buildProducts([old, pkg("00011110000008")], []);
+  expect(finalRecords).toHaveLength(2);
+  expect(finalRecords.find((p) => p.barcodes[0] === old.barcodes[0])?.nutrients).toBeUndefined();
+});
+
+test("Canadian and Mexican formulas keep their labels apart from the US package, even for close values", () => {
+  const us = pkg("00011110000011");
+  const ca = pkg("00011110000012", { market: "CA", nutrients100: { ...us.nutrients100, k: 410 } });
+  const mx = pkg("00011110000013", { market: "MX", nutrients100: { ...us.nutrients100, k: 395 } });
+  const { finalRecords } = buildProducts([us, mx, ca], []);
+  expect(finalRecords.map((p) => [p.market, p.nutrients?.k])).toEqual([[undefined, 160], ["CA", 164], ["MX", 158]]);
+});
+
+test("a detail that exceeds the total stays unknown without losing the rest of a useful label", () => {
+  const sample = pkg("00011110000021");
+  sample.nutrients100["269"] = 8;
+  sample.nutrients100["539"] = 20;
+  const [food] = buildProducts([sample], []).finalRecords;
+  expect(food?.nutrients?.k).toBe(160);
+  expect(food?.nutrients?.["269"]).toBe(3.2);
+  expect(food?.nutrients?.["539"]).toBeUndefined();
 });

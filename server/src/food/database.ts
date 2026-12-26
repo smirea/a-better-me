@@ -20,6 +20,8 @@ export const Product = z.strictObject({
   name: text,
   shortName: text.optional(),
   brand: text.optional(),
+  /** Market on a North American listing with no US label. */
+  market: z.enum(["CA", "MX"]).optional(),
   /** What `nutrients` are for. */
   per: measured,
   nutrients: nutrientAmounts.optional(),

@@ -74,6 +74,9 @@ export type InternalProduct = {
   containers?: InternalProduct["packages"];
   ingredients?: string; parts?: Product["parts"]; plainCand?: string;
   source: "open_food_facts" | "usda"; scans: number; hasImage: boolean; date: string;
+  market?: Product["market"];
+  /** Still listed, but its numbers haven't been read recently enough for a search or a log. */
+  nameOnly?: boolean;
   droppedReason?: DropReason;
   /** Curation set the brand, so its spelling wins over the more common raw one. */
   brandRead?: boolean;
@@ -85,7 +88,7 @@ export type InternalProduct = {
 /** What one source alone says of a package. All of it goes when the other source is taken instead. */
 type BySource = Pick<InternalProduct, "perUnit" | "nutrients100" | "macrosRescaled" | "serving" | "packages" | "source">;
 
-type OffRow = { code: string; barcode_id: string | null; barcode_kind: string; item_code: string | null; name: string; generic_name: string; brand: string; brand_owner: string; quantity: string; product_quantity: number | null; serving_size: string; serving_quantity: number | null; ingredients: string; categories: string; countries_tags: string; scans: number; has_image: number; created_at: string; modified_at: string; modified_by: string; creator: string; nutrients_json: string };
+type OffRow = { market: "US" | "CA" | "MX"; label_at: string; per_unit: "g" | "mL"; code: string; barcode_id: string | null; barcode_kind: string; item_code: string | null; name: string; generic_name: string; brand: string; brand_owner: string; quantity: string; product_quantity: number | null; serving_size: string; serving_quantity: number | null; ingredients: string; categories: string; countries_tags: string; scans: number; has_image: number; created_at: string; modified_at: string; modified_by: string; creator: string; nutrients_json: string };
 type UsdaRow = { fdc_id: number; gtin_raw: string; barcode_id: string | null; barcode_kind: string; item_code: string | null; rev_rank: number; description: string; brand_owner: string; brand_name: string; subbrand_name: string; ingredients: string; serving_size: number | null; per_unit: "g" | "mL"; household_serving: string; category: string; package_weight: string; modified_date: string; available_date: string; publication_date: string; discontinued_date: string; nutrients_json: string };
 
 const PRINTS_SERVINGS = /^(00|01[0-3]|04099100)/;
@@ -167,13 +170,13 @@ const offToSource = (r: OffRow, brand: string): SourceRecord => {
   const rawServ = r.serving_quantity && r.serving_quantity > 0 && r.serving_quantity <= 1500 ? r.serving_quantity : null;
   const serv = normalizeServingQty(rawServ, r.serving_size, name);
   const nutrients = JSON.parse(r.nutrients_json) as Nutrients;
-  const perUnit = resolveUnit({ source: "off", serv, servText: r.serving_size, qty: r.quantity, name, brand, cats: r.categories, nutrients });
+  const perUnit = resolveUnit({ source: "off", rawUnit: r.per_unit, serv, servText: r.serving_size, qty: r.quantity, name, brand, cats: r.categories, nutrients });
   return {
-    source: "off", date: (r.modified_at || r.created_at || "").slice(0, 10), perUnit, servingQty: serv,
+    source: "off", date: r.label_at.slice(0, 10), perUnit, servingQty: serv,
     servingText: r.serving_size?.trim() || undefined,
     nutrients, name, brand, ingredients: r.ingredients, categories: r.categories,
     modifiedBy: r.modified_by,
-    isStaleUsdaCopy: r.scans === 0 && r.has_image === 0 && /^(usda-ndb-import|org-database-usda|org-usda-test)$/i.test(r.creator),
+    isStaleUsdaCopy: r.scans === 0 && r.has_image === 0 && r.label_at <= r.created_at && /^(usda-ndb-import|org-database-usda|org-usda-test)$/i.test(r.creator),
   };
 };
 const usdaToSource = (r: UsdaRow, brand: string): SourceRecord => {
@@ -187,6 +190,15 @@ const usdaToSource = (r: UsdaRow, brand: string): SourceRecord => {
     nutrients, name: r.description, brand, ingredients: r.ingredients, categories: r.category,
   };
 };
+
+/** Judge each label before merging. Even filling in a missing mineral would otherwise revive an outdated value.
+ * A USDA import mirrored by Open Food Facts is not an independent observation of the package. */
+export function currentNutrition(off: SourceRecord | null, usda: SourceRecord[], seen: boolean) {
+  if (seen) return mergeNutrition(off, usda);
+  const current = (source: SourceRecord) => Boolean(source.date) && !isStaleProduct(0, false, source.date);
+  const printed = off && current(off) && !(off.isStaleUsdaCopy && usda.length) ? off : null;
+  return mergeNutrition(printed, usda.filter(current));
+}
 
 /** Servings of up to so much are taken for one amount, in g or mL. */
 const AMOUNTS = [0.5, 1.5, 5, 15, 30, 100, Infinity];
@@ -346,13 +358,13 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   }
   const plainHolder = list.find((x) => x.plainCand && x.plainCand !== "none") ?? list.find((x) => x.plainCand);
   return {
-    barcodes, name: p.name, shortName: p.shortName ?? list.find((x) => x.shortName)?.shortName,
+    barcodes, market: p.market, name: p.name, shortName: p.shortName ?? list.find((x) => x.shortName)?.shortName,
     brand: canonicalBrand !== undefined ? canonicalBrand : p.brand, perUnit: nWin.perUnit, nutrients100, macrosRescaled: nWin.macrosRescaled,
     serving: serv, packages, containers, labels,
     ingredients: list.find((x) => x.source === "usda" && x.ingredients)?.ingredients ?? p.ingredients ?? list.find((x) => x.ingredients)?.ingredients,
     parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: plainHolder?.plainCand,
     source: nWin.source, scans: list.reduce((s, x) => s + x.scans, 0),
-    hasImage: list.some((x) => x.hasImage), date: list.reduce((d, x) => (x.date > d ? x.date : d), p.date),
+    hasImage: list.some((x) => x.hasImage), date: nWin.date,
   };
 }
 
@@ -686,7 +698,7 @@ export function buildProducts(
   const unbranded: InternalProduct[] = [], byBrand = new Map<string, InternalProduct[]>();
   for (const p of readProducts) {
     const bk = brandCollapseKey(p.brand);
-    if (!bk) unbranded.push(p); else (byBrand.get(bk) ?? byBrand.set(bk, []).get(bk)!).push(p);
+    if (!bk || p.nameOnly) unbranded.push(p); else (byBrand.get(bk) ?? byBrand.set(bk, []).get(bk)!).push(p);
   }
   const collapsed: InternalProduct[] = [...unbranded];
   let collapsedByName = 0;
@@ -696,7 +708,7 @@ export function buildProducts(
     const canonicalBrand = [...spellCounts.entries()].sort((a, b) => b[1].read - a[1].read || b[1].n - a[1].n || b[1].scans - a[1].scans || a[0].localeCompare(b[0]))[0]?.[0] ?? items[0]!.brand;
     const byKey = new Map<string, { item: InternalProduct; forms: Set<string> }[]>();
     for (const p of items) {
-      const k = nameGroupStems(p.name, canonicalBrand, p.brand).join(" ");
+      const k = (p.market ?? "US") + "|" + nameGroupStems(p.name, canonicalBrand, p.brand).join(" ");
       (byKey.get(k) ?? byKey.set(k, []).get(k)!).push({ item: p, forms: formWordsOf(p.name, canonicalBrand, p.brand) });
     }
     for (const group of byKey.values()) {
@@ -721,15 +733,24 @@ export function buildProducts(
   let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0, plainSubDropped = 0, finalStrippedNutrients = 0;
   const finalRecords: Product[] = [];
   for (const p of collapsed) {
+    if (p.nameOnly) {
+      finalRecords.push({
+        barcodes: p.barcodes, name: p.name, ...(p.brand && { brand: p.brand }), ...(p.market && { market: p.market }),
+        per: { quantity: 100, unit: p.perUnit }, source: p.source,
+      });
+      continue;
+    }
     const hasN = Object.keys(p.nutrients100).length > 0;
     const lbl = hasN ? productLabel(p) : { per: { quantity: 100, unit: p.serving?.unit ?? p.perUnit }, nutrients: undefined as Nutrients | undefined };
     let nutrients = lbl.nutrients;
     let per = lbl.per as { quantity: number; unit: "g" | "mL" };
     if (nutrients) {
-      let c = contradiction({ per, nutrients });
-      if (c?.includes("saturated fat") && nutrients["606"] !== undefined) { const t = { ...nutrients }; delete t["606"]; if (!contradiction({ per, nutrients: t })) nutrients = t; }
-      else if (c?.includes("sugar") && nutrients["269"] !== undefined) { const t = { ...nutrients }; delete t["269"]; if (!contradiction({ per, nutrients: t })) nutrients = t; }
-      c = contradiction({ per, nutrients });
+      // A secondary panel or another package can supply a component missing on the winning label.
+      // It cannot supply more added sugar than that label has sugar, or more sugar than it has carbs.
+      for (const [part, total] of [["269", "c"], ["539", "269"], ["539", "c"], ["606", "f"], ["693", "f"]] as const) {
+        if (nutrients[part]! > nutrients[total]!) { nutrients = { ...nutrients }; delete nutrients[part]; }
+      }
+      const c = contradiction({ per, nutrients });
       if (c) { nutrients = undefined; per = { quantity: 100, unit: p.perUnit }; finalStrippedNutrients++; }
     }
     // A plain food has numbers, so a package of one needs none.
@@ -766,7 +787,7 @@ export function buildProducts(
       packages = { ...packages, ...containers };
     }
     const rec: Product = {
-      barcodes: p.barcodes, name: p.name,
+      barcodes: p.barcodes, name: p.name, ...(p.market && { market: p.market }),
       ...(p.shortName && p.shortName !== p.name && { shortName: p.shortName }),
       ...(p.brand && { brand: p.brand }),
       per, ...(nutrients && Object.keys(nutrients).length > 0 && { nutrients }),
@@ -791,6 +812,7 @@ async function main() {
   const curation = loadCuration();
   mkdirSync(OUT_DIR, { recursive: true });
   const db = new Database(WORK_DB, { readonly: true });
+  if (!db.query("SELECT 1 FROM meta WHERE key = 'off_release'").get()) throw new Error("Rebuild the stage from the Open Food Facts JSONL export with bun scripts/food-db/ingest.ts");
   const dropped = openGzipWriter(`${STAGE_DIR}/dropped-stage.ndjson.gz`);
   const drops: Record<string, number> = {};
   const droppedBarcodes = new Map<string, string>();
@@ -804,10 +826,11 @@ async function main() {
   const offMap = new Map<string, OffRow>();
   for (const r of db.query("SELECT * FROM off_raw").all() as OffRow[]) {
     if (r.barcode_kind === "invalid" || !r.barcode_id) { drop("invalid_barcode", { source: "off", code: r.code, name: r.name }); continue; }
-    const bc = r.barcode_kind === "store_packed" ? usStoreBarcode(r.item_code, r.brand, r.brand_owner, r.name) : r.barcode_id;
+    const bc = r.barcode_kind === "store_packed" ? (r.market === "US" ? usStoreBarcode(r.item_code, r.brand, r.brand_owner, r.name) : null) : r.barcode_id;
     if (!bc) { drop("store_packed", { source: "off", code: r.code, name: r.name, brand: r.brand }); continue; }
     const prev = offMap.get(bc);
-    if (!prev || r.scans > prev.scans || (r.scans === prev.scans && r.modified_at > prev.modified_at)) offMap.set(bc, r);
+    if (prev?.market === "US" && r.market !== "US") continue;
+    if (!prev || (r.market === "US" && prev.market !== "US") || r.scans > prev.scans || (r.scans === prev.scans && r.label_at > prev.label_at)) offMap.set(bc, r);
   }
   const usdaMap = new Map<string, UsdaRow[]>();
   const usdaDateOf = (r: UsdaRow) => r.modified_date || r.available_date || r.publication_date || "";
@@ -825,16 +848,20 @@ async function main() {
   const singleProducts: InternalProduct[] = [];
 
   for (const bc of allBarcodes) {
-    const off = offMap.get(bc) ?? null, usdaRevs = usdaMap.get(bc) ?? [], usda = usdaRevs[0] ?? null;
+    const candidate = offMap.get(bc), usdaRevs = usdaMap.get(bc) ?? [], usda = usdaRevs[0] ?? null;
+    // USDA Branded is the US label. A Canadian or Mexican record with the same GTIN can be a different formula.
+    const off = candidate && (!usda || candidate.market === "US") ? candidate : null;
+    const market = off?.market === "US" ? undefined : off?.market;
     const brand = cleanBrand(usda?.brand_name || usda?.subbrand_name || off?.brand || usda?.brand_owner || off?.brand_owner || "", usda?.brand_owner || off?.brand_owner || "") || null;
     const scans = off?.scans ?? 0, hasImage = Boolean(off?.has_image);
     let name = chooseBestName(off?.name ?? "", off?.generic_name ?? "", usda?.description ?? "", brand ?? "", off?.brand ?? "");
-    if (off && !usda && isForeignOffTaggedUs(bc, off.countries_tags, off.name || off.generic_name || name, brand ?? off.brand, off.ingredients, off.scans, off.serving_size, off.quantity)) { drop("not_us", { barcode: bc, name: off.name || name, brand }); continue; }
-    const offDate = (off?.modified_at || off?.created_at || "").slice(0, 10), usdaDate = (usda?.modified_date || usda?.available_date || usda?.publication_date || "").slice(0, 10);
+    if (off && !market && !usda && isForeignOffTaggedUs(bc, off.countries_tags, off.name || off.generic_name || name, brand ?? off.brand, off.ingredients, off.scans, off.serving_size, off.quantity)) { drop("not_us", { barcode: bc, name: off.name || name, brand }); continue; }
+    const offDate = (off?.modified_at || off?.created_at || "").slice(0, 10), usdaDate = usda ? usdaDateOf(usda).slice(0, 10) : "";
     const lastChange = offDate >= usdaDate ? offDate : usdaDate;
-    if (usda && !off && usda.discontinued_date) { drop("discontinued", { barcode: bc, name, brand }); continue; }
+    if (usda?.discontinued_date && (!off || off.label_at.slice(0, 10) <= usda.discontinued_date)) { drop("discontinued", { barcode: bc, name, brand }); continue; }
     if (isStaleProduct(scans, hasImage, lastChange, off && !usda ? { createdAt: off.created_at, modifiedAt: off.modified_at, modifiedBy: off.modified_by } : undefined)) { drop("stale", { barcode: bc, name, brand }); continue; }
-    const merged = mergeNutrition(off ? offToSource(off, brand ?? "") : null, usdaRevs.map((r) => usdaToSource(r, brand ?? "")));
+    const merged = currentNutrition(off ? offToSource(off, brand ?? "") : null,
+      usda?.discontinued_date ? [] : usdaRevs.filter((r) => !r.discontinued_date).map((r) => usdaToSource(r, brand ?? "")), scans > 0 || hasImage);
     if (!hasUsableName(name, brand ?? "") && scans > 0 && brand && Object.keys(merged.nutrients).length > 0 && hasUsableName(brand, brand)) {
       name = brand;
     }
@@ -860,7 +887,7 @@ async function main() {
     const taken = by({ ...merged, source }, rawServText), other = merged.other && by(merged.other, merged.other.servingText?.trim());
     // How much a serving is, either source can say.
     if (other && !other.serving && taken.serving?.unit === other.perUnit) other.serving = taken.serving;
-    singleProducts.push({ barcodes: [bc], name, brand, ...taken, other, ingredients, scans, hasImage, date: lastChange });
+    singleProducts.push({ barcodes: [bc], name, brand, market, ...taken, other, ingredients, scans, hasImage, date: merged.date, nameOnly: !merged.date && !scans && !hasImage });
   }
 
   const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProducts(singleProducts, curation, droppedBarcodes, drop);
