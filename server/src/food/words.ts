@@ -1,6 +1,6 @@
 /**
  * Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. A release of
- * the food database holds them as they come out here (`namesLine` in `database.ts`), so a change needs a new one.
+ * the food database holds them as they come out here, so a change needs a new one.
  */
 export const words = (text: string): string[] =>
   text
@@ -26,6 +26,19 @@ export function stem(word: string): string {
 
 export const stems = (text: string | null | undefined) => words(text ?? "").map(stem);
 
+/** Search has a few spellings that are interchangeable on a package. Keep them out of the words that form saved ids.
+ * In particular, treating M&M's as two one-letter prefixes would match nearly every item on a coffee menu. */
+export function searchWords(text: string) {
+  const normalized = text
+    .replace(/\bm\s*(?:&|and)\s*m(?:['’]?s)?\b/gi, "mms")
+    .replace(/\ba\s*(?:&|and)\s*w\b/gi, "aw")
+    .replace(/\bh[ -]e[ -]b\b/gi, "heb")
+    .replace(/\bcoke\b|\bcocacola\b/gi, "coca cola")
+    .replace(/\btj['’]?s\b/gi, "trader joes")
+    .replace(/\b(\d+)\s+g\b/gi, "$1g");
+  return stems(normalized).filter((word) => word !== "and");
+}
+
 /**
  * What a search asks for, as its words can be read: as they are, and with the last as the plural it may be on the way to.
  * "Blueberri" and "peache" begin "blueberries" and "peaches", which `stem` makes "blueberry" and "peach", and "frie" begins
@@ -33,7 +46,7 @@ export const stems = (text: string | null | undefined) => words(text ?? "").map(
  */
 export function asked(query: string): string[][] {
   const plural = query.replace(/([^aeiou\W]i)e?$/i, "$1es").replace(/(\w{4}e)$/i, "$1s");
-  return [...new Set([query, plural].map((text) => stems(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
+  return [...new Set([query, plural].map((text) => searchWords(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
 }
 
 /** A readable id out of a name: "Olive Oil, extra virgin" is `olive-oil-extra-virgin`. */

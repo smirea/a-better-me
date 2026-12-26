@@ -13,7 +13,7 @@ test("a release takes no record the server can't use: a food it doesn't know, a 
 test("a search shows both of two that differ in a serving of either", () => {
   const dip = (barcode: string, quantity: number, k: number, more = {}) => JSON.stringify({ barcodes: [barcode], name: "Guacamole", brand: "Acme", per: { quantity, unit: "g" }, nutrients: { k, ...more }, serving: { quantity, unit: "g" }, source: "usda" });
   /** The product each is shown as, when not itself. */
-  const shownAs = (...lines: string[]) => pack(lines).unscanned.split("\n").filter(Boolean).map((line) => line.split("\t")[1]);
+  const shownAs = (...lines: string[]) => pack(lines).prefixes.get("gu")!.rows.map((line) => line.split("\t")[1]);
   expect(shownAs(dip("00011110000001", 30, 30), dip("00011110000002", 90, 135))).toEqual(["", ""]);
   expect(shownAs(dip("00011110000001", 30, 30), dip("00011110000002", 90, 95))).toEqual(["", "00011110000001"]);
   expect(shownAs(dip("00011110000001", 90, 90, { "307": 840 }), dip("00011110000002", 90, 90, { "307": 96 }))).toEqual(["", ""]);
@@ -22,7 +22,7 @@ test("a search shows both of two that differ in a serving of either", () => {
 
 test("a search for a brand shows both of its products that differ, also when each counts the same as another brand's", () => {
   const yogurt = (barcode: string, brand: string, k: number, scans: number) => JSON.stringify({ barcodes: [barcode], name: "Greek Yogurt", brand, per: { quantity: 170, unit: "g" }, nutrients: { k }, serving: { quantity: 170, unit: "g" }, source: "usda", scans });
-  const shownAs = (...lines: string[]) => pack(lines).names.split("\n").map((line) => line.split("\t")[1]);
+  const shownAs = (...lines: string[]) => pack(lines).prefixes.get("yo")!.rows.map((line) => line.split("\t")[1]);
   const maker = [yogurt("00011110000002", "Maker", 102, 2), yogurt("00011110000003", "Maker", 129, 1)];
   expect(shownAs(...maker)).toEqual(["", ""]);
   expect(shownAs(yogurt("00011110000001", "Other", 116, 3), ...maker)).toEqual(["", "00011110000001", ""]);

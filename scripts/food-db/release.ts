@@ -11,10 +11,10 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
-import { barcodesKey, endingOf, namesKey, namesLine, Product, RELEASE, unscannedKey } from "../../server/src/food/database";
+import { barcodesKey, endingOf, indexKey, marketName, prefixKey, Product, RELEASE, type SearchIndex } from "../../server/src/food/database";
 import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
 import { contradiction, countsTheSame, type Label } from "../../server/src/food/label";
-import { stems, words } from "../../server/src/food/words";
+import { searchWords, stems, words } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
 import { CURATION_FILE, curationKey, labelInGrams } from "./lib";
@@ -81,10 +81,16 @@ export function checkRecord(raw: unknown): { product?: Product; error?: string }
   return why ? { error: why } : { product: parsed.data };
 }
 
-/** The files of a release: the names, those of what nobody scanned, and the products by the last four digits of their barcodes. */
-export function pack(lines: Iterable<string>): { names: string; unscanned: string; barcodes: Map<string, string[]> } {
-  const names: string[] = [];
-  const unscanned: string[] = [];
+
+/** A query needs only the smallest file for any of its words, even with the words in a different order.
+ * For a one-letter word such as the 2 in 2%, match it in full. */
+type Prefix = { rows: string[]; labels: string[]; bytes: number };
+export const prefixText = ({ rows, labels }: Prefix) => rows.join("\n") + "\n\n" + labels.join("\n");
+
+export function pack(lines: Iterable<string>) {
+  const prefixes = new Map<string, Prefix>();
+  const vocabulary = new Map<string, number>();
+  const brandNames = new Map<string, number>();
   const barcodes = new Map<string, string[]>();
   const seen = new Set<string>();
   const wrong: string[] = [];
@@ -134,11 +140,50 @@ export function pack(lines: Iterable<string>): { names: string; unscanned: strin
       const shown = shownAs.getOrInsertComputed(same ?? product, () => new Map<string, Product[]>());
       shown.set(maker, [...(shown.get(maker) ?? []), product]);
     }
-    (scans ? names : unscanned).push(namesLine(product.barcodes, plain ?? same?.barcodes[0] ?? "", name, brand));
+
+    const title = searchWords(name);
+    const maker = searchWords(brand ?? "");
+    const market = product.market && marketName(product.market).toLowerCase();
+    const tokens = new Set([...title, ...maker, ...(market ? [market] : [])]);
+    const starts = new Set<string>();
+    for (const token of tokens) {
+      for (let i = Math.min(2, token.length); i <= Math.min(4, token.length); i++) starts.add(token.slice(0, i));
+      if (/^[a-z]{5,}$/.test(token)) vocabulary.set(token, (vocabulary.get(token) ?? 0) + scans + 1);
+    }
+    if (maker.length && maker.length <= 3) {
+      const spelling = maker.join(" ");
+      brandNames.set(spelling, (brandNames.get(spelling) ?? 0) + scans + 1);
+    }
+    // Name and brand words always start with a space. Keep the labels separate so a match never comes from ingredients.
+    const row = [product.barcodes.join(","), plain ?? same?.barcodes[0] ?? "", " " + title.join(" "), " " + maker.join(" "), " " + (market ?? ""), scans].join("\t");
+    const bytes = Buffer.byteLength(line) + 1;
+    for (const start of starts) {
+      const group = prefixes.getOrInsertComputed(start, () => ({ rows: [], labels: [], bytes: 0 }));
+      group.rows.push(row);
+      // Input is in popularity order. Most searches can answer from this file alone. The tail still has its barcode file.
+      if (!plain && group.bytes + bytes <= 1_000_000) {
+        group.labels.push(line);
+        group.bytes += bytes;
+      }
+    }
   }
   if (wrong.length) throw new Error(`${wrong.length} records break the contract, such as:\n${wrong.slice(0, 20).join("\n")}`);
-  // Nothing says which of these people buy, and the shorter name is more likely the food itself.
-  return { names: names.join("\n"), unscanned: unscanned.toSorted((a, b) => a.length - b.length).join("\n"), barcodes };
+  // Only split crowded prefixes. "che" holds cheese and cherries as well as "chef", while nearly all
+  // products under an uncommon prefix already fit beside their names.
+  for (const length of [4, 3]) {
+    for (const [prefix, group] of prefixes) {
+      if (prefix.length !== length) continue;
+      const parent = prefixes.get(prefix.slice(0, -1))!;
+      if (parent.rows.length <= 1200 || group.rows.length >= parent.rows.length * 0.9) prefixes.delete(prefix);
+    }
+  }
+  const index: SearchIndex = {
+    counts: Object.fromEntries([...prefixes].map(([prefix, group]) => [prefix, group.rows.length])),
+    vocabulary: [...vocabulary].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]),
+    // A brand written with different spacing should still find its most common spelling.
+    brands: Object.fromEntries([...brandNames].filter(([, n]) => n > 1).sort((a, b) => a[1] - b[1]).map(([brand]) => [brand.replaceAll(" ", ""), brand])),
+  };
+  return { index: JSON.stringify(index), prefixes, barcodes };
 }
 
 function* linesOf(bytes: Uint8Array) {
@@ -152,32 +197,33 @@ function* linesOf(bytes: Uint8Array) {
 
 /** Writes the release of these products to the local folder, unless it is there. */
 export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
-  const { names, unscanned, barcodes } = pack(linesOf(await Bun.file(products).bytes()));
-  // The decisions it was built with are part of it, also those that changed nothing yet.
+
+  const { index, prefixes, barcodes } = pack(linesOf(await Bun.file(products).bytes()));
   const curation = await Bun.file(CURATION_FILE).text();
   const endings = Array.from({ length: 10_000 }, (_, number) => String(number).padStart(4, "0"));
-  const files = endings.map((ending) => ({ ending, text: (barcodes.get(ending) ?? []).join("\n") }));
-  const hash = createHash("sha256").update(names).update(`\n\n${unscanned}\n\n${curation}`);
-  for (const { ending, text } of files) hash.update(`\n${ending}\n`).update(text);
+  const hash = createHash("sha256").update(index).update(curation);
+  const codes = (ending: string) => (barcodes.get(ending) ?? []).join("\n");
+  for (const ending of endings) hash.update(ending).update(codes(ending));
+  for (const [prefix, group] of prefixes) hash.update(prefix).update(prefixText(group));
   const release = `${statSync(products).mtime.toISOString().slice(0, 10)}-${hash.digest("hex").slice(0, 8)}`;
   const local = localBucket(FOOD_RELEASES);
   const put = (key: string, text: string) => local.put(key, Bun.gzipSync(text));
-  // The names go last here and in the bucket, so a release that has them is whole.
-  if (!(await local.head(namesKey(release)))) {
-    await inParallel(files, ({ ending, text }) => put(barcodesKey(release, ending), text));
-    await put(unscannedKey(release), unscanned);
+  // Write the directory last, here and in the bucket, so its presence marks a complete release.
+  if (!(await local.head(indexKey(release)))) {
+    await inParallel(endings, (ending) => put(barcodesKey(release, ending), codes(ending)));
+    await inParallel(prefixes, ([prefix, group]) => put(prefixKey(release, prefix), prefixText(group)));
     await put(curationKey(release), curation);
-    await put(namesKey(release), names);
+    await put(indexKey(release), index);
   }
   console.log(`Release ${release} is in ${FOOD_RELEASES}`);
-  return { release, local, keys: [...endings.map((ending) => barcodesKey(release, ending)), unscannedKey(release), curationKey(release)] };
+  return { release, local, keys: [...endings.map((ending) => barcodesKey(release, ending)), ...[...prefixes.keys()].map((prefix) => prefixKey(release, prefix)), curationKey(release)] };
 }
 
 /** The whole releases among these files of the bucket by when each got whole, which its names say: a day can have several. */
 export const newestFirst = (files: Map<string, Date>) =>
   [...new Set([...files.keys()].map((key) => key.split("/")[1]!))]
     .flatMap((release) => {
-      const whole = files.get(namesKey(release));
+      const whole = files.get(indexKey(release)) ?? files.get(`food/${release}/names.tsv.gz`);
       return whole ? [{ release, whole }] : [];
     })
     .toSorted((a, b) => b.whole.getTime() - a.whole.getTime())
@@ -188,11 +234,11 @@ async function upload() {
   const client = await bucket();
   const there = await existing(client, "food/");
   const send = async (key: string) => client.write(key, await new Response((await local.get(key))!.body as unknown as BodyInit).bytes(), { type: "application/gzip" });
-  if (!there.has(namesKey(release))) {
+  if (!there.has(indexKey(release))) {
     const missing = keys.filter((key) => !there.has(key));
-    console.log(`${missing.length} of ${keys.length} files to upload, and the names`);
+    console.log(`${missing.length} of ${keys.length} files to upload, and the index`);
     await inParallel(missing, send, 64);
-    await send(namesKey(release));
+    await send(indexKey(release));
   }
   // The server reads one of the older ones until the deploy that names the new one: `RELEASE`, or in a checkout that is
   // behind, the newest.

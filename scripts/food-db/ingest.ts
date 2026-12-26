@@ -158,6 +158,7 @@ async function main() {
     for await (const line of streamCmd(["gunzip", "-c", OFF_FILE], streamLines)) {
       const row = JSON.parse(line);
       stats.off_total!++;
+      if (stats.off_total! % 500000 === 0) console.log(`[ingest] Read ${stats.off_total} Open Food Facts records`);
       const tags: string[] = Array.isArray(row.countries_tags) ? row.countries_tags : [];
       const market = tags.some((t) => US_OFF_TAGS.has(t)) ? "US" : tags.includes("en:canada") ? "CA" : tags.includes("en:mexico") ? "MX" : undefined;
       const code = String(row.code ?? "").trim(), name = text(row.product_name_en) || text(row.product_name);
@@ -187,6 +188,7 @@ async function main() {
   }
 
   // 2. Stream USDA Branded Foods CSV zip
+  console.log(`[ingest] Reading USDA Branded ${version}`);
   const foodInfo = new Map<number, [string, string]>();
   {
     let hdr = false;

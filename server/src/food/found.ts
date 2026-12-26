@@ -4,8 +4,8 @@ import { scaled, total, type Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import * as M from "../agent/models";
 import { ApiError } from "../http";
-import { inStore, itemCode, live, newFood, packageId, PLAIN, plainRows, sameName } from "./find";
-import type { FoodDatabase, Product } from "./database";
+import { inStore, itemCode, live, newFood, packageId, plainRows, sameName } from "./find";
+import { marketName, type FoodDatabase, type Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, fits, isCalled, MACROS, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames, homeOf, lookup } from "./lookup";
@@ -222,7 +222,9 @@ function partsLacking(db: Db, found: FoundFood, version: Version, printed: Print
  * built, so its label isn't compared again. A package a dish was saved as stays the dish's, and the product is there without it.
  */
 function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: Product }, now: string): FoundFood {
-  const { barcodes, name, shortName = null, brand, per, nutrients, serving, size, packages, ingredients, plain, parts = [], source } = product;
+  const { barcodes, brand, per, nutrients, serving, size, packages, ingredients, plain, parts = [], source } = product;
+  const suffix = product.market ? ` (${marketName(product.market)})` : "";
+  const name = product.name + suffix, shortName = product.shortName ? product.shortName + suffix : null;
   const isTaken = Boolean(db.get("food_products", barcode));
   const label = nutrients && { per, nutrients };
   // A dish is only of its own place. Where the owner made two foods of its packages, this is of the one with its numbers.
@@ -279,7 +281,7 @@ export async function searchBranded(db: Db, query: string, limit: number, databa
     const food = packages[barcode] && homeOf(foods, packages[barcode].foodId);
     return food && foods[food]?.kind === "dish" ? null : food;
   };
-  const hits = await Promise.all((await database.search(query, limit, saved)).map((id) => (PLAIN.has(id) || saved(id) ? id : database.product(id))));
+  const hits = await database.search(query, limit, saved);
   const found = new Map<string, FoundFood>();
   for (const hit of hits) {
     const one = typeof hit === "string" ? (knownPackage(db, hit) ?? plainFood(db, hit, now)) : hit && fromDatabase(db, hit, now);

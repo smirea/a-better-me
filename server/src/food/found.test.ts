@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { pack } from "../../../scripts/food-db/release";
+import { pack, prefixText } from "../../../scripts/food-db/release";
 import cases from "../../../shared/food/label-cases.json";
 import { testServer } from "../testing";
-import { barcodesKey, namesKey, RELEASE, unscannedKey, type Product } from "./database";
+import { barcodesKey, indexKey, prefixKey, RELEASE, type Product } from "./database";
 import { PLAIN, printedPackage } from "./find";
 import { contradiction, differences, type Label } from "./label";
 import { foodReader } from "./reader";
@@ -57,8 +57,11 @@ function serverIn(world: World) {
     });
   }) as unknown as typeof fetch);
   const release = pack((world.products ?? []).map((one) => JSON.stringify(one)));
-  const files = [[namesKey(RELEASE), release.names], [unscannedKey(RELEASE), release.unscanned], ...[...release.barcodes].map(([ending, lines]) => [barcodesKey(RELEASE, ending), lines.join("\n")])] as const;
-  const stocked = Promise.all(files.map(([key, text]) => bucket.put(key!, Bun.gzipSync(text!))));
+  const stocked = Promise.all([
+    bucket.put(indexKey(RELEASE), Bun.gzipSync(release.index)),
+    ...[...release.prefixes].map(([prefix, group]) => bucket.put(prefixKey(RELEASE, prefix), Bun.gzipSync(prefixText(group)))),
+    ...[...release.barcodes].map(([ending, lines]) => bucket.put(barcodesKey(RELEASE, ending), Bun.gzipSync(lines.join("\n")))),
+  ]);
   const call = async (method: string, path: string, body?: unknown) => {
     await stocked;
     const response = await agent("key")(
@@ -363,14 +366,65 @@ test("a product search puts the product ahead of a menu item containing it, unle
   expect((await server.search("starbucks peanut butter"))[0].food.kind).toBe("dish");
 });
 
-test("what nobody scanned is found by name after what was scanned, when that is little", async () => {
+test("an exact product stays reachable even after ten popular matches, with popularity breaking ties", async () => {
   const all = Array.from({ length: 12 }, (_, at) => made(`000722521000${10 + at}`, `Bar ${"abcdefghijkl"[at]}`, "Clif", 68, BAR));
   const found = async (scanned: number) => {
     const products = all.map((one, at) => (at < scanned ? one : { ...one, scans: undefined }));
     return (await serverIn({ products }).search("clif bar")).map((one) => one.food.name);
   };
   expect(await found(3)).toEqual(all.map(({ name }) => name));
-  expect(await found(10)).toEqual(all.slice(0, 10).map(({ name }) => name));
+  expect(await found(10)).toEqual(all.map(({ name }) => name));
+  const exact = made("00072252100044", "Bar", "Clif", 68, BAR, { scans: undefined });
+  expect((await serverIn({ products: [...all, exact] }).search("clif bar"))[0].food.name).toBe("Bar");
+});
+
+test("the requested formula beats its more popular flavor, including a repeated brand or a spaced brand name", async () => {
+  const server = serverIn({ products: [
+    made("00072252100010", "Coca-Cola Cherry Zero Sugar", "Coca-Cola", 355, { k: 0 }, { scans: 50 }),
+    made("00072252100011", "Coca-Cola Zero Sugar", "Coca-Cola", 355, { k: 0 }),
+    made("00072252100012", "Cookies & Cream Protein Bar", "Barebells", 55, { k: 200 }),
+    made("00072252100013", "Lime Sparkling Water", "LaCroix", 355, { k: 0 }),
+    made("00072252100014", "Milk Chocolate Candies", "M&M's", 30, { k: 140 }),
+  ] });
+  for (const q of ["coca-cola zero sugar", "cocacola zero", "coke zero"]) expect((await server.search(q))[0].food.name).toBe("Coca-Cola Zero Sugar");
+  expect((await server.search("barebells cookies and cream"))[0].food.brand).toBe("Barebells");
+  expect((await server.search("la croix lime"))[0].food.brand).toBe("LaCroix");
+  expect((await server.search("m&m")).map((one) => one.food.brand)).toEqual(["M&M's"]);
+});
+
+test("a single typo can recover a brand without changing a number or a valid flavor", async () => {
+  const server = serverIn({ products: [
+    made("00072252100030", "Zero Sugar Strawberry Greek Yogurt", "Chobani", 150, { k: 60 }, { scans: 90 }),
+    made("00072252100031", "Total 2% Yogurt", "Fage", 170, { k: 120 }),
+  ] });
+  for (const q of ["chobnai", "chobanni", "chbani", "chobani strawberri", "chobeni"]) expect((await server.search(q))[0].food.brand).toBe("Chobani");
+  expect(await server.search("fage 3%")).toEqual([]);
+  expect(await server.search("chobani peach")).toEqual([]);
+});
+
+test("word order distinguishes chocolate milk from milk chocolate, and a common transposition can exist on a label too", async () => {
+  const server = serverIn({ products: [
+    made("00072252100061", "Milk Chocolate", "Whitman", 40, { k: 190 }, { scans: 120 }),
+    made("00072252100062", "Protein Bar", "Quest", 55, { k: 210 }, { scans: 110 }),
+    made("00072252100063", "Chocolate Milk", "Dairy", 250, { k: 160 }),
+    made("00072252100064", "Protien Bar", "Typo", 55, { k: 230 }),
+  ] });
+  expect((await server.search("chocolate milk"))[0].food.name).toBe("Chocolate Milk");
+  expect((await server.search("milk chocolate"))[0].food.name).toBe("Milk Chocolate");
+  expect((await server.search("protien bar"))[0].food.brand).toBe("Quest");
+  expect((await server.search("typo protien bar"))[0].food.brand).toBe("Typo");
+});
+
+test("a US package wins an equal match and searching by market still finds a distinct Canadian recipe", async () => {
+  const server = serverIn({ products: [
+    made("00072252100020", "Cocoa Flakes", "Maker", 40, { k: 190 }, { scans: 40, market: "CA" }),
+    made("00072252100021", "Cocoa Flakes", "Maker", 40, { k: 130 }),
+  ] });
+  const first = (await server.search("maker cocoa flakes"))[0];
+  expect(first.product.id).toBe("00072252100021");
+  const canada = (await server.search("maker cocoa canada"))[0];
+  expect(canada.product.id).toBe("00072252100020");
+  expect(canada.food.name).toContain("Canada");
 });
 
 test("a half-typed plural finds what the whole word does", async () => {
