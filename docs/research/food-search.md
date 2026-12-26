@@ -45,17 +45,17 @@ Checked on December 26, 2026. A URL that answers today says little about the rig
 
 ## What changed in December
 
-The October 29 USDA file and December 26 Open Food Facts export produced release `2026-12-26-65dde8a3`. Of the 4,985,467 Open Food Facts records, the staging pass found 1,022,395 US, 131,464 Canadian and 18,481 Mexican records. The release carries 167,398 barcode decisions. See the [refresh and publishing instructions](../../scripts/food-db/README.md) for how to reuse them.
+The October 29 USDA file and December 26 Open Food Facts export produced release `2026-12-26-143492f9`. Of the 4,985,467 Open Food Facts records, the staging pass found 1,022,395 US, 131,464 Canadian and 18,481 Mexican records. The release carries 167,428 barcode decisions. See the [refresh and publishing instructions](../../scripts/food-db/README.md) for how to reuse them.
 
 | Market | Products | Barcodes | Barcodes with calories or a matching plain food |
 | --- | ---: | ---: | ---: |
 | US in the previous release | 533,361 | 629,256 | 612,228 |
-| US | 548,916 | 641,426 | 570,281 |
-| Canada | 100,894 | 106,764 | 101,579 |
+| US | 548,909 | 641,424 | 570,280 |
+| Canada | 100,896 | 106,765 | 101,580 |
 | Mexico | 12,669 | 13,889 | 12,095 |
-| New total | 662,479 | 762,079 | 683,955 |
+| New total | 662,474 | 762,078 | 683,955 |
 
-**US nutrition coverage fell by 41,947 codes.** For 33,913 codes that lost calories, both sources had only old values and Open Food Facts had no scan or photo. A bulk import or automated conversion can make old data look new. A scan can still identify a known package with missing numbers. It stays out of the list of foods ready to log. Saved foods and previous logs are unchanged.
+**US nutrition coverage fell by 41,948 codes.** For 33,913 codes that lost calories, both sources had only old values and Open Food Facts had no scan or photo. A bulk import or automated conversion can make old data look new. A scan can still identify a known package with missing numbers. It stays out of the list of foods ready to log. Saved foods and previous logs are unchanged.
 
 The state lists give an independent check on a narrower set of groceries. Of 22,982 valid WIC codes, usable coverage rose from 12,322 to 12,929. We gained 1,324 and lost 717. A state listing helps confirm the description, but doesn't confirm the nutrition. A further 469 US codes with an omitted check digit can now be scanned under the completed UPC. Scanning either form returned the same package in all 469 checks.
 
@@ -64,16 +64,19 @@ The state lists give an independent check on a narrower set of groceries. Of 22,
 - The name attached to [Starry 012000221514](https://smartlabel.pepsico.info/012000221514-0005-en-US/index.html) said turkey breast even after a December edit. The bottle is 591 mL with 240 calories and 65 g carbohydrate.
 - A [Pepsi mini six-pack](https://smartlabel.pepsico.info/012000230196-0005-en-US/index.html) has six 222 mL cans. The 100 calories on one can belong to that serving. The case total and the serving now travel separately with the barcode.
 - The [Quest chocolate chip cookie dough bar](https://www.questnutrition.com/products/chocolate-chip-cookie-dough-protein-bar) reports 21 g of protein per 60 g bar. Treating that value as grams per 100 g would log only 12.6 g.
+- The [Canadian Pacific soup label](https://images.openfoodfacts.org/images/products/005/260/305/4805/2.jpg) gives 160 calories for a 250 mL cup. The source had recorded that amount for 100 g.
+- Two sizes of Like Air brownie rice cakes share a name. The [snack bag](https://images.openfoodfacts.org/images/products/081/019/854/0833/2.jpg) lists 90 calories per 21 g bag. The [larger bag](https://images.openfoodfacts.org/images/products/081/019/854/0819/2.jpg) lists 120 per 28 g serving. Each barcode returns its own panel.
 - Reviewers checked 195 potential frozen pizzas. The name now says frozen on 140 packages. The other 52 were different products and three lacked enough evidence. A matching topping alone can describe a refrigerated pizza, a snack or a frozen entrée.
 
-The builder checked every output record for duplicate barcodes and contradictory values. All 1,182 reviewed portions survived grouping. Scans agreed with pasted barcode searches for the 1,177 usable packages. Five scans identified the package but lacked trustworthy nutrition and gave no loggable result. Of the 1,039 reviewed panels, all retained the supplied amounts. 958 directly supplied the food's nutrition and 81 were attached to matching plain foods. These counts measure whether the import preserved the evidence. They cannot establish that every item still on a shelf has the same label.
+The builder checked every output record for duplicate barcodes and contradictory values. All 1,203 reviewed portions survived grouping. Scans agreed with pasted barcode searches for the 1,198 usable packages. Five scans identified the package but lacked trustworthy nutrition and gave no loggable result. All 1,060 reviewed panels retained the supplied amounts. Of these, 977 directly supplied the food's nutrition and 83 were attached to matching plain foods. These counts measure whether the import preserved the evidence. They cannot establish that every item still on a shelf has the same label.
 
 ### What someone searching sees
 
 For the same 88 queries against both local releases, each requesting up to 20 results, five empty searches fell to zero. The five were `vitacoco`, `chobnai`, `chobanni` and two ways of typing the Vita Coco barcode. There were 14 repeated normalized brand and title combinations in the first ten results across 11 searches before the change, and none afterwards. That measures repetition on screen. Packages with different amounts or ingredients retain their own details.
 
-The same run used 133 storage reads, down from 1,180. Median local request time went from 39 to 2 ms and the 95th percentile from 48 to 11 ms. These are local file and API timings, with no network. We also checked 251 prefixes against full result calculation and found no ordering differences.
+The same run used 131 storage reads, down from 1,180. Median local request time went from 39 to 3 ms and the 95th percentile from 48 to 14 ms. These are local file and API timings, with no network. We also checked 251 prefixes against full result calculation and found no ordering differences.
 
+- Trying store brands before spelling corrections puts Kirkland French Toast Bagel first for “Costco toast” and Great Value Birthday Cake Batter Bites first for “Walmart cake batter”. Search recognizes “paste” as a real word, so “Barilla paste” stays empty. “Barilla psata” finds pasta.
 - In 160 searches for 40 staples at Costco, Sam's Club, Walmart and Target, empty result lists fell from 63 to one. “Organic sugar Sam's Club” had no matching store brand. The store [lists Wholesome](https://www.samsclub.com/ip/Wholesome-Organic-Cane-Sugar-6-lbs/1251145606), which is sold elsewhere too. Search keeps “organic” and avoids passing off the store's conventional sugar as organic.
 - A separate sample used the brand and product name of 500 items each from Canada, Mexico and three US scan ranges (none, 1–25 and over 25). We counted a matching barcode group, plain food or normalized brand and name. 2,423 of 2,500 appeared first, 2,490 in the first five and 2,499 in the first twenty. A Mexican KitKat missed the first page among US variants. Naming the country brought all 1,000 Canadian and Mexican targets into the first five. These queries use catalog names, so they are easier than free-form searches.
 - The iPhone search code replayed 257 inputs with real catalog responses. “Sliced turkey Costco” showed Kirkland Signature, “Target vanilla ice cream” showed Favorite Day and “Philly cream cheese” showed [Philadelphia](https://www.kraftheinz.com/philadelphia/products/00021000612239-original-cream-cheese). “Philly cheesesteak” still found food by that name. Two queries, “Dr Pepper Ten” and “Twiglets”, had no result. The replay exercised the search and serving logic without tapping through the app.

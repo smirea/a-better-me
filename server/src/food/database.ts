@@ -12,7 +12,7 @@ import { asked, searchWords } from "./words";
  * built on the Mac by `scripts/food-db` (`docs/decisions/food-data.md`, "Our own food database"). A release is a folder
  * that never changes, so a newer one, or the way back, is a deploy of this line.
  */
-export const RELEASE = "2026-12-26-65dde8a3";
+export const RELEASE = "2026-12-26-143492f9";
 
 const positive = z.number().positive();
 const text = z.string().min(1);
