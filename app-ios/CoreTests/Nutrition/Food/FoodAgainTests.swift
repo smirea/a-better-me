@@ -22,6 +22,22 @@ private struct Cases: Decodable {
 
 /// What logging a food again starts from.
 struct FoodAgainTests {
+    @Test func aPackageCanSupplyItsOwnServingWithoutReplacingAnEverydayUnit() throws {
+        func start(_ size: FoodSize, label: Double) throws -> FoodAmount {
+            var item = food("Yogurt", [.energy: 59], sizes: [size])
+            var package = FoodProduct(id: "00041220965793", of: item.food.id, name: "Yogurt")
+            package.label = .init(per: FoodAmount(label, .g), nutrients: [.energy: 90])
+            item.product = package
+            return try book([item]).helping(of: item.food.id, product: package.id).amount
+        }
+
+        let serving = FoodSize("serving", grams: 170)
+        #expect(try start(serving, label: 150) == FoodAmount(150, .g))
+        #expect(try start(serving, label: 170) == FoodAmount(servings: 1))
+        #expect(try start(serving, label: 100) == FoodAmount(servings: 1))
+        #expect(try start(FoodSize("tbsp", grams: 16), label: 33) == FoodAmount(1, "tbsp"))
+    }
+
     @Test func aPortionMeansNowWhatTheServerSaysItDoes() throws {
         let book = try sharedFood("again-cases.json", as: SharedFoods.self).book
         for one in try sharedFood("again-cases.json", as: Cases.self).now {
