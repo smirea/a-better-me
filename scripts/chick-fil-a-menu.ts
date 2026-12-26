@@ -2,7 +2,8 @@
 /**
  * Regenerates the Chick-fil-A US menu the food database searches, `server/src/food/chick-fil-a-menu.json`:
  * `scripts/chick-fil-a-menu.ts`. `server/src/food/menus.ts` serves it. The numbers are the site's nutrition table, and each
- * item's page has its ingredients and what it can be ordered with. Pages are cached under `.cache/chick-fil-a/`; delete the
+ * item's page has its ingredients and what it can be ordered with. The table leaves out about a third of the pages (floats,
+ * chips, packaged meals), which print calories and macros only. Pages are cached under `.cache/chick-fil-a/`; delete the
  * folder to read them again. A full first read takes about ten minutes.
  *
  * Chick-fil-A prints each cheese, bun, filet, and dressing by itself, and most items as ordered with each ("w/ American",
@@ -29,6 +30,14 @@ const NUTRIENTS: Record<string, string> = {
 };
 /** What the site lists only for what it goes on. */
 const TOPPINGS = ["Buns", "Proteins", "Salad Toppings", "Sandwich Toppings"];
+
+/** Pages for what the table has by another name. */
+const SAME: Record<string, string> = {
+  "Hot Coffee": "Hot Coffees", "Regular 96 oz Coffee": "Catering Coffee", "Mac & Cheese Side": "Mac & Cheese, Medium",
+  "Small Chick-fil-A Chick-n-Minis Tray": "Chick-fil-A Chick-n-Minis", "Large Chick-fil-A Chick-n-Minis Tray": "Chick-fil-A Chick-n-Minis",
+};
+/** What a page offers that is no food of its own. */
+const NO_FOOD = ["Kid's Meal Sides", "Extra Ice", "Lite Ice", "No Ice", "Wrapped in Lettuce"];
 
 const CHEESES = ["American Cheese", "Colby Jack Cheese", "Pepper Jack Cheese"];
 const BUNS = ["Buttery White Bun", "White Bun (Unbuttered)", "Multigrain Brioche Bun", "Gluten Free Bun"];
@@ -84,6 +93,7 @@ const PROTEINS: Record<string, string> = {
 
 type Field = { label: string; value: string | number };
 type Row = { title: string; link: string; fields: Field[]; sub_items?: Row[] };
+type Page = { activeOption?: { title?: string; nutrition?: Field[] }; extras?: { title: string; calories?: string }[] };
 type Category = { menu: string; items: Row[] };
 
 /** A page, cached under its path. A few rows have no link, and the site sends one page in circles: those have none. */
@@ -108,7 +118,10 @@ function ingredientsOf(html: string | undefined) {
   return found && (JSON.parse(found) as string).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 }
 
-const clean = (title: string) => title.replace(/[®™​]/g, "").replace(/\s+/g, " ").replace(/w\/ +/, "w/ ").replace(/ Football-Shaped Tray$/, " Tray").replace(/Chick-fil-A(?=[A-Z])/, "Chick-fil-A ").trim();
+/** The data a page is drawn from. */
+const stateOf = (html: string | undefined) => JSON.parse(/<script[^>]*application\/json[^>]*>([\s\S]*?)<\/script>/.exec(html ?? "")?.[1] ?? "{}").state ?? {};
+
+const clean = (title: string) => title.replace(/<[^>]+>|[®™​]/g, "").replace(/\s+/g, " ").replace(/w\/ +/, "w/ ").replace(/ Football-Shaped Tray$/, " Tray").replace(/Chick-fil-A(?=[A-Z])/, "Chick-fil-A ").trim();
 /** Its size goes last ("Grilled Nuggets, 12 ct"), so an item's sizes list together. */
 function named(title: string) {
   const [, size, item] = /^(\d+ ct|Small|Medium|Large) (.+)$/i.exec(clean(title)) ?? [];
@@ -148,8 +161,7 @@ function sizesOf(category: string, name: string, grams: number) {
 }
 
 mkdirSync(CACHE, { recursive: true });
-const table = /<script[^>]*application\/json[^>]*>([\s\S]*?)<\/script>/.exec((await page(`${SITE}/nutrition-allergens`))!)![1]!;
-const categories: Category[] = JSON.parse(table).state["nutrition-allergens-table-store"].tableData.nutrition;
+const categories: Category[] = stateOf(await page(`${SITE}/nutrition-allergens`))["nutrition-allergens-table-store"].tableData.nutrition;
 
 /** What is sold with several things is one item with them as parts. */
 const sold = categories.flatMap(({ menu, items }) =>
@@ -181,6 +193,42 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     });
   }
 }));
+
+const locations = async (link: string) => [...(await page(link))!.matchAll(/<loc>([^<]+)/g)].map(([, one]) => one!);
+const links = (await Promise.all((await locations(`${SITE}/sitemap_index.xml`)).filter((one) => one.includes("/menu-item-sitemap")).map(locations))).flat()
+  .filter((link) => /\.com\/(?:menu|catering)\/[^/]+\/./.test(link));
+const inTable = new Set(categories.flatMap(({ items }) => items.flatMap((item) => [item, ...(item.sub_items ?? [])]).map(({ link }) => link.replace(/\/$/, ""))));
+const extras = new Map<string, number>();
+const aliases = new Map<string, Set<string>>();
+const unprinted = new Set<string>();
+for (const link of links) {
+  const html = await page(link);
+  const { activeOption, extras: offered = [] }: Page = stateOf(html)["cfa-pdp-store"] ?? {};
+  for (const one of offered) extras.set(clean(one.title), Number.parseInt(one.calories ?? ""));
+  // A page for a wrap's packaged meal counts its dressing, and the one for the regular or premium meal does not.
+  if (inTable.has(link.replace(/\/$/, "")) || /packaged-meals\/(?!regular|premium)/.test(link)) continue;
+  const value = (label: string) => String(activeOption?.nutrition?.find((one) => one.label === label)?.value ?? "");
+  // What isn't printed is missing, or "0" without its unit.
+  if (!activeOption?.title || !value("Fat").endsWith("g")) { unprinted.add(new URL(link).pathname); continue; }
+  const name = named(activeOption.title);
+  if (SAME[name]) { aliases.set(SAME[name], (aliases.get(SAME[name]) ?? new Set()).add(name)); continue; }
+  if (NO_FOOD.includes(name) || ordered.has(name.split(" w/ ")[0]!.replace("Grilled Chicken Club", "Chick-fil-A Grilled Chicken Club Sandwich"))) continue;
+  const nutrients = Object.fromEntries(Object.entries({ k: "Calories", f: "Fat", c: "Carbs", p: "Protein" }).map(([id, label]) => [id, Number.parseFloat(value(label))]));
+  const there = items.get(name);
+  if (there) {
+    // The table is right: a family meal's page adds a dressing and crackers to the nuggets.
+    if (Object.entries(nutrients).some(([id, amount]) => there.nutrients[id] !== amount)) console.log(`${link} has other numbers for ${name}: ${JSON.stringify(nutrients)}`);
+    continue;
+  }
+  const ingredients = ingredientsOf(html);
+  const bottle = name.startsWith("8oz ") && { per: { quantity: 236.6, unit: "mL" as const }, sizes: [{ id: "bottle", name: "bottle", milliliters: 236.6 }] };
+  items.set(name, { code: codeOf(name), name, per: { quantity: 1, unit: "serving" }, sizes: [], ...bottle, nutrients, ...(ingredients && { ingredients }) });
+}
+// A packet of honey or an egg has only its calories printed, beside what it goes on.
+for (const [name, k] of extras) {
+  if (!items.has(name) && !NO_FOOD.includes(name) && !Number.isNaN(k)) items.set(name, { code: codeOf(name), name, per: { quantity: 1, unit: "serving" }, sizes: [], nutrients: { k }, topping: true });
+}
+console.log(`No numbers are printed for ${[...unprinted].join(", ")}`);
 
 const problems: string[] = [];
 /** Whether the item at this weight is what the published numbers say it added, give or take the rounding of all three. */
@@ -305,6 +353,12 @@ for (const group of Object.values(byKind)) {
 for (const item of items.values()) {
   const now = (code: string) => foldedInto.get(code) ?? code;
   if (item.parts) item.parts = item.parts.map((part) => ({ ...part, id: now(part.id), code: now(part.code), ...(part.instead && { instead: now(part.instead) }) }));
+}
+
+for (const [name, names] of aliases) {
+  const item = items.get(name);
+  if (!item) throw new Error(`${[...names].join(", ")} should be ${name}, which is not on the menu`);
+  item.also = [...(item.also ?? []), ...names];
 }
 
 /** What a part is called on a sandwich's row and in "no pepper jack": the app's own two words make both Jacks "Jack Cheese". */

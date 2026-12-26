@@ -77,13 +77,15 @@ export function namedChain(query: string): string | undefined {
   )?.brand;
 }
 
+const isBeside = ({ food, more }: { food: MenuItem; more: number }) => food.topping === true && more > 0;
+
 /**
  * The menu items whose name or brand has every query word, or a word it starts. More whole-word matches first, then
  * the fewest words that weren't asked for, so "Chick-fil-A nuggets" is not the grilled ones, then the shorter item name, so
  * "latte" lists the plain latte before a Pistachio Latte, and an item's sizes smallest first. Those
  * logged before are left out, since whoever asks finds them among their own foods by the same words, but not by another
  * name of the chain ("cfa"): then they are here, as they are saved. A dish the owner made with an item's name stands in for it until the chain is named,
- * since it has none of the item's choices. What only goes on something else comes after everything else.
+ * since it has none of the item's choices. What only goes on something else comes after everything else, unless it is just what was named.
  */
 export function searchMenus(db: Db, query: string, limit: number, now: string): FoundFood[] {
   const readings = asked(query);
@@ -107,7 +109,7 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
     })
     .toSorted(
       (a, b) =>
-        Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || b.whole - a.whole || a.more - b.more || a.item.length - b.item.length ||
+        Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(isBeside(a)) - Number(isBeside(b)) || b.whole - a.whole || a.more - b.more || a.item.length - b.item.length ||
         a.item.localeCompare(b.item) || a.size - b.size,
     );
   const foods = lives(db, matching.filter(({ isKnown }) => isKnown).map(({ id }) => id));
