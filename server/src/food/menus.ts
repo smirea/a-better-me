@@ -93,7 +93,7 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
     const there = foodNames(db).filter((food) => food.kind === "dish" && (!food.archived || food.mergedInto) && (food.brand === menu.brand || (place && food.placeId === place)));
     return [menu, { ids: new Set(there.map((food) => food.id)), names: new Set(there.map((food) => nameKey(food.name, null))) }];
   }));
-  const listed = indexed
+  const matching = indexed
     .flatMap((entry) => {
       const fitting = readings.filter((terms) => terms.every((term) => entry.words.some((word) => word.startsWith(term))));
       if (!fitting.length || entry.food.within || (entry.food.topping && entry.menu.brand !== chain)) return [];
@@ -108,11 +108,12 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
       (a, b) =>
         Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || b.whole - a.whole || a.more - b.more || a.item.length - b.item.length ||
         a.item.localeCompare(b.item) || a.size - b.size,
-    )
-    .slice(0, limit);
-  const logged = listed.filter(({ isKnown }) => isKnown).map(({ id }) => id);
-  const foods = lives(db, logged);
-  const saved = knownAll(db, logged.map((id) => foods.get(id)!));
+    );
+  const foods = lives(db, matching.filter(({ isKnown }) => isKnown).map(({ id }) => id));
+  // Two that were merged are one result.
+  const seen = new Set<string>();
+  const listed = matching.filter(({ id }) => seen.size < seen.add(foods.get(id)?.id ?? id).size).slice(0, limit);
+  const saved = knownAll(db, listed.flatMap(({ id }) => foods.get(id) ?? []));
   const items = found(db, listed.filter(({ isKnown }) => !isKnown), now);
   return listed.map(({ isKnown }) => (isKnown ? saved : items).shift()!);
 }

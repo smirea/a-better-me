@@ -547,6 +547,14 @@ test("a chain's item is saved with what it can be ordered with once an agent nam
   expect((await server.search("cfa spicy deluxe"))[0]).toMatchObject({ known: true, food: { id: deluxe.food.id, saved: true } });
 });
 
+test("menu items that were merged are one result, and leave room for the next", async () => {
+  const server = serverIn({});
+  const [small, medium, large] = (await server.search("grilled nuggets")).map((one) => one.food.id);
+  for (const foodId of [small, medium]) await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "order" } }] });
+  expect((await server.call("POST", `/foods/${medium}/merge`, { from: [small] })).status).toBe(200);
+  expect((await server.search("cfa grilled nuggets")).map((one) => one.food.id).slice(0, 2)).toEqual([medium, large]);
+});
+
 test("what a logged item could have had is no food of the owner's until it is logged, and is still found", async () => {
   const server = serverIn({});
   const place = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;

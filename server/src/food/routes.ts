@@ -52,7 +52,9 @@ export const foodRoutes = (host: FoodHost): Route[] => [
       const chain = namedChain(query.q);
       if (chain) for (const item of menu) if (item.food.brand === chain) item.matchedBrand = true;
       if (chain && menu.length === query.limit) return menu;
-      const products = await searchBranded(db, query.q, query.limit, host.foodDatabase, now);
+      // A menu item that was merged into a product is in both.
+      const listed = new Set(menu.map(({ food }) => food.id));
+      const products = (await searchBranded(db, query.q, query.limit, host.foodDatabase, now)).filter(({ food }) => !listed.has(food.id));
       // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names
       // the chain, the menu takes half and the products the rest, and either fills what the other leaves.
       if (chain) return [...menu, ...products].slice(0, query.limit);
