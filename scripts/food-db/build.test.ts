@@ -657,7 +657,7 @@ test("two packages can share a product and retain exactly what each serving prin
   expect(joined?.packages?.[can]).toMatchObject({ ingredients, panel: { ...amounts, source: "label" } });
   const [single] = buildProducts([soda(can, 1)], curate([can, { portion }])).finalRecords;
   expect(single).toMatchObject(panel);
-  expect(() => curate([can, { portion: portion.replace('"c":39', '"c":990') }])).toThrow("portion");
+  expect(() => curate([can, { portion: portion.replace('"c":39', '"c":990') }])).toThrow("protein, fat, and carbs weigh more than the 355 mL");
 });
 
 test("similar amounts by weight and volume do not replace each other's labels", () => {
@@ -744,7 +744,18 @@ test("a package cannot add more sugar than its own total when products share a r
   expect(panel?.nutrients["539"]).toBeUndefined();
   expect(food?.nutrients?.["539"]).toBe(6);
   const portion = JSON.stringify({ quantity: 40, unit: "g", sourceUrl: "https://example.org/label", nutrients: { k: 164, "269": 8, "539": 8.2 } });
-  expect(() => curate([next, { portion }])).toThrow("invalid package portion");
+  expect(() => curate([next, { portion }])).toThrow("invalid panel: nutrients exceeding totals: 539");
+});
+
+test("a rejected portion identifies the row, barcode and reason", () => {
+  const code = "00011110000441";
+  const rejected = (portion: string) => () => curate([code, { portion }]);
+  const serving = { quantity: 40, unit: "g" };
+  expect(rejected("{")).toThrow(`:2 (${code}): invalid JSON in package portion`);
+  expect(rejected(JSON.stringify({ ...serving, quantity: -1 }))).toThrow("quantity");
+  expect(rejected(JSON.stringify({ ...serving, ingredients: "Oats" }))).toThrow("ingredients without a panel");
+  expect(rejected(JSON.stringify({ ...serving, nutrients: { k: 10 } }))).toThrow("panel without a source URL");
+  expect(rejected(JSON.stringify({ ...serving, sourceUrl: "https://example.org/label", nutrients: { p: 5 } }))).toThrow("panel without calories");
 });
 
 test("the group uses one complete panel even if a partial one lists more nutrients", () => {
@@ -769,7 +780,7 @@ test("equal macros don't give either label a sibling's extra nutrients", () => {
 test("a verified Canadian package joins the Canadian label even if the uploader selected the US", () => {
   const us = "00011110000461", ca = "00011110000462", mislabeled = "00011110000463";
   const portion = { quantity: 40, unit: "g", market: "CA" };
-  expect(() => curate([mislabeled, { portion: JSON.stringify(portion) }])).toThrow("invalid package portion");
+  expect(() => curate([mislabeled, { portion: JSON.stringify(portion) }])).toThrow("market without a package photo");
   const curation = curate([mislabeled, { same: "^" + ca, portion: JSON.stringify({ ...portion, sourceUrl: "https://example.org/can" }) }]);
   const { finalRecords } = buildProducts([pkg(us), pkg(ca, { market: "CA" }), pkg(mislabeled)], curation);
   expect(finalRecords).toHaveLength(2);

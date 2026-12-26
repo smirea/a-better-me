@@ -555,17 +555,22 @@ export function parseCuration(text: string, source = CURATION_FILE): CurationEnt
       entry.seenMacros = parsed;
     }
     if (portion) {
-      try {
-        const parsed = Portion.parse(JSON.parse(portion));
-        const { quantity, unit, nutrients, sourceUrl, ingredients } = parsed;
-        if (parsed.market && !sourceUrl) throw fail("market without a package photo");
-        if (ingredients !== undefined && !nutrients) throw fail("ingredients without a panel");
-        if (nutrients && (!sourceUrl || nutrients.k === undefined || withoutExcess(nutrients) !== nutrients ||
-          contradiction({ per: { quantity, unit }, nutrients }))) throw fail("invalid panel");
-        entry.portion = parsed;
-      } catch {
-        throw fail("invalid package portion");
+      let rawPortion: unknown;
+      try { rawPortion = JSON.parse(portion); } catch { throw fail("invalid JSON in package portion"); }
+      const parsed = Portion.safeParse(rawPortion);
+      if (!parsed.success) throw fail(`invalid package portion: ${z.prettifyError(parsed.error)}`);
+      const { quantity, unit, nutrients, sourceUrl, ingredients, market } = parsed.data;
+      if (market && !sourceUrl) throw fail("market without a package photo");
+      if (ingredients !== undefined && !nutrients) throw fail("ingredients without a panel");
+      if (nutrients) {
+        if (!sourceUrl) throw fail("panel without a source URL");
+        if (nutrients.k === undefined) throw fail("panel without calories");
+        const kept = withoutExcess(nutrients);
+        if (kept !== nutrients) throw fail(`invalid panel: nutrients exceeding totals: ${Object.keys(nutrients).filter((id) => !(id in kept)).join(", ")}`);
+        const problem = contradiction({ per: { quantity, unit }, nutrients });
+        if (problem) throw fail(`invalid panel: ${problem}`);
       }
+      entry.portion = parsed.data;
     }
     out.push(entry);
   }
