@@ -1,5 +1,41 @@
 import { expect, test } from "bun:test";
 import { newestFirst, pack } from "./release";
+import type { Product } from "../../server/src/food/database";
+
+/** Search groups across name spellings, while every barcode keeps its own row. */
+function representatives(...products: Omit<Product, "barcodes" | "source">[]) {
+  const ids = products.map((_, i) => String(11110000001 + i).padStart(14, "0"));
+  const lines = products.map((product, i) => JSON.stringify({ ...product, barcodes: [ids[i]], source: "usda" }));
+  const roots = new Map<string, string>();
+  for (const { rows } of pack(lines).prefixes.values()) for (const row of rows) {
+    const [code, same] = row.split("\t");
+    roots.set(code!, same || code!);
+  }
+  return ids.map((id) => ids.indexOf(roots.get(id)!));
+}
+
+test("sub-brand spellings and real duplicates converge without hiding a different strength, product or country", () => {
+  const shake = (brand: string, name: string, quantity: number, p: number, k: number) => {
+    const per = { quantity, unit: "mL" as const };
+    return { name, brand, per, serving: per, nutrients: { p, k } };
+  };
+  const vanilla = shake("Fairlife", "Core Power Vanilla Protein Shake", 414, 26, 170);
+  expect(representatives(vanilla, { ...vanilla, brand: "Core Power", name: "Vanilla Shake" },
+    { ...vanilla, brand: "Fair Life Core Power", name: "Vanilla Milkshake" }, { ...vanilla, market: "CA" },
+    { ...vanilla, name: "Core Power Vanilla Strawberry" })).toEqual([0, 0, 0, 3, 4]);
+  expect(representatives(shake("Muscle Milk", "Pro 33g Protein Shake", 325, 33, 190),
+    shake("Muscle Milk", "Pro Protein Shake", 414, 42, 240))).toEqual([0, 1]);
+  const rice = { brand: "Ben's Original", name: "Ready Rice Jasmine", per: { quantity: 143, unit: "g" as const }, nutrients: { k: 235 }, like: "usda-168878" };
+  expect(representatives(rice, { ...rice, name: "Ready Rice Basmati" })).toEqual([0, 1]);
+});
+
+test("two bars in a serving are the same bar, a mini and a different product form stay separate", () => {
+  const bar = (quantity: number, count: number) => ({
+    brand: "Maker", name: "Cookies & Cream Protein Bar", per: { quantity: 100, unit: "g" as const }, nutrients: { k: 400 },
+    serving: { quantity, unit: "g" as const }, size: { unit: "bar", quantity: count },
+  });
+  expect(representatives(bar(60, 1), bar(120, 2), bar(23, 1), { ...bar(60, 1), name: "Cookies & Cream Protein Cereal" })).toEqual([0, 0, 2, 3]);
+});
 
 test("a release takes no record the server can't use: a food it doesn't know, a barcode of another record, or numbers no food has", () => {
   const nuts = { barcodes: ["00011110000001"], name: "Walnuts", per: { quantity: 28, unit: "g" }, nutrients: { k: 180, p: 4, f: 18, c: 4 }, source: "usda" };

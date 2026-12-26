@@ -12,37 +12,72 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, indexKey, marketName, prefixKey, Product, RELEASE, scoreRow, type SearchIndex } from "../../server/src/food/database";
-import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
+import { inStore, PLAIN } from "../../server/src/food/find";
 import { contradiction, countsTheSame, type Label } from "../../server/src/food/label";
-import { searchWords, stems, words } from "../../server/src/food/words";
+import { searchWords } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
-import { CURATION_FILE, curationKey, labelInGrams } from "./lib";
+import { CURATION_FILE, curationKey } from "./lib";
 
 /** The amount two products are compared at: the serving, or 100 where that is a spoonful, which tells too little. */
 const amountOf = ({ per, serving }: Product) => (serving?.unit === per.unit && serving.quantity >= 15 ? serving.quantity : 100);
+const proteinOf = (p: Product) => (p.nutrients!.p ?? 0) * (p.serving?.quantity ?? p.per.quantity) / p.per.quantity;
 
-/** Filler/format words ignored when deduplicating two records of the SAME brand in search (e.g. "Peanut Butter Chip Bar" vs "Peanut Butter Chip"). */
-const SEARCH_FILLER = new Set("a an the and of in with for to by on bar shake drink beverage flavor flavored style original classic natural pure organic real 100 high pack pouch bottle can cup box bag jar tub carton container".split(" "));
-function brandSearchKey(brand: string, name: string): string {
-  const b = words(brand).join("");
-  const bStems = new Set(stems(brand));
-  const raw = [...new Set(stems(name).filter((w) => !bStems.has(w)))];
-  const kept = raw.filter((w) => !SEARCH_FILLER.has(w));
-  return `${b}|${(kept.length ? kept : raw).sort().join(" ")}`;
+/** Search can show one result for equivalent labels without making one barcode use another's panel.
+ * Compare what one counted item delivers. A pack of two bars is still the same bar, a mini is not. */
+function sameServing(a: Product, b: Product) {
+  if (a.market !== b.market || a.per.unit !== b.per.unit) return false;
+  if (!a.serving || !b.serving) return true;
+  // A 33 g shake and a 42 g shake can have identical protein per mL.
+  if (a.per.unit === "mL" && a.nutrients!.p !== undefined && b.nutrients!.p !== undefined && Math.abs(proteinOf(a) - proteinOf(b)) > 4) return false;
+  const portion = (p: Product) => p.serving!.quantity / (p.size?.quantity ?? 1);
+  const left = portion(a), right = portion(b);
+  if (Math.max(left, right) <= Math.min(left, right) * 1.35) return true;
+  const unit = a.size?.unit;
+  if (unit && unit === b.size?.unit && !/^(cup|tbsp|tsp|container|can|bottle|package|pack|bag)$/.test(unit)) return false;
+  if (a.per.unit !== "mL" || !(a.size || b.size)) return true;
+  const calories = (p: Product) => p.nutrients!.k! * portion(p) / p.per.quantity;
+  return Math.abs(calories(a) - calories(b)) <= 40;
 }
-/** The same keys as if the name's first words were the brand: "Fairlife, Core Power Vanilla" is also "Core Power, Vanilla". */
-const subBrandKeys = (name: string) =>
-  words(name).slice(0, 3).flatMap((_, at, first) => {
-    const rest = words(name).slice(at + 1).join(" ");
-    return rest ? [brandSearchKey(first.slice(0, at + 1).join(" "), rest)] : [];
-  });
+
+const SEARCH_FILLER = new Set("a an the all of in with for to by on flavor flavored style taste original classic natural pure organic real high pack pouch bottle can cup box bag jar tub carton container".split(" "));
+
+/** Compare both sides of a brand boundary. Core Power can be the brand, the end of the brand
+ * 'Fair Life Core Power', or the start of a Fairlife product's name. */
+function brandKeys(product: Product, maker: string[], title: string[]) {
+  const liquid = product.per.unit === "mL";
+  const protein = proteinOf(product);
+  const name = title.filter((word) => !maker.includes(word));
+  const key = (brand: string[], rest: string[]) => {
+    const kept = rest.filter((word) => {
+      if (SEARCH_FILLER.has(word)) return false;
+      if (liquid && /^(milk|milkshake|shake|drink|beverage|soda)$/.test(word)) return false;
+      if (liquid && protein >= 10 && (word === "protein" || (/^\d+g$/.test(word) && Math.abs(parseInt(word) - protein) <= 1))) return false;
+      return word !== "bar" || rest.includes("cream") && rest.includes("ice");
+    });
+    return brand.join("") + "|" + [...new Set(kept)].sort().join(" ");
+  };
+  const primary = maker.length ? key(maker, name) : undefined;
+  const aliases: string[] = [];
+  for (let i = 1; i <= Math.min(name.length - 1, 3); i++) {
+    const head = name.slice(0, i), rest = name.slice(i);
+    aliases.push(key(head, rest));
+    if (maker.length) aliases.push(key([...maker, ...head], rest));
+  }
+  return { primary, aliases };
+}
+
+function groupWords(name: string) {
+  return searchWords(name.replace(/\bflavour/gi, "flavor").replace(/\b(?:total\s+)?0\s*%\s*(?:milkfat)?/gi, "nonfat ")
+    .replace(/\bmilk\s+shake\b/gi, "milkshake")
+    .replace(/\b(?:nonfat|0%)\s+(?:greek\s+)?(?:strained\s+)?yogurt\b/gi, "nonfat"));
+}
+
 /** Same-brand reformulation envelope: collapses old vs current label of the exact same branded product in search (scanning each barcode still uses its own label). */
 const sameBrandedProduct = (a: Product, b: Product) => [amountOf(a), amountOf(b)].every((amount) => sameBrandedAt(amount, a, b));
 function sameBrandedAt(amt: number, a: Product, b: Product): boolean {
-  const names = `${a.name} ${b.name}`;
-  const la = labelInGrams({ per: a.per, nutrients: a.nutrients! }, names);
-  const lb = labelInGrams({ per: b.per, nutrients: b.nutrients! }, names);
+  const la = { per: a.per, nutrients: a.nutrients! };
+  const lb = { per: b.per, nutrients: b.nutrients! };
   if (countsTheSame(la, lb, amt)) return true;
   const at = (l: Label, id: string) => (l.nutrients[id] === undefined ? undefined : (l.nutrients[id]! * amt) / l.per.quantity);
   const near = (id: string, least: number, share: number) => {
@@ -57,6 +92,43 @@ function sameBrandedAt(amt: number, a: Product, b: Product): boolean {
   const nearNetC = nca !== undefined && ncb !== undefined && Math.abs(nca - ncb) <= Math.max(5, 0.35 * Math.max(nca, ncb)) + 1e-6;
   return near("k", 25, 0.2) && near("p", 3, 0.25) && near("f", 3, 0.25) && (near("c", 6, 0.3) || nearNetC) &&
     near("269", 10, 0.5) && near("291", 8, 0.5) && near("606", 4, 0.5) && near("307", 300, 0.5);
+}
+
+/** Rows arrive in descending scan count. Prefer the brand's own representative before checking
+ * equivalent generic names. A match for one spelling must still be found under its other spellings. */
+function searchGrouper() {
+  const named = new Map<string, Product[]>(), brands = new Map<string, Product[]>(), aliases = new Map<string, Product[]>();
+  const shownAs = new Map<Product, Map<string, Product[]>>();
+  const add = (map: Map<string, Product[]>, key: string, product: Product) => {
+    const entries = map.getOrInsertComputed(key, () => []);
+    if (!entries.includes(product)) entries.push(product);
+  };
+  return (product: Product) => {
+    const maker = groupWords(product.brand ?? ""), title = groupWords(product.name);
+    // A plain equivalent can cover many varieties, e.g. both jasmine and basmati are white rice.
+    const brand = maker.join("");
+    const name = product.like ? product.like + "|" + title.filter((w) => !maker.includes(w) && !SEARCH_FILLER.has(w)).join(" ") : title.join(" ");
+    const keys = brandKeys(product, maker, title);
+    const hidesNone = (root: Product) => !brand || (shownAs.get(root)?.get(brand) ?? []).every((one) =>
+      sameServing(product, one) && sameBrandedProduct(product, one));
+    const matches = (root: Product) => sameServing(product, root) && sameBrandedProduct(product, root) && hidesNone(root);
+    let same: Product | undefined;
+    if (keys.primary) same = brands.get(keys.primary)?.find(matches) ?? aliases.get(keys.primary)?.find(matches);
+    for (const key of keys.aliases) {
+      if (same) break;
+      same = brands.get(key)?.find(matches);
+    }
+    if (!same) same = named.get(name)?.find((one) => sameServing(product, one) && [product, one].every((either) =>
+      countsTheSame({ per: product.per, nutrients: product.nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(either))) && hidesNone(one));
+    const root = same ?? product;
+    add(named, name, root);
+    if (keys.primary) {
+      add(brands, keys.primary, root);
+      for (const key of keys.aliases) add(aliases, key, root);
+      add(shownAs.getOrInsertComputed(root, () => new Map()), brand, product);
+    }
+    return same;
+  };
 }
 
 /** What is wrong with a record that its shape doesn't say. */
@@ -100,14 +172,7 @@ export function pack(lines: Iterable<string>) {
   const barcodes = new Map<string, string[]>();
   const seen = new Set<string>();
   const wrong: string[] = [];
-  /** The products that are shown as themselves, by name or by the plain food they are called. */
-  const kept = new Map<string, Product[]>();
-  /** The most scanned products of each brand+canonical name, so old vs current labels don't clutter search. */
-  const keptBrand = new Map<string, Product[]>();
-  /** The same products by their `subBrandKeys`, which only match another's own brand. */
-  const keptSubBrand = new Map<string, Product[]>();
-  /** The products shown as each of those by brand, any two of which must be the same: a search for the brand shows only one. */
-  const shownAs = new Map<Product, Map<string, Product[]>>();
+  const group = searchGrouper();
   let last = Infinity;
   for (const line of lines) {
     const { product, error } = checkRecord(JSON.parse(line));
@@ -123,29 +188,9 @@ export function pack(lines: Iterable<string>) {
       if (!barcodes.has(ending)) barcodes.set(ending, []);
       barcodes.get(ending)!.push(line);
     }
-    const { name, brand, plain, like, per, nutrients } = product;
+    const { name, brand, plain, nutrients } = product;
     if (!plain && nutrients?.k === undefined) continue;
-    let same: Product | undefined;
-    if (!plain) {
-      const key = like ?? nameKey(name, null);
-      const maker = words(brand ?? "").join("");
-      const hidesNone = (one: Product) => !maker || (shownAs.get(one)?.get(maker) ?? []).every((other) => sameBrandedProduct(product, other));
-      const alike = kept.get(key) ?? [];
-      same = alike.find((one) => [product, one].every((either) => countsTheSame({ per, nutrients: nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(either))) && hidesNone(one));
-      if (!same && brand) {
-        const bk = brandSearchKey(brand, name);
-        const sub = subBrandKeys(name);
-        const bAlike = [keptBrand, keptSubBrand].flatMap((by) => by.get(bk) ?? []).concat(sub.flatMap((key) => keptBrand.get(key) ?? []));
-        same = bAlike.find((one) => sameBrandedProduct(product, one) && hidesNone(one));
-        if (!same) {
-          keptBrand.set(bk, [...(keptBrand.get(bk) ?? []), product]);
-          for (const key of sub) keptSubBrand.set(key, [...(keptSubBrand.get(key) ?? []), product]);
-        }
-      }
-      if (!same) kept.set(key, [...alike, product]);
-      const shown = shownAs.getOrInsertComputed(same ?? product, () => new Map<string, Product[]>());
-      shown.set(maker, [...(shown.get(maker) ?? []), product]);
-    }
+    const same = plain ? undefined : group(product);
 
     const title = searchWords(name);
     const maker = searchWords(brand ?? "");
