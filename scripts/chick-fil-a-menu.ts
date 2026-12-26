@@ -35,6 +35,10 @@ const DRESSINGS = [
   "Avocado Lime Ranch Dressing", "Creamy Salsa Dressing", "Garden Herb Ranch Dressing", "Zesty Apple Cider Vinaigrette Dressing",
   "Light Balsamic Vinaigrette Dressing", "Light Italian Dressing", "Fat-Free Honey Mustard Dressing",
 ];
+const SAUCES = [
+  "Chick-fil-A Sauce", "Polynesian Sauce", "Barbeque Sauce", "Honey Mustard Sauce", "Garden Herb Ranch Sauce", "Honey Roasted BBQ Sauce",
+  "Sweet & Spicy Sriracha Sauce", "Spicy Chick-fil-A Sauce", "Zesty Buffalo Sauce",
+];
 const SPICY_GRILLED = "Spicy Grilled Filet (Cold)";
 const CHICKEN = [
   "Grilled Filet", SPICY_GRILLED, "Grilled Nuggets, 8 ct", "Chick-fil-A Nuggets, 8 ct", "Chick-fil-A Chick-n-Strips, 3 ct",
@@ -50,8 +54,8 @@ const sandwich = (bun: string, cheese: string | undefined, has: string[]): Build
     extra: [...(cheese ? [] : [CHEESES]), ...loose.map((one) => [one])],
   };
 };
-const breakfast = (cheese: boolean, bacon: boolean): Build => ({
-  with: cheese ? [CHEESES] : [], extra: [...(cheese ? [] : [CHEESES]), ...(bacon ? [] : [["Bacon"]])],
+const breakfast = (cheese: boolean, meat?: string): Build => ({
+  with: [...(meat ? [[meat]] : []), ...(cheese ? [CHEESES] : [])], extra: [...(cheese ? [] : [CHEESES]), ...(meat === "Bacon" ? [] : [["Bacon"]])],
 });
 /** From the items' descriptions and ingredients. The grilled sandwiches' numbers have their sauce in them: 60 kcal of the 390. */
 const BUILDS: Record<string, Build> = {
@@ -68,11 +72,16 @@ const BUILDS: Record<string, Build> = {
   "Side Salad": { with: [DRESSINGS, ["Crispy Bell Peppers"]] },
   "Hash Brown Scramble Burrito": { with: [["Hash Browns, Small"]], protein: "Chick-fil-A Nuggets, 8 ct" },
   "Hash Brown Scramble Bowl": { with: [["Hash Browns, Small"]], protein: "Chick-fil-A Nuggets, 8 ct" },
-  "Chick-fil-A Chicken Biscuit": breakfast(false, false),
-  "Spicy Chicken Biscuit": breakfast(false, false),
-  "Egg White Grill": breakfast(true, false),
+  // A packet to dip in. A second kind is logged by itself.
+  ...Object.fromEntries(
+    ["Chick-fil-A Nuggets, 8 ct", "Chick-fil-A Nuggets, 12 ct", "Chick-fil-A Nuggets, 30 ct", "Grilled Nuggets, 8 ct", "Grilled Nuggets, 12 ct", "Grilled Nuggets, 30 ct",
+      ...[2, 3, 4, 10].map((count) => `Chick-fil-A Chick-n-Strips, ${count} ct`)].map((name) => [name, { extra: [SAUCES] }]),
+  ),
+  "Chick-fil-A Chicken Biscuit": breakfast(false),
+  "Spicy Chicken Biscuit": breakfast(false),
+  "Egg White Grill": breakfast(true),
   ...Object.fromEntries(["Muffin", "Biscuit"].flatMap((bread) => [
-    [`Sausage, Egg & Cheese ${bread}`, breakfast(true, false)], [`Bacon, Egg & Cheese ${bread}`, breakfast(true, true)], [`Chicken, Egg & Cheese ${bread}`, breakfast(true, false)],
+    [`Sausage, Egg & Cheese ${bread}`, breakfast(true, "Sausage")], [`Bacon, Egg & Cheese ${bread}`, breakfast(true, "Bacon")], [`Chicken, Egg & Cheese ${bread}`, breakfast(true, "Chick-fil-A Breakfast Filet")],
   ])),
 };
 /** The item each "w/ …" is, for the chicken or meat of a salad or a scramble. A cold filet is the same filet. */
@@ -179,14 +188,26 @@ await Promise.all(Array.from({ length: 4 }, async () => {
 }));
 
 const problems: string[] = [];
-/** Whether the item at this weight is what the published numbers say it added, give or take their rounding. */
+/** Whether the item at this weight is what the published numbers say it added, give or take the rounding of all three. */
 const agrees = (name: string, { grams, nutrients }: Numbers) => {
   const { per, nutrients: whole } = items.get(name)!;
-  return Object.entries({ k: 15, f: 1.5, c: 2.5, p: 2.5 }).every(([id, most]) => Math.abs(whole[id]! * grams / per.quantity - nutrients[id]!) <= most);
+  return Object.entries({ k: 15, f: 1.5, c: 1.5, p: 1.5 }).every(([id, most]) => Math.abs(whole[id]! * grams / per.quantity - nutrients[id]!) <= most);
 };
 const minus = (a: Numbers, b: Numbers): Numbers => ({
   grams: a.grams - b.grams, nutrients: Object.fromEntries(Object.entries(a.nutrients).map(([id, value]) => [id, Math.max(0, Math.round((value - b.nutrients[id]!) * 10) / 10)])),
 });
+
+/** The item, or one of its own where the published numbers say it is another here than by itself. */
+function ownOr(name: string, on: string, numbers: Numbers) {
+  if (agrees(name, numbers)) return { name, grams: numbers.grams };
+  const own = `${name.replace(/, \d+ ct$/, "")} (${on})`;
+  console.log(`${own} has its own numbers: ${numbers.nutrients.k} kcal and ${numbers.nutrients.p} g of protein in ${numbers.grams} g`);
+  items.set(own, {
+    code: codeOf(own), name: own, per: { quantity: numbers.grams, unit: "g" }, sizes: CHEESES.includes(name) ? sizesOf("Sandwich Toppings", name, numbers.grams) : [],
+    nutrients: numbers.nutrients, topping: true,
+  });
+  return { name: own, grams: numbers.grams };
+}
 
 /** What each published "w/ …" of an item adds to it without any, by the item it is. */
 function proteinsOf(item: string): Map<string, Numbers> {
@@ -217,14 +238,7 @@ for (const [name, build] of Object.entries(BUILDS)) {
 
   if (build.protein) {
     const adds = proteinsOf(name);
-    const all = [...adds].map(([one, numbers]) => {
-      if (agrees(one, numbers)) return { name: one, grams: numbers.grams };
-      // Printed with other numbers here than by itself, so it is an item of its own.
-      const own = `${one.replace(/, \d+ ct$/, "")} (${name})`;
-      console.log(`${own} has its own numbers: ${numbers.nutrients.k} kcal in ${numbers.grams} g`);
-      items.set(own, { code: codeOf(own), name: own, per: { quantity: numbers.grams, unit: "g" }, sizes: [], nutrients: numbers.nutrients, topping: true });
-      return { name: own, grams: numbers.grams };
-    });
+    const all = [...adds].map(([one, numbers]) => ownOr(one, name, numbers));
     // The salads can have these too, by the site's own list, and are not printed with them.
     if (name.endsWith("Salad")) all.push(...CHICKEN.filter((one) => !adds.has(one)).map(usual));
     const first = [...adds.keys()].indexOf(build.protein);
@@ -238,25 +252,20 @@ for (const [name, build] of Object.entries(BUILDS)) {
       const numbers = minus(plain!, without!);
       if (!agrees(all[0]!, numbers)) problems.push(`${name}'s hash browns are not ${all[0]}`);
       add([{ name: all[0]!, grams: numbers.grams }], "included");
+    } else if (CHEESES.includes(all[0]!) && ordered.has(name)) {
+      const variants = ordered.get(name)!.map((one) => ({ title: clean(one.title), ...row(one) }));
+      const none = variants.find(({ title }) => title.endsWith("w/ No Cheese"))!;
+      add(all.map((one) => ownOr(one, name, minus(variants.find(({ title }) => title.endsWith(`w/ ${one.replace(" Cheese", "")}`))!, none))), "included");
     } else add(all.map(usual), "included");
   }
   for (const all of build.extra ?? []) add(all.map(usual), "extra");
 
-  // With another cheese it has to be what the site prints with it.
-  for (const variant of build.protein ? [] : ordered.get(name) ?? []) {
-    const word = clean(variant.title).split("w/ ")[1]!;
-    const cheeses = lines.filter((line) => CHEESES.includes(line.name));
-    const own = (line: (typeof lines)[number] | undefined, id: string) => (line ? items.get(line.name)!.nutrients[id]! : 0);
-    for (const [id, most] of [["k", 10], ["f", 1.5], ["p", 2.5], ["c", 1.5]] as const) {
-      const made = item.nutrients[id]! - own(cheeses.find((line) => line.optional === "included"), id) + own(cheeses.find((line) => line.name.startsWith(word)), id);
-      if (Math.abs(made - row(variant).nutrients[id]!) > most) problems.push(`${clean(variant.title)} is ${row(variant).nutrients[id]} of ${id}, and adds up to ${made}`);
-    }
-  }
   for (const id of ["k", "f", "c", "p"]) {
     const held = lines.filter((line) => line.optional === "included").reduce((sum, line) => sum + items.get(line.name)!.nutrients[id]! * line.grams / items.get(line.name)!.per.quantity, 0);
     if (held > item.nutrients[id]! + 3) problems.push(`${name}'s parts hold ${held} of ${id}, and it has ${item.nutrients[id]}`);
   }
-  item.parts = lines.map(({ name: part, instead, ...line }) => ({ id: codeOf(part), code: codeOf(part), ...line, ...(instead && { instead: codeOf(instead) }) }));
+  const idOf = (part: string) => codeOf(part.replace(` (${name})`, ""));
+  item.parts = lines.map(({ name: part, instead, ...line }) => ({ id: idOf(part), code: codeOf(part), ...line, ...(instead && { instead: idOf(instead) }) }));
 }
 if (problems.length) throw new Error(problems.join("\n"));
 

@@ -116,7 +116,8 @@ extension Helping {
 
     /// Another of the foods the part can be, as much of it as there was of this one, or all of it when that was none.
     func choosing(_ choice: String, for part: FoodPart) -> Helping? {
-        choice == part.id ? self : with(part.share.flatMap { $0 > 0 ? $0 : nil } ?? 1, of: choice)
+        if choice == part.id { return part.isSwapped ? resetting(part) : self }
+        return with(part.share.flatMap { $0 > 0 ? $0 : nil } ?? 1, of: choice)
     }
 
     /// The food's own again, in place of the one it was swapped for.

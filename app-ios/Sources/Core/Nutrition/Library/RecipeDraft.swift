@@ -201,7 +201,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     }
 
     private func contents(servings: Double) -> FoodContents {
-        FoodContents(per: FoodAmount(servings: servings), components: ingredients.map(\.component), grams: cookedGrams)
+        FoodContents(per: FoodAmount(servings: servings), components: ingredients.map(\.component).regrouped, grams: cookedGrams)
     }
 
     var issues: [Field: String] { validate().issues }
@@ -231,7 +231,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         let steps = self.steps.map { String($0.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.stepLimit)) }.filter { !$0.isEmpty }
         return (
             Valid(
-                name: name, icon: icon, components: ingredients.map(\.component), sections: sections, servings: servings, grams: cookedGrams, hasTotalWeight: NumberText.parse(totalWeight) != nil, steps: steps,
+                name: name, icon: icon, components: ingredients.map(\.component).regrouped, sections: sections, servings: servings, grams: cookedGrams, hasTotalWeight: NumberText.parse(totalWeight) != nil, steps: steps,
                 prepMinutes: prep, cookMinutes: cook, link: link,
                 notes: String(notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.notesLimit)), placeID: placeID
             ),

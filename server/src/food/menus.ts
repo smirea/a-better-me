@@ -78,7 +78,7 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
   const chain = namedChain(query);
   const homes = new Map(MENUS.map((menu) => {
     const place = placeOf(db, menu);
-    const there = foodNames(db).filter((food) => food.kind === "dish" && (food.brand === menu.brand || (place && food.placeId === place)));
+    const there = foodNames(db).filter((food) => food.kind === "dish" && (!food.archived || food.mergedInto) && (food.brand === menu.brand || (place && food.placeId === place)));
     return [menu, { place, known: new Set(there.flatMap((food) => [food.id, nameKey(food.name, null)])) }];
   }));
   return indexed
@@ -92,8 +92,7 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
         Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || b.whole - a.whole || a.item.length - b.item.length ||
         a.item.localeCompare(b.item) || a.size - b.size,
     )
-    // A topping is saved along with what it can go on, which the phone doesn't list, so it is still found here.
-    .filter(({ menu, food, id }) => food.topping || !(homes.get(menu)!.known.has(id) || homes.get(menu)!.known.has(nameKey(food.name, null))))
+    .filter(({ menu, food, id }) => !(homes.get(menu)!.known.has(id) || homes.get(menu)!.known.has(nameKey(food.name, null))))
     .slice(0, limit)
     .map((entry) => found(db, entry, homes.get(entry.menu)!.place, now));
 }
@@ -121,18 +120,21 @@ function found(db: Db, entry: Entry, place: string | null, now: string): FoundFo
   };
 }
 
-/** A part as it is saved already, corrections and all, else as it would be. */
+/**
+ * A part as it is saved already, corrections and all, else as it would be: archived, since nobody ate it by itself. That
+ * keeps it out of the library and the place's menu until it is logged, which brings an archived food back.
+ */
 function saved(db: Db, entry: Entry, place: string | null, now: string) {
   const food = db.get("foods", entry.id) && live(db, entry.id);
   const version = food?.versionId ? db.get("food_versions", food.versionId) : undefined;
-  return food && version ? { food: { ...food, saved: true }, version: { ...version, saved: true } } : dish(entry, place, now);
+  return food && version ? { food: { ...food, saved: true }, version: { ...version, saved: true } } : dish(entry, place, now, true);
 }
 
 /** Its ids follow from its code, so logging it on two devices makes one. */
-function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Entry, placeId: string | null, now: string) {
+function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Entry, placeId: string | null, now: string, archived = false) {
   const versionId = derivedId(menu.key, code, "v1");
   return {
-    food: { ...newFood({ id, kind: "dish", name, shortName: shortName ?? null, brand: menu.brand, placeId, sizes, versionId }, now), saved: false },
+    food: { ...newFood({ id, kind: "dish", name, shortName: shortName ?? null, brand: menu.brand, placeId, sizes, versionId, archived }, now), saved: false },
     version: {
       id: versionId, foodId: id, contents: { per, nutrients }, ingredients: ingredients ?? null, source: "published" as const,
       sourceUrl: menu.url, sourceNote: null, createdAt: now, updatedAt: now, saved: false,

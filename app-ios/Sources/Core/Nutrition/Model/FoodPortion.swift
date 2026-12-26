@@ -158,6 +158,20 @@ struct FoodComponent: Hashable, Identifiable, Sendable {
     var choice: String { instead ?? id }
 }
 
+extension [FoodComponent] {
+    /// Once what others are eaten `instead` of was removed, the first of them is what the rest stand in for.
+    var regrouped: [FoodComponent] {
+        var heads = Dictionary(map { ($0.id, $0.id) }, uniquingKeysWith: { first, _ in first })
+        return map { one in
+            guard let gone = one.instead else { return one }
+            var one = one
+            if heads[gone] == nil { heads[gone] = one.id }
+            one.instead = heads[gone] == one.id ? nil : heads[gone]
+            return one
+        }
+    }
+}
+
 extension FoodComponent: Codable {
     private enum Key: String, CodingKey { case id, optional, instead, estimated, section, group }
 

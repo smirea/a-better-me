@@ -110,11 +110,8 @@ struct FoodLibrary: Sendable {
         }
         library.items[.favorites] = try book.favorites(FoodFavorite.readable(db).sorted { $0.createdAt < $1.createdAt })
             .map { Item(FoodSearchResult(group: .favorites, helping: $0.helping)) }
-        // A menu's bun or slice of cheese is saved with the sandwich it goes on, and nobody looks for it by itself.
-        let toppings = Set(book.versions.values.flatMap(\.contents.components).filter { $0.optional != nil }.compactMap { book.food(ofVersion: $0.portion.version)?.id })
         for food in book.foods.values.sorted(by: { ($0.name, $0.id) < ($1.name, $1.id) }) {
             guard let helping = library.helping(of: food.id), offered(helping.portion.version)?.id == food.id else { continue }
-            if food.kind == .dish, helping.version.source == .published, toppings.contains(food.id), library.latest[food.id] == nil { continue }
             // The USDA's plain foods come up in Common, from the catalog.
             let group: FoodSearchGroup = switch helping.version.source {
             case .usda where food.kind == .plain: .common

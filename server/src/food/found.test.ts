@@ -536,13 +536,28 @@ test("a chain's item is saved with what it can be ordered with once an agent nam
       day: "2026-12-26", minute: 800, items: [{ foodId: deluxe.food.id, amount: { quantity: 1, unit: "sandwich" }, changes }],
     });
     expect(status).toBeLessThan(300);
-    return Math.round(body.entries[0].amounts.k);
+    return [body.entries[0].amounts.k, body.entries[0].amounts.p].map(Math.round);
   };
-  // As printed: 540 with Pepper Jack, 460 with none, 510 with American.
-  expect(await log()).toBe(540);
-  expect(await log({ id: id("pepper-jack"), part: 0 })).toBe(460);
-  expect(await log({ id: id("pepper-jack"), part: 0 }, { id: id("american"), part: 1 })).toBe(510);
+  // As printed with Pepper Jack, with none, and with American.
+  expect(await log()).toEqual([540, 34]);
+  expect(await log({ id: id("pepper-jack"), part: 0 })).toEqual([460, 28]);
+  expect(await log({ id: id("pepper-jack"), part: 0 }, { id: id("american"), part: 1 })).toEqual([510, 31]);
   expect((await server.search("spicy deluxe")).map((one) => one.food.id)).not.toContain(deluxe.food.id);
+});
+
+test("what a logged item could have had is no food of the owner's until it is logged, and is still found", async () => {
+  const server = serverIn({});
+  const place = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
+  const first = async (query: string) => (await server.search(query))[0].food;
+  const log = async (foodId: string) => server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "order" } }] });
+  const menu = async () => (await server.call("GET", `/places/${place}`)).body.items.map((one: { name: string }) => one.name).toSorted();
+  const nuggets = await first("chick fil a nuggets 12");
+  const sauce = await first("chick fil a polynesian sauce");
+  await log(nuggets.id);
+  expect(await menu()).toEqual([nuggets.name]);
+  expect((await first("chick fil a polynesian sauce")).id).toBe(sauce.id);
+  await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId: sauce.id, amount: { quantity: 1, unit: "packet" } }] });
+  expect(await menu()).toEqual([nuggets.name, sauce.name].toSorted());
 });
 
 test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {

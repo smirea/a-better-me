@@ -258,14 +258,20 @@ export function foodMath(source: FoodSource) {
 
   /**
    * The portion with a component at `part` of what the food is made with: 0 leaves it out, 0.5 is half, 1 of an extra
-   * adds it. The amount stays as it was typed.
+   * adds it, in place of what it is eaten `instead` of. The amount stays as it was typed.
    */
   function withPart<P extends Portion>(portion: P, id: string, part: number): P {
     const { version, food } = rows(portion);
     const line = version.components?.find((component) => component.id === id);
     if (!line) throw new FoodError(`${food.id} has no component ${id}`);
-    const others = (portion.changes ?? []).filter((change) => change.id !== id);
-    const changes = part === (line.optional === "extra" ? 0 : 1) ? others : [...others, { id, part }];
+    const usual = (one: typeof line) => (one.optional === "extra" ? 0 : 1);
+    const now = portion.changes?.find((change) => change.id === id);
+    const isEaten = !now ? usual(line) > 0 : "part" in now ? now.part > 0 : now.amount.quantity > 0;
+    // One that was eaten beside another already only changes its own share.
+    const replaced = part > 0 && !isEaten ? version.components!.filter((one) => one.id !== id && (one.instead ?? one.id) === (line.instead ?? id)) : [];
+    const set = [...replaced.map((one) => ({ line: one, part: 0 })), { line, part }];
+    const others = (portion.changes ?? []).filter((change) => !set.some((one) => one.line.id === change.id));
+    const changes = [...others, ...set.filter((one) => one.part !== usual(one.line)).map((one) => ({ id: one.line.id, part: one.part }))];
     return { ...portion, changes: changes.length ? changes : undefined };
   }
 

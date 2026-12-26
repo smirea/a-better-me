@@ -94,6 +94,17 @@ struct FoodPartsTests {
         let none = try #require(beefy.with(0, of: row(beefy)))
         #expect(try row(none).share == 0)
         #expect(calories(none.with(1, of: try row(none))) == calories(opened))
+        // Another food in the dressing's place is no choice, so picking the dressing puts it back.
+        let swapped = try opened.book.helping(FoodPortion(
+            version: chili.version.id, amount: opened.amount, changes: [.amount(id: "line-2", FoodAmount(30, .g), version: beans.version.id)]
+        ))
+        #expect(try swapped.choosing("line-2", for: row(swapped))?.portion.changes == [])
+    }
+
+    @Test func whatIsLeftOnceAPartWasRemovedFromAFoodStandsInForTheFirstOfThem() {
+        let extra = { (id: String, food: FoundFood, instead: String?) in FoodComponent(id: id, food.portion(30, "g"), optional: .extra, instead: instead) }
+        let left = [extra("milk", milk, "gone"), extra("beef", beef, "gone"), extra("beans", beans, "milk")].regrouped
+        #expect(left.map(\.instead) == [nil, "milk", "milk"])
     }
 
     /// None would be a lie, and tapping it would do nothing.
