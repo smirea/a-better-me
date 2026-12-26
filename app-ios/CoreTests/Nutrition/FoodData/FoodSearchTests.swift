@@ -399,6 +399,33 @@ struct FoodSearchTests {
         #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(1, "serving"))
     }
 
+    @Test func aPacketSmallerThanTheUsualServingStartsOnOnePacket() async throws {
+        var ketchup = food("Ketchup", id: "ketchup", [.energy: 100], sizes: [FoodSize("tbsp", grams: 17)])
+        func packet(_ id: String, grams: Double) -> FoodAnswer {
+            ketchup.product = FoodProduct(id: id, of: "ketchup", name: "Ketchup")
+            ketchup.product?.grams = grams
+            return FoodAnswer(ketchup)
+        }
+        let search = try await search(StubBranded(products: [
+            "00000087533132": packet("00000087533132", grams: 9), "00850000000038": packet("00850000000038", grams: 340),
+        ]))
+        let small = try #require(try await search.lookup("00000087533132").pick)
+        let large = try #require(try await search.lookup("850000000038").pick)
+        #expect(small.helping.grams == 9)
+        #expect(large.helping.grams == 17)
+    }
+
+    @Test func aSmallDrinkStartsOnItsOwnVolumeUntilAnotherAmountHasBeenLogged() async throws {
+        let code = "00007235000207"
+        var drink = food("Chocolate Drink", kind: .product, per: FoodAmount(325, .mL), [.energy: 153], sizes: [FoodSize("serving", milliliters: 325)])
+        drink.product = FoodProduct(id: code, of: drink.food.id, name: drink.food.name)
+        drink.product?.milliliters = 192
+        let online = try await search(StubBranded(products: [code: FoodAnswer(drink)]))
+        #expect(try await online.lookup(code).pick?.helping.milliliters == 192)
+        store.log(drink, FoodPortion(version: drink.version.id, product: code, amount: FoodAmount(2, "container")), on: monday, minute: 480)
+        #expect(try await search().lookup(code).pick?.helping.milliliters == 384)
+    }
+
     @Test func aTubScansAsTheWeightThatWasEatenOfASmallCup() async throws {
         func package(_ id: String, _ grams: Double) -> FoodProduct {
             var product = FoodProduct(id: id, of: yogurt.food.id, name: "Yogurt")

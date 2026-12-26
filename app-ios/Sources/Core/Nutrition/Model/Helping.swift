@@ -240,7 +240,7 @@ extension FoodBook {
         return FoodVolume(unit)?.name ?? unit
     }
 
-    /// A package starts on its whole container only when that is the label's serving, as on a cup of yogurt.
+    /// A new package starts on its own portion, at most one container. Previous amounts bypass this default.
     private func firstAmount(of version: String, product: String?) -> FoodAmount {
         let per = versions[version]?.contents.per ?? FoodAmount(servings: 1)
         let first = units(of: version, product: product).sizes.first.map { FoodAmount(1, $0.id) } ?? per
@@ -252,12 +252,17 @@ extension FoodBook {
         if weighsTheSame(portion(container), portion(label)) {
             return weighsTheSame(portion(first), portion(container)) ? first : container
         }
-        if first == container { return label }
         // A generic “serving” can be 170 g while this yogurt's is 150 g. Keep real
         // units like tablespoons and slices, and ignore per-100 comparison panels.
+        var choice = first == container ? label : first
         if first.unit == FoodAmount.servingUnit, let printed, printed.quantity != 100,
-           !weighsTheSame(portion(first), portion(printed)) { return printed }
-        return first
+           !weighsTheSame(portion(first), portion(printed)) { choice = printed }
+        // A condiment packet can be smaller than the bottle's tablespoon.
+        if package.isWeighed, let mass = try? held(portion(choice)).mass,
+           (mass.grams ?? 0) > (package.grams ?? .infinity) || (mass.milliliters ?? 0) > (package.milliliters ?? .infinity) {
+            return container
+        }
+        return choice
     }
 }
 
