@@ -790,8 +790,9 @@ export function applyCuration(
 
   const liveRecords = records.filter((r) => !removed.has(r) && !r.droppedReason);
   const nameDecisions = new Map<string, string>();
-  // Of two decisions about one name, the one about what is scanned more.
-  for (const r of liveRecords.toSorted((a, b) => a.scans - b.scans)) if (r.plainCand) {
+  // An old label can confirm its own barcode, but "Cut Green Beans" can be canned or frozen.
+  // Among current labels, prefer the decision for the more frequently scanned product.
+  for (const r of liveRecords.toSorted((a, b) => a.scans - b.scans)) if (r.plainCand && !r.nameOnly) {
     const dk = decisionKey(r.name, r.brand);
     if (r.plainCand !== "none" || !nameDecisions.has(dk)) nameDecisions.set(dk, r.plainCand);
   }
@@ -951,7 +952,10 @@ export function buildProductLines(
     }
     const matches = nutrients && older.get(identity(p))?.flatMap(({ old, match }) => {
       if (match !== p || !old.previous) return [];
-      if (plain && !countsAs(productLabel({ ...old, ...old.previous }), PLAIN.get(plain)!, old.previous.serving)) return [];
+      if (plain) {
+        if (old.plainCand && old.plainCand !== plain) return [];
+        if (!countsAs(productLabel({ ...old, ...old.previous }), PLAIN.get(plain)!, old.previous.serving)) return [];
+      }
       return [old];
     });
     if (matches?.length) {
@@ -1043,7 +1047,10 @@ async function main() {
   if (!db.query("SELECT 1 FROM meta WHERE key = 'off_release'").get()) throw new Error("Rebuild the stage from the Open Food Facts JSONL export with bun scripts/food-db/ingest.ts");
   const dropped = openGzipWriter(`${STAGE_DIR}/dropped-stage.ndjson.gz`);
   const drops: Record<string, number> = {};
-  const linked = new Set(curation.flatMap((c) => c.same ? [c.barcode, c.same.target] : []));
+  const linked = new Set(curation.flatMap((c) => {
+    if (c.same) return [c.barcode, c.same.target];
+    return c.plain && PLAIN.has(c.plain) ? [c.barcode] : [];
+  }));
   const corrected = new Set(curation.filter((c) => c.numbers).map((c) => c.barcode));
   const verified = new Set(curation.filter((c) => c.portion?.nutrients).map((c) => c.barcode));
   const drop = (reason: DropReason, row: Record<string, unknown>) => {
