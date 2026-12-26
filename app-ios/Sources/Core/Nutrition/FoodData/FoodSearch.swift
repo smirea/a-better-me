@@ -118,8 +118,8 @@ struct FoodLibrary: Sendable {
     func helping(of food: String) -> Helping? { latest[food] ?? (try? book.helping(of: food)) }
 
     /// The local search already has the packages and the last portions. Typing a saved UPC works offline.
-    func package(_ barcode: ScannedBarcode) -> FoodSearchResult? {
-        guard let id = barcode.productID(), let product = book.products[id], let food = book.current(product.foodID) else { return nil }
+    func package(_ product: FoodProduct, _ barcode: ScannedBarcode? = nil) -> FoodSearchResult? {
+        guard let food = book.current(product.foodID) else { return nil }
         let stored = StoredFood(food: food, last: latest[food.id]?.portion, book: book)
         guard let pick = stored.pick(product, barcode, isNew: false) else { return nil }
         return FoodSearchResult(group: .branded, helping: pick.helping, found: pick.found)
@@ -305,12 +305,12 @@ private extension StoredFood {
 
     /// The food from this package, with the rows it still needs: the package when it is new, and the food when it was
     /// deleted, which scanning brings back.
-    func pick(_ product: FoodProduct, _ barcode: ScannedBarcode, isNew: Bool) -> LoggerPick? {
+    func pick(_ product: FoodProduct, _ barcode: ScannedBarcode?, isNew: Bool) -> LoggerPick? {
         var (book, product) = (book, product)
         product.foodID = food.id
         if book.products[product.id] != product { book.add(foods: [], versions: [], products: [product]) }
         guard let version = book.version(of: food), let helping = last.flatMap({ book.now($0, in: product.id) }) ?? (try? book.helping(of: food.id, product: product.id)) else { return nil }
-        return LoggerPick(barcode.helping(helping), found: isNew || food.isArchived ? FoundFood(food, version, product: product) : nil)
+        return LoggerPick(barcode?.helping(helping) ?? helping, found: isNew || food.isArchived ? FoundFood(food, version, product: product) : nil)
     }
 }
 
@@ -325,7 +325,19 @@ struct FoodIndex: Sendable {
 
     /// Everything that needs no network. An empty query lists the history, newest first (MacroFactor's Latest).
     func local(_ query: String, section: String? = nil) throws -> [FoodSearchResult] {
-        if let barcode = ScannedBarcode(query) { return library.package(barcode).map { [$0] } ?? [] }
+        if let barcode = ScannedBarcode(query) {
+            let products = library.book.products
+            if let code = barcode.storeCode {
+                let id = barcode.productID()
+                var seen = Set<String>()
+                return products.values.filter { $0.id == id || $0.id.hasSuffix("-" + code) }
+                    .sorted { $0.id < $1.id }.compactMap { library.package($0, barcode) }
+                    .filter { seen.insert($0.key).inserted }
+            }
+            guard let id = barcode.productID(), let product = products[id], let result = library.package(product, barcode) else { return [] }
+            return [result]
+        }
+        if query.contains("-"), let product = library.book.products[query.lowercased()], let result = library.package(product) { return [result] }
         let terms = FoodText.terms(query)
         guard !terms.isEmpty else { return (library.items[.history] ?? []).prefix(Self.limit).map(\.result) }
         var shown = Set<String>()

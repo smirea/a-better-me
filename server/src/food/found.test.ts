@@ -286,7 +286,12 @@ describe("a barcode", () => {
     expect((await server.look("00614207")).body.product).toMatchObject({ id: "trader-joes-614207", store: "Trader Joe's" });
     // With this package's price behind it, as on a scale's label, and as the phone reads that.
     for (const code of ["210843007991", "210843"]) expect((await server.look(code)).body.product.id).toBe("trader-joes-210843");
-    expect((await serverIn({ products: [chips("trader-joes-614207"), chips("wegmans-614207")] }).look("00614207")).status).toBe(404);
+    const both = serverIn({ products: [chips("trader-joes-614207"), chips("wegmans-614207")] });
+    expect((await both.look("00614207")).status).toBe(404);
+    expect(await both.search("00614207")).toEqual([]);
+    for (const code of ["trader-joes-614207", "wegmans-614207"]) {
+      expect((await both.search(code)).map((hit) => hit.product.id)).toEqual([code]);
+    }
   });
 
   test("a package nobody saved is of the food its product's other packages make, and of two such foods the one with its numbers", async () => {

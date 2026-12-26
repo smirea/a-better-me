@@ -359,7 +359,17 @@ struct FoodSearchTests {
         var chips = food("Corn chips", kind: .product, brand: "Trader Joe's", [.energy: 536])
         chips.product = FoodProduct(id: "trader-joes-614207", of: chips.food.id, name: "Corn chips")
         store.keep([chips])
-        #expect(try await search(StubBranded(offline: true)).lookup("00614207").pick?.helping.food.id == chips.food.id)
+        let offline = try await search(StubBranded(offline: true))
+        #expect(try await offline.lookup("00614207").pick?.helping.food.id == chips.food.id)
+        for query in ["00614207", "trader-joes-614207"] {
+            #expect(try offline.local(query).map(\.helping.product?.id) == [chips.product?.id])
+        }
+        var milk = food("Milk", kind: .product, brand: "Wegmans", [.energy: 61])
+        milk.product = FoodProduct(id: "wegmans-614207", of: milk.food.id, name: "Milk")
+        store.keep([milk])
+        let both = try await search(StubBranded(offline: true))
+        #expect(try both.local("00614207").map(\.key) == [chips.food.id, milk.food.id])
+        #expect(try both.local("wegmans-614207").map(\.key) == [milk.food.id])
     }
 
     @Test func aDeliLabelNobodySavedIsLookedUpByItsItemAlone() async throws {

@@ -42,7 +42,8 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 40) }),
     response: z.array(M.FoundFood),
     async run({ db, query, now }) {
-      const barcode = /^[\d\s-]+$/.test(query.q) && asPackageId(query.q);
+      // "Coke 12" is a name search. A store's explicit package id ends in a dash and its item code.
+      const barcode = /^[\d\s-]+$|-\d+\s*$/.test(query.q) && asPackageId(query.q);
       if (barcode) {
         const hit = await byBarcode(db, barcode, host.foodDatabase, now);
         if (hit) return hit.version ? [hit] : [];
