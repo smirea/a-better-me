@@ -13,7 +13,7 @@ import { stems } from "../../server/src/food/words";
 import {
   brandCollapseKey, checkLabelContradiction, chooseBestName, cleanBrand, cleanServingText, hasUsableName, isForeignOffTaggedUs, isWeighed,
   isNonFood, isStaleProduct, isSupplement, mergeNutrition, normalizeServingQty, parseServingCount, pickCleanIngredients,
-  printedNum, rescaleAllByServing, rescaleMacrosByServing, resolveUnit, usStoreBarcode,
+  printedNum, rescaleAllByServing, rescaleMacrosByServing, resolveUnit, usStoreBarcode, withoutExcess,
   type DropReason, type MergedNutrition, type SourceRecord,
 } from "./clean";
 import {
@@ -346,7 +346,7 @@ function packagePanel(one: InternalProduct, quantity: number, per: number, share
   const n = one.nutrients100;
   if (one.nameOnly || n.k === undefined || n.f === undefined || n.c === undefined || n.p === undefined) return;
   if (!Object.entries(n).some(([id, v]) => shared[id] === undefined || !sameAmount(v, shared[id]! * 100 / per))) return;
-  const nutrients = Object.fromEntries(Object.entries(n).map(([id, v]) => [id, printedNum(v * quantity / 100)]));
+  const nutrients = withoutExcess(Object.fromEntries(Object.entries(n).map(([id, v]) => [id, printedNum(v * quantity / 100)])));
   if (contradiction({ per: { quantity, unit: one.perUnit }, nutrients })) return;
   return { source: one.source, nutrients };
 }
@@ -527,7 +527,8 @@ export function parseCuration(text: string, source = CURATION_FILE): CurationEnt
         const parsed = Portion.parse(JSON.parse(portion));
         const { quantity, unit, nutrients, sourceUrl, ingredients } = parsed;
         if (ingredients && !nutrients) throw fail("ingredients without a panel");
-        if (nutrients && (!sourceUrl || nutrients.k === undefined || contradiction({ per: { quantity, unit }, nutrients }))) throw fail("invalid panel");
+        if (nutrients && (!sourceUrl || nutrients.k === undefined || withoutExcess(nutrients) !== nutrients ||
+          contradiction({ per: { quantity, unit }, nutrients }))) throw fail("invalid panel");
         entry.portion = parsed;
       } catch {
         throw fail("invalid package portion");
@@ -843,11 +844,7 @@ export function buildProducts(
     let nutrients = exact ? exact.nutrients : lbl.nutrients;
     let per = lbl.per as { quantity: number; unit: "g" | "mL" };
     if (nutrients) {
-      // A secondary panel or another package can supply a component missing on the winning label.
-      // It cannot supply more added sugar than that label has sugar, or more sugar than it has carbs.
-      for (const [part, total] of [["269", "c"], ["291", "c"], ["539", "269"], ["539", "c"], ["606", "f"], ["693", "f"]] as const) {
-        if (nutrients[part]! > nutrients[total]!) { nutrients = { ...nutrients }; delete nutrients[part]; }
-      }
+      nutrients = withoutExcess(nutrients);
       const c = contradiction({ per, nutrients });
       if (c) { nutrients = undefined; per = { quantity: 100, unit: p.perUnit }; finalStrippedNutrients++; }
     }

@@ -519,3 +519,17 @@ test("joined packages keep their own reported label and ingredients, including a
   });
   expect(food?.packages?.[unknown]?.ingredients).toBeUndefined();
 });
+
+test("a package cannot add more sugar than its own total when products share a result", () => {
+  const first = "00011110000431", next = "00011110000432";
+  const [food] = buildProducts([
+    pkg(first, { scans: 8, nutrients100: { k: 400, p: 10, f: 12, c: 64, "269": 20, "539": 15, "291": 4 } }),
+    pkg(next, { nutrients100: { k: 410, p: 10, f: 12, c: 64, "269": 20, "539": 20.5 } }),
+  ], []).finalRecords;
+  const panel = food?.packages?.[next]?.panel;
+  expect(panel?.nutrients["269"]).toBe(8);
+  expect(panel?.nutrients["539"]).toBeUndefined();
+  expect(food?.nutrients?.["539"]).toBe(6);
+  const portion = JSON.stringify({ quantity: 40, unit: "g", sourceUrl: "https://example.org/label", nutrients: { k: 164, "269": 8, "539": 8.2 } });
+  expect(() => curate([next, { portion }])).toThrow("invalid package portion");
+});

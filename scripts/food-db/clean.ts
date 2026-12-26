@@ -227,6 +227,23 @@ export const rescaleMacrosByServing = (n: Nutrients, serv: number) => rescaleByS
 /** Rescales all nutrients (including `k`, keeping ABV-derived `221` alcohol when <=20) from per-serving to per-100. */
 export const rescaleAllByServing = (n: Nutrients, serv: number) => rescaleByServing(n, serv, (id, v) => id === "221" && v <= 20);
 
+const excessAlcohol = (n: Nutrients) => n["221"] !== undefined && n.k !== undefined && 7 * n["221"] > 1.25 * n.k + 5;
+
+/** Rounding or filling in missing nutrients from a second label can put a part above its total.
+ * Keep the total and leave that part unknown, including on the individual package's label. */
+export function withoutExcess(nutrients: Nutrients): Nutrients {
+  let n = nutrients;
+  const omit = (id: string) => {
+    if (n === nutrients) n = { ...n };
+    delete n[id];
+  };
+  for (const [part, total] of [["269", "c"], ["291", "c"], ["539", "269"], ["539", "c"], ["606", "f"], ["693", "f"]] as const) {
+    if (n[part]! > n[total]!) omit(part);
+  }
+  if (excessAlcohol(n)) omit("221");
+  return n;
+}
+
 const DISQUALIFY_SERVING_PAREN_RE = /[,&+|]|\b(and|with|or|per|makes|prepared|cooked|baked|reconstituted|recon\.?|mixed|drained|edible|diluted|dry\s+mix|net\s+wt|package\s+wt|pkg\.?\s*wt|frosted|unpopped|popped)\b/i;
 
 function rescaleNutrientsBy(n: Nutrients, factor: number): Nutrients {
@@ -467,7 +484,7 @@ function cleanSingleSource(src: SourceRecord, pre = repairServingFromEvidence(sr
   }
   // OFF sometimes records the grams in a whole beer as its percentage by volume.
   // A conflicting percentage is unreliable. A zero-calorie alcoholic drink is unreliable too.
-  if (n["221"] && n.k !== undefined && 7 * n["221"] > 1.25 * n.k + 5) {
+  if (excessAlcohol(n)) {
     if (n.k === 0 && isAlcoholicName(src.name, src.categories, src.ingredients)) delete n.k;
     delete n["221"];
   }
