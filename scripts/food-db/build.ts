@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /** Builds `out/products.ndjson` (matching `Product` in `database.ts`) from `stage/work.sqlite` and `curation.tsv`. */
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { density } from "../../shared/food/food";
 import { scaled, type Nutrients } from "../../shared/food/nutrients";
@@ -1069,6 +1069,8 @@ async function main() {
   await writeNdjson(join(OUT_DIR, "products.ndjson"), finalRecords);
   await dropped.close();
   const tmpDrop = join(OUT_DIR, "dropped.ndjson.gz.tmp");
+  // Bun redirects at byte zero without truncating a longer, interrupted build.
+  rmSync(tmpDrop, { force: true });
   const dropParts = [DROPPED_NOT_US_GZ, `${STAGE_DIR}/dropped-stage.ndjson.gz`].filter(existsSync);
   if ((await Bun.spawn(["cat", ...dropParts], { stdout: Bun.file(tmpDrop), stderr: "inherit" }).exited) !== 0) throw new Error("Failed writing dropped.ndjson.gz");
   renameSync(tmpDrop, join(OUT_DIR, "dropped.ndjson.gz"));
