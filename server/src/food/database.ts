@@ -88,10 +88,12 @@ function brandReading(terms: string[], brands: SearchIndex["brands"]) {
       const part = terms.slice(i, i + size);
       // "ch" and "co" are far more often the next letters being typed than "C&H" or "C/O".
       if (part.length === 1 && part[0]!.length < 3) continue;
-      // The plural rules turn "Joe's" into "jo" and "Annie's" into "anny". Only use that
-      // shorter reading for a known brand, so "sloppy joe" doesn't start matching "jo".
-      const possessive = part.map((word) => word.endsWith("e") ? stem(word + "s") : word).join("");
-      const brand = (possessive.length >= 3 ? brands[possessive] : undefined) ?? brands[part.join("")];
+      // The plural rules turn "Joe's" into "jo" and "Annie's" into "anny". Keep typed
+      // word boundaries when shortening a phrase, or "Joe Joe's" becomes the brand "Jojo's".
+      const possessive = part.map((word) => word.endsWith("e") ? stem(word + "s") : word);
+      const key = possessive.join("");
+      const inferred = key.length >= 3 && brands[key];
+      const brand = inferred && (size === 1 || inferred === possessive.join(" ")) ? inferred : brands[part.join("")];
       if (typeof brand === "string" && part.join(" ") !== brand) return [...terms.slice(0, i), ...brand.split(" "), ...terms.slice(i + size)];
     }
   }

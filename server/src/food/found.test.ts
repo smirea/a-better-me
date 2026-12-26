@@ -540,6 +540,7 @@ test("an exact product stays reachable even after ten popular matches, with popu
 
 test("the requested formula beats its more popular flavor, including a repeated brand or a spaced brand name", async () => {
   const server = serverIn({ products: [
+    made("00072252100018", "Lavash Bread", "Joseph's", 32, { k: 60 }, { scans: 90 }),
     made("00072252100010", "Coca-Cola Cherry Zero Sugar", "Coca-Cola", 355, { k: 0 }, { scans: 50 }),
     made("00072252100011", "Coca-Cola Zero Sugar", "Coca-Cola", 355, { k: 0 }),
     made("00072252100012", "Cookies & Cream Protein Bar", "Barebells", 55, { k: 200 }),
@@ -547,6 +548,7 @@ test("the requested formula beats its more popular flavor, including a repeated 
     made("00072252100014", "Milk Chocolate Candies", "M&M's", 30, { k: 140 }),
     made("00072252100015", "Hummus", "Trader Joe's", 30, { k: 70 }),
     made("00072252100016", "Cheddar Shells", "Annie's", 60, { k: 220 }),
+    made("00072252100017", "Popcorn", "Joe & Seph's", 30, { k: 140 }),
   ] });
   for (const q of ["coca-cola zero sugar", "cocacola zero", "coke zero"]) expect((await server.search(q))[0].food.name).toBe("Coca-Cola Zero Sugar");
   expect((await server.search("barebells cookies and cream"))[0].food.brand).toBe("Barebells");
@@ -555,6 +557,7 @@ test("the requested formula beats its more popular flavor, including a repeated 
     expect((await server.search(q))[0]).toMatchObject({ food: { brand: "Trader Joe's" }, matchedBrand: true });
   }
   expect((await server.search("annie shells"))[0]).toMatchObject({ food: { brand: "Annie's" }, matchedBrand: true });
+  expect((await server.search("joe seph")).map((hit) => hit.food.brand)).toEqual(["Joe & Seph's"]);
   for (const q of ["m&m", "M & M's", "m and m", "mandms"]) {
     expect((await server.search(q)).map((one) => one.food.brand)).toEqual(["M&M's"]);
   }
