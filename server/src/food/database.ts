@@ -104,20 +104,22 @@ const houseBrands = Object.entries(stores).map(([store, names]) => ({
 
 const reviewedCorrections = new Map(Object.entries(corrections));
 
-/** A label can contain the same typo as the query. Only try reviewed corrections for a known
- * word when the literal combination is missing. Popularity alone would turn "paste" into "pasta". */
-function corrected(terms: string[], vocabulary: SearchIndex["vocabulary"], matched: boolean) {
+/** A label can contain the same typo as the query. Popularity alone would turn "paste" into "pasta". */
+function corrected(terms: string[], { vocabulary, brands, partial }: SearchIndex, matched: boolean) {
   for (const [i, word] of terms.entries()) {
     if (!/^[a-z]{5,}$/.test(word)) continue;
     const reviewed = !matched && reviewedCorrections.get(word);
     if (reviewed) return terms.with(i, reviewed);
     const candidate = vocabulary.find(([other, weight]) => weight > 1 && neighbor(word, other));
     if (!candidate || candidate[0].startsWith(word)) continue;
-    if (!matched && vocabulary.some(([exact]) => exact === word)) continue;
     const [other, weight] = candidate;
-    // If matches exist, only supplement them for a very lopsided transposition. Keep literal matches in contention.
-    if (matched && (other.length !== word.length || other.split("").sort().join("") !== word.split("").sort().join("") ||
-      weight < 50 * (vocabulary.find(([exact]) => exact === word)?.[1] ?? 1))) continue;
+    // Supplement literal matches only for a very lopsided transposition.
+    if (matched && (other.length !== word.length || other.split("").sort().join("") !== word.split("").sort().join(""))) continue;
+    const listed = vocabulary.find(([exact]) => exact === word)?.[1];
+    if (matched && weight < 50 * (listed ?? 1)) continue;
+    // Weight one means a single unscanned listing. After a miss, allow a spelling two orders
+    // of magnitude stronger, unless the typed word itself names a brand or a common prefix.
+    if (!matched && listed && (listed > 1 || weight < 100 || typeof brands[word] === "string" || partial.includes(word))) continue;
     return terms.with(i, other);
   }
 }
@@ -243,7 +245,8 @@ export function foodDatabase(bucket: R2Bucket) {
       directory = undefined;
       throw error;
     });
-    const { counts, vocabulary, brands, partial } = await directory;
+    const index = await directory;
+    const { counts, brands, partial } = index;
     let size = sizeInQuery(query);
     const found = new Map<string, Hit>();
     const homes = new Map<string, { food: string; barcode: string }>();
@@ -344,8 +347,8 @@ export function foodDatabase(bucket: R2Bucket) {
     const matchName = async (name: string) => {
       const readings = asked(name);
       await matchReadings(readings);
-      const typo = readings[0] && corrected(readings[0], vocabulary, found.size > 0);
-      if (typo) await matchReadings([typo]);
+      const typo = readings[0] && corrected(readings[0], index, found.size > 0);
+      if (typo) await matchReadings(asked(typo.join(" ")));
     };
     const name = size?.name ?? query;
     await matchName(name);

@@ -599,6 +599,22 @@ test("a spelling printed on one package can still be a typo for another brand or
   expect(await names("costco sausge")).toEqual(["Sausage Patties"]);
 });
 
+test("one unscanned listing keeps its literal matches without blocking a much stronger spelling after a miss", async () => {
+  const server = serverIn({ products: [
+    made("00072252100306", "Chicken Nuggets", "Maker", 90, { k: 200 }, { scans: 500 }),
+    made("00072252100307", "Cream Cheese", "Philadelphia", 30, { k: 100 }, { scans: 300 }),
+    made("00072252100308", "Salted Butter", "Dairy", 14, { k: 100 }, { scans: 300 }),
+    made("00072252100309", "Bitter Chocolate", "Maker", 30, { k: 140 }),
+    made("00072252100310", "Philidelphia Roll", "Market", 120, { k: 170 }, { scans: undefined }),
+    made("00072252100311", "Candy", "Nuget", 25, { k: 110 }, { scans: undefined }),
+  ] });
+  expect((await server.search("philidelphia cream cheese"))[0]).toMatchObject({ matchedBrand: true, food: { brand: "Philadelphia" } });
+  expect((await server.search("chicken nugets"))[0].food.name).toBe("Chicken Nuggets");
+  expect((await server.search("philidelphia roll"))[0].food.name).toBe("Philidelphia Roll");
+  expect((await server.search("nuget candy"))[0].food.brand).toBe("Nuget");
+  expect(await server.search("dairy bitter")).toEqual([]);
+});
+
 test("a package amount finds the corresponding barcode and its own serving, even when a different package was saved", async () => {
   const bottle = "00011110000711", cans = "00011110000712", mini = "00011110000713";
   const ml = (quantity: number) => ({ quantity, unit: "mL" as const });
@@ -971,6 +987,7 @@ test("store searches fill open places with the house brand while keeping literal
   const brands = async (query: string) => (await server.search(query)).map((hit) => hit.product?.brand ?? hit.food.brand);
   expect(await brands("maple syrup costco")).toEqual(["Costco", "Kirkland Signature"]);
   expect(await brands("costco mixed berrie")).toEqual(["Kirkland Signature"]);
+  expect(await brands("costco mixxed berrie")).toEqual(["Kirkland Signature"]);
   expect((await server.search("Sam's Club oats"))[0]).toMatchObject({ matchedBrand: true, product: { brand: "Member's Mark" } });
   expect(await brands("Costco Kirkland maple syrup")).toEqual(["Kirkland Signature"]);
   expect(await brands("Costco")).toEqual(["Costco"]);
