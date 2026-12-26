@@ -50,7 +50,12 @@ export const barcodesKey = (release: string, ending: string) => `food/${release}
 export const endingOf = (barcode: string) => barcode.replace(/^.*-/, "").slice(-4).padStart(4, "0");
 export const indexKey = (release: string) => `food/${release}/index.json.gz`;
 export const prefixKey = (release: string, prefix: string) => `food/${release}/search/${prefix}.tsv.gz`;
-export type SearchIndex = { counts: Record<string, number>; vocabulary: [string, number][]; brands: Record<string, string> };
+export type SearchIndex = {
+  counts: Record<string, number>;
+  vocabulary: [string, number][];
+  brands: Record<string, string>;
+  partial: string[];
+};
 export const marketName = (market: NonNullable<Product["market"]>) => market === "CA" ? "Canada" : "Mexico";
 
 /** A single inserted, missing, replaced or transposed letter. Never correct a number, such as a fat percentage. */
@@ -68,6 +73,8 @@ function spaced(terms: string[], brands: SearchIndex["brands"]) {
   for (let i = 0; i < terms.length; i++) {
     for (let size = Math.min(3, terms.length - i); size > 0; size--) {
       const part = terms.slice(i, i + size);
+      // "ch" and "co" are far more often the next letters being typed than "C&H" or "C/O".
+      if (part.length === 1 && part[0]!.length < 3) continue;
       const brand = brands[part.join("")];
       if (typeof brand === "string" && part.join(" ") !== brand) return [...terms.slice(0, i), ...brand.split(" "), ...terms.slice(i + size)];
     }
@@ -91,7 +98,7 @@ function corrected(terms: string[], vocabulary: SearchIndex["vocabulary"], match
 
 /** Prefer the product itself over one containing it, a complete word over a prefix, and the named formula over a flavor.
  * Leave brand words out of BOTH sides. "Coca-Cola Zero Sugar" is the exact name even when Coca-Cola is also the brand. */
-function rank(terms: string[], name: string[], brand: string[], market: string, scans: number) {
+function rank(terms: string[], name: string[], brand: string[], market: string, scans: number, partial: boolean) {
   const words = market ? terms.filter((word) => word !== market) : terms;
   const whole = words.every((word) => name.includes(word) || brand.includes(word));
   const brandNamed = brand.length > 0 && brand.every((word) => words.includes(word));
@@ -101,7 +108,7 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
   const food = start < 0 ? title : title.slice(0, start);
   const contains = (part: string[]) => rest.every((word, i) => part[i]?.startsWith(word));
   const about = rest.length ? contains(food.slice(0, rest.length)) || contains(food.slice(-rest.length)) ||
-    (title[0] === rest[0] && title.at(-1) === rest.at(-1)) : brandNamed || (words.length > 1 && brand[0] === words[0]);
+    (title[0] === rest[0] && title.at(-1) === rest.at(-1)) : brandNamed || (brand[0] === words[0] && (words.length > 1 || name[0] === words[0]));
   const basic = title.filter((word) => !["original", "taste", "classic", "can", "bottle", "pack"].includes(word));
   const exact = title.length > 0 && basic.every((word) => rest.includes(word) || (word === "sugar" && rest.includes("zero"))) &&
     rest.every((word) => title.includes(word));
@@ -109,8 +116,25 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
   // not displace the actual product. Count domestic preference only after the words have matched.
   const trust = (scans ? 8 + Math.min(10, Math.floor(2 * Math.log2(scans))) : 0) -
     (brand.length ? 0 : 14) - (!title.length && scans < 5 ? 12 : 0) - (market ? 19 : 0);
+  if (words.length === 1 && (!whole || partial)) {
+    // A rare complete word like "cho" should not crowd out Chobani or Chocolate while the user is typing.
+    const word = words[0]!;
+    return trust + (brand[0]?.startsWith(word) ? 14 : name[0]?.startsWith(word) ? 12 : 0) + (whole ? 1 : 0);
+  }
   return (whole ? 100 : 0) + (exact ? (brandNamed ? 13 : 5) : 0) + (about && start < 0 ? 15 : 0) +
     (brandNamed ? 6 : 0) + trust;
+}
+
+/** Both the release's short lists and full searches use exactly the same scoring and tie order. */
+export function scoreRow(line: string, terms: string[], partial: boolean) {
+  if (!terms.every((word) => line.includes(" " + word))) return;
+  const [ids, same, title, maker, country, scans] = line.split("\t") as [string, string, string, string, string, string];
+  const name = title.trim().split(" "), brand = maker.trim() ? maker.trim().split(" ") : [];
+  if (terms.some((word) => /^\d+$/.test(word) && ![...name, ...brand].some((token) => token === word || token === word + "g"))) return;
+  // A shared plain food shows no brand. When typing a brand alone, show recognizable products first.
+  const hiddenBrand = terms.length === 1 && same.startsWith("usda-") && brand[0]?.startsWith(terms[0]!);
+  const score = rank(terms, name, brand, country.trim(), Number(scans), partial);
+  return { ids, same, score: hiddenBrand ? score - 6 : score };
 }
 
 type Match = { barcode: string; product: Product };
@@ -166,13 +190,16 @@ export function foodDatabase(bucket: R2Bucket) {
       directory = undefined;
       throw error;
     });
-    const { counts, vocabulary, brands } = await directory;
+    const { counts, vocabulary, brands, partial } = await directory;
     const found = new Map<string, Hit>();
     const homes = new Map<string, string>();
     const sorted = () => [...found].sort((a, b) => b[1].score - a[1].score).slice(0, limit);
     let floor = -Infinity;
     const offer = (id: string, barcode: string, score: number, labels: string) => {
       if (score <= floor || (found.get(id)?.score ?? -Infinity) >= score) return;
+      // Ties follow the order of the best matching labels, even when a weaker match for the same
+      // food came earlier in the full file but was omitted from the short list.
+      found.delete(id);
       found.set(id, { barcode, score, labels });
       // "ch" alone matches over 100,000 rows. Keep only contenders in the Worker's memory.
       if (found.size >= limit * 2) {
@@ -182,7 +209,7 @@ export function foodDatabase(bucket: R2Bucket) {
         floor = best.at(-1)![1].score;
       }
     };
-    const match = async (terms: string[]) => {
+    const match = async (terms: string[], fullList = false): Promise<void> => {
       const full = terms.filter((word) => word.length >= 2);
       const starts = (full.length ? full : terms).map((word) => {
         for (let size = Math.min(4, word.length); size > 2; size--) {
@@ -193,17 +220,17 @@ export function foodDatabase(bucket: R2Bucket) {
       });
       if (starts.some((start) => !counts[start])) return;
       const prefix = starts.reduce((a, b) => counts[a]! <= counts[b]! ? a : b);
-      const file = await group(prefix);
+      const word = terms[0]!;
+      const typing = terms.length === 1 && partial.includes(word);
+      const quick = !fullList && terms.length === 1 && counts["~" + word];
+      const file = await group(quick ? "~" + word : prefix);
       const split = file.indexOf("\n\n");
       const rows = file.slice(0, split), labels = file.slice(split + 2);
       const longest = terms.reduce((a, b) => a.length >= b.length ? a : b);
       for (const line of linesWith(rows, " " + longest)) {
-        if (!terms.every((word) => line.includes(" " + word))) continue;
-        const [ids, same, title, maker, country, scans] = line.split("\t") as [string, string, string, string, string, string];
-        const name = title.trim().split(" "), brand = maker.trim().split(" "), market = country.trim();
-        if (!maker.trim()) brand.length = 0;
-        if (terms.some((word) => /^\d+$/.test(word) && ![...name, ...brand].some((token) => token === word || token === word + "g"))) continue;
-        const score = rank(terms, name, brand, market, Number(scans));
+        const scored = scoreRow(line, terms, typing);
+        if (!scored) continue;
+        const { ids, same, score } = scored;
         const codes = ids.split(","), first = codes[0]!;
         let free: string | undefined;
         for (const barcode of codes) {
@@ -216,6 +243,8 @@ export function foodDatabase(bucket: R2Bucket) {
         if (homes.has(first)) continue;
         offer(homes.get(same) ?? (same || first), same.startsWith("usda-") ? same : free ?? first, score, labels);
       }
+      // A user can have merged several of the leading packages into a single saved food.
+      if (quick && found.size < limit) await match(terms, true);
     };
     const readings = asked(query);
     for (const terms of readings) {

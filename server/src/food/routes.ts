@@ -27,7 +27,7 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     tag: "Food database",
     summary: "Find the food a package is, by its barcode",
     description:
-      "A saved package is its food as it is now. Any other is looked up in our own database of US products, and is a plain food, a saved product that it is another package of, or a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
+      "A saved package is its food as it is now. Any other is looked up in our own database of North American products, and is a plain food, a saved product that it is another package of, or a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
     response: M.FoundFood,
     run: ({ db, params, now }) => scan(db, params.barcode!, host.foodDatabase, now),
   }),
@@ -38,7 +38,7 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     summary: "Search branded foods by name or barcode",
     description:
       "A barcode finds its package as a scan would. A name finds products and Starbucks' US menu items, with the menu first when the chain is named. Each food is there once, as saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
-    // A product is a file to read, and a request can read 50.
+    // A less popular match may still need a separate barcode lookup.
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 40) }),
     response: z.array(M.FoundFood),
     async run({ db, query, now }) {

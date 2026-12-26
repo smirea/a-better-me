@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
-import { barcodesKey, endingOf, indexKey, marketName, prefixKey, Product, RELEASE, type SearchIndex } from "../../server/src/food/database";
+import { barcodesKey, endingOf, indexKey, marketName, prefixKey, Product, RELEASE, scoreRow, type SearchIndex } from "../../server/src/food/database";
 import { inStore, nameKey, PLAIN } from "../../server/src/food/find";
 import { contradiction, countsTheSame, type Label } from "../../server/src/food/label";
 import { searchWords, stems, words } from "../../server/src/food/words";
@@ -150,7 +150,7 @@ export function pack(lines: Iterable<string>) {
     const starts = new Set<string>();
     for (const token of tokens) {
       for (let i = Math.min(2, token.length); i <= Math.min(4, token.length); i++) starts.add(token.slice(0, i));
-      if (/^[a-z]{5,}$/.test(token)) vocabulary.set(token, (vocabulary.get(token) ?? 0) + scans + 1);
+      if (/^[a-z]{2,}$/.test(token)) vocabulary.set(token, (vocabulary.get(token) ?? 0) + scans + 1);
     }
     if (maker.length && maker.length <= 3) {
       const spelling = maker.join(" ");
@@ -179,9 +179,45 @@ export function pack(lines: Iterable<string>) {
       if (parent.rows.length <= 1200 || group.rows.length >= parent.rows.length * 0.9) prefixes.delete(prefix);
     }
   }
+  // An accidental word on a handful of packages can also be the start of a very common word.
+  const partial = new Set<string>();
+  for (const [word, weight] of vocabulary) {
+    for (let i = 2; i < word.length && i <= 5; i++) {
+      const prefix = word.slice(0, i), exact = vocabulary.get(prefix);
+      if (exact && weight > 4 * exact) partial.add(prefix);
+    }
+  }
+  // Full prefix files are needed for rare multi-word matches. For the busiest single words, rank once
+  // here so the phone needn't download and re-rank over 100,000 names between keystrokes.
+  const busy = 8000;
+  const common = new Set([...prefixes].filter(([, group]) => group.rows.length > busy).map(([start]) => start));
+  for (const [word, weight] of vocabulary) if (weight > busy) common.add(word);
+  for (const word of common) {
+    if (!/^[a-z]{2,}$/.test(word)) continue;
+    const group = prefixes.get(word.slice(0, 4)) ?? prefixes.get(word.slice(0, 3)) ?? prefixes.get(word.slice(0, 2));
+    if (!group || group.rows.length <= busy) continue;
+    const terms = [word], typing = partial.has(word);
+    const ranked = group.rows.flatMap((line) => {
+      const hit = scoreRow(line, terms, typing);
+      return hit ? [{ line, score: hit.score }] : [];
+    });
+    // Four rows per result at the largest request size leave room for duplicate listings.
+    if (ranked.length < 160) continue;
+    const leaders = new Set(ranked.sort((a, b) => b.score - a.score).slice(0, 160).map(({ line }) => line));
+    const rows = group.rows.filter((line) => leaders.has(line));
+    const labels = rows.flatMap((row) => {
+      const [ids, same] = row.split("\t");
+      if (same!.startsWith("usda-")) return [];
+      const id = ids!.split(",")[0]!;
+      const label = barcodes.get(endingOf(id))!.find((line) => line.includes(`"${id}"`) && (JSON.parse(line) as Product).barcodes.includes(id));
+      return label ? [label] : [];
+    });
+    prefixes.set("~" + word, { rows, labels, bytes: 0 });
+  }
   const index: SearchIndex = {
     counts: Object.fromEntries([...prefixes].map(([prefix, group]) => [prefix, group.rows.length])),
-    vocabulary: [...vocabulary].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]),
+    partial: [...partial],
+    vocabulary: [...vocabulary].filter(([word, n]) => word.length >= 5 && n > 1).sort((a, b) => b[1] - a[1]),
     // A brand written with different spacing should still find its most common spelling.
     brands: Object.fromEntries([...brandNames].filter(([, n]) => n > 1).sort((a, b) => a[1] - b[1]).map(([brand]) => [brand.replaceAll(" ", ""), brand])),
   };

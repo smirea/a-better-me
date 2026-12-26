@@ -756,3 +756,47 @@ describe("a label agrees with a food when it could be printed of it, at whatever
       expect(typeof found !== "string" && !found.length).toBe(agrees);
     });
 });
+
+test("typing the first letters of a common brand ranks it above an obscure complete word", async () => {
+  const server = serverIn({ products: [
+    made("00072252100190", "Nonfat Greek Yogurt", "Chobani", 150, { k: 90 }, { scans: 85 }),
+    made("00072252100191", "Chob Bar", "Bon Appesweet", 30, { k: 120 }),
+    made("00072252100192", "Cho Gochujang", "Assi", 20, { k: 40 }),
+  ] });
+  for (const q of ["cho", "chob", "choba"]) expect((await server.search(q))[0].food.brand).toBe("Chobani");
+  expect((await server.search("chob bar"))[0].food.brand).toBe("Bon Appesweet");
+});
+
+test("a common brand prefix finds recognizable products while a more specific query still finds the plain food", async () => {
+  const yogurt = "usda-170894";
+  const server = serverIn({ products: [
+    made("00072252100193", "White Sugar", "C&H", 4, { k: 15 }, { scans: 220 }),
+    made("00072252100194", "Plain Nonfat Greek Yogurt", "Chobani", 150, { k: 90 }, { scans: 147, plain: yogurt }),
+    made("00072252100195", "Vanilla Greek Yogurt", "Chobani", 150, { k: 110 }, { scans: 77 }),
+  ] });
+  for (const q of ["ch", "cho", "chobani", "chobnai"]) expect((await server.search(q))[0].food.brand).toBe("Chobani");
+  expect((await server.search("chobani plain"))[0].food.id).toBe(yogurt);
+  expect((await server.search("c&h"))[0].food.brand).toBe("C&H");
+});
+
+test("a match in both the name and brand outranks a popular collaboration", async () => {
+  const server = serverIn({ products: [
+    made("00072252100196", "Coca-Cola Original Taste", "Coca-Cola", 355, { k: 140 }, { scans: 120 }),
+    made("00072252100197", "Oreo Coca-Cola", "Oreo", 30, { k: 140 }, { scans: 95 }),
+  ] });
+  expect((await server.search("coca"))[0].food.brand).toBe("Coca-Cola");
+});
+
+test("an earlier weak match for the same food does not move a tied result up", async () => {
+  const rolled = plain("Rolled oats, dry");
+  const popular = made("00072252100211", "Cereal with Oats", "Quaker", 40, OATS, { scans: 60, plain: rolled });
+  const tied = [
+    made("00072252100212", "Chocolate Oats", "Baker", 40, OATS, { scans: 52 }),
+    made("00072252100213", "Rolled Oats", "Quaker", 40, OATS, { scans: 48, plain: rolled }),
+  ];
+  for (const products of [tied, [popular, ...tied]]) {
+    const result = await serverIn({ products }).search("oats");
+    expect(result[0].food.brand).toBe("Baker");
+    expect(result[1].food.id).toBe(rolled);
+  }
+});
