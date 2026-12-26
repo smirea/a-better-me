@@ -103,8 +103,10 @@ const houseBrands = Object.entries(stores).map(([store, names]) => ({
 function corrected(terms: string[], vocabulary: SearchIndex["vocabulary"], matched: boolean) {
   for (const [i, word] of terms.entries()) {
     if (!/^[a-z]{5,}$/.test(word)) continue;
-    const candidate = vocabulary.find(([other]) => neighbor(word, other));
+    const candidate = vocabulary.find(([other, weight]) => weight > 1 && neighbor(word, other));
     if (!candidate || candidate[0].startsWith(word)) continue;
+    // A missing combination ("Barilla paste") doesn't make a real word a typo.
+    if (!matched && vocabulary.some(([exact]) => exact === word)) continue;
     const [other, weight] = candidate;
     // Real listings also contain typos. If matches exist, only supplement them for a very lopsided transposition
     // ("protien" occurs hundreds of times). Keep the literal matches, including a rarer brand, in contention.
@@ -308,10 +310,6 @@ export function foodDatabase(bucket: R2Bucket) {
     if (!found.size && /(?:^|\s)0\s*(?:%|percent\b)/i.test(size?.name ?? query)) {
       for (const terms of readings) await match(terms.map((term) => term === "0" ? "nonfat" : term));
     }
-    if (readings.length) {
-      const typo = corrected(readings[0]!, vocabulary, found.size > 0);
-      if (typo) await match(typo);
-    }
     if (found.size < limit && readings.length) {
       const terms = readings[0]!;
       for (const { store, brands } of houseBrands) {
@@ -320,6 +318,10 @@ export function foodDatabase(bucket: R2Bucket) {
         const rest = terms.filter((word) => !store.includes(word));
         if (rest.length) await match(rest, true, brands);
       }
+    }
+    if (readings.length) {
+      const typo = corrected(readings[0]!, vocabulary, found.size > 0);
+      if (typo) await match(typo);
     }
     // An amount may be printed in the name even when the structured serving is missing.
     if (size && !found.size) {

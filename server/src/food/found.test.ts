@@ -539,6 +539,22 @@ test("a single typo can recover a brand without changing a number or a valid fla
   expect(await server.search("chobani peach")).toEqual([]);
 });
 
+test("a store's own brand can satisfy the literal query, and an unavailable combination keeps its food words", async () => {
+  const server = serverIn({ products: [
+    made("00072252100032", "Roast Beef", "Costco", 100, { k: 190 }, { scans: 100 }),
+    made("00072252100033", "Butter Pound Cake", "Walmart", 50, { k: 200 }, { scans: 90 }),
+    made("00072252100034", "Penne Pasta", "Barilla", 56, { k: 200 }, { scans: 80 }),
+    made("00072252100035", "French Toast Bagel", "Kirkland Signature", 98, { k: 250 }),
+    made("00072252100036", "Birthday Cake Batter Bites", "Great Value", 42, { k: 170 }),
+    made("00072252100037", "Tomato Paste", "Hunt's", 33, { k: 30 }),
+  ] });
+  const names = async (q: string) => (await server.search(q)).map((hit) => hit.food.name);
+  expect(await names("costco toast")).toEqual(["French Toast Bagel"]);
+  expect(await names("walmart cake batter")).toEqual(["Birthday Cake Batter Bites"]);
+  expect(await names("barilla paste")).toEqual([]);
+  expect(await names("barilla psata")).toEqual(["Penne Pasta"]);
+});
+
 test("a package amount finds the corresponding barcode and its own serving, even when a different package was saved", async () => {
   const bottle = "00011110000711", cans = "00011110000712", mini = "00011110000713";
   const ml = (quantity: number) => ({ quantity, unit: "mL" as const });
