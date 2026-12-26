@@ -185,6 +185,12 @@ type ImportHistory = Pick<OffRow, "scans" | "has_image" | "label_at" | "created_
 const copiedFromUsda = (r: ImportHistory) =>
   r.scans === 0 && r.has_image === 0 && r.label_at <= r.created_at && usdaImport(r.creator);
 
+/** This two-day menu import used 13–30 digit IDs for restaurant orders, even for a
+ * fountain drink. Some fit a GTIN by length and check digit. They do not identify a package. */
+export const menuId = (r: Pick<OffRow, "creator" | "created_at" | "brand" | "name">) =>
+  r.creator === "openfoodfacts-contributors" && r.created_at >= "2025-02-20" && r.created_at < "2025-02-22"
+  && !!r.brand && r.name.toLowerCase().startsWith(r.brand.toLowerCase() + ", ");
+
 /** A reused code can have an old USDA title and pack size in OFF long after the food changed. */
 export function obsoleteCopy(off: ImportHistory & Pick<OffRow, "name" | "generic_name">, description: string, date: string) {
   if (!copiedFromUsda(off) || date <= off.created_at.slice(0, 10)) return false;
@@ -1122,7 +1128,7 @@ async function main() {
 
   const offMap = new Map<string, OffRow>();
   for (const r of db.query<OffRow, []>("SELECT * FROM off_raw").iterate()) {
-    if (r.barcode_kind === "invalid" || !r.barcode_id) { drop("invalid_barcode", { source: "off", code: r.code, name: r.name }); continue; }
+    if (r.barcode_kind === "invalid" || !r.barcode_id || menuId(r)) { drop("invalid_barcode", { source: "off", code: r.code, name: r.name }); continue; }
     const bc = r.barcode_kind === "store_packed" ? (r.market === "US" ? usStoreBarcode(r.item_code, r.brand, r.brand_owner, r.name) : null) : r.barcode_id;
     if (!bc) { drop("store_packed", { source: "off", code: r.code, name: r.name, brand: r.brand }); continue; }
     const prev = offMap.get(bc);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Product } from "../../server/src/food/database";
 import { packageId, PLAIN } from "../../server/src/food/find";
 import { isCleanIngredients, isWeighed, normalizeServingQty, resolveUnit } from "./clean";
-import { additionalPackages, buildProductLines, completedUPCs, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, obsoleteCopy, parseCuration, pickPackage, type InternalProduct } from "./build";
+import { additionalPackages, buildProductLines, completedUPCs, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, menuId, obsoleteCopy, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function buildProducts(...args: Parameters<typeof buildProductLines>) {
   const { finalRecords, ...stats } = buildProductLines(...args);
@@ -433,6 +433,14 @@ test("a missing curation file stops the build", () => {
 test("an ingredients list is kept under its English heading, and a French one is not", () => {
   expect(isCleanIngredients("INGREDIENTS: OATS, HONEY, SALT.")).toBe("OATS, HONEY, SALT.");
   expect(isCleanIngredients("Ingrédients : avoine, miel, sel.")).toBeUndefined();
+});
+
+test("a restaurant order ID from the menu import is not a package barcode", () => {
+  const order = { creator: "openfoodfacts-contributors", created_at: "2025-02-21T19:47:25.000Z", brand: "McDonald's", name: "McDonald's, Coca Cola, Medium" };
+  expect(menuId(order)).toBe(true);
+  expect(menuId({ ...order, creator: "customer" })).toBe(false);
+  expect(menuId({ ...order, created_at: "2025-02-22T00:00:00.000Z" })).toBe(false);
+  expect(menuId({ ...order, name: "McChicken Sauce" })).toBe(false);
 });
 
 test("a reused barcode cannot take the old USDA copy's identity or package size", () => {
