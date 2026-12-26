@@ -14,6 +14,7 @@ import { FOOD_DIR, FOOD_RELEASES } from "../../server/src/data-file";
 import { barcodesKey, endingOf, indexKey, marketName, prefixKey, Product, RELEASE, scoreRow, type SearchIndex } from "../../server/src/food/database";
 import { inStore, PLAIN } from "../../server/src/food/find";
 import { contradiction, countsTheSame, type Label } from "../../server/src/food/label";
+import { packageAmount } from "../../server/src/food/package-size";
 import { searchWords } from "../../server/src/food/words";
 import { localBucket } from "../../server/src/local-bucket";
 import { bucket, existing, inParallel } from "../assets";
@@ -206,7 +207,8 @@ export function pack(lines: Iterable<string>) {
       brandNames.set(spelling, (brandNames.get(spelling) ?? 0) + scans + 1);
     }
     // Name and brand words always start with a space. Keep the labels separate so a match never comes from ingredients.
-    const row = [product.barcodes.join(","), plain ?? same?.barcodes[0] ?? "", " " + title.join(" "), " " + maker.join(" "), " " + (market ?? ""), scans].join("\t");
+    const amounts = product.barcodes.map((code) => packageAmount(product, code)).join("|");
+    const row = [product.barcodes.join(","), plain ?? same?.barcodes[0] ?? "", " " + title.join(" "), " " + maker.join(" "), " " + (market ?? ""), scans, amounts].join("\t");
     const bytes = Buffer.byteLength(line) + 1;
     for (const start of starts) {
       const group = prefixes.getOrInsertComputed(start, () => ({ rows: [], labels: [], bytes: 0 }));

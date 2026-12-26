@@ -1,6 +1,7 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { nutrientAmounts } from "../../../shared/db/schema";
+import { packageAmount, sizeInQuery } from "./package-size";
 import { asked } from "./words";
 
 /**
@@ -111,9 +112,16 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
   const contains = (part: string[]) => rest.every((word, i) => part[i]?.startsWith(word));
   const about = rest.length ? contains(food.slice(0, rest.length)) || contains(food.slice(-rest.length)) ||
     (title[0] === rest[0] && title.at(-1) === rest.at(-1)) : brandNamed || (brand[0] === words[0] && (words.length > 1 || name[0] === words[0]));
-  const basic = title.filter((word) => !["original", "taste", "classic", "can", "bottle", "pack"].includes(word));
-  const exact = title.length > 0 && basic.every((word) => rest.includes(word) || (word === "sugar" && rest.includes("zero"))) &&
-    rest.every((word) => title.includes(word));
+  // "Red Bull" is the regular energy drink. "Chobani strawberry" is the strawberry yogurt,
+  // whereas strawberry cheesecake and strawberry banana both need one more word.
+  const implied = (word: string) => {
+    if (["original", "taste", "classic", "can", "bottle", "pack"].includes(word)) return true;
+    if (word === "sugar" && rest.includes("zero")) return true;
+    if (!brandNamed) return false;
+    if (rest.length && title.includes("yogurt")) return word === "greek" || word === "yogurt";
+    return (word === "drink" && title.includes("energy")) || (word === "energy" && title.includes("drink"));
+  };
+  const exact = title.length > 0 && title.every((word) => rest.includes(word) || implied(word)) && rest.every((word) => title.includes(word));
   // An exact branded request can still find an unscanned formula, while a vague title such as "Chobani" should
   // not displace the actual product. Count domestic preference only after the words have matched.
   const trust = (scans ? 8 + Math.min(10, Math.floor(2 * Math.log2(scans))) : 0) -
@@ -130,13 +138,13 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
 /** Both the release's short lists and full searches use exactly the same scoring and tie order. */
 export function scoreRow(line: string, terms: string[], partial: boolean) {
   if (!terms.every((word) => line.includes(" " + word))) return;
-  const [ids, same, title, maker, country, scans] = line.split("\t") as [string, string, string, string, string, string];
+  const [ids, same, title, maker, country, scans, amounts] = line.split("\t") as [string, string, string, string, string, string, string];
   const name = title.trim().split(" "), brand = maker.trim() ? maker.trim().split(" ") : [];
   if (terms.some((word) => /^\d+$/.test(word) && ![...name, ...brand].some((token) => token === word || token === word + "g"))) return;
   // A shared plain food shows no brand. When typing a brand alone, show recognizable products first.
   const hiddenBrand = terms.length === 1 && same.startsWith("usda-") && brand[0]?.startsWith(terms[0]!);
   const score = rank(terms, name, brand, country.trim(), Number(scans), partial);
-  return { ids, same, score: hiddenBrand ? score - 6 : score };
+  return { ids, same, amounts, score: hiddenBrand ? score - 6 : score };
 }
 
 type Match = { barcode: string; product: Product };
@@ -193,6 +201,7 @@ export function foodDatabase(bucket: R2Bucket) {
       throw error;
     });
     const { counts, vocabulary, brands, partial } = await directory;
+    let size = sizeInQuery(query);
     const found = new Map<string, Hit>();
     const homes = new Map<string, string>();
     const sorted = () => [...found].sort((a, b) => b[1].score - a[1].score).slice(0, limit);
@@ -224,7 +233,7 @@ export function foodDatabase(bucket: R2Bucket) {
       const prefix = starts.reduce((a, b) => counts[a]! <= counts[b]! ? a : b);
       const word = terms[0]!;
       const typing = terms.length === 1 && partial.includes(word);
-      const quick = !fullList && terms.length === 1 && counts["~" + word];
+      const quick = !size && !fullList && terms.length === 1 && counts["~" + word];
       const file = await group(quick ? "~" + word : prefix);
       const split = file.indexOf("\n\n");
       const rows = file.slice(0, split), labels = file.slice(split + 2);
@@ -232,8 +241,14 @@ export function foodDatabase(bucket: R2Bucket) {
       for (const line of linesWith(rows, " " + longest)) {
         const scored = scoreRow(line, terms, typing);
         if (!scored) continue;
-        const { ids, same, score } = scored;
-        const codes = ids.split(","), first = codes[0]!;
+        const { ids, same, score, amounts } = scored;
+        let codes = ids.split(",");
+        const first = codes[0]!;
+        if (size) {
+          const { matches } = size, sizes = amounts.split("|");
+          codes = codes.filter((_, i) => matches(sizes[i]!));
+        }
+        if (!codes.length) continue;
         let free: string | undefined;
         for (const barcode of codes) {
           const food = saved(barcode);
@@ -243,12 +258,12 @@ export function foodDatabase(bucket: R2Bucket) {
           } else if (food !== null) free ??= barcode;
         }
         if (homes.has(first)) continue;
-        offer(homes.get(same) ?? (same || first), same.startsWith("usda-") ? same : free ?? first, score, labels);
+        offer(homes.get(same) ?? (same || first), !size && same.startsWith("usda-") ? same : free ?? codes[0]!, score, labels);
       }
       // A user can have merged several of the leading packages into a single saved food.
       if (quick && found.size < limit) await match(terms, true);
     };
-    const readings = asked(query);
+    const readings = asked(size?.name ?? query);
     for (const terms of readings) {
       const alternate = spaced(terms, brands);
       if (alternate) await match(alternate);
@@ -257,6 +272,11 @@ export function foodDatabase(bucket: R2Bucket) {
     if (readings.length) {
       const typo = corrected(readings[0]!, vocabulary, found.size > 0);
       if (typo) await match(typo);
+    }
+    // An amount may be printed in the name even when the structured serving is missing.
+    if (size && !found.size) {
+      size = undefined;
+      for (const terms of asked(query)) await match(terms);
     }
     const detailsFor = async (barcode: string, labels: string) => {
       for (const line of linesWith(labels, `"${barcode}"`)) {
@@ -269,11 +289,15 @@ export function foodDatabase(bucket: R2Bucket) {
       if (barcode.startsWith("usda-") || saved(barcode)) return barcode;
       const details = await detailsFor(barcode, labels);
       if (!details) return;
-      // Lists show the usual serving. Use a real package for it so a later scan and the search result agree.
-      if (details.packages?.[barcode]?.serving) {
+      // Prefer a printed panel for the requested size (otherwise the usual serving) over
+      // estimating the nutrition by scaling another package.
+      if (details.packages) {
         const available = details.barcodes.filter((id) => saved(id) === undefined);
-        barcode = available.find((id) => !details.packages?.[id]?.serving) ??
-          available.find((id) => details.packages?.[id]?.serving?.quantity === details.serving?.quantity) ?? barcode;
+        const usual = (id: string) => details.packages?.[id]?.serving?.quantity === details.serving?.quantity;
+        const printed = available.find((id) => details.packages?.[id]?.panel && (size ? size.matches(packageAmount(details, id)) : usual(id)));
+        if (printed) barcode = printed;
+        else if (!size && details.packages[barcode]?.serving)
+          barcode = available.find((id) => !details.packages?.[id]?.serving) ?? available.find(usual) ?? barcode;
       }
       return { barcode, product: details };
     }));

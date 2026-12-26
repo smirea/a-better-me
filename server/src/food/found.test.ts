@@ -530,6 +530,72 @@ test("a single typo can recover a brand without changing a number or a valid fla
   expect(await server.search("chobani peach")).toEqual([]);
 });
 
+test("a package amount finds the corresponding barcode and its own serving, even when a different package was saved", async () => {
+  const bottle = "00011110000711", cans = "00011110000712", mini = "00011110000713";
+  const ml = (quantity: number) => ({ quantity, unit: "mL" as const });
+  const cola = made(bottle, "Original Taste", "Coca-Cola", 591, { k: 240, c: 65 }, {
+    barcodes: [bottle, cans, mini], per: ml(591), serving: ml(591),
+    packages: {
+      [bottle]: { milliliters: 591 },
+      [cans]: { milliliters: 2130, serving: ml(355) },
+      [mini]: { milliliters: 1330, serving: ml(222), panel: { nutrients: { k: 100, c: 26 }, sourceUrl: "https://example.org/mini" } },
+    },
+  });
+  const server = serverIn({ products: [cola] });
+  for (const [query, code] of [["Coke 12 oz", cans], ["355ml Coke", cans], ["Coca-Cola 20 fl. oz.", bottle],
+    ["coke 7.5oz", mini], ["coke 1.33 L", mini], ["coke 222 mL", mini]] as const) {
+    const [hit] = await server.search(query);
+    expect(hit, query).toMatchObject({ product: { id: code }, version: { contents: (await server.look(code)).body.version.contents } });
+  }
+  expect(await server.search("coke 223ml")).toEqual([]);
+  expect(await server.search("coke 355g")).toEqual([]);
+  await server.add(bottle);
+  expect((await server.search("coke 12oz"))[0].product.id).toBe(cans);
+});
+
+test("sizes compare rounded US weights and explicit protein amounts, without matching just a prefix of a number", async () => {
+  const yogurt = made("00011110000721", "Strawberry Greek Yogurt", "Oikos", 150, { k: 110, p: 15 });
+  const bar = made("00011110000722", "Cookies & Cream Protein Bar", "Quest", 60, { k: 190, p: 21 });
+  const server = serverIn({ products: [yogurt, bar] });
+  for (const query of ["oikos 5.3 oz", "oikos 150g", "oikos 15 g"]) expect((await server.search(query))[0]?.product.id, query).toBe(yogurt.barcodes[0]);
+  for (const query of ["quest cookies and cream 60g", "quest 21g protein"]) expect((await server.search(query))[0]?.product.id, query).toBe(bar.barcodes[0]);
+  for (const query of ["quest 6g", "oikos 1g", "oikos 5.3 fl oz", "quest 22g"]) expect(await server.search(query), query).toEqual([]);
+});
+
+test("a printed panel wins over a scaled serving for the requested size only", async () => {
+  const [small, regular, first, printed] = ["00011110000740", "00011110000741", "00011110000742", "00011110000743"] as const;
+  const size = (quantity: number) => ({ quantity, unit: "mL" as const });
+  const panel = (k: number) => ({ nutrients: { k }, sourceUrl: "https://example.org/panel" });
+  const server = serverIn({ products: [made(small, "Cola", "Maker", 355, { k: 149 }, {
+    barcodes: [small, regular, first, printed], per: size(355), serving: size(355),
+    packages: { [small]: { serving: size(222) }, [first]: { serving: size(222), panel: panel(100) },
+      [printed]: { serving: size(355), panel: panel(150) } },
+  })] });
+  for (const [q, id, k] of [["Maker Cola", printed, 150], ["Maker Cola 12 oz", printed, 150], ["Maker Cola 222ml", first, 100]] as const) {
+    expect((await server.search(q))[0]).toMatchObject({ product: { id }, version: { source: "label", contents: { nutrients: { k } } } });
+  }
+});
+
+test("a named yogurt flavor comes ahead of a more popular dessert flavor containing it", async () => {
+  const yogurt = made("00011110000731", "Zero Sugar Strawberry Greek Yogurt", "Chobani", 150, { k: 60 });
+  const cheesecake = { ...yogurt, barcodes: ["00011110000732"], name: "Zero Sugar Strawberry Cheesecake", scans: 40 };
+  const server = serverIn({ products: [cheesecake, yogurt] });
+  for (const query of ["chobani zero sugar strawberry", "chobani strawberry zero"]) expect((await server.search(query))[0].food.name).toBe(yogurt.name);
+  expect((await server.search("chobani strawberry cheesecake"))[0].food.name).toBe(cheesecake.name);
+});
+
+test("a brand alone prefers the regular drink and an explicit amount in the name survives a missing serving", async () => {
+  const server = serverIn({ products: [
+    made("00011110000751", "Sugarfree Energy Drink", "Red Bull", 250, { k: 10 }, { scans: 20 }),
+    made("00011110000752", "Energy Drink", "Red Bull", 250, { k: 110 }),
+    made("00011110000753", "Vanilla 26g", "Maker", 100, { k: 41 }, { serving: undefined }),
+  ] });
+  expect((await server.search("red bull"))[0].food.name).toBe("Energy Drink");
+  expect((await server.search("red bull sugarfree"))[0].food.name).toBe("Sugarfree Energy Drink");
+  expect((await server.search("maker 26 g"))[0].food.name).toBe("Vanilla 26g");
+  expect(await server.search("maker 100g")).toEqual([]);
+});
+
 test("word order distinguishes chocolate milk from milk chocolate, and a common transposition can exist on a label too", async () => {
   const server = serverIn({ products: [
     made("00072252100061", "Milk Chocolate", "Whitman", 40, { k: 190 }, { scans: 120 }),

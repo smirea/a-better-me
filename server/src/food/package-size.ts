@@ -1,0 +1,69 @@
+import type { Product } from "./database";
+
+/** A package's net fluid ounces are US customary. Nutrition panel measures use 30 mL instead. */
+const PACKAGE_SIZE = /(\d+(?:[.,]\d+)?)\s*(fl\.?\s*oz|kg|grm|gm|g|lbs?|onz|oza|oz|mlt|ml|cl|dl|l)\b/gi;
+const PKG_UNITS: Record<string, ["g" | "mL", number]> = {
+  g: ["g", 1], gm: ["g", 1], grm: ["g", 1], kg: ["g", 1000], oz: ["g", 28.349523125], onz: ["g", 28.349523125],
+  lb: ["g", 453.59237], lbs: ["g", 453.59237], ml: ["mL", 1], mlt: ["mL", 1], cl: ["mL", 10], dl: ["mL", 100],
+  l: ["mL", 1000], "fl oz": ["mL", 29.5735295625], oza: ["mL", 29.5735295625],
+};
+
+export function parsePackageSize(quantity = "", unit: "g" | "mL"): number | undefined {
+  if (!quantity) return undefined;
+  const text = quantity
+    .replace(/(\d)\s+\.(\d)/g, "$1.$2")
+    .replace(/\b([1-9]\d{0,2}),(\d{3})\b(?=\s*(?:g|grm|gm|ml|mlt)\b)/gi, "$1$2")
+    .replace(/(?:(\d+)\s+)?(\d+)\/(\d+)(?=\s*(?:fl\.?\s*oz|oz|lbs?)\b)/gi, (_, whole, numerator, denominator) =>
+      String(Number(whole ?? 0) + Number(numerator) / Number(denominator)),
+    )
+    .replace(/(\d+)\s*lbs?\.?,?\s*(\d+(?:\.\d+)?)\s*oz\b/gi, (b, lb, oz) =>
+      Number(oz) < 16 ? `${Number(lb) + Number(oz) / 16} lb` : b,
+    );
+  const sizes = [...text.matchAll(PACKAGE_SIZE)].flatMap((m) => {
+    const said = m[2]!.toLowerCase().replace(/^fl\.?\s*oz$/, "fl oz");
+    const entry = PKG_UNITS[said === "oz" && unit === "mL" ? "fl oz" : said];
+    if (!entry) return [];
+    const amt = Number(m[1]!.replace(",", ".")) * entry[1];
+    return entry[0] === unit && amt > 0 && Number.isFinite(amt) ? [{ amt, metric: Number.isInteger(entry[1]) }] : [];
+  });
+  const metric = sizes.find((s) => s.metric), imperial = sizes.find((s) => !s.metric);
+  // Some USDA rows lost digits in conversion ("5.3 OZ/50 g"). Do not pick either of two
+  // materially different net weights. The other source may still supply a reliable one.
+  if (metric && imperial && Math.abs(metric.amt - imperial.amt) > Math.max(1, imperial.amt * 0.05)) return;
+  const picked = metric ?? imperial;
+  return picked && Number(picked.amt.toPrecision(4));
+}
+
+/** One field per barcode in the same order. A six-pack's net volume and the serving in one can
+ * are both searchable. A per-100 comparison alone is never evidence of a 100 g serving. */
+export function packageAmount(product: Product, code: string) {
+  const { per, nutrients, name } = product;
+  const pack = product.packages?.[code], serving = pack?.serving ?? product.serving;
+  const amounts = new Set<string>();
+  if (pack?.grams) amounts.add(pack.grams + "g");
+  if (pack?.milliliters) amounts.add(pack.milliliters + "mL");
+  if (serving) {
+    amounts.add(serving.quantity + serving.unit);
+    const protein = pack?.panel ? pack.panel.nutrients.p : (nutrients?.p ?? 0) * serving.quantity / per.quantity;
+    if (protein && protein >= 5 && /\b(protein|shake|yogurt|yoghurt|bar|skyr)\b/i.test(name)) amounts.add(Math.round(protein) + "p");
+  }
+  return [...amounts].join(",");
+}
+
+/** "12 oz" can be the weight of a bar or the volume of a drink. Only allow the
+ * rounding of one printed unit to the other, never a different explicit metric size. */
+export function sizeInQuery(query: string) {
+  const [size, more] = query.match(PACKAGE_SIZE) ?? [];
+  if (!size || more) return;
+  const name = query.replace(size, " ").trim();
+  if (!/[a-z]/i.test(name)) return;
+  const g = parsePackageSize(size, "g"), ml = parsePackageSize(size, "mL");
+  if (!g && !ml) return;
+  const converted = /oz|lb/i.test(size);
+  const matches = (field: string) => field.split(",").some((amount) => {
+    if (amount.endsWith("p")) return !converted && parseFloat(amount) === g;
+    const target = amount.endsWith("mL") ? ml : g;
+    return target !== undefined && Math.abs(parseFloat(amount) - target) <= (converted ? Math.max(0.5, target * 0.015) : 0.5);
+  });
+  return { name, matches };
+}

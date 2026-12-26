@@ -35,6 +35,7 @@ export function searchWords(text: string) {
     .replace(/\bh[ -]e[ -]b\b/gi, "heb")
     .replace(/\bcoke\b|\bcocacola\b/gi, "coca cola")
     .replace(/\btj['’]?s\b/gi, "trader joes")
+    .replace(/\b(\d+)\s+percent\b/gi, "$1%")
     .replace(/\b(\d+)\s+g\b/gi, "$1g");
   return stems(normalized).filter((word) => word !== "and");
 }
