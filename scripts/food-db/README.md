@@ -1,54 +1,49 @@
-# Our own food database
+# North American food catalog
 
-Builds `out/products.ndjson` (matching `Product` in [database.ts](../../server/src/food/database.ts)) from the Open Food Facts CSV export, USDA FoodData Central Branded Foods CSV zip, and `.data/food-db/curation.tsv`, then packs and uploads immutable releases that the server reads for scans and branded searches ([why](../../docs/decisions/food-data.md#our-own-food-database)). Everything lives under the main checkout's `.data/food-db/` (`FOOD_DIR` in [data-file.ts](../../server/src/data-file.ts)), shared across worktrees.
+The [server](../../server/src/food/database.ts) reads a versioned catalog built from [Open Food Facts](https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz), [USDA Branded Foods](https://fdc.nal.usda.gov/download-datasets/) and reviewed package labels. The [project notes](../../docs/research/food-search.md) cover source selection and measurements. See [food data](../../docs/decisions/food-data.md#our-own-food-database) for what happens to saved foods and changes to a label.
 
-## Pipeline (in order)
+## Refresh
 
-1. **`download.ts`** — downloads both source archives once into `.data/food-db/sources/` and restores `.data/food-db/curation.tsv` from `food/<RELEASE>/curation.tsv.gz` in R2 when missing locally (no per-product fetches or paid APIs).
-2. **`ingest.ts`** — streams both archives into `.data/food-db/stage/work.sqlite` and `.data/food-db/stage/dropped-not-us.ndjson.gz`, stopping on any non-zero archive extraction exit code.
-3. **`clean.ts`** — solid/liquid unit inference and normalization, nutrition repairs (`label.ts` `contradiction` at both 100 and serving, macros-per-serving and full-serving rescaling, kJ-as-kcal, cup-as-100, Na/K 1000x, duplicate minerals, net carbs, missing fat, sat-fat > total-fat cleanup, calorie-app `255`/`209` guess stripping, unit-mixup vitamin/mineral caps, source-less alcohol/polyol/caffeine stripping, USDA-first merge when macros agree or OFF is bot-touched/repaired/guessed), drop filters (foreign/non-US GS1, non-food, non-food supplements — keeping real foods, drinks, protein, collagen, and creatine while dropping vitamins, minerals, fish oil, and pills — stale, discontinued, unusable names), US store codes (`trader-joes-<digits>`, `h-e-b-<digits>`, `whole-foods-market-<digits>`, etc.), brand/name/serving-text cleaning (including recovering full product titles placed in OFF's brand field), and OCR-free ingredients (preferring USDA).
-4. **`build.ts`** — merges OFF + USDA (sorting USDA revisions by newest date, `rev_rank`, and `fdc_id`), applies settled per-package decisions from `.data/food-db/curation.tsv` (failing early if missing or malformed), collapses branded duplicates across brand spellings/harmless word differences/package sizes, matches plain foods with salt-twin selection derived from `shared/food/plain-foods.json`, validates every record via `release.ts`'s `checkRecord`, and atomically writes `out/products.ndjson` and `out/dropped.ndjson.gz`.
-5. **`release.ts`** — validates `out/products.ndjson` against `Product`, collapses remaining same-brand reformulation duplicates in the search index while preserving every barcode lookup, packs `barcodes/<0000..9999>.ndjson.gz`, `names.tsv.gz`, and `names-unscanned.tsv.gz` into `.data/food-db/release`, and uploads barcodes, `curation.tsv.gz`, and `names.tsv.gz` (last) to R2.
-6. **`lib.ts`** — shared paths, `curationKey`, barcode/package-size parsers, `labelInGrams` oil density conversion, checked `streamCmd` + streaming CSV/TSV readers, and atomic NDJSON/gzip writers.
-
-## Commands
+Run from the repository root. Worktrees share `.data/food-db` in the main checkout, including the working copy of `curation.tsv`.
 
 ```sh
 nice -n 10 bun scripts/food-db/download.ts
 nice -n 10 bun scripts/food-db/ingest.ts
-nice -n 10 bun scripts/food-db/build.ts           # writes .data/food-db/out/products.ndjson
-bun scripts/food-db/release.ts                    # checks every record and writes .data/food-db/release
-bun scripts/food-db/release.ts upload             # uploads barcodes, curation.tsv.gz, names.tsv.gz; keeps last three releases
+nice -n 10 bun scripts/food-db/build.ts
+bun scripts/food-db/release.ts
 ```
 
-## Output & Matching Rules
+1. The downloader discovers the latest dated USDA Branded CSV zip, checks the current Open Food Facts JSONL gzip and reuses unchanged files. Interrupted downloads resume against the same archive. The last good local files remain in place until replacements pass the size check. If curation is missing, the downloader restores it from the pinned release. It leaves local edits alone.
+2. Ingest streams both archives into `stage/work.sqlite`. It keeps US, Canadian and Mexican Open Food Facts records and US USDA revisions. The full JSON identifies where a nutrient came from and when the label was entered. Calculated estimates and a recent metadata edit carry different evidence from a package label.
+3. The builder applies [cleaning](clean.ts), resolves conflicting sources, applies package decisions and joins matching products. It writes `out/products.ndjson` in descending scan order and `out/dropped.ndjson.gz` with the reasons for exclusions. Review skipped decisions and conflicting links in its summary against the staged records. Rebuilding after a curation change only needs the last two commands.
+4. The release step checks each row against [Product](../../server/src/food/database.ts) and the label checks in [release.ts](release.ts), then writes the local files. A malformed record or repeated barcode stops the release.
 
-- **`out/products.ndjson`**: one JSON object per line matching `Product` in [database.ts](../../server/src/food/database.ts), UTF-8, `\n` only, sorted by scans descending then has-nutrients then first barcode, deterministic for the same input. A record with `plain` keeps its own nutrients, ingredients, and serving.
-- **A serving counts the same** (`countsTheSame` in [label.ts](../../server/src/food/label.ts), which the server uses too) when, for one serving, each present nutrient is within: calories 15 kcal or 10%; protein and fat 2.5 g or 10%; carbs 3 g or 10%; sugar 5 g or 25%; fiber 4 g or 25%; saturated fat 2 g or 25%; sodium 150 mg or 30%. Missing nutrients on either side say nothing.
-- **Comparing against a plain food**: at `comparedAt` in [label.ts](../../server/src/food/label.ts), as the server does: the label's serving, or the plain food's usual size when the label is per 100 or for a pinch. A label per 100 must also count the same in the serving its package names. A label in mL never matches a plain food that has no cup or spoon, since nothing says what it weighs. When a salted/unsalted twin exists in `plain-foods.json` and fits closer on sodium (without assigning an unsalted plain food when ingredients list salt), the twin is chosen.
-- **Grams or mL**: a serving filed in mL is in grams when the package's own words say so (`isWeighed` in `clean.ts`): "1/2 cup (127 g)", 28 for a quarter cup of pecans, "6 pieces", or a name like "Sardines in Olive Oil".
-- **Nothing but zeros** is a label where products of such names have nothing in as much, and else a form left empty, so the product has no numbers (`emptyForms` in `build.ts`). The database's own names tell, by words and pairs of words, so there is no list to keep: vinegar and an oil spray count nothing, noodles and a spoon of oil don't.
-- **Two sources of one package** are each judged by their own serving, and neither says anything about whether the other is empty. When the one that is taken is empty, the other's numbers are, with its serving, container, and weight.
-- **Every package of a product counts the same as the numbers it has.** That is at a serving of either, since 30 g of two dips can be alike where a 90 g tub isn't. Counting the same doesn't chain (102, 116, and 129 kcal), so packages are compared with the one whose numbers the product takes: the most complete, then the newest from USDA. What only another package tells, such as its sodium, counts as the product's from then on. Only a forced `same` joins what differs, and such a package then goes where its target goes. When a product is a plain food, the packages of it that don't count the same as that are products of their own. The serving is that of the package scanned most.
-- **A package that leaves out a number** is joined after those that have it. When it fits several products that differ in just what it leaves out, it joins one only if that has over 80% of the scans and packages seen. Else it stays alone, and when it is the calories, a photo of its label says which it is.
-- **A container** is what the package it is on says it holds. When joined packages differ, the product has no "1 container" and each package's weight is its own. A package's weight is from the source of its numbers (`pickPackage`), but many type a serving's into Open Food Facts, so USDA's stands beside one under two servings.
-- **Release layout (`food/<release>/`)**: `barcodes/<last four digits>.ndjson.gz` (10,000 files; multi-barcode records appear in each ending; short store codes zero-padded), `names-unscanned.tsv.gz`, `curation.tsv.gz`, and `names.tsv.gz` (written last as the completeness marker).
+## What counts as the same food
 
-## Curation File (`.data/food-db/curation.tsv`)
+- [Serving comparisons](../../server/src/food/label.ts) consider both packages' servings. A label per 100 g or a pinch calls for a meaningful comparison amount. A tablespoon of two dips can look the same when a tub of each differs. Missing values are unknown. A form full of zeros may describe a real zero-calorie serving or an empty form, which the builder checks against comparable names and portions.
+- [Plain foods](build.ts) use the same comparison as the server, including salted and unsalted variants. A label in mL requires a usable volume on the plain food. The package keeps its own label.
+- The builder checks the market, formula and unit before joining packages. It keeps differences in serving, total package weight or volume, ingredient list and reported nutrition by barcode. One bad label does not invalidate a whole family of sizes.
+- Search can group equivalent results without merging their barcode records. Manufacturer, product words, formula, serving size, country and package amount can all distinguish a match. A prefix index narrows the candidates, then [the same scoring code](../../server/src/food/database.ts) ranks full and precomputed lists. Queries for a specific package size use the full candidates.
 
-One settled row per curated package (sorted by unique `barcode`, order-independent, no rounds or auxiliary lookup files). `build.ts` stops with an error if the file is missing or any line is malformed; decisions for packages no longer in the downloads are counted (`missingFromSource`) rather than failing.
+## Package decisions
 
-Columns (`\t`-separated, header required):
-`barcode	drop	numbers	same	name	short	brand	plain	parts	seen_name	seen_macros`
+`curation.tsv` has one tab-separated row per reviewed package. [The parser](build.ts) also accepts the previous header without the final column.
 
-- **`drop`**: `foreign` or `notfood` — drops the package to `out/dropped.ndjson.gz`.
-- **`numbers`**: `serving` (whole serving typed as per 100 — rescale all nutrients by `100/serving`), `macros` (calories per 100, macros per serving — rescale non-calorie nutrients), or `wrong` (fall back to alternate source, else clear). Skipped as stale when current clean source numbers no longer match `seen_macros`.
-- **`seen_name`**, **`seen_macros`** (`k/p/f/c/sug/na` per 100): what the sources said when it was decided, on every row. When neither is what they say now, the barcode is another product's, and nothing on the row is applied. A `same` that leads to it isn't either, but the rest of that row is.
-- **`same`**: `<target-barcode>` (merge if numbers agree, with the target's and with those the product takes), `!<target-barcode>` (force-merge regardless of macro disagreement, preferring target), or `^<target-barcode>` (merge if numbers agree, preferring target). Followed to the end, so A same as B same as C is one product in any order of the rows; when B no longer agrees with C, A stays with B. Applied before group metadata; dropped stale packages with a live target are adopted as aliases.
-- **`name`**, **`short`**, **`brand`**, **`plain`**, **`parts`**: settled product metadata (`none` clears `short`/`brand` or blocks auto-plain matching). A generic `name` override is skipped as stale if the source later gains strictly more specific words beyond `seen_name`.
+```text
+barcode	drop	numbers	same	name	short	brand	plain	parts	seen_name	seen_macros	portion
+```
 
-## Publishing a Release
+- `barcode` is the 14-digit id or a store-specific id such as `trader-joes-665636`. `drop` excludes a package classified as `foreign` or `notfood`.
+- `seen_name` and `seen_macros` record what was reviewed. The latter uses `k/p/f/c/sug/na` per 100, with `?` for unknowns. A changed product can invalidate the whole decision. Changed numbers can invalidate just the label correction.
+- `numbers` can be `serving` for a serving entered as per 100, `macros` for calories per 100 with macros per serving, or `wrong` to use the other source when available and otherwise clear unreliable numbers.
+- `same` names a target barcode. A leading `^` prefers that target when numbers agree. A leading `!` resolves a known bad panel in favor of the target. A market mismatch blocks either link. Older packages with no recent evidence need a matching previous label even when a link was forced. The builder follows chains and checks each package against the combined label.
+- `name`, `short`, `brand`, `plain` and `parts` record corrections. `none` clears a short name or brand or blocks an automatic match to a plain food. A generic rename can expire when the source gains a more specific flavor or variant.
+- `portion` is JSON for one package. `quantity` and `unit` (`g` or `mL`) describe a serving. Optional `text` names the portion and `total` is the entire package in the same unit. A reviewed `nutrients` object gives the amounts printed for that serving, including `k` and only other known values. `ingredients` belongs to that label. A label or a corrected `market` (`CA` or `MX`) carries a `sourceUrl` so the evidence can be checked again. A serving and a pack total can be corrected without supplying new nutrition.
 
-1. Run `bun scripts/food-db/release.ts` and check the printed release name (`<date>-<hash>`; the hash covers `curation.tsv` too).
-2. Run `bun scripts/food-db/release.ts upload` before merging (safe to re-run; uploads barcodes, `curation.tsv.gz`, then `names.tsv.gz`, and keeps the last three whole releases uploaded, including `RELEASE`).
-3. Update `RELEASE` in [database.ts](../../server/src/food/database.ts), test scans and searches locally, then merge and deploy. Changes to [words.ts](../../server/src/food/words.ts) also require a new release.
+## Publishing a release
+
+The local build prints `<date>-<hash>`. The hash covers the barcode records, search files, directory and curation. Under `food/<release>/`, each barcode belongs to a `barcodes/<last four digits>.ndjson.gz` file. The `search/<prefix>.tsv.gz` files include frequent labels. Files starting with `~` hold the leading matches for busy single-word searches. The directory `index.json.gz` records prefix counts, brand spellings, partial words and vocabulary.
+
+Run `bun scripts/food-db/release.ts upload` before changing `RELEASE` in [database.ts](../../server/src/food/database.ts). Upload resumes missing files, including `curation.tsv.gz`, and writes the directory last to mark completion. It retains up to three releases including the pinned one. Set `RELEASE` to the printed name, verify searches and scans, then deploy. Changes to [word normalization](../../server/src/food/words.ts), grouping or precomputed ranking need a matching rebuild because the server reads their output.
+
+<!-- Recorded by codex/gpt-6-3-astra (persistent) for the North American catalog refresh. The shared build folder, source snapshots, completion marker and release pin keep a partial download, changed barcode or unfinished upload from silently changing a logged label. -->
