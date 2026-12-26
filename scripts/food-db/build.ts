@@ -799,7 +799,8 @@ export function applyCuration(
       else { rec.name = c.name; inc("name"); }
     }
     if (c.short) { rec.shortName = c.short === "none" ? undefined : c.short; inc("short"); }
-    if (c.brand) { rec.brand = c.brand === "none" ? null : cleanBrand(c.brand) || c.brand; rec.brandRead = true; inc("brand"); }
+    // Cleaning source fields strips company suffixes that can be part of the brand printed on a package.
+    if (c.brand) { rec.brand = c.brand === "none" ? null : c.brand; rec.brandRead = true; inc("brand"); }
     if (c.parts) { rec.parts = c.parts; inc("parts"); }
     if (c.plain) { rec.plainCand = c.plain; inc("plain"); }
   }

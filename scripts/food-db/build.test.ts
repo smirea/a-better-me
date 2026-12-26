@@ -70,6 +70,12 @@ const curate = (...rows: [string, Row][]) =>
     ),
   ].join("\n"));
 
+test("a reviewed brand retains the spelling on the package, including company suffixes", () => {
+  const barcode = "00041347006850";
+  const { finalRecords } = buildProducts([pkg(barcode, { brand: "Pasta" })], curate([barcode, { brand: "Pasta USA" }]));
+  expect(finalRecords[0]?.brand).toBe("Pasta USA");
+});
+
 test("a sourced package fills a gap without recreating an imported or rejected barcode", () => {
   const barcode = "00099482549831", sourceUrl = "https://example.org/package";
   const nutrients = { k: 30, f: 0, c: 3, p: 3, "307": 320 };
