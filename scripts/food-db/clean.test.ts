@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  cleanServingText, inferOffUnit, inferUsdaUnit, isWeighed, mergeNutrition, resolveUnit, type SourceRecord,
+  checkLabelContradiction, cleanServingText, inferOffUnit, inferUsdaUnit, isWeighed, mergeNutrition, resolveUnit, type SourceRecord,
 } from "./clean";
 
 function src(overrides: Partial<SourceRecord> = {}): SourceRecord {
@@ -320,4 +320,154 @@ test("an older, more detailed panel cannot replace a different formulation or ch
   expect(chosen.primarySource).toBe("usda");
   expect(chosen.servingQty).toBeNull();
   expect(chosen.nutrients["301"]).toBeUndefined();
+});
+
+test("cross-source carb repair never overwrites USDA or borrows carbs across different formulations", () => {
+  // Bob's Red Mill Almond Flour: OFF has higher fat (42.9 vs 35.7) and fiber (14.3 vs 7.1), so USDA's 35.7 g carbs must not be stitched onto OFF.
+  const almondFlour = mergeNutrition(
+    src({
+      source: "off", date: "2026-03-25", servingQty: 14, servingText: "2 tbsp (14 g)",
+      name: "Super-Fine Almond Flour", brand: "Bob's Red Mill", modifiedBy: "new-nutrition-bot",
+      nutrients: { k: 571, p: 28.6, f: 42.9, c: 21.4, "269": 7.14, "291": 14.3, "307": 0, "606": 0 },
+    }),
+    [src({
+      source: "usda", date: "2017-09-26", servingQty: 14, servingText: "2 Tbsp",
+      name: "SUPER-FINE ALMOND FLOUR FROM BLANCHED WHOLE ALMONDS", brand: "Bob's Red Mill",
+      nutrients: { k: 571, p: 28.57, f: 35.71, c: 35.71, "269": 7.14, "291": 7.1, "307": 0, "606": 0 },
+    })],
+  );
+  expect(almondFlour.primarySource).toBe("off");
+  expect(almondFlour.nutrients.c).toBe(21.4);
+  expect((almondFlour.nutrients.p ?? 0) + (almondFlour.nutrients.f ?? 0) + (almondFlour.nutrients.c ?? 0)).toBeLessThan(100);
+
+  // SunButter Chocolate: manufacturer USDA reports total carbs (25 g) and must never borrow higher carbs from a different OFF formula.
+  const sunButter = mergeNutrition(
+    src({
+      source: "off", date: "2021-07-10", servingQty: 32, servingText: "1 serving (32 g)",
+      name: "Sunflower Seed Butter Chocolate", brand: "SunButter", modifiedBy: "sara11",
+      nutrients: { k: 625, p: 18.75, f: 46.875, c: 31.25, "269": 18.75, "291": 9.375, "307": 281.25 },
+    }),
+    [src({
+      source: "usda", date: "2021-10-11", servingQty: 32, servingText: "2 Tbsp",
+      name: "CHOCOLATE SUNFLOWER BUTTER, CHOCOLATE", brand: "SunButter",
+      nutrients: { k: 656, p: 18.75, f: 56.25, c: 25, "269": 12.5, "291": 6.2, "307": 281 },
+    })],
+  );
+  expect(sunButter.primarySource).toBe("usda");
+  expect(sunButter.nutrients.c).toBe(25);
+  expect((sunButter.nutrients.p ?? 0) + (sunButter.nutrients.f ?? 0) + (sunButter.nutrients.c ?? 0)).toBeLessThanOrEqual(100);
+
+  // Genuine EU/net-carb OFF entry matching USDA on calories, protein, fat, and fiber still reconciles to total carbs.
+  const allBran = mergeNutrition(
+    src({
+      source: "off", date: "2026-03-04", servingQty: 41, servingText: "3/4 cup (41 g)",
+      name: "All-Bran Original", brand: "Kellogg's", modifiedBy: "pantaoapp",
+      nutrients: { k: 292.683, p: 12.195, f: 4.878, c: 48.78, "269": 21.951, "291": 29.268 },
+    }),
+    [src({
+      source: "usda", date: "2023-06-23", servingQty: 41, servingText: "3/4 cup",
+      name: "ALL-BRAN ORIGINAL", brand: "Kellogg's",
+      nutrients: { k: 293, p: 12.2, f: 4.88, c: 78.05, "269": 21.95, "291": 29.3 },
+    })],
+  );
+  expect(allBran.primarySource).toBe("usda");
+  expect(allBran.nutrients.c).toBe(78.05);
+});
+
+test("macros-per-serving rescaling requires scaled macros to match calories and leaves net-carb fiber labels for carb repair", () => {
+  // Lay's Classic (CA): k=400 is far below rescaled 564 kcal (6P/36F/54C, only 4 g fiber), so rescaling must not emit a 400 kcal label.
+  const lays = mergeNutrition(src({
+    source: "off", date: "2026-04-01", servingQty: 50, servingText: "1 serving (50 g)",
+    name: "Classic", brand: "Lay's", ingredients: "Potatoes, vegetable oil, salt.",
+    nutrients: { k: 400, p: 3, f: 18, c: 27, "269": 1, "291": 2, "307": 250, "606": 2 },
+  }), []);
+  expect(lays.primarySource).toBe("none");
+  expect(lays.nutrients).toEqual({});
+
+  // ChocZero Maple Pecan Syrup: c=5 is per-100 net carbs beside fiber=70, not per-20g macros; total carbs recover to 75 and fiber stays 70.
+  const syrup = mergeNutrition(src({
+    source: "off", date: "2022-03-23", servingQty: 20, servingText: "1 tbsp (20g)",
+    name: "Maple pecan flavored syrup", brand: "ChocZero",
+    ingredients: "Non-GMO resistant dextrin, maple flavor, pecan flavor, caramel color, monk fruit extract.",
+    nutrients: { k: 175, p: 0, f: 0, c: 5, "269": 0, "291": 70, "307": 0, "606": 0 },
+  }), []);
+  expect(syrup.primarySource).toBe("off");
+  expect(syrup.macrosRescaled).toBe(false);
+  expect(syrup.nutrients.c).toBe(75);
+  expect(syrup.nutrients["291"]).toBe(70);
+
+  // Genuine per-serving macros beside matching per-100 calories still rescale cleanly (including sub-1g printed protein).
+  const goodChips = mergeNutrition(src({
+    source: "off", date: "2026-04-01", servingQty: 50, servingText: "1 serving (50 g)",
+    name: "Original Recipe", brand: "Lay's", ingredients: "Potatoes, vegetable oil, salt.",
+    nutrients: { k: 540, p: 6, f: 16, c: 29, "269": 4, "291": 6, "307": 250 },
+  }), []);
+  expect(goodChips.primarySource).toBe("off");
+  expect(goodChips.macrosRescaled).toBe(true);
+  expect(goodChips.nutrients.c).toBe(58);
+  expect(goodChips.nutrients.f).toBe(32);
+
+  const molasses = mergeNutrition(src({
+    source: "off", date: "2025-01-01", servingQty: 20, servingText: "1 tbsp (20 g)",
+    name: "Fancy Molasses", brand: "Crosby's", ingredients: "Molasses.",
+    nutrients: { k: 300, p: 0.2, f: 0, c: 15, "269": 13, "291": 0, "307": 0 },
+  }), []);
+  expect(molasses.primarySource).toBe("off");
+  expect(molasses.macrosRescaled).toBe(true);
+  expect(molasses.nutrients.k).toBe(300);
+  expect(molasses.nutrients.c).toBe(75);
+
+  // A small-serving record rejected from rescaling is not misread as kJ-as-kcal and divided by 4.184.
+  const riceCrisps = mergeNutrition(src({
+    source: "off", date: "2025-01-01", servingQty: 15, servingText: "15 g",
+    name: "Crispy Minis Sour Cream & Onion Rice Crisps", brand: "Quaker", ingredients: "Whole grain brown rice.",
+    nutrients: { k: 280, p: 1, f: 2.5, c: 11, "269": 1, "291": 1, "307": 125 },
+  }), []);
+  expect(riceCrisps.primarySource).toBe("none");
+  expect(riceCrisps.nutrients).toEqual({});
+});
+
+test("fiber exceeding carbs drops invalid fiber instead of doubling carbs when calories already sit below available-carb energy", () => {
+  // Protein Pints Coffee (90 g): 4p+9f+4c is 171 kcal > k=133, so c=16.7 already includes low-cal carbs and fiber=18.6 must not be added.
+  const proteinPints = mergeNutrition(src({
+    source: "off", date: "2026-05-05", servingQty: 90, servingText: "1 serving (90 g)",
+    name: "Coffee", brand: "Protein Pints",
+    ingredients: "Milk, cream, allulose, whey protein isolate, tapioca syrup, egg yolk, coffee, guar gum, salt, monk fruit.",
+    nutrients: { k: 133.333, p: 11.111, f: 6.667, c: 16.667, "269": 3.667, "291": 18.556, "307": 63, "606": 4.444 },
+  }), []);
+  expect(proteinPints.primarySource).toBe("off");
+  expect(Math.round((proteinPints.nutrients.c! * 90) / 100)).toBe(15);
+  expect(proteinPints.nutrients["291"]).toBeUndefined();
+
+  // N!CK'S Cheesecake Brownie (97 g): 4p+9f+4c is 186 kcal > k=124, so c=23.7 must stay 23 g/serving instead of doubling to 47 g.
+  const nicks = mergeNutrition(src({
+    source: "off", date: "2023-02-28", servingQty: 97, servingText: "1 serving (97 g)",
+    name: "cheesecake brownie flavor", brand: "N!CK'S",
+    nutrients: { k: 123.711, p: 4.124, f: 8.247, c: 23.711, "269": 1.031, "291": 24.742, "307": 154.639, "606": 6.186 },
+  }), []);
+  expect(nicks.primarySource).toBe("off");
+  expect(Math.round((nicks.nutrients.c! * 97) / 100)).toBe(23);
+  expect(nicks.nutrients["291"]).toBeUndefined();
+
+  // Genuine net-carb entry (Hero Classic Plain Bagels: 5 g net carb, 21 g fiber, 130 kcal per 75 g) still adds fiber to recover total carbs.
+  const bagel = mergeNutrition(src({
+    source: "off", date: "2025-05-01", servingQty: 75, servingText: "1 bagel (75 g)",
+    name: "Hero Classic Plain Bagels", brand: "Hero",
+    nutrients: { k: 173.333, p: 25.333, f: 5.333, c: 6.667, "269": 0, "291": 28, "307": 373 },
+  }), []);
+  expect(bagel.primarySource).toBe("off");
+  expect(Math.round((bagel.nutrients.c! * 75) / 100)).toBe(26);
+  expect(bagel.nutrients["291"]).toBe(28);
+});
+
+test("high-calorie contradiction checks do not add extra fiber calories on top of total carbohydrates", () => {
+  // Price Rite Stuffing Mix: 4p+9f+4c = 421 kcal/100g, so 643 kcal/100g must be rejected even when fiber is 75 g.
+  const stuffing = { k: 642.857, p: 14.286, f: 7.143, c: 75, "269": 7.143, "291": 75, "307": 1714.29, "606": 7.143 };
+  expect(checkLabelContradiction(stuffing, "g", null, "Stuffing mix")).toBeDefined();
+  const merged = mergeNutrition(src({
+    source: "off", date: "2022-12-20", servingQty: null, servingText: undefined,
+    name: "Stuffing mix", brand: "Price Rite", nutrients: stuffing,
+  }), []);
+  expect(merged.primarySource).toBe("none");
+  expect(merged.nutrients).toEqual({});
 });

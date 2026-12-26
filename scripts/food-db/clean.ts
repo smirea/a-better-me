@@ -29,6 +29,7 @@ const MOST_PER_SERVING: Record<string, number> = {
 const FORTIFIED_OR_RICH_RE = /\b(energy|electrolyte|hydrat|vitamin|protein|shake|meal\s+replacement|nutrition|pre-?workout|boost|ensure|pedialyte|liquid\s+i\.?v|yeast|cereal|oat|emergen|airborne|celsius|monster|red\s+bull|alani|prime|propel|gatorade|bodyarmor|vitaminwater|bai|muscle\s+milk|premier|fairlife|core\s+power|ovaltine|carnat|slimfast|glucerna|huel|soylent|liver|oyster|clam|mussel|sardine|tuna|salmon|spinach|kale|greens|seaweed|nori|kelp|salt|seasoning|soy\s+sauce|broth|bouillon|infant|formula|baby|toddler|bar\b|powder|mix|smoothie|juice|citrus|orange|acerola|guava|kiwi|pepper|egg|shrimp|prawn|squid|calamari|brain|kidney|gizzard|cod|herring|mackerel|anchovy|enriched|fortified|impossible|beyond|bubbl'r|naked)\b/i;
 const POLYOL_RE = /itol|isomalt|polyol|sugar alcohol|hydrogenated starch|edulcorant/i;
 const ALLULOSE_RE = /allulose|psicose|alulosa/i;
+const LOW_CAL_CARB_RE = /\b(inulin|chicory|resistant\s+(?:dextrin|starch|maltodextrin)|soluble\s+(?:corn|tapioca)\s+fiber|polydextrose|keto)\b/i;
 const CAFFEINE_RE = /caffeine|coffee|tea\b|cocoa|cacao|chocolate|guarana|cola|kola|mate\b|guayusa|espresso|matcha|energy|pre-?workout|celsius|monster|red\s*bull|alani|bang|reign|rockstar|ghost|prime|bubbl'r|dr\.?\s*pepper|mountain\s*dew|mtn\s*dew|pepsi|coke|sunkist|barq/i;
 const HIGH_NA_RE = /\b(salt|salts|sel\b|kala\s+namak|season\w*|spice|rub|masala|curry\s+powder|bouillon|broth|stock|caldo|consomm[eé]|base|soy|tamari|shoyu|miso|baking\s+(?:soda|powder)|bicarbonate|electrolytes?|hydration|pickle|olive|anchov|caper|brine|cure|jerky|ham|bacon|salami|prosciutto|yeast|msg|glutamate|gravy|dip\s+mix|soup\s+mix|taco|chili\s+mix|ranch|marinade|sauce|mustard|worcestershire|teriyaki|fish\s+sauce|oyster\s+sauce|ramen|noodle\s+soup|dressing|pretzel|cracker|chip|popcorn|caviar|roe|seaweed|kelp|wakame|umeboshi|kimchi|sauerkraut|cheese|parmesan|feta|haloumi|halloumi|pastrami|corned\s+beef|pepperoni|sausage|hot\s+dog|frank|bologna|spam|sardine|herring|kipper|smoked|salted|curry\s+paste|dashi|furikake|taj[ií]n|saz[oó]n|adobo|old\s+bay|lawry|flavacol|crab\s+boil|boil\b|condiment|tenderizer)\b/i;
 const SALTY_LIQUID_OK_RE = /\b(soup|broth|stock|bouillon|sauce|dressing|vinaigrette|marinade|glaze|brine|pickle|olive|kraut|kimchi|clam|oyster|tomato|vegetable|v8|clamato|bloody\s+mary|michelada|margarita|martini|cooking\s+wine|season\w*|amino|soy|tamari|shoyu|miso|vinegar|concentrate|enhancer|bitters|shot|tonic|fermented|mayo|mayonnaise|ketchup|mustard|salsa|ranch|caesar|ketjap|picante|dip|spread|pesto|teriyaki|bbq|barbecue|worcestershire|buffalo)\b/i;
@@ -176,7 +177,8 @@ export function checkLabelContradiction(n: Nutrients, perUnit: "g" | "mL", serv:
   if (!Object.keys(n).length) return undefined;
   if (n.k !== undefined && n.p !== undefined && n.f !== undefined && n.c !== undefined && !isAlcoholic(n, name, cats)) {
     if (n.k > 30 && n.p === 0 && n.f === 0 && n.c === 0 && (!serv || serv >= 5)) return `${tidy(n.k)} kcal with 0 g macros`;
-    const macroK = 4 * n.p + 9 * n.f + 4 * n.c + 2 * (n["291"] ?? 0);
+    // `c` is total carbohydrates on US/CA panels (and after single-source cleaning), so fiber is already inside `c`.
+    const macroK = 4 * n.p + 9 * n.f + 4 * n.c;
     if (n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv)) return `${tidy(n.k)} kcal exceeds ${tidy(macroK)} kcal from macros`;
   }
   const c100 = contradiction({ per: { quantity: 100, unit: perUnit }, nutrients: n });
@@ -199,10 +201,18 @@ function roundness(n: Nutrients, scale: number, keys: [string, number][] = [["k"
 function rescaleByServing(n: Nutrients, serv: number, keep: (id: string, v: number) => boolean): Nutrients {
   const factor = 100 / serv, out: Nutrients = {};
   for (const [id, v] of Object.entries(n)) out[id] = keep(id, v) ? v : tidy(v * factor);
-  if (out["269"] !== undefined && out.c !== undefined && out["269"] > out.c + 1.5) delete out["269"];
-  if (out["291"] !== undefined && out.c !== undefined && out["291"] > out.c + 1.5) delete out["291"];
-  if (out["606"] !== undefined && out.f !== undefined && out["606"] > out.f + 1.5) delete out["606"];
-  if (out["539"] !== undefined && out["269"] !== undefined && out["539"] > out["269"] + 1.5) delete out["539"];
+  const fixSub = (sub: string, parent: string) => {
+    const sv = out[sub], pv = out[parent], raw = n[sub];
+    if (sv === undefined || pv === undefined || sv <= pv + 1.5) return;
+    // Mixed panels can already have a per-100 sub-nutrient beside per-serving macros; keep it when it fits as-is and rounds cleanly per serving.
+    const perServ = raw !== undefined ? (raw * serv) / 100 : NaN;
+    if (raw !== undefined && raw <= pv + 1.5 && perServ >= 0.4 && Math.abs(perServ - Math.round(perServ * 2) / 2) <= 0.08) out[sub] = raw;
+    else delete out[sub];
+  };
+  fixSub("269", "c");
+  fixSub("291", "c");
+  fixSub("606", "f");
+  fixSub("539", "269");
   return out;
 }
 
@@ -298,17 +308,33 @@ function cleanSingleSource(src: SourceRecord, pre = repairServingFromEvidence(sr
 
   const alc = isAlcoholic(n, src.name, src.categories);
 
-  // 1a. Calories per 100 beside macros per serving: rescale non-k nutrients by 100/serv when that fits calories
-  if (!alc && serv && serv >= 5 && serv <= 92 && n.k !== undefined && n.k >= 40 && n.p !== undefined && n.f !== undefined && n.c !== undefined) {
+  // 1a. Calories per 100 beside macros per serving (OFF-only): rescale non-k nutrients by 100/serv when that fits calories
+  if (src.source === "off" && !alc && serv && serv >= 5 && serv <= 92 && n.k !== undefined && n.k >= 40 && n.p !== undefined && n.f !== undefined && n.c !== undefined) {
     const macroK = 4 * n.p + 9 * n.f + 4 * n.c;
-    if (n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv) && roundness(n, 1, [["p", 1], ["f", 0.5], ["c", 1]]) < 0.22) {
+    const macroKeys: [string, number][] = [["p", 1], ["f", 0.5], ["c", 1]];
+    // Net-carb entries (`c < fiber`) explain their calories via `2 * fiber` and belong in step 3's carb repair, not serving rescaling.
+    const netCarbExplainsK = n["291"] !== undefined && n["291"] >= 1 && n.c < n["291"] - 1
+      && n.k <= macroK + 2 * n["291"] + Math.max(25, 0.15 * (macroK + 2 * n["291"])) + roundSlackK(n, serv);
+    const bigMacros = macroKeys.filter(([id]) => n[id]! >= 1);
+    const r1 = roundness(n, 1, macroKeys), r1Big = roundness(n, 1, bigMacros), rServBig = roundness(n, serv / 100, bigMacros);
+    const hasPer100Macro = bigMacros.some(([id, step]) => {
+      const v = n[id]!;
+      return Math.abs(v - Math.round(v / step) * step) / step > 0.15
+        && Math.abs(v * (serv / 100) - Math.round((v * (serv / 100)) / step) * step) / step < 0.1;
+    });
+    if (!netCarbExplainsK && n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv) && r1 < 0.22 && !(r1Big > 0.05 && rServBig <= r1Big) && !hasPer100Macro) {
       const cand = rescaleMacrosByServing(n, serv);
       const sp = cand.p!, sf = cand.f!, sc = cand.c!, sMk = 4 * sp + 9 * sf + 4 * sc;
       const sLeast = 4 * sp + 9 * sf + 4 * (cand["269"] ?? 0), sFib = cand["291"] ?? 0;
-      const lowCalCarb = sFib >= 5 || Boolean(n.sa || n.er || n.au);
-      const fitsHi = n.k <= sMk + 2 * sFib + Math.max(25, 0.15 * sMk) + roundSlackK(cand, serv);
-      const fitsLo = n.k >= sLeast * 0.78 - 20 && (lowCalCarb || n.k >= sMk * 0.55 - 25);
-      if (sp + sf + sc <= maxPfc && fitsHi && fitsLo) {
+      const sLow = sFib + (cand.sa ?? 0) + (cand.er ?? 0) + (cand.xy ?? 0) + (cand.ma ?? 0) + (cand.so ?? 0) + (cand.au ?? 0);
+      const lowCalText = `${src.name} ${src.ingredients}`;
+      const hasLowCalIng = POLYOL_RE.test(lowCalText) || ALLULOSE_RE.test(lowCalText) || LOW_CAL_CARB_RE.test(lowCalText);
+      const sMinK = hasLowCalIng ? sLeast : 4 * sp + 9 * sf + 4 * Math.max(0, sc - sLow);
+      const candSlack = roundSlackK(cand, serv);
+      const maxScaledPfc = serv >= 20 && unit === "g" ? 105 : maxPfc;
+      const fitsHi = n.k <= sMk + Math.max(25, 0.15 * sMk) + candSlack;
+      const fitsLo = n.k >= sLeast * 0.78 - 20 && n.k >= sMinK - Math.max(25, 0.15 * sMinK) - candSlack;
+      if (sp + sf + sc <= maxScaledPfc && fitsHi && fitsLo && !checkLabelContradiction(cand, unit, serv, src.name, src.categories)) {
         for (const k of Object.keys(n)) delete n[k];
         Object.assign(n, cand);
         macrosRescaled = true;
@@ -317,8 +343,8 @@ function cleanSingleSource(src: SourceRecord, pre = repairServingFromEvidence(sr
     }
   }
 
-  // 1b. kJ filed as kcal (checked after macros_per_serving so serv ~24 g doesn't mimic 4.184)
-  if (!alc && n.k !== undefined && n.k >= 80 && n.k <= 3800 && n.p !== undefined && n.f !== undefined && n.c !== undefined) {
+  // 1b. kJ filed as kcal (skip small-serving records with <=955 kcal and broken-carb records so serving-size errors don't mimic 4.184)
+  if (!alc && n.k !== undefined && n.k >= 80 && n.k <= 3800 && (n.k > 955 || !serv || serv >= 80) && n.p !== undefined && n.f !== undefined && n.c !== undefined && !(n["269"] !== undefined && n["269"] > n.c + 1.5)) {
     const mk = 4 * n.p + 9 * n.f + 4 * n.c;
     if (mk >= 20 && n.k / mk >= 3.6 && n.k / mk <= 5.0) {
       const fixed = tidy(n.k / 4.184);
@@ -414,9 +440,13 @@ function cleanSingleSource(src: SourceRecord, pre = repairServingFromEvidence(sr
   }
   if (n.c !== undefined && n["291"] !== undefined && n["291"] >= 1 && n.c < n["291"] - 1) {
     const fib = n["291"], sumC = tidy(n.c + fib);
-    // Avoid turning 0-carb fat/protein/spice items (e.g. butter with app-guessed fiber) into carb foods.
+    const mkAvail = 4 * (n.p ?? 0) + 9 * (n.f ?? 0) + 4 * n.c;
+    // Avoid turning 0-carb fat/protein/spice items (e.g. butter with app-guessed fiber) into carb foods,
+    // and avoid doubling carbs when calories already sit below available-carb energy (`c` already includes low-cal carbs/fiber).
     const fatProteinFitsK = n.c === 0 && n.k !== undefined && 4 * (n.p ?? 0) + 9 * (n.f ?? 0) >= n.k - 15;
-    if (!fatProteinFitsK && fib <= 95 && (n.p ?? 0) + (n.f ?? 0) + sumC <= maxPfc && !checkLabelContradiction({ ...n, c: sumC }, unit, serv, src.name, src.categories)) { n.c = sumC; repaired = true; }
+    const availExceedsK = n.k !== undefined && (n.k < mkAvail - roundSlackK(n, serv) || (n.k < mkAvail && n.c >= 0.8 * fib));
+    const usdaNotNet = src.source === "usda" && (n.k === undefined || n.k <= mkAvail + 10);
+    if (!fatProteinFitsK && !availExceedsK && !usdaNotNet && fib <= 95 && (n.p ?? 0) + (n.f ?? 0) + sumC <= maxPfc && !checkLabelContradiction({ ...n, c: sumC }, unit, serv, src.name, src.categories)) { n.c = sumC; repaired = true; }
     else { delete n["291"]; repaired = true; }
   }
   if (n.c !== undefined && n["269"] !== undefined) {
@@ -533,9 +563,25 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
       if ((r >= 700 && r <= 1400 && vu <= 15_000) || (vo < 1 && vu >= 10 && vu <= 15_000 && r >= 0.0004 && r <= 0.005)) offN[id] = vu;
       else if ((r >= 0.0007 && r <= 0.0014 && vo <= 15_000) || (vu < 1 && vo >= 10 && vo <= 15_000 && r >= 200 && r <= 2500)) usdaN[id] = vo;
     }
-    for (const [a, b] of [[offN, usdaN], [usdaN, offN]] as const) {
-      if (a.c !== undefined && b.c !== undefined && a["291"] !== undefined && a["291"] >= 1.5 && Math.abs(a.c + a["291"] - b.c) <= 1.5 + 0.05 * b.c && Math.abs(a.c - b.c) >= a["291"] * 0.65) a.c = b.c;
-      if (a["606"] && a.f === undefined && b.f !== undefined && b.f >= a["606"] - 1) a.f = b.f;
+    const nearNum = (a: number | undefined, b: number | undefined, abs: number, rel: number) =>
+      a === undefined || b === undefined || Math.abs(a - b) <= Math.max(abs, rel * Math.max(a, b));
+    // Only Open Food Facts carries EU/available-carb entries beside USDA total-carb labels; never overwrite USDA carbs from OFF,
+    // and only replace OFF carbs when the rest of the panel describes the same formulation and stays valid.
+    if (
+      offN.c !== undefined && usdaN.c !== undefined && offN["291"] !== undefined && offN["291"] >= 2
+      && usdaN.c > offN.c
+      && Math.abs(offN.c + offN["291"] - usdaN.c) <= 1.5 + 0.05 * usdaN.c
+      && usdaN.c - offN.c >= offN["291"] * 0.75
+      && nearNum(offN.k, usdaN.k, 20, 0.12) && nearNum(offN.p, usdaN.p, 1.5, 0.15)
+      && nearNum(offN.f, usdaN.f, 1.5, 0.15) && nearNum(offN["291"], usdaN["291"], 1.5, 0.2)
+      && (offN.p ?? 0) + (offN.f ?? 0) + usdaN.c <= maxPfc
+      && !checkLabelContradiction({ ...offN, c: usdaN.c }, off.perUnit, offPre.servingQty ?? serv, off.name, off.categories)
+    ) {
+      offN.c = usdaN.c;
+      offServRepaired = true;
+    }
+    for (const [a, b, aSrc, aServ] of [[offN, usdaN, off, offPre.servingQty], [usdaN, offN, usda, usdaPre.servingQty]] as const) {
+      if (a["606"] && a.f === undefined && b.f !== undefined && b.f >= a["606"] - 1 && nearNum(a.p, b.p, 2, 0.25) && nearNum(a.c, b.c, 2, 0.25) && !checkLabelContradiction({ ...a, f: b.f }, aSrc.perUnit, aServ, aSrc.name, aSrc.categories)) a.f = b.f;
       const mins = ["301", "303", "304", "305", "306", "307", "309"] as const;
       for (let i = 0; i < mins.length; i++) for (let j = i + 1; j < mins.length; j++) {
         const m1 = mins[i]!, m2 = mins[j]!, v = a[m1];
@@ -551,7 +597,7 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
   const offRes = cleanSingleSource(off, offPre), usdaRes = cleanSingleSource(usda, usdaPre);
   const offC = offRes.nutrients, usdaC = usdaRes.nutrients;
   const offOk = Object.keys(offC).length > 0 && !checkLabelContradiction(offC, off.perUnit, offRes.servingQty, off.name, off.categories);
-  const usdaOk = Object.keys(usdaC).length > 0 && !checkLabelContradiction(usdaC, usda.perUnit, usdaRes.servingQty, usda.name);
+  const usdaOk = Object.keys(usdaC).length > 0 && !checkLabelContradiction(usdaC, usda.perUnit, usdaRes.servingQty, usda.name, usda.categories);
   if (!offOk && !usdaOk) return { perUnit, servingQty: serv, servingText: usda.servingText || off.servingText, nutrients: {}, primarySource: "none", date: off.date >= usda.date ? off.date : usda.date };
 
   // Prefer manufacturer-submitted USDA whenever macros agree, OFF has all-zero macros while USDA has real kcal, OFF is incomplete/missing serving text on close macros, or OFF was bot-touched / app-guessed / repaired / had extreme micro errors.
@@ -579,7 +625,7 @@ export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[
       if ((id === "606" || (FATTY_ACID_IDS as readonly string[]).includes(id)) && ((merged.f === 0 && val > 0) || (merged.f !== undefined && val > merged.f + 1.5))) continue;
       if ((id === "269" || id === "291") && ((merged.c === 0 && val > 0) || (merged.c !== undefined && val > merged.c + 1.5))) continue;
       if (id === "539" && (((merged["269"] === 0 || merged.c === 0) && val > 0) || (merged["269"] !== undefined && val > merged["269"] + 1.5) || (merged.c !== undefined && val > merged.c + 1.5))) continue;
-      if (!checkLabelContradiction({ ...merged, [id]: val }, pSrc.perUnit, pRes.servingQty ?? sRes.servingQty, pSrc.name)) merged[id] = val;
+      if (!checkLabelContradiction({ ...merged, [id]: val }, pSrc.perUnit, pRes.servingQty ?? sRes.servingQty, pSrc.name, pSrc.categories)) merged[id] = val;
     }
   }
   const winServ = pRes.servingQty ?? (sameUnit ? sRes.servingQty : null);
