@@ -83,7 +83,7 @@ export function namedChain(query: string): string | undefined {
  * "latte" lists the plain latte before a Pistachio Latte, and an item's sizes smallest first. Those
  * logged before are left out, since whoever asks finds them among their own foods by the same words, but not by another
  * name of the chain ("cfa"): then they are here, as they are saved. A dish the owner made with an item's name stands in for it until the chain is named,
- * since it has none of the item's choices. What only goes on something else comes after everything else.
+ * since it has none of the item's choices. What only goes on something else comes after everything else, unless it is just what was named.
  */
 export function searchMenus(db: Db, query: string, limit: number, now: string): FoundFood[] {
   const readings = asked(query);
@@ -103,11 +103,13 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
       const isTheirs = readings.some((terms) => terms.every((term) => entry.own.some((word) => word.startsWith(term))));
       if (isKnown ? isTheirs : entry.menu.brand !== chain && names.has(nameKey(entry.food.name, null))) return [];
       const more = Math.min(...fitting.map((terms) => entry.named.filter((word) => !terms.some((term) => word.startsWith(term))).length));
-      return [{ ...entry, isKnown, more, whole: Math.max(...fitting.map((terms) => terms.filter((term) => entry.words.includes(term)).length)) }];
+      // "Chick-fil-A" begins "filet" too, so only whole words name a topping.
+      const isBeside = entry.food.topping === true && !fitting.some((terms) => entry.named.every((word) => terms.includes(word)));
+      return [{ ...entry, isKnown, isBeside, more, whole: Math.max(...fitting.map((terms) => terms.filter((term) => entry.words.includes(term)).length)) }];
     })
     .toSorted(
       (a, b) =>
-        Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || b.whole - a.whole || a.more - b.more || a.item.length - b.item.length ||
+        Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.isBeside) - Number(b.isBeside) || b.whole - a.whole || a.more - b.more || a.item.length - b.item.length ||
         a.item.localeCompare(b.item) || a.size - b.size,
     );
   const foods = lives(db, matching.filter(({ isKnown }) => isKnown).map(({ id }) => id));
