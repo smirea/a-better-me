@@ -24,12 +24,12 @@ function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): Interna
   };
 }
 
-type Row = Partial<Record<"drop" | "numbers" | "same" | "name" | "short" | "brand" | "plain" | "parts" | "seenName" | "seenMacros", string>>;
+type Row = Partial<Record<"drop" | "numbers" | "same" | "name" | "short" | "brand" | "plain" | "parts" | "seenName" | "seenMacros" | "portion", string>>;
 const curate = (...rows: [string, Row][]) =>
   parseCuration([
     CURATION_HEADER,
     ...rows.map(([bc, r]) =>
-      [bc, r.drop ?? "", r.numbers ?? "", r.same ?? "", r.name ?? "", r.short ?? "", r.brand ?? "", r.plain ?? "", r.parts ?? "", r.seenName ?? "", r.seenMacros ?? ""].join("\t"),
+      [bc, r.drop ?? "", r.numbers ?? "", r.same ?? "", r.name ?? "", r.short ?? "", r.brand ?? "", r.plain ?? "", r.parts ?? "", r.seenName ?? "", r.seenMacros ?? "", r.portion ?? ""].join("\t"),
     ),
   ].join("\n"));
 
@@ -422,4 +422,25 @@ test("a copy of a rejected panel is not an independent replacement", () => {
   const decide = (k: number) => buildProducts([biscotti(k)], curate([id, { numbers: "wrong", seenMacros: "143/14.29/0/82.14/25/36" }])).finalRecords[0];
   expect(decide(142.857)?.nutrients).toBeUndefined();
   expect(decide(386)?.nutrients?.k).toBe(108);
+});
+
+test("a checked portion and pack total belong to that barcode, and expire with a changed label", () => {
+  const can = "00011110000371", six = "00011110000372";
+  const make = (id: string, ml: number, k: number) => pkg(id, {
+    name: "Cola", brand: "Soda", perUnit: "mL", serving: { quantity: ml, unit: "mL", text: "1 can" },
+    nutrients100: { k, c: k / 4, f: 0, p: 0 },
+  });
+  const portion = JSON.stringify({ quantity: 222, unit: "mL", text: "1 can", total: 1330, sourceUrl: "https://example.org/label" });
+  const decision = curate([six, { same: "^" + can, numbers: "wrong", seenMacros: "7/0/0/1.75/?/?", portion }]);
+  const [joined] = buildProducts([make(can, 355, 42), make(six, 1350, 7)], decision).finalRecords;
+  expect(joined?.serving?.quantity).toBe(355);
+  expect(joined?.packages?.[six]).toEqual({ milliliters: 1330, serving: { quantity: 222, unit: "mL", text: "1 can" }, size: { quantity: 1, unit: "can" } });
+  const [changed] = buildProducts([make(six, 250, 42)], decision).finalRecords;
+  expect(changed?.serving?.quantity).toBe(250);
+  expect(changed?.packages).toBeUndefined();
+  for (const bad of ["{", '{"quantity":0,"unit":"g"}', '{"quantity":22,"unit":"oz"}']) {
+    expect(() => curate([can, { portion: bad }])).toThrow("portion");
+  }
+  const previous = CURATION_HEADER.split("\t").slice(0, 11).join("\t");
+  expect(parseCuration([previous, can + "\t".repeat(10)].join("\n"))).toEqual([{ barcode: can }]);
 });

@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { density } from "../../shared/food/food";
 import type { Nutrients } from "../../shared/food/nutrients";
-import type { Product } from "../../server/src/food/database";
+import { z } from "zod";
+import { Product } from "../../server/src/food/database";
 import { PLAIN, packageId, type PlainFood } from "../../server/src/food/find";
 import { comparedAt, contradiction, countsTheSame, type Label } from "../../server/src/food/label";
 import { stems } from "../../server/src/food/words";
@@ -389,7 +390,9 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
 
 // --- Consolidated Curation (`curation.tsv`) ---
 
-export const CURATION_HEADER = "barcode\tdrop\tnumbers\tsame\tname\tshort\tbrand\tplain\tparts\tseen_name\tseen_macros";
+const PREVIOUS_HEADER = "barcode\tdrop\tnumbers\tsame\tname\tshort\tbrand\tplain\tparts\tseen_name\tseen_macros";
+export const CURATION_HEADER = PREVIOUS_HEADER + "\tportion";
+const Portion = Product.shape.serving.unwrap().extend({ total: z.number().positive().optional(), sourceUrl: z.url().optional() });
 export type SeenMacros = { k?: number; p?: number; f?: number; c?: number; sug?: number; na?: number };
 export type CurationEntry = {
   barcode: string;
@@ -403,6 +406,7 @@ export type CurationEntry = {
   parts?: Product["parts"];
   seenName?: string;
   seenMacros?: SeenMacros;
+  portion?: z.output<typeof Portion>;
 };
 
 function parseParts(raw: string): Product["parts"] | string {
@@ -439,17 +443,18 @@ function parseSeenMacros(raw: string): SeenMacros | string {
 export function parseCuration(text: string, source = CURATION_FILE): CurationEntry[] {
   const lines = text.split("\n");
   const header = (lines[0] ?? "").replace(/\r$/, "");
-  if (header !== CURATION_HEADER) {
+  if (header !== CURATION_HEADER && header !== PREVIOUS_HEADER) {
     throw new Error(`${source}:1 invalid header (expected "${CURATION_HEADER}")`);
   }
+  const columns = header.split("\t").length;
   const seen = new Set<string>();
   const out: CurationEntry[] = [];
   for (let i = 1; i < lines.length; i++) {
     const raw = lines[i]!.replace(/\r$/, "");
     if (!raw) continue;
     const cols = raw.split("\t");
-    if (cols.length !== 11) throw new Error(`${source}:${i + 1} expected 11 tab-separated columns, got ${cols.length}`);
-    const [rawBc, drop, numbers, same, name, short, brand, plain, parts, seenName, seenMacros] = cols as string[];
+    if (cols.length !== columns) throw new Error(`${source}:${i + 1} expected ${columns} tab-separated columns, got ${cols.length}`);
+    const [rawBc, drop, numbers, same, name, short, brand, plain, parts, seenName, seenMacros, portion] = cols as string[];
     const fail = (msg: string) => new Error(`${source}:${i + 1} (${rawBc}): ${msg}`);
     let barcode: string;
     try { barcode = packageId(rawBc!.trim()); } catch { throw fail(`invalid barcode "${rawBc}"`); }
@@ -490,6 +495,13 @@ export function parseCuration(text: string, source = CURATION_FILE): CurationEnt
       const parsed = parseSeenMacros(seenMacros);
       if (typeof parsed === "string") throw fail(parsed);
       entry.seenMacros = parsed;
+    }
+    if (portion) {
+      try {
+        entry.portion = Portion.parse(JSON.parse(portion));
+      } catch {
+        throw fail("invalid package portion");
+      }
     }
     out.push(entry);
   }
@@ -591,24 +603,40 @@ export function applyCuration(
       inc(`drop:${c.drop}`);
       continue;
     }
+    if (!c.numbers && !c.portion) continue;
+    const hasN = Object.keys(rec.nutrients100).length > 0;
+    if (hasN && !checkLabelContradiction(rec.nutrients100, rec.perUnit, rec.serving?.quantity ?? null, rec.name) && !stillMatchesSeen(rec.nutrients100, c.seenMacros)) {
+      counts.staleNumbersSkipped++;
+      continue;
+    }
     if (c.numbers) {
-      const hasN = Object.keys(rec.nutrients100).length > 0;
-      if (hasN && !checkLabelContradiction(rec.nutrients100, rec.perUnit, rec.serving?.quantity ?? null, rec.name) && !stillMatchesSeen(rec.nutrients100, c.seenMacros)) {
-        counts.staleNumbersSkipped++;
-        continue;
-      }
-      const serv = rec.serving?.quantity ?? 0;
+      const serv = c.portion?.quantity ?? rec.serving?.quantity ?? 0;
+      let scaled: Nutrients | undefined;
       if (c.numbers === "macros" && !rec.macrosRescaled && hasN && serv >= 5 && serv < 98) {
-        const scaled = rescaleMacrosByServing(rec.nutrients100, serv);
-        if (!checkLabelContradiction(scaled, rec.perUnit, serv, rec.name)) { rec.nutrients100 = scaled; rec.macrosRescaled = true; inc("numbers:macros"); continue; }
+        scaled = rescaleMacrosByServing(rec.nutrients100, serv);
       } else if (c.numbers === "serving" && hasN && serv >= 5 && serv <= 750) {
-        const scaled = rescaleAllByServing(rec.nutrients100, serv);
-        if (!checkLabelContradiction(scaled, rec.perUnit, serv, rec.name)) { rec.nutrients100 = scaled; rec.macrosRescaled = true; inc("numbers:serving"); continue; }
+        scaled = rescaleAllByServing(rec.nutrients100, serv);
       }
-      if (rec.other && repeatedPanel(rec, rec.other)) delete rec.other;
-      inc(rec.other ? "numbers:other_source" : "numbers:removed");
-      if (!rec.other) rec.serving = null;
-      Object.assign(rec, byOther(rec));
+      if (scaled && !checkLabelContradiction(scaled, rec.perUnit, serv, rec.name)) {
+        rec.nutrients100 = scaled;
+        rec.macrosRescaled = true;
+        inc("numbers:" + c.numbers);
+      } else {
+        if (rec.other && repeatedPanel(rec, rec.other)) delete rec.other;
+        inc(rec.other ? "numbers:other_source" : "numbers:removed");
+        if (!rec.other) rec.serving = null;
+        Object.assign(rec, byOther(rec));
+      }
+    }
+    if (c.portion) {
+      // A verified serving can replace a multipack weight. It cannot convert a weight-based
+      // panel to a volume-based one or vice versa.
+      const { quantity, unit, text, total } = c.portion;
+      if (rec.perUnit !== unit && Object.keys(rec.nutrients100).length) continue;
+      rec.perUnit = unit;
+      rec.serving = { quantity, unit, ...(text && { text }) };
+      rec.packages = total ? { [c.barcode]: unit === "g" ? { grams: total } : { milliliters: total } } : {};
+      inc("portion");
     }
   }
 
