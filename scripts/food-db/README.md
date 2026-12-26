@@ -9,7 +9,7 @@ Run from the repository root. Worktrees share `.data/food-db` in the main checko
 ```sh
 nice -n 10 bun scripts/food-db/download.ts
 nice -n 10 bun scripts/food-db/ingest.ts
-nice -n 10 bun scripts/food-db/build.ts
+nice -n 10 bun --smol scripts/food-db/build.ts
 bun scripts/food-db/release.ts
 ```
 

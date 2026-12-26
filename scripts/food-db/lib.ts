@@ -61,14 +61,13 @@ export function parseBarcode(raw: string): ParsedBarcode {
 export { parsePackageSize } from "../../server/src/food/package-size";
 
 /** Atomic NDJSON writer: writes to `.tmp` and renames so stale tails can never survive; escapes U+2028/U+2029. */
-export function openNdjsonWriter(path: string) {
+export async function writeNdjson(path: string, rows: Iterable<{ json: string }>) {
   const tmp = `${path}.tmp`;
   rmSync(tmp, { force: true });
   const writer = Bun.file(tmp).writer();
-  return {
-    write: (obj: unknown) => writer.write(JSON.stringify(obj).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029") + "\n"),
-    async close() { await writer.end(); renameSync(tmp, path); },
-  };
+  for (const { json } of rows) writer.write(json.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029") + "\n");
+  await writer.end();
+  renameSync(tmp, path);
 }
 
 export function openGzipWriter(path: string) {

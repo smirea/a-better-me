@@ -18,7 +18,7 @@ import {
 } from "./clean";
 import {
   CURATION_FILE, DROPPED_NOT_US_GZ, OUT_DIR, STAGE_DIR, WORK_DB,
-  labelInGrams, openGzipWriter, openNdjsonWriter, parsePackageSize, tidy,
+  labelInGrams, openGzipWriter, parsePackageSize, tidy, writeNdjson,
 } from "./lib";
 import { checkRecord } from "./release";
 
@@ -239,8 +239,8 @@ export function emptyForms(all: InternalProduct[]): (p: InternalProduct, counted
   }
   // A package has no say in what it is itself, by either source.
   return (p, counted = p) => {
-    const { k, ...rest } = p.nutrients100;
-    if (k || Object.values(rest).some((amount) => amount > 0)) return false;
+    const { k } = p.nutrients100;
+    if (k || Object.values(p.nutrients100).some((amount) => amount > 0)) return false;
     if (k === undefined) return !p.serving;
     const at = amountClass(p), itself = said.get(counted)?.[at], own = words(counted);
     const others = (all: Counts | undefined, isOwn: boolean) => (all?.[at] ?? [0, 0]).map((many, kind) => many - Number(isOwn && kind === itself)) as Counts[number];
@@ -778,7 +778,7 @@ export function applyCuration(
 }
 
 /** Runs curation, brand+name collapsing, plain matching, and `checkRecord` validation on prepared single-barcode records. */
-export function buildProducts(
+export function buildProductLines(
   packages: InternalProduct[],
   decisions: CurationEntry[],
   drop: (reason: DropReason, row: Record<string, unknown>) => void = () => {},
@@ -815,6 +815,12 @@ export function buildProducts(
       (byKey.get(k) ?? byKey.set(k, []).get(k)!).push({ item: p, forms: formWordsOf(p.name, canonicalBrand, p.brand) });
     }
     for (const group of byKey.values()) {
+      if (group.length === 1) {
+        const { item } = group[0]!;
+        item.brand = canonicalBrand;
+        collapsed.push(item);
+        continue;
+      }
       // The ones that tell the most make the products, and the others only join them.
       const order = byNumbers();
       group.sort((a, b) => order(a.item, b.item));
@@ -834,10 +840,13 @@ export function buildProducts(
 
   // Plain-food matching + contract validation (shared `checkRecord` from `release.ts`, so release refuses 0)
   let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0, plainSubDropped = 0, finalStrippedNutrients = 0;
-  const finalRecords: Product[] = [];
+  // Keep only the sort keys and the emitted line. Retaining a second catalog of
+  // nutrient objects alongside the raw labels costs several GB at this point.
+  const finalRecords: { barcode: string; scans: number; hasN: boolean; json: string }[] = [];
+  const add = (p: Product) => finalRecords.push({ barcode: p.barcodes[0]!, scans: p.scans ?? 0, hasN: Boolean(p.nutrients), json: JSON.stringify(p) });
   for (const p of collapsed) {
     if (p.nameOnly) {
-      finalRecords.push({
+      add({
         barcodes: p.barcodes, name: p.name, ...(p.brand && { brand: p.brand }), ...(p.market && { market: p.market }),
         per: { quantity: 100, unit: p.perUnit }, source: p.source,
       });
@@ -935,10 +944,10 @@ export function buildProducts(
     };
     const checked = checkRecord(rec);
     if (checked.error || !checked.product) throw new Error(`Invalid product ${rec.barcodes[0]} (${rec.name}): ${checked.error}`);
-    finalRecords.push(checked.product);
+    add(checked.product);
   }
 
-  finalRecords.sort((a, b) => (b.scans ?? 0) - (a.scans ?? 0) || Number(Boolean(b.nutrients)) - Number(Boolean(a.nutrients)) || a.barcodes[0]!.localeCompare(b.barcodes[0]!));
+  finalRecords.sort((a, b) => b.scans - a.scans || Number(b.hasN) - Number(a.hasN) || a.barcode.localeCompare(b.barcode));
   return { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts };
 }
 
@@ -951,6 +960,7 @@ async function main() {
   const dropped = openGzipWriter(`${STAGE_DIR}/dropped-stage.ndjson.gz`);
   const drops: Record<string, number> = {};
   const linked = new Set(curation.flatMap((c) => c.same ? [c.barcode, c.same.target] : []));
+  const corrected = new Set(curation.filter((c) => c.numbers).map((c) => c.barcode));
   const verified = new Set(curation.filter((c) => c.portion?.nutrients).map((c) => c.barcode));
   const drop = (reason: DropReason, row: Record<string, unknown>) => {
     drops[reason] = (drops[reason] ?? 0) + 1;
@@ -958,7 +968,7 @@ async function main() {
   };
 
   const offMap = new Map<string, OffRow>();
-  for (const r of db.query("SELECT * FROM off_raw").all() as OffRow[]) {
+  for (const r of db.query<OffRow, []>("SELECT * FROM off_raw").iterate()) {
     if (r.barcode_kind === "invalid" || !r.barcode_id) { drop("invalid_barcode", { source: "off", code: r.code, name: r.name }); continue; }
     const bc = r.barcode_kind === "store_packed" ? (r.market === "US" ? usStoreBarcode(r.item_code, r.brand, r.brand_owner, r.name) : null) : r.barcode_id;
     if (!bc) { drop("store_packed", { source: "off", code: r.code, name: r.name, brand: r.brand }); continue; }
@@ -968,7 +978,7 @@ async function main() {
   }
   const usdaMap = new Map<string, UsdaRow[]>();
   const usdaDateOf = (r: UsdaRow) => r.modified_date || r.available_date || r.publication_date || "";
-  for (const r of db.query("SELECT * FROM usda_raw ORDER BY barcode_id, rev_rank").all() as UsdaRow[]) {
+  for (const r of db.query<UsdaRow, []>("SELECT * FROM usda_raw ORDER BY barcode_id, rev_rank").iterate()) {
     if (r.barcode_kind === "invalid" || !r.barcode_id) { if (r.rev_rank === 0) drop("invalid_barcode", { source: "usda", code: r.gtin_raw, name: r.description }); continue; }
     const bc = r.barcode_kind === "store_packed" ? usStoreBarcode(r.item_code, r.brand_name, r.brand_owner, r.description) : r.barcode_id;
     if (!bc) { if (r.rev_rank === 0) drop("store_packed", { source: "usda", code: r.gtin_raw, name: r.description, brand: r.brand_name }); continue; }
@@ -983,6 +993,9 @@ async function main() {
 
   for (const bc of allBarcodes) {
     const candidate = offMap.get(bc), usdaRevs = usdaMap.get(bc) ?? [], usda = usdaRevs[0] ?? null;
+    // Each code is visited once. Release its source rows as the cleaned catalog grows.
+    offMap.delete(bc);
+    usdaMap.delete(bc);
     // USDA Branded is the US label. A Canadian or Mexican record with the same GTIN can be a different formula.
     const off = candidate && (!usda || candidate.market === "US") ? candidate : null;
     const market = off?.market === "US" ? undefined : off?.market;
@@ -1021,7 +1034,9 @@ async function main() {
       };
     };
     const source = merged.primarySource === "off" || (merged.primarySource === "none" && !usda) ? "open_food_facts" : "usda";
-    const taken = by({ ...merged, source }, rawServText), other = merged.other && by(merged.other, merged.other.servingText?.trim());
+    const taken = by({ ...merged, source }, rawServText);
+    // A second panel can only replace an empty form or a label marked for correction.
+    const other = merged.other && (!merged.nutrients.k || corrected.has(bc)) ? by(merged.other, merged.other.servingText?.trim()) : undefined;
     // How much a serving is, either source can say.
     if (other && !other.serving && taken.serving?.unit === other.perUnit) other.serving = taken.serving;
     const prior = nameOnly && linked.has(bc) ? mergeNutrition(community, revisions) : undefined;
@@ -1029,11 +1044,9 @@ async function main() {
     singleProducts.push({ barcodes: [bc], name, brand, market, ...taken, other, ingredients, scans, hasImage, date: merged.date, nameOnly, previous });
   }
 
-  const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProducts(singleProducts, curation, drop);
+  const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProductLines(singleProducts, curation, drop);
 
-  const out = openNdjsonWriter(join(OUT_DIR, "products.ndjson"));
-  for (const r of finalRecords) out.write(r);
-  await out.close();
+  await writeNdjson(join(OUT_DIR, "products.ndjson"), finalRecords);
   await dropped.close();
   const tmpDrop = join(OUT_DIR, "dropped.ndjson.gz.tmp");
   const dropParts = [DROPPED_NOT_US_GZ, `${STAGE_DIR}/dropped-stage.ndjson.gz`].filter(existsSync);
@@ -1042,7 +1055,7 @@ async function main() {
   db.close();
   console.log("[build] Complete:", JSON.stringify({
     uniqueBarcodes: allBarcodes.length, singleProducts: singleProducts.length, collapsedByName, finalProducts: finalRecords.length,
-    scannedProducts: finalRecords.filter((r) => (r.scans ?? 0) > 0).length, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped,
+    scannedProducts: finalRecords.filter((r) => r.scans > 0).length, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped,
     finalStrippedNutrients, drops, curation: curationCounts,
   }, null, 2));
 }

@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Product } from "../../server/src/food/database";
 import { PLAIN } from "../../server/src/food/find";
 import { isCleanIngredients, isWeighed, normalizeServingQty, resolveUnit } from "./clean";
-import { buildProducts, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
+import { buildProductLines, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
+
+function buildProducts(...args: Parameters<typeof buildProductLines>) {
+  const { finalRecords, ...stats } = buildProductLines(...args);
+  return { ...stats, finalRecords: finalRecords.map(({ json }) => JSON.parse(json) as Product) };
+}
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
   return {
