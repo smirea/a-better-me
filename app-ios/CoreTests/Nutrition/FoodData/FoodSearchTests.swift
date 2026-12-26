@@ -204,7 +204,8 @@ struct FoodSearchTests {
     @Test func aStoreSearchShowsTheActualHouseBrandOfAPlainFood() async throws {
         var oats = food("Rolled oats, dry", id: "usda-173904", [.energy: 380], source: .usda)
         for (storeName, brand) in [("Costco", "Kirkland Signature"), ("Sam's Club", "Member's Mark"),
-                                   ("Target", "Good & Gather"), ("Walmart", "Great Value")] {
+                                   ("Target", "Good & Gather"), ("Walmart", "Great Value"), ("Walmart", "Equate"),
+                                   ("Target", "Market Pantry"), ("Kroger", "Simple Truth Organic")] {
             oats.product = FoodProduct(id: "00030000010402", of: oats.food.id, name: "Rolled Oats")
             oats.product?.brand = brand
             let online = try await search(StubBranded(hits: [oats]))

@@ -894,6 +894,10 @@ test("store searches fill open places with the house brand while keeping literal
     made("00072252100208", "Rolled Oats", "Good & Gather", 40, OATS),
     made("00072252100209", "Rolled Oats", "Great Value", 40, OATS),
     made("00072252100210", "Great Value Oat Bars", "Another Brand", 68, BAR),
+    made("00072252100211", "Vanilla Protein Shake", "Equate", 330, { k: 160 }),
+    made("00072252100212", "Vanilla Ice Cream", "Market Pantry", 85, { k: 120 }),
+    made("00072252100213", "Pistachio Ice Cream", "Favorite Day", 85, { k: 170 }),
+    made("00072252100214", "Organic Rolled Oats", "Simple Truth Organic", 40, OATS),
   ] });
   const brands = async (query: string) => (await server.search(query)).map((hit) => hit.product?.brand ?? hit.food.brand);
   expect(await brands("maple syrup costco")).toEqual(["Costco", "Kirkland Signature"]);
@@ -903,6 +907,11 @@ test("store searches fill open places with the house brand while keeping literal
   expect(await brands("club oats")).toEqual([]);
   expect(await brands("Target oats")).toEqual(["Good & Gather"]);
   expect(await brands("Walmart oat")).toEqual(["Great Value"]);
+  expect(await brands("protein shake Walmart")).toEqual(["Equate"]);
+  expect(await brands("Target ice cream")).toEqual(["Market Pantry", "Favorite Day"]);
+  expect(await brands("Target favorite day ice cream")).toEqual(["Favorite Day"]);
+  expect(await brands("Target Target")).toEqual([]);
+  expect(await brands("Kroger oats")).toEqual(["Simple Truth Organic"]);
 });
 
 test("a named cereal or beer beats a flavor unless the query specifies the variant", async () => {

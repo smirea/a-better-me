@@ -17,25 +17,14 @@ final class ExerciseCatalog {
     let articles: [String: Article]
 
     init() {
-        let decoded: [Exercise] = Self.load("exercises")
+        let decoded: [Exercise] = Bundle.core.decodedJSON("exercises")
         let bundled = decoded.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         self.bundled = bundled
         rankedBundled = Exercise.ranked(nameSorted: bundled)
         all = rankedBundled
         byID = Dictionary(uniqueKeysWithValues: decoded.map { ($0.id, $0) })
-        equipment = Dictionary(uniqueKeysWithValues: (Self.load("equipment") as [Equipment]).map { ($0.id, $0) })
-        articles = Dictionary(uniqueKeysWithValues: (Self.load("articles") as [Article]).map { ($0.id, $0) })
-    }
-
-    private static func load<T: Decodable>(_ name: String) -> T {
-        guard let url = Bundle.core.url(forResource: name, withExtension: "json") else {
-            fatalError("Missing \(name).json. Regenerate it with `bun app-ios/scripts/catalog.ts`.")
-        }
-        do {
-            return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
-        } catch {
-            fatalError("\(name).json does not match its Swift type: \(error)")
-        }
+        equipment = Dictionary(uniqueKeysWithValues: (Bundle.core.decodedJSON("equipment") as [Equipment]).map { ($0.id, $0) })
+        articles = Dictionary(uniqueKeysWithValues: (Bundle.core.decodedJSON("articles") as [Article]).map { ($0.id, $0) })
     }
 
     /// Markdown with "Setting up", "Exercise technique", and "Description" sections. The first call maps the bundled

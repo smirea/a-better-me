@@ -23,19 +23,24 @@ struct FoodSearchResult: Identifiable, Hashable, Sendable {
     var id: String { "\(group.rawValue)/\(key)" }
 }
 
+// The server can return a plain food sold under any of the store's own brands.
+private let houseBrands: [(store: [String], brands: [String])] = {
+    let stores: [String: [String]] = Bundle.core.decodedJSON("house-brands")
+    return stores.map { (FoodText.terms($0.key), $0.value.flatMap(FoodText.terms)) }
+}()
+
 private func brandQueryTerms(_ terms: [String]) -> [String] {
-    terms.flatMap { term -> [String] in
+    var query = terms.flatMap { term -> [String] in
         switch term {
         case "coke", "cocacola": ["coca", "cola"]
         case "tjs": ["trader", "joe"]
-        // A store search can also find a plain food sold under the store's own brand.
-        case "costco": [term, "kirkland", "signature"]
-        case "sam" where terms.contains("club"): [term, "member", "mark"]
-        case "walmart": [term, "great", "value"]
-        case "target": [term, "good", "gather"]
         default: [term]
         }
     }
+    for (store, brands) in houseBrands where store.allSatisfy(terms.contains) {
+        query += brands
+    }
+    return query
 }
 
 extension Helping {
