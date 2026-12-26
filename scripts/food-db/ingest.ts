@@ -89,9 +89,14 @@ function offPanel(row: OffNutrition) {
   const ratio = s / 100;
   const changed = ["k", "p", "f", "c", "269", "307"].filter((id) =>
     a[id] !== undefined && b[id] !== undefined && Math.abs(a[id]! - b[id]!) * ratio > (id === "k" ? 4 : id === "307" ? 5 : 0.8));
-  if (changed.length && (serving.last_updated_t ?? 0) > previous) return serving;
   const repeated = changed.filter((id) => id !== "k" && Math.abs(a[id]! - b[id]! * ratio) < Math.max(0.02, 0.02 * a[id]!));
-  return repeated.length >= 2 && Math.abs(a.k - b.k) * ratio < 2 ? serving : summary;
+  const delta = Math.abs(a.k - b.k) * ratio;
+  if (repeated.length >= 2 && delta < 2) return serving;
+  if (!changed.length || (serving.last_updated_t ?? 0) <= previous) return summary;
+  // A new contributor can put a spoon's nutrition under the weight of the entire bottle.
+  // For a large energy change require evidence that the summary copied the serving verbatim.
+  const copied = repeated.length >= 2 && Math.abs(a.k - b.k * ratio) < Math.max(0.1, 0.02 * a.k);
+  return copied || delta <= Math.max(5, 0.1 * a.k * ratio) ? serving : summary;
 }
 
 /** An edit to the description, category or estimated nutrients says nothing about how recently someone read the label. */
@@ -125,6 +130,13 @@ export function extractOffNutrients(row: OffNutrition, panel = offPanel(row)): N
       if (!fact || !source || source === "estimate" || fact.unit?.startsWith("%") && id !== "alcohol") return;
       const raw = amount(fact.value);
       if (raw === undefined) return;
+      if (id === "alcohol" && fact.source_index !== undefined) {
+        // A percentage can't be scaled from a serving to 100 mL. If the two disagree,
+        // we can't distinguish % ABV from grams of ethanol entered in the same field.
+        const input = row.nutrition?.input_sets?.[fact.source_index];
+        const abv = amount(input?.nutrients?.alcohol?.value);
+        if (input?.per === "serving" && abv !== undefined && Math.abs(raw - abv) > 0.01) return;
+      }
       const value = portion && id !== "alcohol" ? raw * 100 / portion : raw;
       if (fact.unit === "mg") return value / 1000;
       if (fact.unit === "µg" || fact.unit === "mcg") return value / 1e6;
@@ -132,7 +144,7 @@ export function extractOffNutrients(row: OffNutrition, panel = offPanel(row)): N
     }
     const legacy = row.nutriments;
     const printed = amount(legacy?.[id]);
-    if (serving && printed !== undefined) return printed * 100 / serving;
+    if (serving && printed !== undefined) return id === "alcohol" ? printed : printed * 100 / serving;
     return amount(legacy?.[id + "_100g"]);
   };
   const out: Nutrients = {};

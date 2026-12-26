@@ -85,11 +85,43 @@ test("only a newer and coherent serving can displace a complete formula", () => 
     proteins: { source: "packaging", value: p }, carbohydrates: { source: "packaging", value: c }, fat: { source: "packaging", value: 0 },
   });
   const summary = { preparation: "as_sold", per: "100g", nutrients: nutrients(80, 6, 14) };
-  const read = (updated: number, k = 100, p = 20) => {
-    const panel = { last_updated_t: updated, source: "packaging", preparation: "as_sold", per: "serving", per_quantity: 200, per_unit: "g", nutrients: nutrients(k, p, 5) };
+  const read = (updated: number, k = 155, p = 20) => {
+    const panel = { last_updated_t: updated, source: "packaging", preparation: "as_sold", per: "serving", per_quantity: 200, per_unit: "g", nutrients: nutrients(k, p, k === 155 ? 19 : 5) };
     return extractOffNutrients({ serving_quantity: 200, nutrition: { input_sets: [{ last_updated_t: 20 }, panel], aggregated_set: summary } });
   };
-  expect(read(30)).toEqual({ k: 50, p: 10, f: 0, c: 2.5 });
+  expect(read(30, 100)).toEqual({ k: 80, p: 6, f: 0, c: 14 });
+  expect(read(30)).toEqual({ k: 77.5, p: 10, f: 0, c: 9.5 });
   expect(read(10)).toEqual({ k: 80, p: 6, f: 0, c: 14 });
   expect(read(30, 100, 200)).toEqual({ k: 80, p: 6, f: 0, c: 14 });
+});
+
+test("a more recent serving edit cannot turn a tablespoon of oil into a liter or a 20 oz cola into 47 kcal", () => {
+  function read(quantity: number, per100: number[], serving: number[]) {
+    const panel = ([k, f, c]: number[]) => ({
+      "energy-kcal": { source: "packaging", source_index: 0, value: k }, proteins: { source: "packaging", value: 0 },
+      fat: { source: "packaging", value: f }, carbohydrates: { source: "packaging", value: c },
+    });
+    return extractOffNutrients({ serving_quantity: quantity, nutrition: {
+      aggregated_set: { preparation: "as_sold", per: "100ml", nutrients: panel(per100) },
+      input_sets: [{ last_updated_t: 10 }, { source: "packaging", last_updated_t: 20, preparation: "as_sold",
+        per: "serving", per_quantity: quantity, per_unit: "mL", nutrients: panel(serving) }],
+    } });
+  }
+  expect(read(1000, [800, 93.33, 0], [120, 14, 0]).k).toBe(800);
+  expect(read(591, [44, 0, 11.8], [47.4, 0, 11.8]).k).toBe(44);
+  expect(read(240, [120, 4.5, 6], [120, 4.5, 6]).k).toBe(50);
+});
+
+test("alcohol by volume is independent of serving size, and a normalized percentage with conflicting evidence is omitted", () => {
+  const legacy = { nutrition_data_per: "serving", serving_quantity: 355, nutriments: { alcohol: 5, "energy-kcal": 148 } };
+  expect(extractOffNutrients(legacy)["221"]).toBeCloseTo(3.945);
+  const read = (value: number) => extractOffNutrients({ nutrition: {
+    aggregated_set: { per: "100ml", preparation: "as_sold", nutrients: {
+      "energy-kcal": { value: 42, source: "packaging" },
+      alcohol: { value, unit: "% vol", source_index: 0, source: "packaging" },
+    } },
+    input_sets: [{ per: "serving", per_quantity: 355, nutrients: { alcohol: { value: 5, unit: "% vol" } } }],
+  } });
+  expect(read(5)["221"]).toBeCloseTo(3.945);
+  expect(read(5 * 100 / 355)).toEqual({ k: 42 });
 });

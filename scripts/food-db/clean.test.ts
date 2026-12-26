@@ -482,3 +482,13 @@ test("flavor and brand words don't turn canned drinks into 12 ounces of solids",
   for (const name of ["Ground Coffee", "Baking Soda", "Tuna in Water", "Protein Drink Powder", "Coffee Candy"])
     expect(unit(name), name).toBe("g");
 });
+
+test("a beer's untrustworthy alcohol value cannot contribute more energy than the whole drink", () => {
+  const beer = (ethanol: number, k = 42) => mergeNutrition(src({
+    source: "off", name: "Lager Beer", brand: "Brewer", ingredients: "", perUnit: "mL", servingQty: 355,
+    servingText: "1 bottle", nutrients: { k, f: 0, p: 0.4, c: 3, "221": ethanol },
+  }), []).nutrients;
+  expect(beer(10.1781)).toEqual({ k: 42, f: 0, p: 0.4, c: 3 });
+  expect(beer(3.945)["221"]).toBe(3.945);
+  expect(beer(3.945, 0).k).toBeUndefined();
+});

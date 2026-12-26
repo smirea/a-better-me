@@ -465,6 +465,12 @@ function cleanSingleSource(src: SourceRecord, pre = repairServingFromEvidence(sr
       delete n["539"];
     }
   }
+  // OFF sometimes records the grams in a whole beer as its percentage by volume.
+  // A conflicting percentage is unreliable. A zero-calorie alcoholic drink is unreliable too.
+  if (n["221"] && n.k !== undefined && 7 * n["221"] > 1.25 * n.k + 5) {
+    if (n.k === 0 && isAlcoholicName(src.name, src.categories, src.ingredients)) delete n.k;
+    delete n["221"];
+  }
   return { nutrients: n, servingQty: serv, macrosRescaled, repaired, hadAppGuesses, hadExtremeMicro };
 }
 
