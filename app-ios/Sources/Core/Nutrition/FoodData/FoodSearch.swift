@@ -23,6 +23,15 @@ struct FoodSearchResult: Identifiable, Hashable, Sendable {
     var id: String { "\(group.rawValue)/\(key)" }
 }
 
+extension Helping {
+    /// A search for Jif can match the same plain peanut butter as another brand. Show which package matched.
+    func name(matching terms: [String]) -> String {
+        guard !terms.isEmpty, food.kind == .plain, let product, let brand = product.brand,
+              FoodText.terms(brand).contains(where: terms.contains) else { return name }
+        return Food.displayName(product.name, brand: brand)
+    }
+}
+
 /// The owner's side of a search, read once when the logger opens: everything stored, one history row per food (as last
 /// eaten, most recently logged first, with the days it was logged lately, in all and per meal section), each hour's and
 /// section's Picks, and favorites. It also keeps the owner's meal sections and display, which the logger reads with it.
@@ -121,12 +130,15 @@ struct FoodLibrary: Sendable {
     func package(_ product: FoodProduct, _ barcode: ScannedBarcode? = nil) -> FoodSearchResult? {
         guard let food = book.current(product.foodID) else { return nil }
         let stored = StoredFood(food: food, last: latest[food.id]?.portion, book: book)
-        guard let pick = stored.pick(product, barcode, isNew: false) else { return nil }
+        guard let pick = stored.pick(product, barcode, isNew: book.products[product.id] == nil) else { return nil }
         return FoodSearchResult(group: .branded, helping: pick.helping, found: pick.found)
     }
 
     /// A food a search found, as the one it is here when it is stored.
     func result(_ group: FoodSearchGroup, _ found: FoundFood) -> FoodSearchResult? {
+        if group == .branded, let product = found.product, let result = package(book.products[product.id] ?? product) {
+            return result
+        }
         if let food = book.current(found.food.id) {
             // A deleted food comes back as it was, corrections and all.
             let back = food.isArchived ? book.version(of: food).map { FoundFood(food, $0) } : nil
@@ -239,7 +251,7 @@ final class FoodSearch {
            let branded = results.firstIndex(where: { $0.group == .branded }) {
             let terms = FoodText.terms(trimmed)
             let namesBrand = results[branded...].contains { result in
-                let brand = FoodText.terms(result.helping.food.brand ?? "")
+                let brand = FoodText.terms(result.helping.food.shownBrand ?? result.helping.product?.brand ?? "")
                 return !brand.isEmpty && brand.allSatisfy(terms.contains)
             }
             if namesBrand && !catalog.opens(results[common].key, with: terms) {

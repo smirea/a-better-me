@@ -424,6 +424,10 @@ test("a branded search lists each food once: packages of one plain food, and pro
   await server.add(bar.barcodes[0]!);
   const found = async (query: string) => (await server.search(query)).filter((one) => one.food.kind !== "dish").map((one) => one.food.brand ?? one.food.name);
   expect(await found("oats")).toEqual(["Rolled oats, dry", "Clif", "Lara"]);
+  expect((await server.search("oats"))[0].product).toBeUndefined();
+  expect((await server.search("365 oats"))[0]).toMatchObject({
+    food: { id: QUAKER.plain }, product: { id: oats.barcodes[0], brand: "365", name: "Rolled Oats" },
+  });
   // One that names a brand is about that brand's own.
   expect(await found("kind oats")).toEqual(["Kind"]);
   expect((await server.search("coconut water")).map((one) => one.food.name)).toEqual(["Pure Coconut Water"]);
@@ -916,4 +920,21 @@ test("a scanned package keeps its own source, ingredients and macros instead of 
     contents: { per: { quantity: 50, unit: "g" }, nutrients },
   });
   expect((await server.look(unknown)).body.version.ingredients).toBeNull();
+});
+
+test("asking for a brand's food favors that food over a flavor and keeps its most popular package", async () => {
+  const salsa = plain("Salsa");
+  const server = serverIn({ products: [
+    made("00011110000461", "Salsa Verde Tortilla Chips", "Tostitos", 28, { k: 140 }, { scans: 55 }),
+    made("00011110000462", "Chunky Salsa Medium", "Tostitos", 33, { k: 10 }, { plain: salsa, scans: 18 }),
+    made("00011110000463", "Vanilla & Cinnamon Skyr", "Siggi's", 150, { k: 110 }, { scans: 12 }),
+    made("00011110000464", "Vanilla Skyr Yogurt", "Siggi's", 150, { k: 120 }, { scans: 4 }),
+    made("00011110000465", "Salsa", "Tostitos", 33, { k: 10 }, { plain: salsa, scans: 1 }),
+  ] });
+  const found = await server.search("tostitos salsa");
+  expect(found[0]).toMatchObject({ food: { id: salsa }, product: { id: "00011110000462" } });
+  expect(found.filter((it) => it.food.id === salsa)).toHaveLength(1);
+  expect((await server.search("tostitos salsa verde"))[0].product.id).toBe("00011110000461");
+  expect((await server.search("siggis vanilla"))[0].food.name).toBe("Vanilla Skyr Yogurt");
+  expect((await server.search("siggis vanilla cinnamon"))[0].food.name).toBe("Vanilla & Cinnamon Skyr");
 });

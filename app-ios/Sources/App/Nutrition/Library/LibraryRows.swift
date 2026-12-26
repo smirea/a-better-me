@@ -67,7 +67,7 @@ struct FoodRow: View {
     }
 
     private var title: Text {
-        let name = helping.name
+        let name = helping.name(matching: matching)
         let ranges = FoodText.matches(in: name, terms: matching)
         guard !ranges.isEmpty else { return Text(name) }
         var title = AttributedString(name)

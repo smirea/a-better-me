@@ -221,7 +221,7 @@ export function pack(lines: Iterable<string>) {
       const group = prefixes.getOrInsertComputed(start, () => ({ rows: [], labels: [], bytes: 0 }));
       group.rows.push(row);
       // Input is in popularity order. Most searches can answer from this file alone. The tail still has its barcode file.
-      if (!plain && group.bytes + bytes <= 1_000_000) {
+      if ((!plain || maker.length) && group.bytes + bytes <= 1_000_000) {
         group.labels.push(line);
         group.bytes += bytes;
       }
@@ -264,8 +264,7 @@ export function pack(lines: Iterable<string>) {
     const leaders = new Set(ranked.sort((a, b) => b.score - a.score).slice(0, 160).map(({ line }) => line));
     const rows = group.rows.filter((line) => leaders.has(line));
     const labels = rows.flatMap((row) => {
-      const [ids, same] = row.split("\t");
-      if (same!.startsWith("usda-")) return [];
+      const [ids] = row.split("\t");
       const id = ids!.split(",")[0]!;
       const label = barcodes.get(endingOf(id))!.find((line) => line.includes(`"${id}"`) && (JSON.parse(line) as Product).barcodes.includes(id));
       return label ? [label] : [];

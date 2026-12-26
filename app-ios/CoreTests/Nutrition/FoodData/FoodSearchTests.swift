@@ -201,6 +201,23 @@ struct FoodSearchTests {
         #expect(names(try await offline.search("greek yogurt", branded: false)) == ["branded Nonfat Greek Yogurt"])
     }
 
+    @Test func aNamedBrandShowsItsPackageOfTheSamePlainFood() async throws {
+        let oats = food("Rolled oats, dry", id: "usda-173904", [.energy: 380], source: .usda)
+        var quaker = oats
+        quaker.product = FoodProduct(id: "00030000010402", of: oats.food.id, name: "Old Fashioned Oats")
+        quaker.product?.brand = "Quaker"
+        for saved in [false, true] {
+            if saved { store.keep([oats]) }
+            let online = try await search(StubBranded(hits: [quaker]))
+            let result = try #require(try await online.search("quaker oats").first)
+            #expect(result.key == oats.food.id)
+            #expect(result.found?.product == quaker.product)
+            #expect(result.helping.name(matching: ["quaker", "oat"]) == "Old Fashioned Oats By Quaker")
+            #expect(result.helping.name(matching: ["oat"]) == oats.food.name)
+            #expect(result.helping.name == oats.food.name)
+        }
+    }
+
     /// One the owner made before the server heard of it is the server's too when its numbers are.
     @Test func brandedResultsOfOneNameAreAsManyAsTheirNumbers() async throws {
         func yogurt(_ id: String, _ nutrients: NutrientAmounts) -> FoundFood {
