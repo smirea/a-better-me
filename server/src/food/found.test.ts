@@ -938,3 +938,30 @@ test("asking for a brand's food favors that food over a flavor and keeps its mos
   expect((await server.search("siggis vanilla"))[0].food.name).toBe("Vanilla Skyr Yogurt");
   expect((await server.search("siggis vanilla cinnamon"))[0].food.name).toBe("Vanilla & Cinnamon Skyr");
 });
+
+test("either name on a store brand keeps the package, with nonfat as a fallback for 0%", async () => {
+  const yogurt = "usda-170894";
+  const product = made("00099482476519", "Nonfat Greek Yogurt Plain", "365 by Whole Foods Market", 170, { k: 100 }, { plain: yogurt });
+  const server = serverIn({ products: [
+    product,
+    made("00011110000472", "Zero Sugar Greek Yogurt", "Chobani", 150, { k: 60 }),
+    made("00011110000473", "Plain Nonfat Greek Yogurt", "Chobani", 150, { k: 90 }),
+    made("00011110000474", "Total 0% Greek Yogurt", "Fage", 150, { k: 90 }),
+    made("00011110000475", "Nonfat Peach Yogurt", "Fage", 150, { k: 120 }),
+    made("00011110000477", "Organic Sliced Shiitake Mushrooms", product.brand!, 85, { k: 30 }),
+    made("00011110000478", "Organic Sliced Mushrooms with Sea Salt", product.brand!, 113, { k: 30 }),
+    made("00011110000479", "Vanilla Nonfat Greek Yogurt", "H-E-B Organics", 150, { k: 125 }),
+    made("00011110000480", "Plain Nonfat Greek Yogurt", "H-E-B", 150, { k: 90 }, { plain: yogurt }),
+    made("00011110000476", "Coca-Cola Original Taste", "Coca-Cola", 355, { k: 140 }, { per: { quantity: 355, unit: "mL" }, serving: { quantity: 355, unit: "mL" } }),
+  ] });
+  for (const query of ["whole foods greek yogurt", "greek yogurt 365", "whole foods greek yogurt 0%"]) {
+    expect((await server.search(query))[0]).toMatchObject({ food: { id: yogurt }, product: { id: product.barcodes[0] } });
+  }
+  expect((await server.search("nonfat greek yogurt plain")).find((f) => f.food.id === yogurt)!.product).toBeUndefined();
+  expect((await server.search("chobani 0%"))[0].food.name).toBe("Plain Nonfat Greek Yogurt");
+  expect((await server.search("chobani zero"))[0].food.name).toBe("Zero Sugar Greek Yogurt");
+  expect((await server.search("fage 0%"))[0].food.name).toBe("Total 0% Greek Yogurt");
+  expect((await server.search("organic sliced mushrooms 365"))[0].product.id).toBe("00011110000478");
+  expect((await server.search("heb nonfat greek yogurt"))[0].product.id).toBe("00011110000480");
+  expect((await server.search("coke classic 12 oz"))[0].food.name).toBe("Coca-Cola Original Taste");
+});

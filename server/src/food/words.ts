@@ -34,6 +34,7 @@ export function searchWords(text: string) {
     .replace(/\ba\s*(?:&|and)\s*w\b/gi, "aw")
     .replace(/\bh[ -]e[ -]b\b/gi, "heb")
     .replace(/\bcoke\b|\bcocacola\b/gi, "coca cola")
+    .replace(/\bcoca[ -]cola\s+classic\b/gi, "coca cola original")
     .replace(/\btj['’]?s\b/gi, "trader joes")
     .replace(/\b(\d+)\s+percent\b/gi, "$1%")
     .replace(/\b(\d+)\s+g\b/gi, "$1g");

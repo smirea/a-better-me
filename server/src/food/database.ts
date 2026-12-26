@@ -109,10 +109,9 @@ function corrected(terms: string[], vocabulary: SearchIndex["vocabulary"], match
 
 /** Prefer the product itself over one containing it, a complete word over a prefix, and the named formula over a flavor.
  * Leave brand words out of BOTH sides. "Coca-Cola Zero Sugar" is the exact name even when Coca-Cola is also the brand. */
-function rank(terms: string[], name: string[], brand: string[], market: string, scans: number, partial: boolean, same: string) {
+function rank(terms: string[], name: string[], brand: string[], market: string, scans: number, partial: boolean, same: string, brandNamed: boolean) {
   const words = market ? terms.filter((word) => word !== market) : terms;
   const whole = words.every((word) => name.includes(word) || brand.includes(word));
-  const brandNamed = brand.length > 0 && brand.every((word) => words.includes(word));
   const rest = words.filter((word) => !brand.includes(word));
   const title = name.filter((word) => !brand.includes(word));
   const start = title.findIndex((word) => word === "with" || word === "in");
@@ -133,7 +132,8 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
   // A jar of salsa is a closer match for "Tostitos salsa" than salsa-flavored chips. Equivalent
   // jars should compete on popularity, even if one omits a descriptor like "chunky".
   const plain = brandNamed && rest.length ? PLAIN.get(same) : undefined;
-  const namesFood = plain && searchWords(plain.shortName ?? plain.name).join(" ") === rest.join(" ");
+  const namesFood = (plain && searchWords(plain.shortName ?? plain.name).join(" ") === rest.join(" ")) ||
+    (brandNamed && rest.length > 1 && start === rest.length && contains(food));
   // An exact branded request can still find an unscanned formula, while a vague title such as "Chobani" should
   // not displace the actual product. Count domestic preference only after the words have matched.
   const trust = (scans ? 8 + Math.min(10, Math.floor(2 * Math.log2(scans))) : 0) -
@@ -153,13 +153,15 @@ export function scoreRow(line: string, terms: string[], partial: boolean) {
   const [ids, same, title, maker, country, scans, amounts] = line.split("\t") as [string, string, string, string, string, string, string];
   const name = title.trim().split(" "), brand = maker.trim() ? maker.trim().split(" ") : [];
   if (terms.some((word) => /^\d+$/.test(word) && ![...name, ...brand].some((token) => token === word || token === word + "g"))) return;
-  // A brand may be absent from the plain food's name. Keep the matching package for "Jif peanut butter",
-  // but a general search for "peanut butter" should not pick a brand on the owner's behalf.
-  const namedBrand = brand.length > 0 && (brand.every((word) => terms.includes(word)) ||
-    (terms.length > 1 && terms[0] === brand[0] && !name.includes(brand[0]!)));
+  // “365 by Whole Foods Market” can be named by either half. “H-E-B Organics”
+  // still shows its packaging for “H-E-B”, but the exact brand wins the ranking.
+  const brandMatch = brand.length > 0 && (brand.every((word) => terms.includes(word)) ||
+    (brand[1] === "by" && terms.includes(brand[0]!)) ||
+    (brand.length > 2 && terms.length > 1 && brand.filter((word) => terms.includes(word) && !name.includes(word)).length >= 2));
+  const keepPackage = brandMatch || (terms.length > 1 && terms[0] === brand[0] && !name.includes(terms[0]!));
   const hiddenBrand = terms.length === 1 && same.startsWith("usda-") && brand[0]?.startsWith(terms[0]!);
-  const score = rank(terms, name, brand, country.trim(), Number(scans), partial, same);
-  return { ids, same, amounts, namedBrand, score: hiddenBrand ? score - 6 : score };
+  const score = rank(terms, name, brand, country.trim(), Number(scans), partial, same, brandMatch);
+  return { ids, same, amounts, keepPackage, score: hiddenBrand ? score - 6 : score };
 }
 
 type Match = { barcode: string; product: Product };
@@ -265,7 +267,7 @@ export function foodDatabase(bucket: R2Bucket) {
       for (const line of linesWith(rows, " " + longest)) {
         const scored = scoreRow(line, terms, typing);
         if (!scored) continue;
-        const { ids, same, score, amounts, namedBrand } = scored;
+        const { ids, same, score, amounts, keepPackage } = scored;
         let codes = ids.split(",");
         const first = codes[0]!;
         if (size) {
@@ -282,7 +284,7 @@ export function foodDatabase(bucket: R2Bucket) {
           } else if (food !== null) free ??= barcode;
         }
         if (homes.has(first)) continue;
-        const generic = !size && !namedBrand && same.startsWith("usda-");
+        const generic = !size && !keepPackage && same.startsWith("usda-");
         offer(homes.get(same) ?? (same || first), generic ? same : free ?? codes[0]!, score, labels);
       }
       // A user can have merged several of the leading packages into a single saved food.
@@ -293,6 +295,11 @@ export function foodDatabase(bucket: R2Bucket) {
       const alternate = spaced(terms, brands);
       if (alternate) await match(alternate);
       await match(terms);
+    }
+    // Some dairy brands print “0%” and others “nonfat”. Keep a literal percentage
+    // match ahead of a substitution, and don't confuse zero sugar with zero fat.
+    if (!found.size && /(?:^|\s)0\s*(?:%|percent\b)/i.test(size?.name ?? query)) {
+      for (const terms of readings) await match(terms.map((term) => term === "0" ? "nonfat" : term));
     }
     if (readings.length) {
       const typo = corrected(readings[0]!, vocabulary, found.size > 0);
