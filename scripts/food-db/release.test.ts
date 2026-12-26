@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { newestFirst, pack } from "./release";
+import { newestFirst, obsoleteReleases, pack } from "./release";
 import type { Product } from "../../server/src/food/database";
 
 /** Search groups across name spellings, while every barcode keeps its own row. */
@@ -85,4 +85,14 @@ test("the releases kept are the last ones uploaded, not the last ones by name", 
   const there = new Map(Object.entries(files).map(([release, when]) => [`food/${release}/names.tsv.gz`, when]));
   there.set("food/2026-12-25-half/barcodes/0000.ndjson.gz", at(3));
   expect(newestFirst(there)).toEqual(["2026-12-25-6bf10aed", "2026-12-25-ffdc652b", "2026-12-24-99999999"]);
+});
+
+test("only deployment retires old candidates, leaving the previous pin and pending uploads", () => {
+  const files = new Map<string, Date>(["past", "live", "first", "second", "deployed", "next"].map((id, i) =>
+    [`food/${id}/index.json.gz`, new Date(i)]));
+  files.set("food/partial/barcodes/0000.ndjson.gz", new Date(0));
+  expect(obsoleteReleases(files, "deployed", "live")).toEqual(["first", "past"]);
+  expect(obsoleteReleases(files, "first", "live")).toEqual([]);
+  expect(obsoleteReleases(files, "missing", "live")).toEqual([]);
+  expect(obsoleteReleases(files, "deployed", "missing")).toEqual([]);
 });

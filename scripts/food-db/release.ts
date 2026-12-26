@@ -2,7 +2,8 @@
  * Our own food database as the server reads it (`server/src/food/database.ts`), from `out/products.ndjson`:
  *
  *   bun scripts/food-db/release.ts          write the release for local servers
- *   bun scripts/food-db/release.ts upload   write it, then put it in the bucket, and delete all but the last three
+ *   bun scripts/food-db/release.ts upload   write it, then put it in the bucket
+ *   bun scripts/food-db/release.ts prune <previous>   run by CI after a successful deployment
  *
  * A release is never changed, so running either again does nothing new. A record the server could not read, or a food
  * that isn't in the plain list, stops it before anything is written.
@@ -322,7 +323,7 @@ export async function write(products = join(FOOD_DIR, "out/products.ndjson")) {
   return { release, local, keys: [...endings.map((ending) => barcodesKey(release, ending)), ...[...prefixes.keys()].map((prefix) => prefixKey(release, prefix)), curationKey(release)] };
 }
 
-/** The whole releases among these files of the bucket by when each got whole, which its names say: a day can have several. */
+/** Use the upload time of the final directory file. Several releases can share a date. */
 export const newestFirst = (files: Map<string, Date>) =>
   [...new Set([...files.keys()].map((key) => key.split("/")[1]!))]
     .flatMap((release) => {
@@ -335,7 +336,7 @@ export const newestFirst = (files: Map<string, Date>) =>
 async function upload() {
   const { release, local, keys } = await write();
   const client = await bucket();
-  const there = await existing(client, "food/");
+  const there = await existing(client, `food/${release}/`);
   const send = async (key: string) => client.write(key, await new Response((await local.get(key))!.body as unknown as BodyInit).bytes(), { type: "application/gzip" });
   if (!there.has(indexKey(release))) {
     const missing = keys.filter((key) => !there.has(key));
@@ -343,20 +344,38 @@ async function upload() {
     await inParallel(missing, send, 64);
     await send(indexKey(release));
   }
-  // The server reads one of the older ones until the deploy that names the new one: `RELEASE`, or in a checkout that is
-  // behind, the newest.
-  const kept = [...new Set([release, RELEASE, ...newestFirst(there)])].slice(0, 3);
-  const old = [...there.keys()].filter((key) => !kept.includes(key.split("/")[1]!));
-  await inParallel(old, (key) => client.delete(key), 64);
-  console.log(`Uploaded ${release}${old.length ? ` and deleted ${old.length} files of older ones` : ""}`);
+  console.log(`Uploaded ${release}`);
   if (release !== RELEASE) console.log(`Now set RELEASE in server/src/food/database.ts to "${release}" and deploy`);
 }
 
+/** An unmerged branch can upload several candidates while production still needs its old
+ * release. Keep the rollback version, and leave newer and unfinished uploads alone. */
+export function obsoleteReleases(files: Map<string, Date>, deployed: string, previous: string) {
+  const complete = newestFirst(files);
+  const at = complete.indexOf(deployed);
+  if (at < 0 || deployed === previous || !complete.includes(previous)) return [];
+  return complete.slice(at + 1).filter((version) => version !== previous).slice(1);
+}
+
+async function prune(previous: string) {
+  const client = await bucket();
+  const files = await existing(client, "food/");
+  const old = new Set(obsoleteReleases(files, RELEASE, previous));
+  // If removal stops halfway, a later upload must see the release as incomplete.
+  const keys = [...files.keys()].filter((key) => old.has(key.split("/")[1]!));
+  const { markers = [], contents = [] } = Object.groupBy(keys, (key) =>
+    key.endsWith("/index.json.gz") || key.endsWith("/names.tsv.gz") ? "markers" : "contents");
+  for (const group of [markers, contents]) await inParallel(group, (key) => client.delete(key), 64);
+  console.log(`Removed ${keys.length} files from ${old.size} older releases`);
+}
+
 if (import.meta.main) {
-  const command = process.argv[2];
-  if (command && command !== "upload") {
-    console.error("Usage: bun scripts/food-db/release.ts [upload]");
+  const [command, previous] = process.argv.slice(2);
+  if (command === "prune" && previous) await prune(previous);
+  else if (command === "upload") await upload();
+  else if (!command) await write();
+  else {
+    console.error("Usage: bun scripts/food-db/release.ts [upload | prune <previous>]");
     process.exit(1);
   }
-  await (command ? upload() : write());
 }
