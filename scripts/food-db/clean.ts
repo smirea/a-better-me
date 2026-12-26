@@ -41,6 +41,7 @@ const PANEL_MICRO_IDS = ["301", "303", "306", "328", "601", "693"] as const;
 const CORE_PANEL_IDS = ["k", "p", "f", "c", "269", "291", "606", "307", ...PANEL_MICRO_IDS] as const;
 const VOLUMES: Record<string, number> = { cup: 240, tbsp: 15, tsp: 5 };
 const AVOIRDUPOIS_DRINK_ML: [number, number][] = [[226.796, 240], [340.194, 355], [453.592, 473], [566.99, 591]];
+const drinkVolume = (grams: number) => AVOIRDUPOIS_DRINK_ML.find(([amount]) => Math.abs(grams - amount) <= 0.05)?.[1];
 const ALCOHOL_RE = /\b(alcohol|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequila|mezcal|brandy|cognac|liqueur|wine|beer|ale|lager|ipa|stout|porter|pilsner|cider|hard\s+seltzer|seltzer|cocktail|margarita|mojito|sangria|sake|soju|prosecco|champagne|vermouth|absinthe|schnapps|amaro|aperol|campari|bitters|proof|abv|extract|en:alcoholic-beverages|en:beers|en:wines|en:spirits|kombucha|mirin|sherry|marsala)\b/i;
 const isAlcoholicName = (name: string, cats = "", ing = "") => ALCOHOL_RE.test(`${name} ${cats} ${ing}`);
 const isAlcoholic = (n: Nutrients, name: string, cats = "") =>
@@ -108,7 +109,11 @@ function normalizeLiquidUnit(
 ): "g" | "mL" {
   if (perUnit === "mL") return "mL";
   const text = `${brand} ${name}`;
-  if (NOT_LIQUID_RE.test(text)) return "g";
+  // When both a drink name and an ounce conversion agree, check the food itself for
+  // solid forms. "Cotton candy" describes the flavor in "Cotton Candy Protein Soda".
+  const description = serv && drinkVolume(serv) && LIQUID_DRINK_RE.test(name)
+    ? name.replace(/\b(cotton candy|pumpkin spice|hemp|mint)\b/gi, "") : text;
+  if (NOT_LIQUID_RE.test(description)) return "g";
   const isYogurtDrink = isYogurtDrinkName(text) || (/\ben:yogurts\b/i.test(cats) && /\b(drink|drinkable|shake|smoothie|kefir|beverage)\b/i.test(text));
   if (/(?:^|,)en:(?:chips|crisps|salty-snacks|sweet-snacks|crackers|cookies|biscuits|bars|cereals|chocolates|candies|cheeses|meats|breads)(?:,|$)/i.test(cats)) return "g";
   if (/(?:^|,)en:yogurts(?:,|$)/i.test(cats) && !isYogurtDrink) return "g";
@@ -238,7 +243,7 @@ function repairServingFromEvidence(src: SourceRecord) {
   if (!serv) return unchanged;
   if (unit === "mL") {
     // An exact multiple of 28.3495 here means ounces of weight were used for fluid ounces.
-    const ml = AVOIRDUPOIS_DRINK_ML.find(([grams]) => Math.abs(serv - grams) <= 0.05)?.[1];
+    const ml = drinkVolume(serv);
     if (ml) return { servingQty: ml, nutrients: rescaleNutrientsBy(n, serv / ml), rescaled: true };
   }
   const hh = src.servingText?.trim() ?? "";

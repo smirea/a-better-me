@@ -471,3 +471,14 @@ test("high-calorie contradiction checks do not add extra fiber calories on top o
   expect(merged.primarySource).toBe("none");
   expect(merged.nutrients).toEqual({});
 });
+
+test("flavor and brand words don't turn canned drinks into 12 ounces of solids", () => {
+  const unit = (name: string, brand = "Maker", servText = "1 can (340.194 g)") => resolveUnit({
+    source: "off", rawUnit: "g", name, brand, cats: "", serv: 340.194, servText, nutrients: { k: 24 },
+  });
+  for (const name of ["Protein Soda Cotton Candy", "Pumpkin Spice Coffee", "Hemp THC Infused Soda", "Collagen Water Blueberry Mint"])
+    expect(unit(name), name).toBe("mL");
+  expect(unit("Orange Protein Drink", "Beyond Meat")).toBe("mL");
+  for (const name of ["Ground Coffee", "Baking Soda", "Tuna in Water", "Protein Drink Powder", "Coffee Candy"])
+    expect(unit(name), name).toBe("g");
+});
