@@ -253,12 +253,13 @@ final class FoodSearch {
         for index in results.indices where results[index].group == .branded && brands.contains(results[index].key) {
             results[index].matchedBrand = true
         }
-        // A common name like "peanut butter" can lead. An alias ("coke" for "cola") shouldn't hide a brand.
+        // Only a curated plain name like "peanut butter" can lead a brand hit. A legacy description
+        // can start with the brand, and a plain food's alias ("coke" for "cola") can be a brand too.
         if remote.first?.matchedBrand == true,
            let common = results.firstIndex(where: { $0.group == .common }),
            let branded = results.firstIndex(where: { $0.group == .branded }),
            results[branded].matchedBrand,
-           !FoodText(results[common].helping.food.name).opens(with: FoodText.terms(trimmed)) {
+           catalog.aliases[results[common].key] == nil || !FoodText(results[common].helping.food.name).opens(with: FoodText.terms(trimmed)) {
             return Array(results[..<common] + results[branded...] + results[common..<branded])
         }
         return results

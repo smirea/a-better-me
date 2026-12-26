@@ -274,6 +274,15 @@ struct FoodSearchTests {
         #expect(named.contains { $0.group == .common })
         #expect(try await search.search("greek yogurt").first?.group == .common)
 
+        let kraft = food(
+            "Macaroni & Cheese", kind: .product, id: "gtin-00021000658831", brand: "Kraft",
+            [.energy: 250], sizes: [FoodSize("serving", grams: 70)], source: .openFoodFacts
+        )
+        let maker = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [kraft], brandMatch: ["kraft": kraft.food.id]))
+        let packages = try await maker.search("kraft")
+        #expect(packages.first?.key == kraft.food.id)
+        #expect(packages.contains { $0.group == .common })
+
         let soda = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [coke], brandMatch: ["coke": coke.food.id]))
         let cokeResults = try await soda.search("coke")
         #expect(cokeResults.first?.key == coke.food.id)
