@@ -43,23 +43,44 @@ const USDA_MAP = new Map<string, [string, number, number]>([
 ]);
 
 type OffValue = number | string;
+type OffPanel = {
+  preparation?: string; per?: string; per_quantity?: OffValue; per_unit?: string; source?: string; last_updated_t?: number;
+  nutrients?: Record<string, { source?: string; source_index?: number; value?: OffValue; unit?: string }>;
+};
 type OffNutrition = {
   created_t?: number;
-  nutrition?: { input_sets?: { last_updated_t?: number }[]; aggregated_set?: {
-    preparation?: string; per?: string;
-    nutrients?: Record<string, { source?: string; source_index?: number; value?: OffValue; unit?: string }>;
-  } };
+  nutrition?: { input_sets?: OffPanel[]; aggregated_set?: OffPanel };
   nutriments?: Record<string, OffValue>;
   nutrition_data_per?: string;
   serving_quantity?: OffValue;
+  serving_quantity_unit?: string;
 };
 
+const energyOf = (panel?: OffPanel) => panel?.nutrients?.["energy-kcal"] ?? panel?.nutrients?.["energy-kj"];
+
+/** A prepared panel or a calculation from the ingredients can be the summary even when an as-sold
+ * label was submitted. A serving only describes this package if its amount matches the product. */
+function offPanel(row: OffNutrition) {
+  const summary = row.nutrition?.aggregated_set;
+  if (!summary) return;
+  const energy = energyOf(summary);
+  if (summary.preparation === "as_sold" && (summary.per === "100g" || summary.per === "100ml") &&
+      energy?.source && energy.source !== "estimate" && energy.value != null) return summary;
+  const matches = row.nutrition?.input_sets?.filter((panel) => {
+    if (panel.preparation !== "as_sold" || !panel.source || panel.source === "estimate" || energyOf(panel)?.value == null) return false;
+    if (panel.per !== "serving") return panel.per === "100g" || panel.per === "100ml";
+    const quantity = amount(panel.per_quantity), unit = panel.per_unit?.toLowerCase();
+    return quantity && quantity === amount(row.serving_quantity) && (unit === "g" || unit === "ml") &&
+      (!row.serving_quantity_unit || row.serving_quantity_unit.toLowerCase() === unit);
+  });
+  return matches?.sort((a, b) => (b.last_updated_t ?? 0) - (a.last_updated_t ?? 0))[0] ?? summary;
+}
+
 /** An edit to the description, category or estimated nutrients says nothing about how recently someone read the label. */
-export function offLabelTime(row: OffNutrition) {
-  const facts = row.nutrition?.aggregated_set?.nutrients;
-  const energy = facts?.["energy-kcal"] ?? facts?.["energy-kj"];
+export function offLabelTime(row: OffNutrition, panel = offPanel(row)) {
+  const energy = energyOf(panel);
   const printed = energy?.source !== "estimate" && energy?.source_index !== undefined
-    ? row.nutrition?.input_sets?.[energy.source_index]?.last_updated_t : undefined;
+    ? row.nutrition?.input_sets?.[energy.source_index]?.last_updated_t : panel?.last_updated_t;
   return printed || row.created_t || 0;
 }
 
@@ -75,16 +96,18 @@ const amount = (value: OffValue | undefined) => typeof value === "number"
 /** OFF is migrating its export. The new aggregate identifies the source of EACH number. The flat CSV includes ingredient
  * estimates in the same columns as the label, even where the package never mentioned the nutrient. Older JSON rows keep
  * the estimate in a separate object. Both schemas use grams as the base unit for minerals and vitamins. */
-export function extractOffNutrients(row: OffNutrition): Nutrients {
-  const panel = row.nutrition?.aggregated_set;
-  if (panel && (panel.preparation !== "as_sold" || (panel.per !== "100g" && panel.per !== "100ml"))) return {};
+export function extractOffNutrients(row: OffNutrition, panel = offPanel(row)): Nutrients {
+  if (panel && (panel.preparation !== "as_sold" || (panel.per !== "100g" && panel.per !== "100ml" && panel.per !== "serving"))) return {};
+  const portion = panel?.per === "serving" ? amount(panel.per_quantity) : undefined;
   const serving = row.nutrition_data_per === "serving" && amount(row.serving_quantity);
   const get = (id: string) => {
     if (panel) {
       const fact = panel.nutrients?.[id];
-      if (!fact?.source || fact.source === "estimate") return;
-      const value = amount(fact.value);
-      if (value === undefined) return;
+      const source = fact?.source ?? panel.source;
+      if (!fact || !source || source === "estimate" || fact.unit?.startsWith("%") && id !== "alcohol") return;
+      const raw = amount(fact.value);
+      if (raw === undefined) return;
+      const value = portion && id !== "alcohol" ? raw * 100 / portion : raw;
       if (fact.unit === "mg") return value / 1000;
       if (fact.unit === "µg" || fact.unit === "mcg") return value / 1e6;
       return value;
@@ -171,7 +194,8 @@ async function main() {
       const b = parseBarcode(code);
       stats[b.kind === "gtin" ? "off_gtin" : b.kind === "store_packed" ? "off_store_packed" : "off_invalid"]!++;
       const serv = text(row.serving_size), qty = text(row.quantity), cats = Array.isArray(row.categories_tags) ? row.categories_tags.join(",") : "";
-      const unit = row.nutrition?.aggregated_set?.per === "100ml" || text(row.serving_quantity_unit).toLowerCase() === "ml"
+      const panel = offPanel(row);
+      const unit = panel?.per === "100ml" || panel?.per_unit?.toLowerCase() === "ml" || text(row.serving_quantity_unit).toLowerCase() === "ml"
         ? "mL" : inferOffUnit(serv, qty, cats, name);
       batch.push([
         stats.off_total, code, b.kind === "invalid" ? null : b.id, b.kind, b.kind === "store_packed" ? b.itemCode : null,
@@ -179,7 +203,7 @@ async function main() {
         qty, amount(row.product_quantity) ?? null, serv, amount(row.serving_quantity) ?? null, unit,
         text(row.ingredients_text_en) || text(row.ingredients_text), cats, tags.join(","), market,
         Math.max(0, Math.trunc(Number(row.unique_scans_n) || 0)), row.last_image_t || row.image_url ? 1 : 0,
-        date(row.created_t), date(row.last_modified_t), date(offLabelTime(row)), text(row.last_modified_by), text(row.creator), JSON.stringify(extractOffNutrients(row)),
+        date(row.created_t), date(row.last_modified_t), date(offLabelTime(row, panel)), text(row.last_modified_by), text(row.creator), JSON.stringify(extractOffNutrients(row, panel)),
       ]);
       if (batch.length >= 10000) { flushOff(batch); batch = []; }
     }

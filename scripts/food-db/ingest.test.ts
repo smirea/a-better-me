@@ -42,3 +42,22 @@ test("an as-sold USDA panel wins a publication tie even when the prepared versio
   expect([prepared, dry].sort(usdaRevisionOrder)[0]).toBe(dry);
   expect([dry, { ...prepared, sort: "2026-10-01" }].sort(usdaRevisionOrder)[0]?.fdcId).toBe(101);
 });
+
+test("a serving on the package survives an estimated or prepared summary without taking its missing numbers", () => {
+  const input = {
+    preparation: "as_sold", per: "serving", per_quantity: 125, per_unit: "g", source: "packaging", last_updated_t: 1772756541,
+    nutrients: {
+      "energy-kcal": { value: 260 }, fat: { value: 10 }, proteins: { value: 9 }, carbohydrates: { value: 33 },
+      sodium: { value: 630, unit: "mg" }, calcium: { value: 15, unit: "% DV" }, "added-sugars": { value: 0 },
+    },
+  };
+  for (const preparation of ["prepared", "as_sold"]) {
+    const aggregated_set = { preparation, per: "100g", nutrients: {
+      "energy-kcal": { source: "estimate", value: 180 }, sugars: { source: "estimate", value: 7 },
+    } };
+    const row = { serving_quantity: 125, nutrition: { input_sets: [input], aggregated_set } };
+    expect(extractOffNutrients(row)).toEqual({ k: 208, p: 7.2, f: 8, c: 26.4, "307": 504, "539": 0 });
+    expect(offLabelTime(row)).toBe(input.last_updated_t);
+    expect(extractOffNutrients({ ...row, serving_quantity: 25 })).toEqual({});
+  }
+});
