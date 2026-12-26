@@ -960,9 +960,11 @@ test("store searches fill open places with the house brand while keeping literal
     made("00072252100212", "Vanilla Ice Cream", "Market Pantry", 85, { k: 120 }),
     made("00072252100213", "Pistachio Ice Cream", "Favorite Day", 85, { k: 170 }),
     made("00072252100214", "Organic Rolled Oats", "Simple Truth Organic", 40, OATS),
+    made("00072252100305", "Mixed Berries", "Kirkland Signature", 100, { k: 45 }),
   ] });
   const brands = async (query: string) => (await server.search(query)).map((hit) => hit.product?.brand ?? hit.food.brand);
   expect(await brands("maple syrup costco")).toEqual(["Costco", "Kirkland Signature"]);
+  expect(await brands("costco mixed berrie")).toEqual(["Kirkland Signature"]);
   expect((await server.search("Sam's Club oats"))[0]).toMatchObject({ matchedBrand: true, product: { brand: "Member's Mark" } });
   expect(await brands("Costco Kirkland maple syrup")).toEqual(["Kirkland Signature"]);
   expect(await brands("Costco")).toEqual(["Costco"]);
@@ -1129,6 +1131,7 @@ test("either name on a store brand keeps the package, with nonfat as a fallback 
     made("00011110000478", "Organic Sliced Mushrooms with Sea Salt", product.brand!, 113, { k: 30 }),
     made("00011110000479", "Vanilla Nonfat Greek Yogurt", "H-E-B Organics", 150, { k: 125 }),
     made("00011110000480", "Plain Nonfat Greek Yogurt", "H-E-B", 150, { k: 90 }, { plain: yogurt }),
+    made("00011110000481", "Plain Nonfat Greek Yogurt", "Great Value", 150, { k: 90 }, { plain: yogurt }),
     made("00011110000476", "Coca-Cola Original Taste", "Coca-Cola", 355, { k: 140 }, { per: { quantity: 355, unit: "mL" }, serving: { quantity: 355, unit: "mL" } }),
   ] });
   for (const query of ["whole foods greek yogurt", "greek yogurt 365", "whole foods greek yogurt 0%"]) {
@@ -1136,6 +1139,9 @@ test("either name on a store brand keeps the package, with nonfat as a fallback 
   }
   expect((await server.search("nonfat greek yogurt plain")).find((f) => f.food.id === yogurt)!.product).toBeUndefined();
   expect((await server.search("chobani 0%"))[0].food.name).toBe("Plain Nonfat Greek Yogurt");
+  for (const query of ["walmart 0% greek yogurt", "great value 0 percent greek yogurt"]) {
+    expect((await server.search(query))[0]).toMatchObject({ matchedBrand: true, food: { id: yogurt }, product: { brand: "Great Value" } });
+  }
   expect((await server.search("chobani zero"))[0].food.name).toBe("Zero Sugar Greek Yogurt");
   expect((await server.search("fage 0%"))[0].food.name).toBe("Total 0% Greek Yogurt");
   expect((await server.search("organic sliced mushrooms 365"))[0].product.id).toBe("00011110000478");

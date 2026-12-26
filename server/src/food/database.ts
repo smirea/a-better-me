@@ -318,25 +318,27 @@ export function foodDatabase(bucket: R2Bucket) {
       // A user can have merged several of the leading packages into a single saved food.
       if (quick && found.size < limit) await match(terms, true);
     };
-    const matchReadings = async (readings: string[][]) => {
+    const matchBrands = async (readings: string[][]) => {
       for (const terms of readings) {
         const alternate = brandReading(terms, brands);
         if (alternate) await match(alternate);
         await match(terms);
       }
-      // Some dairy brands print “0%” and others “nonfat”. Keep a literal percentage
-      // match ahead of a substitution, and don't confuse zero sugar with zero fat.
-      if (!found.size && /(?:^|\s)0\s*(?:%|percent\b)/i.test(size?.name ?? query)) {
-        for (const terms of readings) await match(terms.map((term) => term === "0" ? "nonfat" : term));
-      }
-      if (found.size < limit && readings.length) {
-        const terms = readings[0]!;
+      if (found.size >= limit) return;
+      for (const terms of readings) {
         for (const { store, brands } of houseBrands) {
           if (terms.length <= store.length || !store.every((word) => terms.includes(word))) continue;
           // Read one list for the food, even if the store has several brands.
           const rest = terms.filter((word) => !store.includes(word));
           if (rest.length) await match(rest, true, brands);
         }
+      }
+    };
+    const matchReadings = async (readings: string[][]) => {
+      await matchBrands(readings);
+      // Try “nonfat” only after every literal spelling, including the store's own labels.
+      if (!found.size && /(?:^|\s)0\s*(?:%|percent\b)/i.test(size?.name ?? query)) {
+        await matchBrands(readings.map((terms) => terms.map((term) => term === "0" ? "nonfat" : term)));
       }
     };
     const readings = asked(size?.name ?? query);
