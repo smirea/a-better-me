@@ -213,6 +213,25 @@ struct FoodSearchTests {
         #expect(try await found() == ["mine", "unsure", hits[1].food.id])
     }
 
+    @Test func aBrandRequestPutsItsCurrentPackagesAheadOfLegacyUSDAEntries() async throws {
+        let search = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [chobani]))
+        let named = try await search.search("Chobani")
+        #expect(named.first?.key == chobani.food.id)
+        #expect(named.contains { $0.group == .common })
+        #expect(try await search.search("greek yogurt").first?.group == .common)
+    }
+
+    @Test func initialsStayTogetherInTheBundledCatalogAndTheResultHighlight() async throws {
+        let search = try await FoodSearch.load(store: store, catalog: .bundled)
+        let candy = try search.local("M&M's")
+        #expect(!candy.isEmpty)
+        #expect(candy.allSatisfy { $0.helping.food.name.contains("M&M") })
+        #expect(try search.local("m&m").map(\.key) == candy.map(\.key))
+        let name = "Candies, M&M’s Peanut"
+        #expect(FoodText.matches(in: name, terms: FoodText.terms("m&ms")).map { String(name[$0]) } == ["M&M’s"])
+        #expect(FoodText.terms("Cookies & Cream") == FoodText.terms("Cookies Cream"))
+    }
+
     @Test func aScannedPackageLoggedOnceScansOffline() async throws {
         let barcode = "0894700010137"
         let online = try await search(StubBranded(products: ["00894700010137": FoodAnswer(chobani)]))
@@ -224,6 +243,9 @@ struct FoodSearchTests {
 
         let offline = try await search(StubBranded(offline: true))
         #expect(try await offline.lookup(barcode).pick?.helping.food.name == "Nonfat Greek Yogurt")
+        let pasted = try #require(try offline.local("8947-0001-0137").first)
+        #expect(pasted.helping.product?.id == "00894700010137")
+        #expect(pasted.helping.amount == found.helping.amount)
         await #expect(throws: URLError.self) { try await offline.lookup("4000000000006") }
     }
 
@@ -234,7 +256,11 @@ struct FoodSearchTests {
         var carton = eggs
         carton.product = FoodProduct(id: "00850000000014", of: eggs.food.id, name: "Pasture eggs")
         carton.product?.grams = 600
-        let pick = try #require(try await search(StubBranded(products: ["00850000000014": FoodAnswer(carton)])).lookup("850000000014").pick)
+        let online = try await search(StubBranded(products: ["00850000000014": FoodAnswer(carton)]))
+        let pick = try #require(try await online.lookup("850000000014").pick)
+        let pasted = try await online.search("850000000014")
+        #expect(pasted.first?.helping.product?.id == carton.product?.id)
+        #expect(pasted.first?.helping.amount == FoodAmount(2, "large"))
         #expect(pick.helping.food.id == "eggs")
         #expect(pick.helping.amount == FoodAmount(2, "large"))
         #expect(pick.helping.packageText == "Pasture eggs, 1 container (600 g)")

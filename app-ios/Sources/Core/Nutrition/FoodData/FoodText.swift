@@ -24,9 +24,7 @@ struct FoodText: Sendable {
 
     /// The query's search terms, stemmed the same way as names.
     static func terms(_ text: String) -> [String] {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .split { !isWordCharacter($0) }
-            .map { stem(String($0)) }
+        words(text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)).map { stem(String($0)) }
     }
 
     /// The parts of `name` that `terms` matched, for drawing them bold: a whole word when its stem is a term ("Bananas"
@@ -34,32 +32,31 @@ struct FoodText: Sendable {
     static func matches(in name: String, terms: [String]) -> [Range<String.Index>] {
         guard !terms.isEmpty else { return [] }
         var ranges: [Range<String.Index>] = []
-        var index = name.startIndex
-        while index < name.endIndex {
-            guard isWordCharacter(name[index]) else {
-                index = name.index(after: index)
-                continue
-            }
-            let end = name[index...].firstIndex { !isWordCharacter($0) } ?? name.endIndex
-            let word = stem(name[index..<end].folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
+        for token in words(name) {
+            let index = token.startIndex, end = token.endIndex
+            let word = stem(token.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
             if terms.contains(word) {
                 ranges.append(index..<end)
             } else if let term = terms.filter({ starts(word, with: $0) }).max(by: { $0.count < $1.count }) {
                 ranges.append(index..<(name.index(index, offsetBy: term.count, limitedBy: end) ?? end))
             }
-            index = end
         }
         return ranges
     }
 
-    private static func isWordCharacter(_ character: Character) -> Bool {
-        character.isLetter || character.isNumber || character == "%"
+    /// Keep initials together, both for matching and for highlighting. Otherwise "M&M" matches "milk" twice.
+    private static func words(_ text: String) -> [Substring] {
+        if text.contains("&") {
+            return text.matches(of: /(?i:\bm\s*&\s*m(?:['’]?s)?\b|\ba\s*&\s*w\b)|[\p{L}\p{N}%]+/).map(\.output)
+        }
+        return text.split { !$0.isLetter && !$0.isNumber && $0 != "%" }
     }
 
     /// Plural and "-ie" endings, so both sides of a match reduce to one form; a query word also matches any word it
     /// starts, which covers the rest of what the user has not typed yet. The "e" of an "-es" goes from the singular too, so
     /// "quiches" is "quiche" and "peaches" is "peach" without a list of which is which.
     static func stem(_ word: String) -> String {
+        if word.contains("&") { return word.first == "m" ? "mms" : "aw" }
         guard word.count > 3 else { return word }
         if word.count > 4, word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
         if word.count > 4, word.hasSuffix("ie") { return String(word.dropLast(2)) + "y" }
