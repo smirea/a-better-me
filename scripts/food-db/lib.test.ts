@@ -12,6 +12,9 @@ test("package weights understand US thousands, decimal commas, and fractions", (
   expect(parsePackageSize("5.3 OZ/50 g", "g")).toBeUndefined();
   expect(parsePackageSize("4 oz/113.4 g", "g")).toBe(113.4);
   expect(parsePackageSize("4 oz/115 g", "g")).toBe(115);
+  expect(parsePackageSize("38.4 g/1.34 oz", "mL")).toBeUndefined();
+  expect(parsePackageSize("38.4 g/1.34 oz", "g")).toBe(38.4);
+  expect(parsePackageSize("12 oz/355 mL", "g")).toBeUndefined();
   expect(parsePackageSize("1/0 oz", "g")).toBeUndefined();
   expect(parsePackageSize(".5 oz", "g")).toBe(14.17);
   expect(parsePackageSize("433 gramos", "g")).toBe(433);

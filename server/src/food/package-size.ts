@@ -24,9 +24,13 @@ export function parsePackageSize(quantity = "", unit: "g" | "mL"): number | unde
     .replace(/(\d+)\s*lbs?\.?,?\s*(\d+(?:\.\d+)?)\s*oz\b/gi, (b, lb, oz) =>
       Number(oz) < 16 ? `${Number(lb) + Number(oz) / 16} lb` : b,
     );
-  const sizes = [...text.matchAll(PACKAGE_SIZE)].flatMap((m) => {
+  const measures = [...text.matchAll(PACKAGE_SIZE)];
+  // On 38.4 g / 1.34 oz of tea, "oz" is weight even when the drink is logged in mL.
+  const explicit = measures.find((m) => m[3]!.toLowerCase() !== "oz")?.[3]?.toLowerCase();
+  const ounces = (explicit ? PKG_UNITS[explicit]?.[0] ?? "mL" : unit) === "mL" ? "fl oz" : "oz";
+  const sizes = measures.flatMap((m) => {
     const said = m[3]!.toLowerCase().replace(/^fl\.?\s*oz$/, "fl oz");
-    const entry = PKG_UNITS[said === "oz" && unit === "mL" ? "fl oz" : said];
+    const entry = PKG_UNITS[said === "oz" ? ounces : said];
     if (!entry) return [];
     const count = Number(m[1] ?? 1);
     const amt = count * Number(m[2]!.replace(",", ".")) * entry[1];

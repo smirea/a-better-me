@@ -199,7 +199,7 @@ const usdaToSource = (r: UsdaRow, brand: string): SourceRecord => {
   const nutrients = JSON.parse(r.nutrients_json) as Nutrients;
   const rawServ = r.serving_size && r.serving_size > 0 && r.serving_size <= 1500 ? r.serving_size : null;
   const serv = normalizeServingQty(rawServ, r.household_serving, r.description, nutrients.k);
-  const perUnit = resolveUnit({ source: "usda", rawUnit: r.per_unit, serv, servText: r.household_serving, name: r.description, brand, cats: r.category, nutrients });
+  const perUnit = resolveUnit({ source: "usda", rawUnit: r.per_unit, serv, servText: r.household_serving, qty: r.package_weight, name: r.description, brand, cats: r.category, nutrients });
   return {
     source: "usda", date: (r.modified_date || r.available_date || r.publication_date || "").slice(0, 10),
     perUnit, servingQty: serv, servingText: serv ? r.household_serving?.trim() || undefined : undefined,
@@ -268,17 +268,25 @@ export function emptyForms(all: InternalProduct[]): (p: InternalProduct, counted
  * is said to be a whole can or bar, and less than two of Open Food Facts, where many type a serving's, when USDA says nothing.
  */
 export function pickPackage(source: InternalProduct["source"], off: Pick<OffRow, "quantity" | "serving_size"> | null, usda: Pick<UsdaRow, "package_weight" | "household_serving"> | null, unit: "g" | "mL", serv: number | null): { grams?: number; milliliters?: number } | undefined {
-  const isMore = (net: number) => !serv || net > serv * 1.02;
+  const key = unit === "g" ? "grams" : "milliliters";
   const read = (text = "", serving = "") => {
+    if (!text) return;
     const net = parsePackageSize(text, unit);
+    // A can of soup can be sold by weight and served by volume. Keep the net
+    // for size searches without assuming a density or comparing unlike units.
+    if (!net) {
+      const other = parsePackageSize(text, unit === "g" ? "mL" : "g");
+      return other ? { [unit === "g" ? "milliliters" : "grams"]: other } : undefined;
+    }
     const isWhole = /\b(can|bottle|container|package|pack|packet|pouch|bag|bar|box|carton|tub|jar)s?\b/i.test(`${text} ${serving}`) || /\b(cup|pint|quart|gallon)s?\b/i.test(text);
-    return net && (isMore(net) || isWhole) ? net : undefined;
+    if (!serv || net > serv * 1.02 || (isWhole && (net >= serv * 0.95 || (serv === 100 && !parseServingCount(serving))))) return { [key]: net };
   };
   // OFF's product_quantity is a unitless parse of quantity. Falling back to it can turn mL into grams.
   const byOff = read(off?.quantity, off?.serving_size);
   const byUsda = read(usda?.package_weight, usda?.household_serving);
-  const net = source === "usda" || !byOff || (serv && byOff < 2 * serv) ? (byUsda ?? byOff) : byOff;
-  return net ? (unit === "mL" ? { milliliters: net } : { grams: net }) : undefined;
+  if (byUsda?.[key] && (source === "usda" || !byOff?.[key] || (serv && byOff[key] < 2 * serv))) return byUsda;
+  if (byOff?.[key]) return byOff;
+  return source === "usda" ? byUsda ?? byOff : byOff ?? byUsda;
 }
 
 const normForStems = (name: string) =>

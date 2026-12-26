@@ -562,6 +562,18 @@ test("a package amount finds the corresponding barcode and its own serving, even
   expect((await server.search("coke 12oz"))[0].product.id).toBe(cans);
 });
 
+test("a soup can is searchable by net weight without using its grams as mL of soup", async () => {
+  const code = "00051000282996", per = { quantity: 120, unit: "mL" as const };
+  const soup = made(code, "Condensed Chicken Noodle Soup", "Campbell's", 120, { k: 60 }, {
+    per, serving: per, packages: { [code]: { grams: 305 } },
+  });
+  const server = serverIn({ products: [soup] });
+  const [hit] = await server.search("Campbells 10.75 oz");
+  expect(hit).toMatchObject({ product: { id: code, grams: 305, milliliters: null }, version: { contents: { per } } });
+  expect(hit.food.sizes).toMatchObject([{ id: "serving", milliliters: 120 }]);
+  expect(await server.search("Campbells 305 mL")).toEqual([]);
+});
+
 test("sizes compare rounded US weights and explicit protein amounts, without matching just a prefix of a number", async () => {
   const yogurt = made("00011110000721", "Strawberry Greek Yogurt", "Oikos", 150, { k: 110, p: 15 });
   const bar = made("00011110000722", "Cookies & Cream Protein Bar", "Quest", 60, { k: 190, p: 21 });
