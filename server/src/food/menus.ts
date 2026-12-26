@@ -3,8 +3,8 @@ import type { FoodComponent, FoodSize } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import type { Db } from "../agent/db";
 import chickFilA from "./chick-fil-a-menu.json";
-import { live, nameKey, newFood } from "./find";
-import { known, type FoundFood } from "./found";
+import { lives, nameKey, newFood } from "./find";
+import { knownAll, type FoundFood } from "./found";
 import type { Label } from "./label";
 import { foodNames } from "./lookup";
 import starbucks from "./starbucks-menu.json";
@@ -110,8 +110,11 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
         a.item.localeCompare(b.item) || a.size - b.size,
     )
     .slice(0, limit);
-  const items = new Map(found(db, listed.filter(({ isKnown }) => !isKnown), now).map((item) => [item.food.id, item]));
-  return listed.map(({ id, isKnown }) => (isKnown ? known(db, live(db, id)) : items.get(id)!));
+  const logged = listed.filter(({ isKnown }) => isKnown).map(({ id }) => id);
+  const foods = lives(db, logged);
+  const saved = knownAll(db, logged.map((id) => foods.get(id)!));
+  const items = found(db, listed.filter(({ isKnown }) => !isKnown), now);
+  return listed.map(({ isKnown }) => (isKnown ? saved : items).shift()!);
 }
 
 /** The menu item with this food id, for an agent that names one a search found. */
@@ -138,7 +141,7 @@ function found(db: Db, items: Entry[], now: string): FoundFood[] {
   const places = new Map([...new Set(items.map(({ menu }) => menu))].map((menu) => [menu, placeOf(db, menu)]));
   const lines = items.map(({ menu, food }) => (food.parts ?? []).map((line) => ({ line, part: asPart(byCode.get(`${menu.key}/${line.code}`)!) })));
   // Read once for all of them: every size of the nuggets has the same nine sauces.
-  const foods = new Map(db.byIds("foods", lines.flat().map(({ part }) => part.id)).map((food) => [food.id, food.mergedInto ? live(db, food.id) : food]));
+  const foods = lives(db, lines.flat().map(({ part }) => part.id));
   const versions = new Map(db.byIds("food_versions", [...foods.values()].flatMap(({ versionId }) => versionId ?? [])).map((version) => [version.id, version]));
   return items.map((entry, at) => {
     const place = places.get(entry.menu)!;

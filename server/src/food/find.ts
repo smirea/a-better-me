@@ -106,6 +106,21 @@ export function live(db: Db, id: string, seen: string[] = []): Food {
   return food.mergedInto && !seen.includes(id) ? live(db, food.mergedInto, [...seen, id]) : food;
 }
 
+/** The same for many, by the id asked for, read together. One that isn't there is left out. */
+export function lives(db: Db, ids: string[]): Map<string, Food> {
+  const rows = new Map<string, Food>();
+  for (let next = ids; next.length; ) {
+    const read = db.byIds("foods", next);
+    for (const food of read) rows.set(food.id, food);
+    next = read.flatMap(({ mergedInto }) => (mergedInto && !rows.has(mergedInto) ? mergedInto : []));
+  }
+  const last = (food: Food, seen: string[] = []): Food => {
+    const into = food.mergedInto && !seen.includes(food.id) ? rows.get(food.mergedInto) : undefined;
+    return into ? last(into, [...seen, food.id]) : food;
+  };
+  return new Map(ids.flatMap((id) => (rows.has(id) ? [[id, last(rows.get(id)!)]] : [])));
+}
+
 /** A food to change, which a merged one no longer is. */
 export function editable(db: Db, id: string, now: string): Food {
   const food = foodRow(db, id, now);
