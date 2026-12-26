@@ -44,10 +44,13 @@ struct FoodText: Sendable {
         return ranges
     }
 
-    /// Keep initials together, both for matching and for highlighting. Otherwise "M&M" matches "milk" twice.
+    /// Keep initials and apostrophes together, both for matching and for highlighting: "M&M" must not match "milk"
+    /// twice, "H-E-B" is "heb", and "Reese's" is one word like "reeses".
     private static func words(_ text: String) -> [Substring] {
-        if text.contains("&") {
-            return text.matches(of: /(?i:\bm\s*&\s*m(?:['’]?s)?\b|\ba\s*&\s*w\b)|[\p{L}\p{N}%]+/).map(\.output)
+        if text.contains(where: { $0 == "&" || $0 == "'" || $0 == "’" })
+            || text.range(of: "h-e-b", options: .caseInsensitive) != nil
+            || text.range(of: "h e b", options: .caseInsensitive) != nil {
+            return text.matches(of: /(?i:\bm\s*&\s*m(?:['’]?s)?\b|\ba\s*&\s*w\b|\bh[ -]e[ -]b(?:['’]?s)?\b)|[\p{L}\p{N}%]+(?:['’][\p{L}\p{N}%]+)*/).map(\.output)
         }
         return text.split { !$0.isLetter && !$0.isNumber && $0 != "%" }
     }
@@ -57,10 +60,12 @@ struct FoodText: Sendable {
     /// "quiches" is "quiche" and "peaches" is "peach" without a list of which is which.
     static func stem(_ word: String) -> String {
         if word.contains("&") { return word.first == "m" ? "mms" : "aw" }
+        var word = word.contains(where: { $0 == "'" || $0 == "’" || $0 == "-" || $0 == " " })
+            ? String(word.filter { $0 != "'" && $0 != "’" && $0 != "-" && $0 != " " })
+            : word
         guard word.count > 3 else { return word }
         if word.count > 4, word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
         if word.count > 4, word.hasSuffix("ie") { return String(word.dropLast(2)) + "y" }
-        var word = word
         if word.hasSuffix("s"), !word.hasSuffix("ss") { word.removeLast() }
         if word.count > 4, word.hasSuffix("oe") { word.removeLast() }
         if word.count > 3, ["che", "she", "xe", "sse"].contains(where: word.hasSuffix) { word.removeLast() }

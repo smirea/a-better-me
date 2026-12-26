@@ -23,11 +23,22 @@ struct FoodSearchResult: Identifiable, Hashable, Sendable {
     var id: String { "\(group.rawValue)/\(key)" }
 }
 
+private func brandQueryTerms(_ terms: [String]) -> [String] {
+    terms.flatMap { term -> [String] in
+        switch term {
+        case "coke", "cocacola": ["coca", "cola"]
+        case "tjs": ["trader", "joe"]
+        default: [term]
+        }
+    }
+}
+
 extension Helping {
     /// A search for Jif can match the same plain peanut butter as another brand. Show which package matched.
     func name(matching terms: [String]) -> String {
-        guard !terms.isEmpty, food.kind == .plain, let product, let brand = product.brand,
-              FoodText.terms(brand).contains(where: terms.contains) else { return name }
+        guard !terms.isEmpty, food.kind == .plain, let product, let brand = product.brand else { return name }
+        let query = brandQueryTerms(terms)
+        guard FoodText.terms(brand).contains(where: query.contains) else { return name }
         return Food.displayName(product.name, brand: brand)
     }
 }
@@ -136,8 +147,10 @@ struct FoodLibrary: Sendable {
 
     /// A food a search found, as the one it is here when it is stored.
     func result(_ group: FoodSearchGroup, _ found: FoundFood) -> FoodSearchResult? {
-        if group == .branded, let product = found.product, let result = package(book.products[product.id] ?? product) {
-            return result
+        if group == .branded, let product = found.product {
+            var stored = book.products[product.id] ?? product
+            if stored.brand?.isEmpty != false { stored.brand = product.brand }
+            if let result = package(stored) { return result }
         }
         if let food = book.current(found.food.id) {
             // A deleted food comes back as it was, corrections and all.
@@ -249,7 +262,7 @@ final class FoodSearch {
         // for a named brand, keeping the owner's foods first and generic requests like "greek yogurt" intact.
         if let common = results.firstIndex(where: { $0.group == .common }),
            let branded = results.firstIndex(where: { $0.group == .branded }) {
-            let terms = FoodText.terms(trimmed)
+            let terms = brandQueryTerms(FoodText.terms(trimmed))
             let namesBrand = results[branded...].contains { result in
                 let brand = FoodText.terms(result.helping.food.shownBrand ?? result.helping.product?.brand ?? "")
                 return !brand.isEmpty && brand.allSatisfy(terms.contains)
