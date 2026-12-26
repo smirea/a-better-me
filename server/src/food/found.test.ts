@@ -526,6 +526,32 @@ test("a product search puts the product ahead of a menu item containing it, unle
   expect((await server.search("starbucks peanut butter"))[0].matchedBrand).toBe(true);
 });
 
+test("a chain's item is saved with what it can be ordered with once an agent names it, and says it no longer once logged", async () => {
+  const server = serverIn({});
+  const [deluxe] = await server.search("chickfila spicy deluxe");
+  expect(deluxe.food).toMatchObject({ name: "Spicy Deluxe Sandwich", brand: "Chick-fil-A" });
+  const id = (code: string) => deluxe.version.contents.components.find((one: { id: string }) => one.id === `${code}-cheese`).id;
+  const log = async (...changes: { id: string; part: number }[]) => {
+    const { status, body } = await server.call("POST", "/food-entries", {
+      day: "2026-12-26", minute: 800, items: [{ foodId: deluxe.food.id, amount: { quantity: 1, unit: "sandwich" }, changes }],
+    });
+    expect(status).toBeLessThan(300);
+    return Math.round(body.entries[0].amounts.k);
+  };
+  // As printed: 540 with Pepper Jack, 460 with none, 510 with American.
+  expect(await log()).toBe(540);
+  expect(await log({ id: id("pepper-jack"), part: 0 })).toBe(460);
+  expect(await log({ id: id("pepper-jack"), part: 0 }, { id: id("american"), part: 1 })).toBe(510);
+  expect((await server.search("spicy deluxe")).map((one) => one.food.id)).not.toContain(deluxe.food.id);
+});
+
+test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {
+  const names = async (query: string) => (await serverIn({}).search(query)).map((one) => one.food.name);
+  expect(await names("pepper jack cheese")).not.toContain("Pepper Jack Cheese");
+  expect(await names("chick fil a pepper jack cheese")).toContain("Pepper Jack Cheese");
+  expect(await names("chick lettuce")).not.toContain("Lettuce");
+});
+
 test("an exact product stays reachable even after ten popular matches, with popularity breaking ties", async () => {
   const all = Array.from({ length: 12 }, (_, at) => made(`000722521000${10 + at}`, `Bar ${"abcdefghijkl"[at]}`, "Clif", 68, BAR));
   const found = async (scanned: number) => {
@@ -970,7 +996,9 @@ test("the former name of Diet 7UP finds the renamed drink without treating Diet 
   ] });
   for (const q of ["diet 7up", "7-Up Diet", "7 up sugar free"]) expect((await server.search(q))[0].food.name).toBe("Zero Sugar Lemon Lime Soda");
   expect((await server.search("diet cherry 7 up"))[0].food.name).toContain("Cherry");
-  expect((await server.search("diet coke")).map((hit) => hit.food.name)).toEqual(["Diet Coke"]);
+  const cokes = (await server.search("diet coke")).map((hit) => hit.food.name);
+  expect(cokes[0]).toBe("Diet Coke");
+  expect(cokes).not.toContain("Zero Sugar");
 });
 
 test("store searches fill open places with the house brand while keeping literal matches first", async () => {

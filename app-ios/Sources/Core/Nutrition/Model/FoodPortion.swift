@@ -132,16 +132,20 @@ struct FoodComponent: Hashable, Identifiable, Sendable {
     var id: String
     var portion: FoodPortion
     var optional: Switch?
+    /// The id of the component an `extra` is eaten instead of: the Colby Jack a burger can have for its cheddar. Switching
+    /// one of them on takes the other off.
+    var instead: String?
     /// The amount is a guess, until somebody gives one.
     var isEstimated = false
     /// Its section in the food's `IngredientSections.sections`, and its automatic group in `.groups`.
     var section: UUID?
     var group: UUID?
 
-    init(id: String = UUID().uuidString.lowercased(), _ portion: FoodPortion, optional: Switch? = nil, isEstimated: Bool = false, section: UUID? = nil, group: UUID? = nil) {
+    init(id: String = UUID().uuidString.lowercased(), _ portion: FoodPortion, optional: Switch? = nil, instead: String? = nil, isEstimated: Bool = false, section: UUID? = nil, group: UUID? = nil) {
         self.id = id
         self.portion = portion
         self.optional = optional
+        self.instead = optional == .extra ? instead : nil
         self.isEstimated = isEstimated
         self.section = section
         self.group = group
@@ -149,16 +153,20 @@ struct FoodComponent: Hashable, Identifiable, Sendable {
 
     /// The share of it the food is made with when nothing was changed.
     var usual: Double { optional == .extra ? 0 : 1 }
+
+    /// What it shares with everything that can be eaten in its place: the id of the one they stand in for.
+    var choice: String { instead ?? id }
 }
 
 extension FoodComponent: Codable {
-    private enum Key: String, CodingKey { case id, optional, estimated, section, group }
+    private enum Key: String, CodingKey { case id, optional, instead, estimated, section, group }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         id = try container.decode(String.self, forKey: .id)
         portion = try FoodPortion(from: decoder)
         optional = try container.decodeIfPresent(Switch.self, forKey: .optional)
+        instead = try container.decodeIfPresent(String.self, forKey: .instead)
         isEstimated = try container.decodeIfPresent(Bool.self, forKey: .estimated) ?? false
         section = try container.decodeIfPresent(UUID.self, forKey: .section)
         group = try container.decodeIfPresent(UUID.self, forKey: .group)
@@ -169,6 +177,7 @@ extension FoodComponent: Codable {
         var container = encoder.container(keyedBy: Key.self)
         try container.encode(id, forKey: .id)
         try container.encodeIfPresent(optional, forKey: .optional)
+        try container.encodeIfPresent(instead, forKey: .instead)
         if isEstimated { try container.encode(true, forKey: .estimated) }
         try container.encodeIfPresent(section, forKey: .section)
         try container.encodeIfPresent(group, forKey: .group)

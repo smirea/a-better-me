@@ -134,6 +134,20 @@ struct RambleResolverTests {
         #expect(heard("eggs", 2, "eggs", [FoodSize("large", grams: 50), FoodSize("cup (4.86 large eggs)", grams: 243)]) == "2 large (100 g)")
     }
 
+    @Test func aPartNamedForWhatItCanBeIsTheOneEatenAndItsFullNameTakesItsPlace() throws {
+        let pepperJack = food("Pepper Jack Cheese", [.energy: 300]), american = food("American Cheese", [.energy: 300]), bun = food("Bun", [.energy: 300])
+        var burger = recipe("Burger", [pepperJack.portion(20, "g"), bun.portion(60, "g")])
+        burger.version.contents.components[0].optional = .included
+        burger.version.contents.components.append(FoodComponent(id: "american", american.portion(10, "g"), optional: .extra, instead: "line-0"))
+        let whole = try book([pepperJack, american, bun, burger]).helping(burger.portion())
+        func changes(_ name: String, _ part: Double) -> [FoodChange] {
+            RambleAmount.heard(RambleItem(name: "burger", changes: [RambleItem.Change(name: name, part: part)]), in: whole).portion.changes
+        }
+        #expect(changes("cheese", 0) == [.part(id: "line-0", 0)])
+        #expect(changes("cheese", 1) == [])
+        #expect(changes("american cheese", 1) == [.part(id: "line-0", 0), .part(id: "american", 1)])
+    }
+
     @Test func aCountedContainerIsThePackage() throws {
         var tomatoes = food("Tomatoes", kind: .product, [.energy: 22])
         let can = RambleItem(name: "San Marzano tomatoes", amount: 1, unit: "can")

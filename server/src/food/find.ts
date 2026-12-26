@@ -6,7 +6,9 @@ import plainFoods from "../../../shared/food/plain-foods.json";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
+import { saveFound } from "./found";
 import type { FoodNames } from "./lookup";
+import { menuItem } from "./menus";
 import { foodReader, versionsOf, weighs, type FoodReader } from "./reader";
 import { sizesIn, weight } from "./sizes";
 import { freeSlug, slug, stems, words } from "./words";
@@ -88,10 +90,13 @@ export function plainRows(id: string, now: string): { food: Food; version: RowOf
   };
 }
 
-/** The food with this id. A plain food nothing used yet is saved by naming it. */
+/** The food with this id. A plain food nothing used yet, or a chain's menu item, is saved by naming it. */
 export function foodRow(db: Db, id: string, now: string): Food {
-  const rows = db.get("foods", id) ? undefined : plainRows(id, now);
+  const isThere = db.get("foods", id);
+  const rows = isThere ? undefined : plainRows(id, now);
   if (rows) db.commit(db.put("foods", rows.food), db.put("food_versions", rows.version));
+  const item = isThere || rows ? undefined : menuItem(db, id, now);
+  if (item) saveFound(db, item);
   return db.find("foods", id, "food");
 }
 

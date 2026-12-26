@@ -67,6 +67,35 @@ struct FoodPartsTests {
         #expect(opened.with(0, of: FoodParts(opened).rows(of: opened)[0])?.portion.changes == [])
     }
 
+    /// The dressing's place can have milk or beef in it.
+    @Test func whatIsEatenInsteadOfAPartTakesItsPlaceInItsRow() throws {
+        var chili = chili
+        chili.version.contents.components += [
+            FoodComponent(id: "milk", milk.portion(30, "g"), optional: .extra, instead: "line-2"),
+            FoodComponent(id: "beef", beef.portion(30, "g"), optional: .extra, instead: "line-2"),
+        ]
+        let opened = try book([beans, beef, sauce, milk, chili]).helping(chili.portion())
+        let parts = FoodParts(opened)
+        func row(_ helping: Helping) throws -> FoodPart {
+            let rows = parts.rows(of: helping)
+            #expect(rows.count == 1)
+            return try #require(rows.first)
+        }
+        #expect(try row(opened).id == "line-2")
+        #expect(try row(opened).choices.map(\.id) == ["line-2", "milk", "beef"])
+        let half = try #require(opened.with(0.5, of: row(opened)))
+        let milky = try #require(half.choosing("milk", for: row(half)))
+        #expect(milky.portion.changes == [.part(id: "line-2", 0), .part(id: "milk", 0.5)])
+        #expect(try row(milky).id == "milk")
+        let beefy = try #require(milky.choosing("beef", for: row(milky)))
+        #expect(beefy.portion.changes.count == 2)
+        #expect(calories(beefy) == calories(opened).map { $0 - 120 + 30 })
+        #expect(try beefy.choosing("line-2", for: row(beefy))?.with(1, of: "line-2")?.portion.changes == [])
+        let none = try #require(beefy.with(0, of: row(beefy)))
+        #expect(try row(none).share == 0)
+        #expect(calories(none.with(1, of: try row(none))) == calories(opened))
+    }
+
     /// None would be a lie, and tapping it would do nothing.
     @Test func aTraceOfAPartIsNotNone() throws {
         let opened = try helping(FoodAmount(servings: 1), [.amount(id: "line-2", FoodAmount(0.1, .g))])

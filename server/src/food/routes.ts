@@ -11,7 +11,7 @@ import { identify } from "./identify";
 import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
 import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
 import { readSupplementLabel, SupplementLabel, SupplementLabelRequest } from "./supplementLabel";
-import { namesStarbucks, searchStarbucks } from "./starbucks";
+import { namedChain, searchMenus } from "./menus";
 
 /** What the routes that look a food up need from their host. */
 export type FoodHost = GeminiHost & { foodDatabase: FoodDatabase };
@@ -37,7 +37,7 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     tag: "Food database",
     summary: "Search branded foods by name or barcode",
     description:
-      "A barcode finds its package as a scan would. A name finds products and Starbucks' US menu items, with the menu first when the chain is named. Each food is there once, as saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
+      "A barcode finds its package as a scan would. A name finds products and the US menu items of Starbucks and Chick-fil-A, with the menu first when the chain is named. A menu item's `parts` are what it can be ordered without, with, or with instead, and it is logged by its `food.id` as it is. Each food is there once, as saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
     // A less popular match may still need a separate barcode lookup.
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 40) }),
     response: z.array(M.FoundFood),
@@ -48,13 +48,13 @@ export const foodRoutes = (host: FoodHost): Route[] => [
         const hit = await byBarcode(db, barcode, host.foodDatabase, now);
         if (hit) return hit.version ? [hit] : [];
       }
-      const menu = searchStarbucks(db, query.q, query.limit, now);
-      const chain = namesStarbucks(query.q);
-      if (chain) for (const item of menu) item.matchedBrand = true;
+      const menu = searchMenus(db, query.q, query.limit, now);
+      const chain = namedChain(query.q);
+      if (chain) for (const item of menu) if (item.food.brand === chain) item.matchedBrand = true;
       if (chain && menu.length === query.limit) return menu;
       const products = await searchBranded(db, query.q, query.limit, host.foodDatabase, now);
       // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names
-      // Starbucks, the menu takes half and the products the rest, and either fills what the other leaves.
+      // the chain, the menu takes half and the products the rest, and either fills what the other leaves.
       if (chain) return [...menu, ...products].slice(0, query.limit);
       const shown = Math.max(Math.ceil(query.limit / 2), query.limit - menu.length);
       return [...products.slice(0, shown), ...menu].slice(0, query.limit);

@@ -786,12 +786,14 @@ export const foodPortion = z.object({
 });
 /**
  * A food inside another, by its exact version. `optional` can be left out with a switch: `included` is in the version's
- * numbers (a salad's dressing), `extra` is not (added chicken). `id` is the same in every version of the food.
+ * numbers (a salad's dressing), `extra` is not (added chicken). `instead` is the id of the component an `extra` is eaten
+ * in place of (American for the Pepper Jack). `id` is the same in every version of the food.
  */
 export const foodComponent = foodPortion.extend({
   id: z.string().min(1),
   changes: z.array(foodPart).min(1).refine(once, "One change for each component").optional(),
   optional: z.enum(["included", "extra"]).optional(),
+  instead: z.string().min(1).optional(),
   /** The amount is a guess. */
   estimated: z.literal(true).optional(),
   section: z.guid().optional(),

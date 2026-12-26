@@ -36,12 +36,19 @@ function components(db: Db, inputs: NonNullable<VersionInput["components"]>, old
   checkSizes(foodReader(db), asked, old);
   const foodOf = new Map(db.byIds("food_versions", old.map((line) => line.version)).map((row) => [row.id, live(db, row.foodId).id]));
   const taken = new Set(asked.flatMap((line) => line.id ?? []));
-  return asked.map(({ food, id: given, version, product, ...line }) => {
+  const lines = asked.map(({ food, id: given, version, product, ...line }) => {
     const before = old.find((one) => !taken.has(one.id) && foodOf.get(one.version) === food.id);
     const id = given ?? before?.id ?? freeSlug(food.name, new Set([...taken, ...old.map((one) => one.id)]));
     taken.add(id);
     return { ...line, id, version, ...(product && { product }) };
   });
+  for (const { id, instead, optional } of lines) {
+    if (instead === undefined) continue;
+    const other = lines.find((one) => one.id === instead);
+    if (optional !== "extra" || !other || other.instead !== undefined || other.id === id)
+      throw new ApiError(422, `"${id}" can only be eaten \`instead\` of "${instead}" when it is an \`extra\` and that is another component, which stands in for nothing itself`);
+  }
+  return lines;
 }
 
 /*

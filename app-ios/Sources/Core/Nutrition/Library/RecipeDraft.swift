@@ -16,6 +16,8 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         private(set) var quantity: String
         /// Whether a switch leaves it out (`FoodComponent.Switch`).
         var optional: FoodComponent.Switch?
+        /// The ingredient an extra is eaten in place of (`FoodComponent.instead`).
+        fileprivate(set) var instead: String?
         /// The amount is a guess (`FoodComponent.isEstimated`), which giving one ends.
         fileprivate(set) var isEstimated: Bool
         /// Its section in the owner's layout, and its automatic group.
@@ -24,14 +26,23 @@ struct RecipeDraft: Codable, Equatable, Sendable {
 
         var isValid: Bool { (NumberText.parse(quantity) ?? 0) > 0 }
 
-        init(_ helping: Helping, id: String = UUID().uuidString.lowercased(), optional: FoodComponent.Switch? = nil, isEstimated: Bool = false, section: UUID? = nil, group: UUID? = nil) {
+        init(_ helping: Helping, id: String = UUID().uuidString.lowercased(), optional: FoodComponent.Switch? = nil, instead: String? = nil, isEstimated: Bool = false, section: UUID? = nil, group: UUID? = nil) {
             self.id = id
             self.helping = Self.shared(helping)
             self.optional = optional
+            self.instead = instead
             self.isEstimated = isEstimated
             self.section = section
             self.group = group
             quantity = NumberText.text(helping.amount.quantity)
+        }
+
+        /// A component of a food, at what `helping` says of it.
+        init(_ helping: Helping, as component: FoodComponent) {
+            self.init(
+                helping, id: component.id, optional: component.optional, instead: component.instead, isEstimated: component.isEstimated,
+                section: component.section, group: component.group
+            )
         }
 
         /// Only ever with shares, since what was measured once is no part of a recipe.
@@ -40,7 +51,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         }
 
         /// What the recipe stores of it.
-        var component: FoodComponent { FoodComponent(id: id, helping.portion, optional: optional, isEstimated: isEstimated, section: section, group: group) }
+        var component: FoodComponent { FoodComponent(id: id, helping.portion, optional: optional, instead: instead, isEstimated: isEstimated, section: section, group: group) }
 
         mutating func type(_ text: String) {
             if text != quantity { isEstimated = false }
@@ -127,9 +138,7 @@ struct RecipeDraft: Codable, Equatable, Sendable {
         name = food.name
         servings = NumberText.text(contents.per.quantity)
         ingredients = contents.components.compactMap { component in
-            (try? recipe.book.helping(component.portion)).map {
-                Ingredient($0, id: component.id, optional: component.optional, isEstimated: component.isEstimated, section: component.section, group: component.group)
-            }
+            (try? recipe.book.helping(component.portion)).map { Ingredient($0, as: component) }
         }
         sections = food.sections
         if let grams = contents.grams, abs(grams - (ingredientGrams ?? 0)) > 0.001 { totalWeight = NumberText.text(grams) }
@@ -144,7 +153,12 @@ struct RecipeDraft: Codable, Equatable, Sendable {
     func duplicate() -> RecipeDraft {
         var copy = self
         copy.name = "\(name) (Copy)"
-        copy.ingredients = ingredients.map { Ingredient($0.helping, optional: $0.optional, isEstimated: $0.isEstimated, section: $0.section, group: $0.group) }
+        let ids = Dictionary(ingredients.map { ($0.id, UUID().uuidString.lowercased()) }, uniquingKeysWith: { first, _ in first })
+        copy.ingredients = ingredients.map { one in
+            var component = one.component
+            (component.id, component.instead) = (ids[one.id]!, component.instead.flatMap { ids[$0] })
+            return Ingredient(one.helping, as: component)
+        }
         copy.steps = steps.map { Step(text: $0.text) }
         return copy
     }
@@ -283,7 +297,7 @@ extension RecipeDraft.Ingredient: Codable {
         let container = try decoder.container(keyedBy: Key.self)
         let component = try container.decode(FoodComponent.self, forKey: .component)
         let helping = try container.decode(FoodBook.self, forKey: .book).helping(container.decode(FoodPortion.self, forKey: .portion))
-        self.init(helping, id: component.id, optional: component.optional, isEstimated: component.isEstimated, section: component.section, group: component.group)
+        self.init(helping, as: component)
         quantity = try container.decode(String.self, forKey: .quantity)
     }
 
@@ -314,6 +328,7 @@ extension IngredientList {
             if let kept = current[item.id], kept.listItem == item { return kept }
             var ingredient = RecipeDraft.Ingredient(item)
             let old = current[item.id]
+            ingredient.instead = old?.instead
             ingredient.isEstimated = old?.isEstimated == true && old?.helping.portion == ingredient.helping.portion
             place(&ingredient, old)
             return ingredient

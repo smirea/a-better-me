@@ -482,19 +482,23 @@ enum RambleAmount {
 
     /// The component a spoken name means, by what it is or by its id ("dressing", which may be a sesame oil). One name has
     /// to hold every word of the other, so "hot sauce" never leaves out the soy sauce, and the closest one wins: "rice"
-    /// is the rice before the rice vinegar.
+    /// is the rice before the rice vinegar. Of what can be eaten in place of each other, it is the one eaten when the name
+    /// fits it too: "no cheese" is the burger's Pepper Jack, not the American it could have had.
     private static func part(_ spoken: String, of helping: Helping) -> String? {
         let said = RambleResolver.words(spoken)
-        let named = helping.version.contents.components.compactMap { part -> (id: String, apart: Int)? in
-            let names = [helping.book.food(ofVersion: part.portion.version)?.displayName, UUID(uuidString: part.id) == nil ? part.id : nil]
+        func name(_ part: FoodComponent) -> String { helping.book.food(ofVersion: part.portion.version)?.displayName ?? "" }
+        let named = helping.version.contents.components.compactMap { part -> (part: FoodComponent, apart: Int)? in
+            let names = [name(part), UUID(uuidString: part.id) == nil ? part.id : nil]
             let apart = names.compactMap { name -> Int? in
                 let words = RambleResolver.words(name ?? "")
                 guard !words.isEmpty, !said.isEmpty, words.isSubset(of: said) || said.isSubset(of: words) else { return nil }
                 return words.symmetricDifference(said).count
             }.min()
-            return apart.map { (part.id, $0) }
+            return apart.map { (part, $0) }
         }
-        return named.min { $0.apart < $1.apart }?.id
+        guard let closest = named.min(by: { $0.apart < $1.apart })?.part else { return nil }
+        let eaten = Set(helping.lines.filter { $0.eaten != nil }.map(\.id))
+        return (named.map(\.part).first { $0.choice == closest.choice && eaten.contains($0.id) && said.isSubset(of: RambleResolver.words(name($0))) } ?? closest).id
     }
 
     private static func measured(_ item: RambleItem, in current: Helping) -> Helping {
