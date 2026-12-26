@@ -19,6 +19,14 @@ function src(overrides: Partial<SourceRecord> = {}): SourceRecord {
   };
 }
 
+test("a five-calorie condiment can round all three macros to zero", () => {
+  const mustard = { k: 100, p: 0, f: 0, c: 0, "307": 800 };
+  const label = src({ name: "Spicy Brown Mustard", nutrients: mustard, servingQty: 5, servingText: "1 tsp (5g)" });
+  expect(mergeNutrition(null, [label]).nutrients).toEqual(mustard);
+  expect(checkLabelContradiction({ ...mustard, k: 33 }, "mL", 15)).toBeUndefined();
+  for (const grams of [null, 10, 100]) expect(checkLabelContradiction(mustard, "g", grams)).toBeDefined();
+});
+
 test("a printed single-serving size fixes a wrong numeric serving and rescales nutrients derived from it", () => {
   // Quaker Instant Oatmeal: calories (160) filed into serving_size while household serving prints 1 packet (43g).
   const quaker = mergeNutrition(

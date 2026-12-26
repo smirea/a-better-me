@@ -181,7 +181,11 @@ function roundSlackK(n: Nutrients, serv: number | null): number {
 export function checkLabelContradiction(n: Nutrients, perUnit: "g" | "mL", serv: number | null, name = "", cats = ""): string | undefined {
   if (!Object.keys(n).length) return undefined;
   if (n.k !== undefined && n.p !== undefined && n.f !== undefined && n.c !== undefined && !isAlcoholic(n, name, cats)) {
-    if (n.k > 30 && n.p === 0 && n.f === 0 && n.c === 0 && (!serv || serv >= 5)) return `${tidy(n.k)} kcal with 0 g macros`;
+    // E.g. a teaspoon of mustard can print 5 kcal while each macro rounds to 0 g.
+    // Per-100 values in the sources are rounded to the nearest whole kcal.
+    if (n.k > 30 && n.p === 0 && n.f === 0 && n.c === 0 && (!serv || (serv >= 5 && Math.abs(n.k - 500 / serv) > 0.5))) {
+      return `${tidy(n.k)} kcal with 0 g macros`;
+    }
     // `c` is total carbohydrates on US/CA panels (and after single-source cleaning), so fiber is already inside `c`.
     const macroK = 4 * n.p + 9 * n.f + 4 * n.c;
     if (n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv)) return `${tidy(n.k)} kcal exceeds ${tidy(macroK)} kcal from macros`;
