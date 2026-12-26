@@ -62,6 +62,20 @@ test("a serving on the package survives an estimated or prepared summary without
   }
 });
 
+test("migrating an imported USDA panel does not make it a recent label observation", () => {
+  const imported = {
+    creator: "org-database-usda", created_t: 1587674110,
+    editors_tags: ["fix-code-bot", "new-nutrition-bot", "org-database-usda"],
+    nutrition: {
+      input_sets: [{ source: "packaging", last_updated_t: 1772120982 }],
+      aggregated_set: { nutrients: { "energy-kcal": { source: "packaging", source_index: 0, value: 222 } } },
+    },
+  };
+  expect(offLabelTime(imported)).toBe(imported.created_t);
+  expect(offLabelTime({ ...imported, editors_tags: [...imported.editors_tags, "label-reader"] })).toBe(1772120982);
+  expect(offLabelTime({ ...imported, creator: "label-reader" })).toBe(1772120982);
+});
+
 test("a serving resolves a mixed per-100 summary, without treating it as a new label edit", () => {
   const printed = (k: number, p: number, c: number) => ({
     "energy-kcal": { source: "packaging", source_index: 0, value: k }, proteins: { source: "packaging", value: p },

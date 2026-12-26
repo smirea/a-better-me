@@ -46,9 +46,13 @@ const ALCOHOL_RE = /\b(alcohol|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequi
 const isAlcoholicName = (name: string, cats = "", ing = "") => ALCOHOL_RE.test(`${name} ${cats} ${ing}`);
 const isAlcoholic = (n: Nutrients, name: string, cats = "") =>
   Boolean((n["221"] && n["221"] >= 0.5) || ALCOHOL_RE.test(`${name} ${cats}`));
-const BASE_OFF_BOTS = ["", "org-database-usda", "usda-ndb-import", "org-usda-test", "fix-code-bot", "categories-llm-bot", "roboto-app", "robotoff", "prepbot", "packbot", "tacinte", "system", "off-bot"];
+const USDA_IMPORTERS = new Set(["org-database-usda", "usda-ndb-import", "org-usda-test"]);
+const BASE_OFF_BOTS = ["", ...USDA_IMPORTERS, "fix-code-bot", "categories-llm-bot", "roboto-app", "robotoff", "prepbot", "packbot", "tacinte", "system", "off-bot"];
 const OFF_NON_NUTR_BOTS = new Set([...BASE_OFF_BOTS, "ecoscore-impact-estimator", "org-label-non-gmo-project"]);
 const OFF_BOTS = new Set([...BASE_OFF_BOTS, "new-nutrition-bot", "openfoodfacts-contributors"]);
+export const usdaImport = (creator = "", editors: string[] = []) =>
+  USDA_IMPORTERS.has(creator.toLowerCase()) && editors.every((user) => OFF_BOTS.has(user));
+
 const isNonNutrBot = (mod = "") => {
   const m = mod.toLowerCase().trim();
   return OFF_NON_NUTR_BOTS.has(m) || m.startsWith("fix-scanbot") || m.startsWith("org-");

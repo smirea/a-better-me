@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Product } from "../../server/src/food/database";
 import { PLAIN } from "../../server/src/food/find";
 import { isCleanIngredients, isWeighed, normalizeServingQty, resolveUnit } from "./clean";
-import { additionalPackages, buildProductLines, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
+import { additionalPackages, buildProductLines, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, obsoleteCopy, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function buildProducts(...args: Parameters<typeof buildProductLines>) {
   const { finalRecords, ...stats } = buildProductLines(...args);
@@ -396,6 +396,16 @@ test("a missing curation file stops the build", () => {
 test("an ingredients list is kept under its English heading, and a French one is not", () => {
   expect(isCleanIngredients("INGREDIENTS: OATS, HONEY, SALT.")).toBe("OATS, HONEY, SALT.");
   expect(isCleanIngredients("Ingrédients : avoine, miel, sel.")).toBeUndefined();
+});
+
+test("a reused barcode cannot take the old USDA copy's identity or package size", () => {
+  const bread = { name: "Multigrain sandwich flats", generic_name: "", creator: "org-database-usda", scans: 0, has_image: 0, created_at: "2020-04-23", label_at: "2020-04-23" };
+  const cheese = "YELLOW AMERICAN PASTEURIZED PROCESS CHEESE";
+  expect(obsoleteCopy(bread, cheese, "2022-12-08")).toBe(true);
+  expect(obsoleteCopy(bread, cheese, "2019-08-22")).toBe(false);
+  expect(obsoleteCopy(bread, "MULTIGRAIN FLATS", "2022-12-08")).toBe(false);
+  expect(obsoleteCopy({ ...bread, has_image: 1 }, cheese, "2022-12-08")).toBe(false);
+  expect(obsoleteCopy({ ...bread, label_at: "2025-01-01" }, cheese, "2022-12-08")).toBe(false);
 });
 
 test("a recent metadata edit cannot give an old US panel, or a copy of it, fresh numbers", () => {

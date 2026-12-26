@@ -6,7 +6,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, renameSync, rmSync } from "node:fs";
 import type { Nutrients } from "../../shared/food/nutrients";
-import { checkLabelContradiction, inferOffUnit, inferUsdaUnit } from "./clean";
+import { checkLabelContradiction, inferOffUnit, inferUsdaUnit, usdaImport } from "./clean";
 import {
   DROPPED_NOT_US_GZ, OFF_FILE, OUT_DIR, STAGE_DIR, WORK_DB,
   openGzipWriter, parseBarcode, parsePos, resolveUsdaSource, streamCmd, streamCsvRows, streamLines, tidy,
@@ -49,6 +49,8 @@ type OffPanel = {
 };
 type OffNutrition = {
   created_t?: number;
+  creator?: string;
+  editors_tags?: string[];
   nutrition?: { input_sets?: OffPanel[]; aggregated_set?: OffPanel };
   nutriments?: Record<string, OffValue>;
   nutrition_data_per?: string;
@@ -101,6 +103,8 @@ function offPanel(row: OffNutrition) {
 
 /** An edit to the description, category or estimated nutrients says nothing about how recently someone read the label. */
 export function offLabelTime(row: OffNutrition, panel = offPanel(row)) {
+  // The nutrition schema migration stamped old USDA copies as updated "packaging" panels.
+  if (row.editors_tags?.length && usdaImport(row.creator, row.editors_tags)) return row.created_t || 0;
   const energy = energyOf(panel);
   const printed = panel === row.nutrition?.aggregated_set && energy?.source !== "estimate" && energy?.source_index !== undefined
     ? row.nutrition?.input_sets?.[energy.source_index]?.last_updated_t : panel?.last_updated_t;

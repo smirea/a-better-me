@@ -13,7 +13,7 @@ import { stems } from "../../server/src/food/words";
 import {
   brandCollapseKey, checkLabelContradiction, chooseBestName, cleanBrand, cleanServingText, hasUsableName, isForeignOffTaggedUs, isWeighed,
   isNonFood, isStaleProduct, isSupplement, mergeNutrition, normalizeServingQty, parseServingCount, pickCleanIngredients,
-  printedNum, rescaleAllByServing, rescaleMacrosByServing, resolveUnit, usStoreBarcode, withoutExcess,
+  printedNum, rescaleAllByServing, rescaleMacrosByServing, resolveUnit, usdaImport, usStoreBarcode, withoutExcess,
   type DropReason, type MergedNutrition, type SourceRecord,
 } from "./clean";
 import {
@@ -181,6 +181,17 @@ function matchPlainWithTwin(lbl: Label | null, plainCand: string, serving: Inter
   return { like: plainCand };
 }
 
+type ImportHistory = Pick<OffRow, "scans" | "has_image" | "label_at" | "created_at" | "creator">;
+const copiedFromUsda = (r: ImportHistory) =>
+  r.scans === 0 && r.has_image === 0 && r.label_at <= r.created_at && usdaImport(r.creator);
+
+/** A reused code can have an old USDA title and pack size in OFF long after the food changed. */
+export function obsoleteCopy(off: ImportHistory & Pick<OffRow, "name" | "generic_name">, description: string, date: string) {
+  if (!copiedFromUsda(off) || date <= off.created_at.slice(0, 10)) return false;
+  const old = stems(off.name || off.generic_name), current = stems(description);
+  return old.length > 0 && current.length > 0 && !old.some((word) => current.includes(word));
+}
+
 const offToSource = (r: OffRow, brand: string): SourceRecord => {
   const name = r.name || r.generic_name;
   const rawServ = r.serving_quantity && r.serving_quantity > 0 && r.serving_quantity <= 1500 ? r.serving_quantity : null;
@@ -192,7 +203,7 @@ const offToSource = (r: OffRow, brand: string): SourceRecord => {
     servingText: r.serving_size?.trim() || undefined,
     nutrients, name, brand, ingredients: r.ingredients, categories: r.categories,
     modifiedBy: r.modified_by,
-    isStaleUsdaCopy: r.scans === 0 && r.has_image === 0 && r.label_at <= r.created_at && /^(usda-ndb-import|org-database-usda|org-usda-test)$/i.test(r.creator),
+    isStaleUsdaCopy: copiedFromUsda(r),
   };
 };
 const usdaToSource = (r: UsdaRow, brand: string): SourceRecord => {
@@ -1089,13 +1100,14 @@ async function main() {
     offMap.delete(bc);
     usdaMap.delete(bc);
     // USDA Branded is the US label. A Canadian or Mexican record with the same GTIN can be a different formula.
-    const off = candidate && (!usda || candidate.market === "US") ? candidate : null;
+    const usdaDate = usda ? usdaDateOf(usda).slice(0, 10) : "";
+    const off = candidate && (!usda || (candidate.market === "US" && !obsoleteCopy(candidate, usda.description, usdaDate))) ? candidate : null;
     const market = off?.market === "US" ? undefined : off?.market;
     const brand = cleanBrand(usda?.brand_name || usda?.subbrand_name || off?.brand || usda?.brand_owner || off?.brand_owner || "", usda?.brand_owner || off?.brand_owner || "") || null;
     const scans = off?.scans ?? 0, hasImage = Boolean(off?.has_image);
     let name = chooseBestName(off?.name ?? "", off?.generic_name ?? "", usda?.description ?? "", brand ?? "", off?.brand ?? "");
     if (off && !market && !usda && isForeignOffTaggedUs(bc, off.countries_tags, off.name || off.generic_name || name, brand ?? off.brand, off.ingredients, off.scans, off.serving_size, off.quantity)) { drop("not_us", { barcode: bc, name: off.name || name, brand }); continue; }
-    const offDate = (off?.modified_at || off?.created_at || "").slice(0, 10), usdaDate = usda ? usdaDateOf(usda).slice(0, 10) : "";
+    const offDate = (off?.modified_at || off?.created_at || "").slice(0, 10);
     const lastChange = offDate >= usdaDate ? offDate : usdaDate;
     if (usda?.discontinued_date && (!off || off.label_at.slice(0, 10) <= usda.discontinued_date)) { drop("discontinued", { barcode: bc, name, brand }); continue; }
     const stale = isStaleProduct(scans, hasImage, lastChange, off && !usda ? { createdAt: off.created_at, modifiedAt: off.modified_at, modifiedBy: off.modified_by } : undefined);
