@@ -533,3 +533,23 @@ test("a package cannot add more sugar than its own total when products share a r
   const portion = JSON.stringify({ quantity: 40, unit: "g", sourceUrl: "https://example.org/label", nutrients: { k: 164, "269": 8, "539": 8.2 } });
   expect(() => curate([next, { portion }])).toThrow("invalid package portion");
 });
+
+test("equal macros don't give the shorter label a sibling's extra nutrients", () => {
+  const bottle = "00011110000451", can = "00011110000452";
+  const [food] = buildProducts([
+    pkg(bottle, { scans: 10, nutrients100: { k: 400, p: 10, f: 12, c: 64, "307": 165 } }),
+    pkg(can),
+  ], []).finalRecords;
+  expect(food?.nutrients?.["307"]).toBe(66);
+  expect(food?.packages?.[can]?.panel?.nutrients).toEqual({ k: 160, p: 4, f: 4.8, c: 25.6 });
+});
+
+test("a verified Canadian package joins the Canadian label even if the uploader selected the US", () => {
+  const us = "00011110000461", ca = "00011110000462", mislabeled = "00011110000463";
+  const portion = { quantity: 40, unit: "g", market: "CA" };
+  expect(() => curate([mislabeled, { portion: JSON.stringify(portion) }])).toThrow("invalid package portion");
+  const curation = curate([mislabeled, { same: "^" + ca, portion: JSON.stringify({ ...portion, sourceUrl: "https://example.org/can" }) }]);
+  const { finalRecords } = buildProducts([pkg(us), pkg(ca, { market: "CA" }), pkg(mislabeled)], curation);
+  expect(finalRecords).toHaveLength(2);
+  expect(finalRecords.find((p) => p.market === "CA")?.barcodes).toEqual([ca, mislabeled]);
+});

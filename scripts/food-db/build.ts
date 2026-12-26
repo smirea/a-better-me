@@ -342,10 +342,12 @@ function servingsOf({ servings, barcodes: [barcode], serving }: InternalProduct)
 
 const sameAmount = (a: number, b: number) => Math.abs(a - b) <= 0.005 * Math.max(a, b);
 // A close enough match to share a search result can still have different numbers on the wrapper.
-function packagePanel(one: InternalProduct, quantity: number, per: number, shared: Nutrients) {
+function packagePanel(one: InternalProduct, quantity: number, per: number, shared: Nutrients, source: Product["source"]) {
   const n = one.nutrients100;
   if (one.nameOnly || n.k === undefined || n.f === undefined || n.c === undefined || n.p === undefined) return;
-  if (!Object.entries(n).some(([id, v]) => shared[id] === undefined || !sameAmount(v, shared[id]! * 100 / per))) return;
+  // A shorter panel doesn't confirm another package's extra nutrients or its source.
+  if (one.source === source && Object.keys(n).length === Object.keys(shared).length &&
+    Object.entries(n).every(([id, v]) => shared[id] !== undefined && sameAmount(v, shared[id]! * 100 / per))) return;
   const nutrients = withoutExcess(Object.fromEntries(Object.entries(n).map(([id, v]) => [id, printedNum(v * quantity / 100)])));
   if (contradiction({ per: { quantity, unit: one.perUnit }, nutrients })) return;
   return { source: one.source, nutrients };
@@ -417,7 +419,8 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
 const PREVIOUS_HEADER = "barcode\tdrop\tnumbers\tsame\tname\tshort\tbrand\tplain\tparts\tseen_name\tseen_macros";
 export const CURATION_HEADER = PREVIOUS_HEADER + "\tportion";
 const Portion = Product.shape.serving.unwrap().extend({
-  total: z.number().positive().optional(), ingredients: Product.shape.ingredients, ...PackagePanel.omit({ source: true }).partial().shape,
+  total: z.number().positive().optional(), ingredients: Product.shape.ingredients, market: Product.shape.market,
+  ...PackagePanel.omit({ source: true }).partial().shape,
 });
 export type SeenMacros = { k?: number; p?: number; f?: number; c?: number; sug?: number; na?: number };
 export type CurationEntry = {
@@ -526,6 +529,7 @@ export function parseCuration(text: string, source = CURATION_FILE): CurationEnt
       try {
         const parsed = Portion.parse(JSON.parse(portion));
         const { quantity, unit, nutrients, sourceUrl, ingredients } = parsed;
+        if (parsed.market && !sourceUrl) throw fail("market without a package photo");
         if (ingredients && !nutrients) throw fail("ingredients without a panel");
         if (nutrients && (!sourceUrl || nutrients.k === undefined || withoutExcess(nutrients) !== nutrients ||
           contradiction({ per: { quantity, unit }, nutrients }))) throw fail("invalid panel");
@@ -660,7 +664,7 @@ export function applyCuration(
     if (c.portion) {
       // A verified serving can replace a multipack weight. It cannot convert a weight-based
       // panel to a volume-based one or vice versa.
-      const { quantity, unit, text, total, nutrients, sourceUrl, ingredients } = c.portion;
+      const { quantity, unit, text, total, nutrients, sourceUrl, ingredients, market } = c.portion;
       if (nutrients && sourceUrl) {
         // The per-100 form is for comparisons. A scan should still see the exact rounded amounts.
         panels.set(c.barcode, { nutrients, sourceUrl, source: "label" });
@@ -670,6 +674,7 @@ export function applyCuration(
         rec.sourceUrl = sourceUrl;
         rec.nameOnly = false;
       } else if (rec.perUnit !== unit && Object.keys(rec.nutrients100).length) continue;
+      if (market) rec.market = market;
       rec.perUnit = unit;
       rec.serving = { quantity, unit, ...(text && { text }) };
       rec.packages = total ? { [c.barcode]: unit === "g" ? { grams: total } : { milliliters: total } } : {};
@@ -902,7 +907,7 @@ export function buildProducts(
         if (!ingredients && one?.ingredients) packages[bc] = { ...packages[bc], ingredients: one.ingredients };
         const raw = ownServings[bc];
         if (!raw || raw.unit !== per.unit || (!panels.has(bc) && referenceAmount(raw))) continue;
-        const panel = panels.get(bc) ?? (one && nutrients && packagePanel(one, raw.quantity, per.quantity, nutrients));
+        const panel = panels.get(bc) ?? (one && nutrients && packagePanel(one, raw.quantity, per.quantity, nutrients, p.source));
         const own: ServingSpec = raw.text ? raw : { quantity: raw.quantity, unit: raw.unit };
         const ownSize = parseServingCount(own.text);
         const differs = !serving || own.unit !== serving.unit || !sameAmount(own.quantity, serving.quantity) || (ownSize !== undefined && !sameServingSize(ownSize, size));
