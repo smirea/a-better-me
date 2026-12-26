@@ -82,7 +82,7 @@ export type InternalProduct = {
   market?: Product["market"];
   /** Still listed, but its numbers haven't been read recently enough for a search or a log. */
   nameOnly?: boolean;
-  /** An out-of-date package can disprove a link. It cannot supply any part of the current label. */
+  /** An out-of-date package can disprove a link. It cannot supply the current nutrition. */
   previous?: BySource;
   droppedReason?: DropReason;
   /** Curation set the brand, so its spelling wins over the more common raw one. */
@@ -385,7 +385,13 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   const serv = labels.every((one) => canCollapse({ ...nWin, serving: usual }, one, true)) ? usual : (nWin.serving ?? usual);
   const containers: InternalProduct["packages"] = {};
   const servings: Record<string, ServingSpec> = {};
-  for (const x of list) { Object.assign(packages, x.packages); Object.assign(containers, containersOf(x)); Object.assign(servings, servingsOf(x)); }
+  for (const x of list) {
+    // A matching old 12 oz can still holds 12 oz, even if the current label came from a 20 oz bottle.
+    const pack = x.nameOnly && x.previous ? { ...x, ...x.previous } : x;
+    Object.assign(packages, pack.packages);
+    Object.assign(containers, containersOf(pack));
+    Object.assign(servings, servingsOf(pack));
+  }
   for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
     for (const [id, v] of Object.entries(x.nutrients100)) {
       if (nutrients100[id] !== undefined) continue;

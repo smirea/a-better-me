@@ -230,12 +230,15 @@ test("old barcode links only survive when the old labels agree with the current 
   for (const some of [rows, rows.toReversed()]) {
     const previous = rows.map(([id]) => pkg(id, {
       nameOnly: true, nutrients100: {}, serving: null,
-      previous: { ...pkg(id), nutrients100: { k: 399, p: 10, f: 12, c: 64, "307": 470 } },
+      previous: { ...pkg(id), nutrients100: { k: 399, p: 10, f: 12, c: 64, "307": 470 },
+        serving: { quantity: 50, unit: "g", text: "1 bar" }, packages: { [id]: { grams: 300 } } },
     }));
     const { finalRecords } = buildProducts([...previous, pkg("00011110000143")], curate(...some));
     expect(finalRecords).toHaveLength(1);
     expect(finalRecords[0]!.barcodes).toEqual(["00011110000141", "00011110000142", "00011110000143"]);
     expect(finalRecords[0]!.nutrients).toEqual({ k: 160, p: 4, f: 4.8, c: 25.6 });
+    expect(finalRecords[0]!.packages?.["00011110000141"]).toMatchObject({ grams: 300, serving: { quantity: 50 } });
+    expect(finalRecords[0]!.packages?.["00011110000141"]?.panel).toBeUndefined();
   }
 });
 
