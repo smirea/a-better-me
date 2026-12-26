@@ -6,7 +6,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, renameSync, rmSync } from "node:fs";
 import type { Nutrients } from "../../shared/food/nutrients";
-import { inferOffUnit, inferUsdaUnit } from "./clean";
+import { checkLabelContradiction, inferOffUnit, inferUsdaUnit } from "./clean";
 import {
   DROPPED_NOT_US_GZ, OFF_FILE, OUT_DIR, STAGE_DIR, WORK_DB,
   openGzipWriter, parseBarcode, parsePos, resolveUsdaSource, streamCmd, streamCsvRows, streamLines, tidy,
@@ -64,8 +64,8 @@ function offPanel(row: OffNutrition) {
   const summary = row.nutrition?.aggregated_set;
   if (!summary) return;
   const energy = energyOf(summary);
-  if (summary.preparation === "as_sold" && (summary.per === "100g" || summary.per === "100ml") &&
-      energy?.source && energy.source !== "estimate" && energy.value != null) return summary;
+  const reported = summary.preparation === "as_sold" && (summary.per === "100g" || summary.per === "100ml") &&
+    energy?.source && energy.source !== "estimate" && energy.value != null;
   const matches = row.nutrition?.input_sets?.filter((panel) => {
     if (panel.preparation !== "as_sold" || !panel.source || panel.source === "estimate" || energyOf(panel)?.value == null) return false;
     if (panel.per !== "serving") return panel.per === "100g" || panel.per === "100ml";
@@ -73,13 +73,31 @@ function offPanel(row: OffNutrition) {
     return quantity && quantity === amount(row.serving_quantity) && (unit === "g" || unit === "ml") &&
       (!row.serving_quantity_unit || row.serving_quantity_unit.toLowerCase() === unit);
   });
-  return matches?.sort((a, b) => (b.last_updated_t ?? 0) - (a.last_updated_t ?? 0))[0] ?? summary;
+  matches?.sort((a, b) => (b.last_updated_t ?? 0) - (a.last_updated_t ?? 0));
+  if (!reported) return matches?.[0] ?? summary;
+  const serving = matches?.find((panel) => panel.per === "serving");
+  if (!serving || energy.source === "manufacturer" && serving.source !== "manufacturer") return summary;
+
+  // Some summaries put serving macros next to correctly normalized kcal. Use the complete
+  // serving panel, never a guess about which individual columns to divide.
+  const previous = offLabelTime(row, summary);
+  if (serving.last_updated_t && serving.last_updated_t < previous) return summary;
+  const s = amount(serving.per_quantity)!, unit = serving.per_unit!.toLowerCase() === "ml" ? "mL" : "g";
+  const a = extractOffNutrients(row, summary), b = extractOffNutrients(row, serving);
+  if (a.k === undefined || b.k === undefined || b.p === undefined || b.f === undefined || b.c === undefined ||
+    checkLabelContradiction(b, unit, s)) return summary;
+  const ratio = s / 100;
+  const changed = ["k", "p", "f", "c", "269", "307"].filter((id) =>
+    a[id] !== undefined && b[id] !== undefined && Math.abs(a[id]! - b[id]!) * ratio > (id === "k" ? 4 : id === "307" ? 5 : 0.8));
+  if (changed.length && (serving.last_updated_t ?? 0) > previous) return serving;
+  const repeated = changed.filter((id) => id !== "k" && Math.abs(a[id]! - b[id]! * ratio) < Math.max(0.02, 0.02 * a[id]!));
+  return repeated.length >= 2 && Math.abs(a.k - b.k) * ratio < 2 ? serving : summary;
 }
 
 /** An edit to the description, category or estimated nutrients says nothing about how recently someone read the label. */
 export function offLabelTime(row: OffNutrition, panel = offPanel(row)) {
   const energy = energyOf(panel);
-  const printed = energy?.source !== "estimate" && energy?.source_index !== undefined
+  const printed = panel === row.nutrition?.aggregated_set && energy?.source !== "estimate" && energy?.source_index !== undefined
     ? row.nutrition?.input_sets?.[energy.source_index]?.last_updated_t : panel?.last_updated_t;
   return printed || row.created_t || 0;
 }

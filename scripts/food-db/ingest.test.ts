@@ -61,3 +61,35 @@ test("a serving on the package survives an estimated or prepared summary without
     expect(extractOffNutrients({ ...row, serving_quantity: 25 })).toEqual({});
   }
 });
+
+test("a serving resolves a mixed per-100 summary, without treating it as a new label edit", () => {
+  const printed = (k: number, p: number, c: number) => ({
+    "energy-kcal": { source: "packaging", source_index: 0, value: k }, proteins: { source: "packaging", value: p },
+    fat: { source: "packaging", value: 0 }, carbohydrates: { source: "packaging", value: c },
+    sugars: { source: "packaging", value: 5 }, sodium: { source: "packaging", value: 55, unit: "mg" },
+  });
+  const summary = { preparation: "as_sold", per: "100g", nutrients: printed(60, 15, 8) };
+  const serving = { source: "packaging", preparation: "as_sold", per: "serving", per_quantity: 150, per_unit: "g", nutrients: printed(90, 15, 6) };
+  const row = { created_t: 100, serving_quantity: 150, nutrition: { input_sets: [{ last_updated_t: 200 }, serving], aggregated_set: summary } };
+  const yogurt = extractOffNutrients(row);
+  expect(yogurt).toMatchObject({ k: 60, p: 10, f: 0, c: 4 });
+  expect(yogurt["307"]! * 1.5).toBeCloseTo(55);
+  expect(offLabelTime(row)).toBe(100);
+  expect(extractOffNutrients({ ...row, serving_quantity_unit: "mL" }).p).toBe(15);
+  expect(extractOffNutrients({ ...row, serving_quantity: 80 }).p).toBe(15);
+});
+
+test("only a newer and coherent serving can displace a complete formula", () => {
+  const nutrients = (k: number, p: number, c: number) => ({
+    "energy-kcal": { source: "packaging", value: k, source_index: 0 },
+    proteins: { source: "packaging", value: p }, carbohydrates: { source: "packaging", value: c }, fat: { source: "packaging", value: 0 },
+  });
+  const summary = { preparation: "as_sold", per: "100g", nutrients: nutrients(80, 6, 14) };
+  const read = (updated: number, k = 100, p = 20) => {
+    const panel = { last_updated_t: updated, source: "packaging", preparation: "as_sold", per: "serving", per_quantity: 200, per_unit: "g", nutrients: nutrients(k, p, 5) };
+    return extractOffNutrients({ serving_quantity: 200, nutrition: { input_sets: [{ last_updated_t: 20 }, panel], aggregated_set: summary } });
+  };
+  expect(read(30)).toEqual({ k: 50, p: 10, f: 0, c: 2.5 });
+  expect(read(10)).toEqual({ k: 80, p: 6, f: 0, c: 14 });
+  expect(read(30, 100, 200)).toEqual({ k: 80, p: 6, f: 0, c: 14 });
+});
