@@ -562,6 +562,17 @@ test("a checked portion and pack total belong to that barcode, and expire with a
   expect(parseCuration([previous, can + "\t".repeat(10)].join("\n"))).toEqual([{ barcode: can }]);
 });
 
+test("a label can reject another product's ingredients while a sibling keeps its own list", () => {
+  const code = "00011110000380", other = "00011110000381";
+  const portion = JSON.stringify({ quantity: 40, unit: "g", nutrients: { k: 160, p: 4, f: 4.8, c: 25.6 }, ingredients: null, sourceUrl: "https://example.org/bar" });
+  const { finalRecords } = buildProducts([pkg(code, { ingredients: "Milk, yogurt cultures" }), pkg(other)], curate([code, { portion }]));
+  expect(finalRecords).toHaveLength(1);
+  const [bar] = finalRecords;
+  expect(bar!.ingredients).toBeUndefined();
+  expect(bar!.packages?.[code]?.ingredients).toBeUndefined();
+  expect(bar!.packages?.[other]?.ingredients).toBe("Oats, honey");
+});
+
 test("two packages can share a product and retain exactly what each serving prints", () => {
   const bottle = "00011110000381", can = "00011110000382";
   const soda = (id: string, scans: number) => pkg(id, {

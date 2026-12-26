@@ -437,7 +437,7 @@ function packageDetails(list: InternalProduct[]) {
 const PREVIOUS_HEADER = "barcode\tdrop\tnumbers\tsame\tname\tshort\tbrand\tplain\tparts\tseen_name\tseen_macros";
 export const CURATION_HEADER = PREVIOUS_HEADER + "\tportion";
 const Portion = Product.shape.serving.unwrap().extend({
-  total: z.number().positive().optional(), ingredients: Product.shape.ingredients, market: Product.shape.market,
+  total: z.number().positive().optional(), ingredients: Product.shape.ingredients.nullable(), market: Product.shape.market,
   ...PackagePanel.omit({ source: true }).partial().shape,
 });
 export type SeenMacros = { k?: number; p?: number; f?: number; c?: number; sug?: number; na?: number };
@@ -548,7 +548,7 @@ export function parseCuration(text: string, source = CURATION_FILE): CurationEnt
         const parsed = Portion.parse(JSON.parse(portion));
         const { quantity, unit, nutrients, sourceUrl, ingredients } = parsed;
         if (parsed.market && !sourceUrl) throw fail("market without a package photo");
-        if (ingredients && !nutrients) throw fail("ingredients without a panel");
+        if (ingredients !== undefined && !nutrients) throw fail("ingredients without a panel");
         if (nutrients && (!sourceUrl || nutrients.k === undefined || withoutExcess(nutrients) !== nutrients ||
           contradiction({ per: { quantity, unit }, nutrients }))) throw fail("invalid panel");
         entry.portion = parsed;
@@ -686,7 +686,8 @@ export function applyCuration(
       const { quantity, unit, text, total, nutrients, sourceUrl, ingredients, market } = c.portion;
       if (nutrients && sourceUrl) {
         // The per-100 form is for comparisons. A scan should still see the exact rounded amounts.
-        if (ingredients) rec.ingredients = ingredients;
+        // A colliding barcode can supply another product's ingredients even after the panel is fixed.
+        if (ingredients !== undefined) rec.ingredients = ingredients ?? undefined;
         rec.nutrients100 = scaled(nutrients, 100 / quantity);
         rec.source = "label";
         rec.sourceUrl = sourceUrl;
