@@ -222,7 +222,7 @@ struct FoodSearchTests {
     }
 
     @Test func initialsStayTogetherInTheBundledCatalogAndTheResultHighlight() async throws {
-        let search = try await FoodSearch.load(store: store, catalog: .bundled)
+        let search = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded())
         let candy = try search.local("M&M's")
         #expect(!candy.isEmpty)
         #expect(candy.allSatisfy { $0.helping.food.name.contains("M&M") })
