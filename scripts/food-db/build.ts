@@ -267,14 +267,15 @@ export function emptyForms(all: InternalProduct[]): (p: InternalProduct, counted
  * What a package weighs, by the source its numbers are from, or else by the other. No more than a serving is only taken when it
  * is said to be a whole can or bar, and less than two of Open Food Facts, where many type a serving's, when USDA says nothing.
  */
-export function pickPackage(source: InternalProduct["source"], off: Pick<OffRow, "quantity" | "product_quantity" | "serving_size"> | null, usda: Pick<UsdaRow, "package_weight" | "household_serving"> | null, unit: "g" | "mL", serv: number | null): { grams?: number; milliliters?: number } | undefined {
+export function pickPackage(source: InternalProduct["source"], off: Pick<OffRow, "quantity" | "serving_size"> | null, usda: Pick<UsdaRow, "package_weight" | "household_serving"> | null, unit: "g" | "mL", serv: number | null): { grams?: number; milliliters?: number } | undefined {
   const isMore = (net: number) => !serv || net > serv * 1.02;
   const read = (text = "", serving = "") => {
     const net = parsePackageSize(text, unit);
     const isWhole = /\b(can|bottle|container|package|pack|packet|pouch|bag|bar|box|carton|tub|jar)s?\b/i.test(`${text} ${serving}`) || /\b(cup|pint|quart|gallon)s?\b/i.test(text);
     return net && (isMore(net) || isWhole) ? net : undefined;
   };
-  const byOff = read(off?.quantity, off?.serving_size) ?? (off?.product_quantity && isMore(off.product_quantity) ? tidy(off.product_quantity) : undefined);
+  // OFF's product_quantity is a unitless parse of quantity. Falling back to it can turn mL into grams.
+  const byOff = read(off?.quantity, off?.serving_size);
   const byUsda = read(usda?.package_weight, usda?.household_serving);
   const net = source === "usda" || !byOff || (serv && byOff < 2 * serv) ? (byUsda ?? byOff) : byOff;
   return net ? (unit === "mL" ? { milliliters: net } : { grams: net }) : undefined;

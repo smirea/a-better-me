@@ -308,6 +308,9 @@ test("what one source leaves empty is taken from the other, each by its own serv
   const [off, usda] = [{ quantity: "454 g", product_quantity: 454, serving_size: "" }, { package_weight: "907 g", household_serving: "" }];
   const weight = (source: InternalProduct["source"], serving: number, text = off.quantity) => pickPackage(source, { ...off, quantity: text }, usda, "g", serving)?.grams;
   expect([weight("open_food_facts", 150), weight("usda", 150), weight("open_food_facts", 28, "30 g")]).toEqual([454, 907, 907]);
+  // Open Food Facts' bare product_quantity is derived from the same text. It is not an independent measurement.
+  expect(pickPackage("open_food_facts", { ...off, quantity: "454 mL" }, null, "g", 30)).toBeUndefined();
+  expect(pickPackage("open_food_facts", { ...off, quantity: "2 oz/454 g" }, null, "g", 30)).toBeUndefined();
 });
 
 test("a package without numbers joins no two that differ, and one of them only when it is nearly all that's seen", () => {
