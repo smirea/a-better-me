@@ -5,7 +5,7 @@ import { gtinCheckDigit, PLAIN } from "./find";
 import stores from "./house-brands.json";
 import { packageAmount, sizeInQuery } from "./package-size";
 import { corrections, implied } from "./search-terms.json";
-import { asked, searchWords } from "./words";
+import { asked, searchWords, stem } from "./words";
 
 /**
  * The release of our own food database that scans and searches read: North American products from Open Food Facts and USDA, each once,
@@ -81,14 +81,17 @@ function neighbor(a: string, b: string) {
     (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
 }
 
-/** Read a brand as it appears on the most packages, also when the query omitted or inserted a space. */
-function spaced(terms: string[], brands: SearchIndex["brands"]) {
+/** Try the indexed brand as well as the literal words, allowing for spaces and an omitted possessive. */
+function brandReading(terms: string[], brands: SearchIndex["brands"]) {
   for (let i = 0; i < terms.length; i++) {
     for (let size = Math.min(3, terms.length - i); size > 0; size--) {
       const part = terms.slice(i, i + size);
       // "ch" and "co" are far more often the next letters being typed than "C&H" or "C/O".
       if (part.length === 1 && part[0]!.length < 3) continue;
-      const brand = brands[part.join("")];
+      // The plural rules turn "Joe's" into "jo" and "Annie's" into "anny". Only use that
+      // shorter reading for a known brand, so "sloppy joe" doesn't start matching "jo".
+      const possessive = part.map((word) => word.endsWith("e") ? stem(word + "s") : word).join("");
+      const brand = (possessive.length >= 3 ? brands[possessive] : undefined) ?? brands[part.join("")];
       if (typeof brand === "string" && part.join(" ") !== brand) return [...terms.slice(0, i), ...brand.split(" "), ...terms.slice(i + size)];
     }
   }
@@ -317,7 +320,7 @@ export function foodDatabase(bucket: R2Bucket) {
     };
     const matchReadings = async (readings: string[][]) => {
       for (const terms of readings) {
-        const alternate = spaced(terms, brands);
+        const alternate = brandReading(terms, brands);
         if (alternate) await match(alternate);
         await match(terms);
       }
