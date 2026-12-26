@@ -7,7 +7,7 @@ import type { FoundFood } from "./found";
 import type { Label } from "./label";
 import menu from "./starbucks-menu.json";
 import { foodNames } from "./lookup";
-import { asked, stems, words } from "./words";
+import { asked, searchWords, words } from "./words";
 
 export type MenuItem = { code: string; name: string; per: Label["per"]; sizes: FoodSize[]; nutrients: Nutrients; ingredients?: string };
 const BRAND = "Starbucks";
@@ -19,7 +19,7 @@ const indexed = (menu as unknown as MenuItem[]).map((food) => {
   // Only a size suffix is split off: "Bacon, Gouda & Egg Sandwich" is one item, sold in one size.
   const suffix = /^(.*), ([^,]+)$/.exec(food.name);
   const size = suffix ? SIZES.indexOf(suffix[2]!.toLowerCase()) : -1;
-  return { food, words: stems(`${food.name} ${BRAND}`), item: size >= 0 ? suffix![1]! : food.name, size };
+  return { food, words: searchWords(`${food.name} ${BRAND}`), item: size >= 0 ? suffix![1]! : food.name, size };
 });
 
 /** Whether the query names the chain, which lets the menu fill every result. */

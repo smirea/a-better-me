@@ -2,11 +2,20 @@ import { contradiction } from "../../server/src/food/label";
 import type { Serving } from "../../server/src/food/sizes";
 import { stem, words } from "../../server/src/food/words";
 import { scaled, type Nutrients } from "../../shared/food/nutrients";
+import brands from "./label-brands.json";
 import { tidy } from "./lib";
 
 export type DropReason = "not_us" | "invalid_barcode" | "store_packed" | "no_usable_name" | "no_numbers_and_no_ingredients" | "supplement" | "non_food" | "stale" | "discontinued" | "reading_foreign" | "reading_notfood";
 export type SourceRecord = { source: "off" | "usda"; date: string; perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; nutrients: Nutrients; name: string; brand?: string; ingredients: string; categories?: string; modifiedBy?: string; isStaleUsdaCopy?: boolean };
 export type MergedNutrition = { perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; nutrients: Nutrients; primarySource: "off" | "usda" | "none"; date: string; macrosRescaled?: boolean; other?: { nutrients: Nutrients; perUnit: "g" | "mL"; servingQty: number | null; servingText?: string; macrosRescaled?: boolean; source: "open_food_facts" | "usda" } };
+
+// Match whole brand names, including ambiguous names used for other foods ("prime rib").
+function withBrands(pattern: RegExp, names: typeof brands.drinks) {
+  const literal = (text: string) => text.split(" ").map(RegExp.escape).join("\\s+");
+  const alternatives = names.map((brand) => typeof brand === "string" ? literal(brand) :
+    literal(brand.name) + "(?!\\s+(?:" + brand.exceptBefore.map(literal).join("|") + "))");
+  return new RegExp(pattern.source + "|\\b(?:" + alternatives.join("|") + ")\\b", pattern.flags);
+}
 
 const TRACE_MIN = ["303", "309", "312", "315"] as const;
 const MACRO_MIN = ["301", "304", "305", "306", "307"] as const;
@@ -29,33 +38,58 @@ const MOST_PER_SERVING: Record<string, number> = {
 const FORTIFIED_OR_RICH_RE = /\b(energy|electrolyte|hydrat|vitamin|protein|shake|meal\s+replacement|nutrition|pre-?workout|boost|ensure|pedialyte|liquid\s+i\.?v|yeast|cereal|oat|emergen|airborne|celsius|monster|red\s+bull|alani|prime|propel|gatorade|bodyarmor|vitaminwater|bai|muscle\s+milk|premier|fairlife|core\s+power|ovaltine|carnat|slimfast|glucerna|huel|soylent|liver|oyster|clam|mussel|sardine|tuna|salmon|spinach|kale|greens|seaweed|nori|kelp|salt|seasoning|soy\s+sauce|broth|bouillon|infant|formula|baby|toddler|bar\b|powder|mix|smoothie|juice|citrus|orange|acerola|guava|kiwi|pepper|egg|shrimp|prawn|squid|calamari|brain|kidney|gizzard|cod|herring|mackerel|anchovy|enriched|fortified|impossible|beyond|bubbl'r|naked)\b/i;
 const POLYOL_RE = /itol|isomalt|polyol|sugar alcohol|hydrogenated starch|edulcorant/i;
 const ALLULOSE_RE = /allulose|psicose|alulosa/i;
+const LOW_CAL_CARB_RE = /\b(inulin|chicory|resistant\s+(?:dextrin|starch|maltodextrin)|soluble\s+(?:corn|tapioca)\s+fiber|polydextrose|keto)\b/i;
 const CAFFEINE_RE = /caffeine|coffee|tea\b|cocoa|cacao|chocolate|guarana|cola|kola|mate\b|guayusa|espresso|matcha|energy|pre-?workout|celsius|monster|red\s*bull|alani|bang|reign|rockstar|ghost|prime|bubbl'r|dr\.?\s*pepper|mountain\s*dew|mtn\s*dew|pepsi|coke|sunkist|barq/i;
-const HIGH_NA_RE = /\b(salt|seasoning|spice|rub|bouillon|broth|stock|base|soy|tamari|shoyu|miso|baking soda|bicarbonate|electrolyte|hydration|pickle|olive|anchov|caper|brine|cure|jerky|ham|bacon|salami|prosciutto|yeast|msg|glutamate|gravy|dip mix|soup mix|taco|chili mix|ranch|marinade|sauce|mustard|worcestershire|teriyaki|fish sauce|oyster sauce|ramen|noodle soup|dressing|pretzel|cracker|chip|popcorn|caviar|roe|seaweed|kelp|umeboshi|kimchi|sauerkraut|cheese|parmesan|feta|haloumi|halloumi|pastrami|corned beef|pepperoni|sausage|hot dog|frank|bologna|spam|sardine|herring|kipper|smoked|salted)\b/i;
+const HIGH_NA_RE = withBrands(/\b(salt|salts|sel\b|kala\s+namak|season\w*|spice|rub|masala|curry\s+powder|bouillon|broth|stock|caldo|consomm[eé]|base|soy|tamari|shoyu|miso|baking\s+(?:soda|powder)|bicarbonate|electrolytes?|hydration|pickle|olive|anchov|caper|brine|cure|jerky|ham|bacon|salami|prosciutto|yeast|msg|glutamate|gravy|dip\s+mix|soup\s+mix|taco|chili\s+mix|ranch|marinade|sauce|mustard|worcestershire|teriyaki|fish\s+sauce|oyster\s+sauce|ramen|noodle\s+soup|dressing|pretzel|cracker|chip|popcorn|caviar|roe|seaweed|kelp|wakame|umeboshi|kimchi|sauerkraut|cheese|parmesan|feta|haloumi|halloumi|pastrami|corned\s+beef|pepperoni|sausage|hot\s+dog|frank|bologna|sardine|herring|kipper|smoked|salted|curry\s+paste|dashi|furikake|saz[oó]n|adobo|crab\s+boil|boil\b|condiment|tenderizer)\b/i, brands.saltyFoods);
+const SALTY_LIQUID_OK_RE = withBrands(/\b(soup|broth|stock|bouillon|sauce|dressing|vinaigrette|marinade|glaze|brine|pickle|olive|kraut|kimchi|clam|oyster|tomato|vegetable|bloody\s+mary|michelada|margarita|martini|cooking\s+wine|season\w*|amino|soy|tamari|shoyu|miso|vinegar|concentrate|enhancer|bitters|shot|tonic|fermented|mayo|mayonnaise|ketchup|mustard|salsa|ranch|caesar|ketjap|picante|dip|spread|pesto|teriyaki|bbq|barbecue|worcestershire|buffalo)\b/i, brands.saltyDrinks);
+const RTD_ELECTROLYTE_RE = withBrands(/\b(electrolytes?|hydration)\b/i, brands.electrolytes);
+const FATTY_ACID_IDS = ["645", "646", "693", "851", "901", "902", "621", "629"] as const;
+const TINY_CORRUPT_IDS = ["p", "f", "c", "269", "291", "539", "606", "307", "306", "301", "601"] as const;
+const NON_PANEL_DV_IDS = ["312", "315", "317", "404", "405", "406", "410", "415", "417", "418", "421", "430"] as const;
+const PANEL_MICRO_IDS = ["301", "303", "306", "328", "601", "693"] as const;
+const CORE_PANEL_IDS = ["k", "p", "f", "c", "269", "291", "606", "307", ...PANEL_MICRO_IDS] as const;
+const VOLUMES: Record<string, number> = { cup: 240, tbsp: 15, tsp: 5 };
+const AVOIRDUPOIS_DRINK_ML: [number, number][] = [[226.796, 240], [340.194, 355], [453.592, 473], [566.99, 591]];
+const drinkVolume = (grams: number) => AVOIRDUPOIS_DRINK_ML.find(([amount]) => Math.abs(grams - amount) <= 0.05)?.[1];
 const ALCOHOL_RE = /\b(alcohol|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequila|mezcal|brandy|cognac|liqueur|wine|beer|ale|lager|ipa|stout|porter|pilsner|cider|hard\s+seltzer|seltzer|cocktail|margarita|mojito|sangria|sake|soju|prosecco|champagne|vermouth|absinthe|schnapps|amaro|aperol|campari|bitters|proof|abv|extract|en:alcoholic-beverages|en:beers|en:wines|en:spirits|kombucha|mirin|sherry|marsala)\b/i;
 const isAlcoholicName = (name: string, cats = "", ing = "") => ALCOHOL_RE.test(`${name} ${cats} ${ing}`);
 const isAlcoholic = (n: Nutrients, name: string, cats = "") =>
   Boolean((n["221"] && n["221"] >= 0.5) || ALCOHOL_RE.test(`${name} ${cats}`));
-const BASE_OFF_BOTS = ["", "org-database-usda", "usda-ndb-import", "org-usda-test", "fix-code-bot", "categories-llm-bot", "roboto-app", "robotoff", "prepbot", "packbot", "tacinte", "system", "off-bot"];
+const USDA_IMPORTERS = new Set(["org-database-usda", "usda-ndb-import", "org-usda-test"]);
+const BASE_OFF_BOTS = ["", ...USDA_IMPORTERS, "fix-code-bot", "categories-llm-bot", "roboto-app", "robotoff", "prepbot", "packbot", "tacinte", "system", "off-bot"];
 const OFF_NON_NUTR_BOTS = new Set([...BASE_OFF_BOTS, "ecoscore-impact-estimator", "org-label-non-gmo-project"]);
 const OFF_BOTS = new Set([...BASE_OFF_BOTS, "new-nutrition-bot", "openfoodfacts-contributors"]);
+export const usdaImport = (creator = "", editors: string[] = []) =>
+  USDA_IMPORTERS.has(creator.toLowerCase()) && editors.every((user) => OFF_BOTS.has(user));
+
 const isNonNutrBot = (mod = "") => {
   const m = mod.toLowerCase().trim();
   return OFF_NON_NUTR_BOTS.has(m) || m.startsWith("fix-scanbot") || m.startsWith("org-");
 };
 
 const LIQUID_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|broth|stock|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch|oil|vinegar|soup|sauce|dressing)\b/i;
+const USDA_DRINK_CAT_RE = /\b(beverage|drink|juice|soda|water|milk|coffee|tea|wine|beer|cider|kombucha|nectar|smoothie|lemonade|punch)\b/i;
 const OFF_LIQUID_CAT_RE = /\ben:(beverages|drinks|juices|sodas|waters|milks|plant-milks|dairy-drinks|teas|coffees|broths|stocks|wines|beers|ciders|kombuchas|oils|vinegars|liquid-|fruit-juices|vegetable-juices|carbonated-drinks|energy-drinks|sports-drinks|sweetened-beverages|unsweetened-beverages|non-alcoholic-beverages|alcoholic-beverages)\b/i;
-const OFF_SOLID_CAT_RE = /\b(cheeses?|chocolates?|yogurts?|butters?|creams?|breads?|crackers?|chips|pastas?|rices?|cereals?|bars?|cookies?|cakes?|candies|meats?|fishes?|seafood|poultries|nuts|seeds|beans|legumes|fruits?|vegetables?|flours?|powders?|mixes|snacks|desserts|ice-creams|spreads|fermented-milk)\b/i;
-const SOLID_NAME_RE = /\b(rice|pasta|noodles?|spaghetti|macaroni|gnocchi|flour|rolled\s+oats|oatmeal|cereal|granola|quinoa|couscous|barley|lentils?|chocolate\s+chips?|morsels?|cheese|parmesan|cheddar|mozzarella|pecorino|romano|havarti|gouda|brie|feta|gruyere|provolone|ricotta|crackers?|(?:potato|tortilla|corn|apple|banana|pita|veggie|kettle)\s+chips?|pretzels?|popcorn|bread|tortillas?|bagels?|cookies?|(?:protein|granola|energy|cereal|snack|fruit|nut)\s+bars?|chicken|beef|pork|turkey|salmon|tuna|shrimp|steak|bacon|sausage|ham|jerky|tofu|(?:chia|flax|sunflower|pumpkin|hemp|sesame)\s*seeds?)\b/i;
-const LIQUID_NAME_RE = /(?:milk\b|\b(oil|juice|broth|stock|sauce|dressing|vinegar|water|soda|cola|seltzer|tonic|punch|spritz|tea|coffee|drink|beverage|syrup|nectar|smoothie|shake|creamer|wine|beer|soup|liquid|extract|glaze|marinade|cider|kombucha|kefir|lemonade|cream|salsa|yogurt|dip|gravy|stew|chili|chowder|bisque|latte|espresso|matcha|chai|quencher|pepsi|sprite|gatorade|powerade|dr\.?\s*pepper|ginger\s*ale)\b)/i;
+const OFF_SOLID_CAT_RE = /(?:^|,)en:(?:cheeses?|chocolates?|yogurts?|butters?|creams?|breads?|crackers?|chips|crisps|salty-snacks|sweet-snacks|pastas?|rices?|cereals?|breakfast-cereals|bars?|cookies?|biscuits|cakes?|candies|meats?|fishes?|seafood|poultries|nuts|seeds|beans|legumes|fruits?|vegetables?|flours?|powders?|mixes|snacks|desserts|ice-creams|spreads|fermented-milk)(?:,|$)/i;
+const SOLID_NAME_RE = /\b(rice|pasta|noodles?|spaghetti|macaroni|gnocchi|flour|rolled\s+oats|oatmeal|cereal|granola|quinoa|couscous|barley|lentils?|garbanzos?|chick\s*peas?|beans?|peas?|chocolate\s+chips?|morsels?|cheese|parmesan|cheddar|mozzarella|pecorino|romano|havarti|gouda|brie|feta|gruyere|provolone|ricotta|yogurt|oatgurt|skyr|butter(?!milk)|margarine|shortening|spread|crackers?|(?:potato|tortilla|corn|apple|banana|pita|veggie|kettle)\s+chips?|(?:veggie|potato|cheese)\s+straws?|puffs?|pretzels?|popcorn|bread|tortillas?|bagels?|cookies?|(?:protein|granola|energy|cereal|snack|fruit|nut)\s+bars?|chicken|beef|pork|turkey|salmon|tuna|shrimp|steak|bacon|sausage|ham|jerky|bologna|salami|pepperoni|pastrami|prosciutto|meatballs?|tofu|salad|baking\s+(?:soda|powder)|(?:sea|kosher|table|iodized|himalayan|celtic|finishing|garlic|onion|seasoned)\s+salt|(?:chia|flax|sunflower|pumpkin|hemp|sesame)\s*seeds?|peanuts?|almonds?|cashews?|walnuts?|pecans?|pistachios?|macadamias?|mixed\s+nuts?)\b/i;
+const LIQUID_NAME_RE = /(?:milk\b|\b(oil(?!\s+(?:spread|veggie|chip|cracker|popcorn|straw))|juice|broth|stock|sauce|dressing|vinegar|water|soda(?!\s+cracker)|cola|seltzer(?!'s)|tonic|punch|spritz|tea|coffee|drink|drinkable|beverage|syrup|nectar|smoothie|shake|creamer|wine|beer|soup|liquid|extract|glaze|marinade|cider|kombucha|kefir|lemonade|cream(?!\s+cheese)|salsa|dip|gravy|stew|chili|chowder|bisque|latte|espresso|matcha|chai|quencher|ginger\s*ale)\b)/i;
 const ML_RE = /(?:^|[\d\s(/])(ml|mlt|cl|dl|l|fl\.?\s*oz|oza)\b/i;
+const printedVolume = (text: string) => ML_RE.test(text) && !/\b(makes|prepared|reconstituted|diluted|tea\s+bag|pod)\b/i.test(text);
 const G_RE = /(?:^|[\d\s(/])(g|gm|grm|kg|oz|onz|lb|lbs)\b/i;
-const LIQUID_DRINK_RE = /\b(soda|cola|coke|pepsi|sprite|dr\.?\s*pepper|fanta|mountain\s+dew|mtn\s+dew|water|juice|milk|oat\s*milk|almond\s*milk|soy\s*milk|coconut\s*milk|tea|coffee|cold\s+brew|latte|espresso|beer|ale|lager|ipa|stout|pilsner|wine|cider|kombucha|lemonade|limeade|punch|nectar|energy\s+drink|sparkling|seltzer|protein\s+shake|nutrition(?:al)?\s+shake|milk\s*shake|smoothie|broth|stock|kefir|gatorade|powerade|bodyarmor|celsius|monster|red\s+bull|olipop|poppi|bai|vitaminwater|smartwater|yerba\s+mate|thirst\s+quencher|beverage|drink|malt|hydration|electrolyte|alani|prime|propel|snapple|arizona|la\s*croix|perrier|san\s*pellegrino|topo\s+chico|liquid\s+death|spindrift|bubly|waterloo|polar|schweppes|canada\s+dry|7up|sunkist|squirt|fresca|root\s+beer|ginger\s+ale|tonic|club\s+soda|coconut\s+water|creamer|vinegar|olive\s+oil|avocado\s+oil|canola\s+oil|vegetable\s+oil|sesame\s+oil|sunflower\s+oil|grapeseed\s+oil|corn\s+oil|peanut\s+oil|soybean\s+oil|safflower\s+oil|mct\s+oil|cooking\s+oil|oil\s+spray|syrup|half\s*(&|and)\s*half|heavy\s+cream|whipping\s+cream|eggnog|horchata|chai|matcha\s+latte|bubbl'r|bloom\s+pop|wtrmln|guinness|michelob|core\s+power|muscle\s+milk|premier\s+protein|ensure|boost|glucerna|pedialyte)\b/i;
-const NOT_LIQUID_RE = /\b(powder|mix|bar|bars|cracker|chip|chips|cereal|granola|candy|gumm|chew|cheese|butter\s+(?:stick|spread|tub|salted|unsalted)|cream\s+cheese|bread|oatmeal|pasta|rice|bean|beans|seed|seeds|nut|nuts|meat|chicken|beef|pork|fish|tuna|salmon|salad|ice\s+cream|gelato|sorbet|frozen\s+dessert|pudding|pops?|popsicle|bag|bags|pods?|k-?cup|ground\s+coffee|whole\s+bean|coffee\s+bean|instant\s+coffee|tea\s+bag|loose\s+leaf|concentrate|bouillon|cube|base|seasoning|spice|rub|flour|crust|dough|waffle|pancake|muffin|donut|bagel|tortilla|wrap|pizza|soup|chili|stew|burrito|sandwich|meal|bowl|bite|bites|puff|puffs|pretzel|popcorn|jerky|sausage|bacon|ham|noodle|ramen|biscuit|wafer|marshmallow|frosting|icing|jell-?o|gelatin|flax|chia|hemp|supplement|capsule|tablet|gummy|stick\s+pack|packet|drops|mints?|gum\b|fruit\s+snack|dried|freeze-?dried|canned\s+(?:tuna|chicken|salmon|beans|corn|peas|peaches|pears|pineapple)|in\s+water|in\s+oil|packed\s+in|coconut\s+(?:oil|butter|flour|flakes?|shredded|chips?|sugar|cream)|chocolate\s+(?:bar|chip|chips|morsel|candy|truffle|bite|cookie|cake|brownie|spread|syrup|covered))\b/i;
-const DENSE_LIQUID_OK_RE = /\b(oil|syrup|honey|molasses|agave|creamer|liqueur|liquor|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequila|brandy|cognac|spirit|concentrate|glaze|dressing|vinaigrette|mayo|mayonnaise|sauce|condensed\s+milk|evaporated\s+milk|heavy\s+cream|whipping\s+cream|half\s*(&|and)\s*half|ghee|butter|extract|vinegar|marinade|tahini|pesto|egg\s*nog)\b/i;
+const LIQUID_DRINK_RE = withBrands(/\b(soda|cola|water|juice|milk|(?:oat|almond|soy|coconut|cashew|hemp|rice|pea)\s*milk|tea|coffee|cold\s+brew|latte|espresso|beer|ale|lager|ipa|stout|porter|pilsner|wine|cider|kombucha|lemonade|limeade|punch|nectar|energy\s+drink|protein\s+drink|clear\s+protein|drinkable\s+(?:greek\s+)?yogurt|sparkling|seltzer(?!'s)|protein\s+shake|nutrition(?:al)?\s+shake|milk\s*shake|smoothie|broth|stock|kefir|yerba\s+mate|thirst\s+quencher|beverage|drink|malt|hydration|electrolyte|root\s+beer|ginger\s+ale|tonic|club\s+soda|coconut\s+water|creamer|vinegar|olive\s+oil|avocado\s+oil|canola\s+oil|vegetable\s+oil|sesame\s+oil|sunflower\s+oil|grapeseed\s+oil|corn\s+oil|peanut\s+oil|soybean\s+oil|safflower\s+oil|mct\s+oil|cooking\s+oil|oil\s+spray|syrup|half\s*(&|and)\s*half|heavy\s+cream|whipping\s+cream|eggnog|horchata|chai|matcha\s+latte)\b/i, brands.drinks);
+const SHAKE_RE = withBrands(/\b(shake|drink|milk|latte|coffee|smoothie|beverage|creamer)\b/i, brands.shakes);
+const NOT_LIQUID_RE = withBrands(/\b(powder|mix|bar|bars|smoothie\s+melts?|cracker|chip|chips|cereal|granola|candy|gumm|chew|cheese|butter(?!milk)\s+(?:stick|spread|tub|salted|unsalted|with)|plant\s+butter|peanut\s+butter|almond\s+butter|margarine|shortening|spread|cream\s+cheese|baking\s+(?:soda|powder)|(?:table|kosher|iodized|himalayan|celtic|finishing|garlic|onion|seasoned)\s+salt|bread|oatmeal|pasta|rice|bean|beans|garbanzo|chick\s*pea|seed|seeds|nut|nuts|meat|chicken|beef|pork|turkey|fish|tuna|salmon|bologna|salami|pepperoni|pastrami|prosciutto|salad|ice\s+cream|gelato|sorbet|frozen\s+dessert|pudding|(?:ice|cake|freezer|otter|fudge|freeze|fruit|cream|yogurt|keto|cookie|oat)\s+pops?|popsicles?|bag|bags|pods?|k-?cup|ground\s+coffee|whole\s+bean|coffee\s+bean|instant\s+coffee|tea\s+bag|loose\s+leaf|(?<!from\s)concentrate|bouillon|cube|base|seasoning|spice|rub|flour|crust|dough|waffle|pancake|muffin|donut|bagel|tortilla|wrap|pizza|soup|chili|stew|burrito|sandwich|meal|bowl|bite|bites|puff|puffs|(?:veggie|potato|cheese)\s+straws?|pretzel|popcorn|jerky|sausage|bacon|ham|noodle|ramen|biscuit|wafer|marshmallow|frosting|icing|gelatin|flax|chia|hemp|supplement|capsule|tablet|gummy|pre-?workout|stick\s+pack|packet|drops|mints?|gum\b|fruit\s+snack|dried|freeze-?dried|canned\s+(?:tuna|chicken|salmon|beans|corn|peas|peaches|pears|pineapple)|in\s+water|in\s+oil|packed\s+in|coconut\s+(?:oil|butter|flour|flakes?|shredded|chips?|sugar|cream)|chocolate\s+(?:bar|chip|chips|morsel|candy|truffle|bite|cookie|cake|brownie|spread|syrup|covered))\b/i, brands.solids);
+const DENSE_LIQUID_OK_RE = /\b(oil|syrup|honey|molasses|agave|creamer|liqueur|liquor|vodka|rum|gin|whiskey|whisky|bourbon|scotch|tequila|brandy|cognac|spirit|concentrate|glaze|dressing|vinaigrette|mayo|mayonnaise|sauce|condensed\s+milk|evaporated\s+milk|heavy\s+cream|whipping\s+cream|half\s*(&|and)\s*half|ghee|extract|vinegar|marinade|tahini|pesto|egg\s*nog)\b/i;
 const FL_OZ_ML = [15, 30, 118.294, 147.868, 177.441, 207.014, 226.792, 226.796, 236.588, 240, 250, 266.162, 295.735, 311.844, 325, 325.308, 330, 340, 340.194, 354.882, 355, 360, 414, 414.029, 450, 473, 473.176, 480, 500, 591, 591.47];
 const isFlOzQty = (q: number | null) => Boolean(q && FL_OZ_ML.some((v) => Math.abs(q - v) <= 0.6));
-const isSolidName = (name: string) => Boolean(name && SOLID_NAME_RE.test(name) && !LIQUID_NAME_RE.test(name));
+const isYogurtDrinkName = (text: string) => /\b(yogurt|oatgurt|skyr)\b/i.test(text) && /\b(drink|drinkable|shake|smoothie|kefir|beverage)\b/i.test(text);
+const isSolidName = (name: string) => {
+  if (!name) return false;
+  if (/\b(yogurt|oatgurt|skyr)\b/i.test(name) && !isYogurtDrinkName(name)) return true;
+  if (/\b(butter(?!milk)|margarine|shortening)\b/i.test(name) && !/\b(syrup|shake|drink|smoothie|latte|coffee|tea|creamer|soda|beer|cider|wine|liqueur|juice|beverage|milk|broth|soup|sauce|glaze|extract|oil\s+spray)\b/i.test(name)) return true;
+  if (/\b(baking\s+(?:soda|powder)|bologna|salami|pepperoni|(?:veggie|potato|cheese)\s+straws?|garbanzo|chick\s*pea|pre-?workout)\b/i.test(name) && !/\b(protein\s+drink|clear\s+protein|energy\s+drink|sports\s+drink)\b/i.test(name)) return true;
+  return SOLID_NAME_RE.test(name) && !LIQUID_NAME_RE.test(name) && !LIQUID_DRINK_RE.test(name);
+};
 
 /** Single solid/liquid unit inference for Open Food Facts rows (shared by `ingest.ts` and `build.ts`). */
 export function inferOffUnit(serving: string, qty: string, cats: string, name = ""): "g" | "mL" {
@@ -78,8 +112,11 @@ export function inferUsdaUnit(rawUnit: string, hh: string, pkg: string, cat: str
   const u = rawUnit.trim().toUpperCase();
   if (u === "ML" || u === "MLT") return ["mL", 0];
   if (u === "G" || u === "GRM" || u === "GM") return ["g", 0];
-  const liq = /\b(ml|mlt|fl\.?\s*oz|oza|liter|litre|gal|gallon|quart|pint|cup)\b/i.test(`${hh} ${pkg}`) || LIQUID_CAT_RE.test(cat);
-  return [liq && !/\b\d+\s*(g|gm|grm|lb)\b/i.test(hh) ? "mL" : "g", u ? 1 : 0];
+  // Never treat `cup` alone as liquid: USDA files yogurt, cereal, nuts, beans, cheese and produce in cups.
+  const explicitVol = /\b(ml|mlt|fl\.?\s*oz|oza|liter|litre|gal|gallon|quart|pint)\b/i;
+  const weightOnlyPkg = /\b\d+(?:\.\d+)?\s*(g|gm|grm|kg|lb|lbs)\b/i.test(pkg) && !explicitVol.test(pkg);
+  const liq = explicitVol.test(`${hh} ${pkg}`) || (LIQUID_CAT_RE.test(cat) && !weightOnlyPkg);
+  return [liq && !/\b\d+(?:\.\d+)?\s*(g|gm|grm|lb|lbs)\b/i.test(hh) && (!weightOnlyPkg || explicitVol.test(hh)) ? "mL" : "g", u ? 1 : 0];
 }
 
 function normalizeLiquidUnit(
@@ -87,14 +124,22 @@ function normalizeLiquidUnit(
 ): "g" | "mL" {
   if (perUnit === "mL") return "mL";
   const text = `${brand} ${name}`;
-  if (NOT_LIQUID_RE.test(text) || /\ben:(?:chips|crisps|salty-snacks|sweet-snacks|crackers|cookies|biscuits|bars|cereals|chocolates|candies|cheeses|yogurts|meats|breads)\b/i.test(cats)) return "g";
-  if (/\b(yogurt|oatgurt|skyr)\b/i.test(text) && !/\b(drink|shake|smoothie|kefir)\b/i.test(text)) return "g";
-  if (/\b(cake|cookie|cookies|brownie)\b/i.test(text) && !/\b(shake|drink|milk|latte|coffee|smoothie|beverage|creamer|premier\s+protein|core\s+power|fairlife|owyn)\b/i.test(text)) return "g";
-  const isYogurtDrink = /\byogurt\b/i.test(text) && /\b(drink|shake|smoothie|kefir)\b/i.test(text);
-  if (!isYogurtDrink && !LIQUID_DRINK_RE.test(text) && !/\ben:(beverages|drinks|sodas|waters|juices|milks|plant-milks|teas|coffees|energy-drinks|sports-drinks|alcoholic-beverages|beers|wines)\b/i.test(cats)) return "g";
+  // When both a drink name and an ounce conversion agree, check the food itself for
+  // solid forms. "Cotton candy" describes the flavor in "Cotton Candy Protein Soda".
+  const description = serv && drinkVolume(serv) && LIQUID_DRINK_RE.test(name)
+    ? name.replace(/\b(cotton candy|pumpkin spice|hemp|mint)\b/gi, "") : text;
+  if (NOT_LIQUID_RE.test(description)) return "g";
+  const isYogurtDrink = isYogurtDrinkName(text) || (/\ben:yogurts\b/i.test(cats) && /\b(drink|drinkable|shake|smoothie|kefir|beverage)\b/i.test(text));
+  if (/(?:^|,)en:(?:chips|crisps|salty-snacks|sweet-snacks|crackers|cookies|biscuits|bars|cereals|chocolates|candies|cheeses|meats|breads)(?:,|$)/i.test(cats)) return "g";
+  if (/(?:^|,)en:yogurts(?:,|$)/i.test(cats) && !isYogurtDrink) return "g";
+  if (/\b(yogurt|oatgurt|skyr)\b/i.test(text) && !isYogurtDrink) return "g";
+  if (/\b(cake|cookie|cookies|brownie)\b/i.test(text) && !SHAKE_RE.test(text)) return "g";
+  const usdaDrinkCat = source === "usda" && USDA_DRINK_CAT_RE.test(cats) && !/\b(powder|mix|tea\s+bag|condensed\s+soup|soup|cheese|butter|spread|yogurt|ice\s+cream|frozen\s+yogurt|mayo|mayonnaise|dressing|sauce)\b/i.test(`${cats} ${text}`);
+  const printedMl = printedVolume(servText);
+  if (!isYogurtDrink && !LIQUID_DRINK_RE.test(text) && !usdaDrinkCat && !printedMl && !/\ben:(beverages|drinks|sodas|waters|juices|milks|plant-milks|teas|coffees|energy-drinks|sports-drinks|alcoholic-beverages|beers|wines)\b/i.test(cats)) return "g";
   if (/\b(bag|bar|piece|gumm|candy|cookie|cracker)\b/i.test(servText)) return "g";
-  if (serv && serv <= 15 && /\b(milk|juice|soda|cola|water|tea|coffee|lemonade|beer|wine|kombucha|beverage|drink|shake)\b/i.test(text) && !/\b(creamer|concentrate|syrup|oil|vinegar|extract|espresso|shot)\b/i.test(text)) return "g";
-  if (source === "off" || isFlOzQty(serv) || /\b(can|bottle|fl\.?\s*oz|cup|tbsp|tsp|glass|carton|drink)\b/i.test(servText)) return "mL";
+  if (serv && serv <= 15 && !printedMl && /\b(milk|juice|soda|cola|water|tea|coffee|lemonade|beer|wine|kombucha|beverage|drink|shake|hydration|electrolyte|energy)\b/i.test(text) && !/\b(creamer|concentrate|syrup|oil|vinegar|extract|espresso|shot|enhancer)\b/i.test(text)) return "g";
+  if (source === "off" || printedMl || isFlOzQty(serv) || /\b(can|bottle|fl\.?\s*oz|cup|tbsp|tsp|glass|carton|drink)\b/i.test(servText)) return "mL";
   return "g";
 }
 
@@ -103,21 +148,29 @@ export function resolveUnit(opts: {
   source: "off" | "usda"; rawUnit?: "g" | "mL"; serv: number | null; servText: string; qty?: string;
   name: string; brand: string; cats: string; nutrients: Nutrients;
 }): "g" | "mL" {
+  const full = `${opts.brand} ${opts.name}`;
+  // USDA's "Frozen Fruit & Fruit Juice Concentrates" includes strawberries weighed in
+  // grams. A category or cup measure alone cannot turn an explicit weight into a volume.
+  if (opts.source === "usda" && opts.rawUnit === "g" && !ML_RE.test(opts.qty ?? "") && !printedVolume(opts.servText) &&
+      (G_RE.test(opts.qty ?? "") || !isFlOzQty(opts.serv) || !LIQUID_DRINK_RE.test(opts.name))) return "g";
   let unit: "g" | "mL" = opts.source === "off"
-    ? inferOffUnit(opts.servText, opts.qty ?? "", opts.cats, opts.name)
-    : (opts.rawUnit === "mL" && (!isSolidName(opts.name) || LIQUID_CAT_RE.test(opts.cats)) ? "mL" : "g");
+    ? opts.rawUnit ?? inferOffUnit(opts.servText, opts.qty ?? "", opts.cats, opts.name)
+    : (opts.rawUnit === "mL" && !isSolidName(opts.name) ? "mL" : "g");
   // Oils labeled per 14 g (1 tbsp ≈ 15 mL) stay in `g`, even when OFF typed `14 mL`.
-  const isOilTbsp = /\boil\b/i.test(`${opts.brand} ${opts.name}`) && opts.serv != null && Math.abs(opts.serv - 14) <= 0.5;
+  const isOilTbsp = /\boil\b/i.test(full) && !NOT_LIQUID_RE.test(full) && opts.serv != null && Math.abs(opts.serv - 14) <= 0.5;
   if (opts.source === "off" && unit === "mL" && opts.serv === 14 && /\boil\b/i.test(opts.name)) unit = "g";
   else if (!isOilTbsp) unit = normalizeLiquidUnit(unit, opts.serv, opts.servText, opts.name, opts.brand, opts.cats, opts.source);
-  return unit === "mL" && (opts.nutrients.k ?? 0) > 250 && !DENSE_LIQUID_OK_RE.test(`${opts.brand} ${opts.name}`) ? "g" : unit;
+  return unit === "mL" && (opts.nutrients.k ?? 0) > 250 && (opts.nutrients.k ?? 0) <= 955 && !DENSE_LIQUID_OK_RE.test(full) ? "g" : unit;
 }
 
 const TINY_SERVING_OK_RE = /\b(spice|salt|pepper|seasoning|herb|rub|cinnamon|garlic|onion|paprika|cumin|oregano|basil|thyme|turmeric|ginger|clove|nutmeg|curry|chili\s+powder|spray|mint|mints|gum\b|sweetener|stevia|monk\s+fruit|splenda|sucralose|aspartame|erythritol|allulose|extract|yeast|baking\s+(?:powder|soda)|cream\s+of\s+tartar|tea\s+bag|pod|k-?cup|espresso|instant\s+coffee|drop|drops|bitters|tabasco|hot\s+sauce|food\s+color|saffron|vanilla\s+bean|bouillon|tic\s+tac|altoids)\b/i;
 
 /** Fixes obvious multi-serving strings (`10 serving (430 g)`), package-weight serving bugs (`453g` with `1 serving (14 g)`), and broken `<= 1` servings. */
-export function normalizeServingQty(serv: number | null, servText: string | undefined, name = ""): number | null {
+export function normalizeServingQty(serv: number | null, servText: string | undefined, name = "", kcal100 = 0): number | null {
   if (!serv || serv <= 0) return serv;
+  // Some US cereal panels give dry nutrition per 100 g but weigh the serving with milk. A dry portion
+  // from the other source can still be used. Subtracting a guessed weight for the milk would change it.
+  if (serv >= 100 && kcal100 >= 300 && /\bwith\b.*\bmilk\b/i.test(servText ?? "")) return null;
   if (serv <= 1.2 && !TINY_SERVING_OK_RE.test(name)) return null;
   // Corrupted `8 fl oz` typed as `8 g` on milk/juice/soda/drinks
   if (serv <= 15 && /\b(milk|juice|soda|cola|lemonade|kombucha|coconut\s+water|energy\s+drink|sports\s+drink|protein\s+shake)\b/i.test(name) && !/\b(powder|mix|concentrate|creamer|evaporated|condensed|syrup|bar|candy|gumm|cookie|cheese|chocolate)\b/i.test(name) && /\bg\b/i.test(servText ?? "")) return null;
@@ -147,8 +200,13 @@ function roundSlackK(n: Nutrients, serv: number | null): number {
 export function checkLabelContradiction(n: Nutrients, perUnit: "g" | "mL", serv: number | null, name = "", cats = ""): string | undefined {
   if (!Object.keys(n).length) return undefined;
   if (n.k !== undefined && n.p !== undefined && n.f !== undefined && n.c !== undefined && !isAlcoholic(n, name, cats)) {
-    if (n.k > 30 && n.p === 0 && n.f === 0 && n.c === 0 && (!serv || serv >= 5)) return `${tidy(n.k)} kcal with 0 g macros`;
-    const macroK = 4 * n.p + 9 * n.f + 4 * n.c + 2 * (n["291"] ?? 0);
+    // E.g. a teaspoon of mustard can print 5 kcal while each macro rounds to 0 g.
+    // Per-100 values in the sources are rounded to the nearest whole kcal.
+    if (n.k > 30 && n.p === 0 && n.f === 0 && n.c === 0 && (!serv || (serv >= 5 && Math.abs(n.k - 500 / serv) > 0.5))) {
+      return `${tidy(n.k)} kcal with 0 g macros`;
+    }
+    // `c` is total carbohydrates on US/CA panels (and after single-source cleaning), so fiber is already inside `c`.
+    const macroK = 4 * n.p + 9 * n.f + 4 * n.c;
     if (n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv)) return `${tidy(n.k)} kcal exceeds ${tidy(macroK)} kcal from macros`;
   }
   const c100 = contradiction({ per: { quantity: 100, unit: perUnit }, nutrients: n });
@@ -171,10 +229,18 @@ function roundness(n: Nutrients, scale: number, keys: [string, number][] = [["k"
 function rescaleByServing(n: Nutrients, serv: number, keep: (id: string, v: number) => boolean): Nutrients {
   const factor = 100 / serv, out: Nutrients = {};
   for (const [id, v] of Object.entries(n)) out[id] = keep(id, v) ? v : tidy(v * factor);
-  if (out["269"] !== undefined && out.c !== undefined && out["269"] > out.c + 1.5) delete out["269"];
-  if (out["291"] !== undefined && out.c !== undefined && out["291"] > out.c + 1.5) delete out["291"];
-  if (out["606"] !== undefined && out.f !== undefined && out["606"] > out.f + 1.5) delete out["606"];
-  if (out["539"] !== undefined && out["269"] !== undefined && out["539"] > out["269"] + 1.5) delete out["539"];
+  const fixSub = (sub: string, parent: string) => {
+    const sv = out[sub], pv = out[parent], raw = n[sub];
+    if (sv === undefined || pv === undefined || sv <= pv + 1.5) return;
+    // Mixed panels can already have a per-100 sub-nutrient beside per-serving macros; keep it when it fits as-is and rounds cleanly per serving.
+    const perServ = raw !== undefined ? (raw * serv) / 100 : NaN;
+    if (raw !== undefined && raw <= pv + 1.5 && perServ >= 0.4 && Math.abs(perServ - Math.round(perServ * 2) / 2) <= 0.08) out[sub] = raw;
+    else delete out[sub];
+  };
+  fixSub("269", "c");
+  fixSub("291", "c");
+  fixSub("606", "f");
+  fixSub("539", "269");
   return out;
 }
 
@@ -184,13 +250,84 @@ export const rescaleMacrosByServing = (n: Nutrients, serv: number) => rescaleByS
 /** Rescales all nutrients (including `k`, keeping ABV-derived `221` alcohol when <=20) from per-serving to per-100. */
 export const rescaleAllByServing = (n: Nutrients, serv: number) => rescaleByServing(n, serv, (id, v) => id === "221" && v <= 20);
 
-function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRescaled: boolean; repaired: boolean; hadAppGuesses: boolean; hadExtremeMicro: boolean } {
-  const n: Nutrients = { ...src.nutrients };
-  const unit = src.perUnit, serv = src.servingQty, maxPfc = unit === "mL" ? 151.5 : 106.5;
-  const hadAppGuesses = src.source === "off" && (n["255"] !== undefined || n["209"] !== undefined);
-  let macrosRescaled = false, repaired = false, hadExtremeMicro = false;
+const excessAlcohol = (n: Nutrients) => n["221"] !== undefined && n.k !== undefined && 7 * n["221"] > 1.25 * n.k + 5;
 
-  // 0. Strip calorie-app guessed micronutrients (`255` water / `209` starch on OFF) and source-less rare nutrients
+/** Rounding or filling in missing nutrients from a second label can put a part above its total.
+ * Keep the total and leave that part unknown, including on the individual package's label. */
+export function withoutExcess(nutrients: Nutrients): Nutrients {
+  let n = nutrients;
+  const omit = (id: string) => {
+    if (n === nutrients) n = { ...n };
+    delete n[id];
+  };
+  for (const [part, total] of [["269", "c"], ["291", "c"], ["539", "269"], ["539", "c"], ["606", "f"], ["693", "f"]] as const) {
+    if (n[part]! > n[total]!) omit(part);
+  }
+  if (excessAlcohol(n)) omit("221");
+  return n;
+}
+
+const DISQUALIFY_SERVING_PAREN_RE = /[,&+|]|\b(and|with|or|per|makes|prepared|cooked|baked|reconstituted|recon\.?|mixed|drained|edible|diluted|dry\s+mix|net\s+wt|package\s+wt|pkg\.?\s*wt|frosted|unpopped|popped)\b/i;
+
+function rescaleNutrientsBy(n: Nutrients, factor: number): Nutrients {
+  const out: Nutrients = {};
+  for (const [id, v] of Object.entries(n)) out[id] = id === "221" && v <= 20 ? v : tidy(v * factor);
+  return out;
+}
+
+/** Some records divide the printed amounts by the bag weight, or even by the calorie count.
+ * Correct the divisor only when the rest of the panel also points to the printed serving. */
+function repairServingFromEvidence(src: SourceRecord) {
+  const { servingQty: serv, perUnit: unit } = src, n = { ...src.nutrients };
+  const unchanged = { servingQty: serv, nutrients: n, rescaled: false };
+  if (!serv) return unchanged;
+  if (unit === "mL") {
+    // An exact multiple of 28.3495 here means ounces of weight were used for fluid ounces.
+    const ml = drinkVolume(serv);
+    if (ml) return { servingQty: ml, nutrients: rescaleNutrientsBy(n, serv / ml), rescaled: true };
+  }
+  const hh = src.servingText?.trim() ?? "";
+  const m = /^[^()]+\(\s*(\d+(?:\.\d+)?)\s*(g|gm|grm|ml|mlt)\s*\)$/i.exec(hh);
+  if (!m || DISQUALIFY_SERVING_PAREN_RE.test(hh)) return unchanged;
+  const pVal = Number(m[1]), pUnit = m[2]!.toLowerCase().startsWith("m") ? "mL" : "g";
+  const ratio = serv / pVal;
+  if (pVal < 2 || pVal > 1500 || pUnit !== unit || (ratio <= 1.25 && ratio >= 0.8) || !Object.keys(n).length) return unchanged;
+  const count = parseServingCount(hh);
+  const volTarget = count && VOLUMES[count.unit] ? VOLUMES[count.unit]! * count.quantity : undefined;
+  // Leave plausible half-cups with a typo like "1/2 Cup (13g)" and counts like "2 sandwiches (241g)" alone.
+  if (volTarget && Math.abs(serv - volTarget) <= 0.15 * volTarget && Math.abs(pVal - volTarget) > 0.3 * volTarget) return unchanged;
+  if (count && count.quantity >= 2 && !volTarget && Math.abs(pVal / count.quantity - serv) <= 0.06 * serv) return unchanged;
+  const cand = rescaleNutrientsBy(n, ratio);
+  const origBad = Boolean(checkLabelContradiction(n, unit, serv, src.name, src.categories));
+  const candOk = !checkLabelContradiction(cand, unit, pVal, src.name, src.categories);
+  const macroKeys: [string, number][] = [["p", 1], ["f", 0.5], ["c", 1]];
+  const rServ = roundness(n, serv / 100), rPVal = roundness(n, pVal / 100);
+  // For large servings (>=150), USDA's integer rounding of per-100 kcal blurs k*serv/100; check 2-decimal macros too.
+  const rServMacro = roundness(n, serv / 100, macroKeys), rPValMacro = roundness(n, pVal / 100, macroKeys);
+  const roundAtServ = rServ < 0.08 || (serv >= 150 && rServMacro < 0.06 && rPValMacro > 0.2);
+  const notRoundAtPVal = rPVal > 0.18 || (serv >= 150 && rPValMacro > 0.2);
+  const volMatchesPVal = Boolean(volTarget && Math.abs(pVal - volTarget) <= 0.1 * pVal && Math.abs(serv - volTarget) > 0.25 * volTarget);
+  const kcalAsServ = n.k !== undefined && Math.abs(n.k - 100) <= 2 && serv >= 20 && rServ < 0.12;
+  const roundServing = n.k && roundAtServ && ((serv >= pVal * 1.4 && notRoundAtPVal) || volMatchesPVal);
+  if (candOk && (origBad || kcalAsServ || roundServing)) return { servingQty: tidy(pVal), nutrients: cand, rescaled: true };
+  if (!origBad && !candOk && serv >= pVal * 1.4 && (rPVal < 0.15 || serv === 100) &&
+    !checkLabelContradiction(n, unit, pVal, src.name, src.categories)) unchanged.servingQty = tidy(pVal);
+  return unchanged;
+}
+
+function cleanSingleSource(src: SourceRecord, pre = repairServingFromEvidence(src)): { nutrients: Nutrients; servingQty: number | null; macrosRescaled: boolean; repaired: boolean; hadAppGuesses: boolean; hadExtremeMicro: boolean } {
+  const n: Nutrients = pre.nutrients;
+  const unit = src.perUnit, serv = pre.servingQty, maxPfc = unit === "mL" ? 151.5 : 106.5;
+  const microServ = serv || 100;
+  // Detect calorie-app guessed profiles: `255`/`209` on OFF, OR >=3 non-panel DV micros below 1% DV per serving.
+  const tinyNonPanelDv = src.source === "off"
+    ? NON_PANEL_DV_IDS.filter((id) => n[id] !== undefined && n[id]! > 0 && (n[id]! * microServ) / 100 < 0.01 * DV[id]!).length
+    : 0;
+  const hadAppGuesses = src.source === "off" && (n["255"] !== undefined || n["209"] !== undefined || tinyNonPanelDv >= 3);
+  let macrosRescaled = false, repaired = pre.rescaled, hadExtremeMicro = false;
+
+  // 0. Strip calorie-app guessed micronutrients (`255`/`209` or sub-1%-DV imputed micros on OFF), tiny exponent glitches, and source-less rare nutrients
+  for (const id of TINY_CORRUPT_IDS) if (n[id] !== undefined && n[id]! > 0 && n[id]! < 1e-4) delete n[id];
   if (hadAppGuesses) {
     for (const id of Object.keys(n)) if (!PANEL_OR_ADDITIVE.has(id)) delete n[id];
     // App guesses on 0-cal coffee/tea/water sometimes invent fiber (`291`), cholesterol (`601`), or minerals
@@ -216,17 +353,33 @@ function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRes
 
   const alc = isAlcoholic(n, src.name, src.categories);
 
-  // 1a. Calories per 100 beside macros per serving: rescale non-k nutrients by 100/serv when that fits calories
-  if (!alc && serv && serv >= 5 && serv <= 92 && n.k !== undefined && n.k >= 40 && n.p !== undefined && n.f !== undefined && n.c !== undefined) {
+  // 1a. Calories per 100 beside macros per serving (OFF-only): rescale non-k nutrients by 100/serv when that fits calories
+  if (src.source === "off" && !alc && serv && serv >= 5 && serv <= 92 && n.k !== undefined && n.k >= 40 && n.p !== undefined && n.f !== undefined && n.c !== undefined) {
     const macroK = 4 * n.p + 9 * n.f + 4 * n.c;
-    if (n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv) && roundness(n, 1, [["p", 1], ["f", 0.5], ["c", 1]]) < 0.22) {
+    const macroKeys: [string, number][] = [["p", 1], ["f", 0.5], ["c", 1]];
+    // Net-carb entries (`c < fiber`) explain their calories via `2 * fiber` and belong in step 3's carb repair, not serving rescaling.
+    const netCarbExplainsK = n["291"] !== undefined && n["291"] >= 1 && n.c < n["291"] - 1
+      && n.k <= macroK + 2 * n["291"] + Math.max(25, 0.15 * (macroK + 2 * n["291"])) + roundSlackK(n, serv);
+    const bigMacros = macroKeys.filter(([id]) => n[id]! >= 1);
+    const r1 = roundness(n, 1, macroKeys), r1Big = roundness(n, 1, bigMacros), rServBig = roundness(n, serv / 100, bigMacros);
+    const hasPer100Macro = bigMacros.some(([id, step]) => {
+      const v = n[id]!;
+      return Math.abs(v - Math.round(v / step) * step) / step > 0.15
+        && Math.abs(v * (serv / 100) - Math.round((v * (serv / 100)) / step) * step) / step < 0.1;
+    });
+    if (!netCarbExplainsK && n.k > macroK + Math.max(25, 0.15 * macroK) + roundSlackK(n, serv) && r1 < 0.22 && !(r1Big > 0.05 && rServBig <= r1Big) && !hasPer100Macro) {
       const cand = rescaleMacrosByServing(n, serv);
       const sp = cand.p!, sf = cand.f!, sc = cand.c!, sMk = 4 * sp + 9 * sf + 4 * sc;
       const sLeast = 4 * sp + 9 * sf + 4 * (cand["269"] ?? 0), sFib = cand["291"] ?? 0;
-      const lowCalCarb = sFib >= 5 || Boolean(n.sa || n.er || n.au);
-      const fitsHi = n.k <= sMk + 2 * sFib + Math.max(25, 0.15 * sMk) + roundSlackK(cand, serv);
-      const fitsLo = n.k >= sLeast * 0.78 - 20 && (lowCalCarb || n.k >= sMk * 0.55 - 25);
-      if (sp + sf + sc <= maxPfc && fitsHi && fitsLo) {
+      const sLow = sFib + (cand.sa ?? 0) + (cand.er ?? 0) + (cand.xy ?? 0) + (cand.ma ?? 0) + (cand.so ?? 0) + (cand.au ?? 0);
+      const lowCalText = `${src.name} ${src.ingredients}`;
+      const hasLowCalIng = POLYOL_RE.test(lowCalText) || ALLULOSE_RE.test(lowCalText) || LOW_CAL_CARB_RE.test(lowCalText);
+      const sMinK = hasLowCalIng ? sLeast : 4 * sp + 9 * sf + 4 * Math.max(0, sc - sLow);
+      const candSlack = roundSlackK(cand, serv);
+      const maxScaledPfc = serv >= 20 && unit === "g" ? 105 : maxPfc;
+      const fitsHi = n.k <= sMk + Math.max(25, 0.15 * sMk) + candSlack;
+      const fitsLo = n.k >= sLeast * 0.78 - 20 && n.k >= sMinK - Math.max(25, 0.15 * sMinK) - candSlack;
+      if (sp + sf + sc <= maxScaledPfc && fitsHi && fitsLo && !checkLabelContradiction(cand, unit, serv, src.name, src.categories)) {
         for (const k of Object.keys(n)) delete n[k];
         Object.assign(n, cand);
         macrosRescaled = true;
@@ -235,8 +388,8 @@ function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRes
     }
   }
 
-  // 1b. kJ filed as kcal (checked after macros_per_serving so serv ~24 g doesn't mimic 4.184)
-  if (!alc && n.k !== undefined && n.k >= 80 && n.k <= 3800 && n.p !== undefined && n.f !== undefined && n.c !== undefined) {
+  // 1b. kJ filed as kcal (skip small-serving records with <=955 kcal and broken-carb records so serving-size errors don't mimic 4.184)
+  if (!alc && n.k !== undefined && n.k >= 80 && n.k <= 3800 && (n.k > 955 || !serv || serv >= 80) && n.p !== undefined && n.f !== undefined && n.c !== undefined && !(n["269"] !== undefined && n["269"] > n.c + 1.5)) {
     const mk = 4 * n.p + 9 * n.f + 4 * n.c;
     if (mk >= 20 && n.k / mk >= 3.6 && n.k / mk <= 5.0) {
       const fixed = tidy(n.k / 4.184);
@@ -266,25 +419,35 @@ function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRes
     }
   }
 
-  // 2. Sodium (`307`) & Potassium (`306`) off by 1000
+  // 2. Sodium (`307`) & Potassium (`306`) off by 1000, plus implausible sodium on ready-to-drink beverages and non-seasoning solids
+  const labelText = `${src.brand ?? ""} ${src.name} ${src.categories ?? ""}`;
+  const isHighNa = HIGH_NA_RE.test(labelText);
   if (n["307"] !== undefined) {
     const na = n["307"];
+    const rtdDrink = unit === "mL" && (serv === null || serv >= 60) && !SALTY_LIQUID_OK_RE.test(labelText);
+    const rtdElec = rtdDrink && RTD_ELECTROLYTE_RE.test(labelText);
+    const rtdCap = rtdElec ? (serv === null ? 3000 : 1000) : 600;
     if (na > 45_000) {
       const f = tidy(na / 1000);
-      if (f <= 43_000 && (f <= 15_000 || HIGH_NA_RE.test(src.name))) n["307"] = f; else delete n["307"];
-    } else if (((na > 20_000 || na * (serv || 0) / 100 > 5000) && !HIGH_NA_RE.test(src.name)) || (na > 0 && na < 1 && /\bsalt\b/i.test(src.ingredients))) delete n["307"];
+      if (f <= 43_000 && (!rtdDrink || f <= rtdCap) && (f <= 15_000 || isHighNa)) n["307"] = f; else delete n["307"];
+    } else if (
+      (rtdDrink && na > rtdCap)
+      || ((na > 10_000 || (na * (serv || 100)) / 100 > 5000) && !isHighNa)
+      || (na > 0 && na < 1 && /\bsalt\b/i.test(src.ingredients))
+    ) {
+      delete n["307"];
+    }
   }
   if (n["306"] !== undefined) {
     const kv = n["306"];
     if (kv > 55_000) { const f = tidy(kv / 1000); if (f <= 15_000) n["306"] = f; else delete n["306"]; }
-    else if (kv > 20_000 && !/\b(salt|potassium|electrolyte|cream of tartar|baking|yeast|bouillon|seasoning)\b/i.test(src.name)) delete n["306"];
+    else if (kv > 20_000 && !/\b(salt|potassium|electrolyte|cream of tartar|baking|yeast|bouillon|seasoning)\b/i.test(labelText)) delete n["306"];
   }
 
-  // 3. Duplicate minerals, impossible iron, unit-mixup vitamins/minerals, missing fat beside sat fat, net carbs as total carbs
+  // 3. Duplicate minerals, impossible iron, unit-mixup vitamins/minerals, fatty-acid/fat and sugar/fiber/carb contradictions
   for (const t of TRACE_MIN) if (n[t] !== undefined && n[t]! >= 10 && MACRO_MIN.some((m) => n[m] === n[t])) delete n[t];
   if (n["303"] !== undefined && n["303"] > 200) { delete n["303"]; hadExtremeMicro = true; }
-  const microServ = serv || 100;
-  const isFort = FORTIFIED_OR_RICH_RE.test(`${src.brand ?? ""} ${src.name} ${src.categories ?? ""}`);
+  const isFort = FORTIFIED_OR_RICH_RE.test(labelText);
   for (const [id, most] of Object.entries(MOST_PER_SERVING)) {
     const v = n[id];
     if (v === undefined) continue;
@@ -305,22 +468,50 @@ function cleanSingleSource(src: SourceRecord): { nutrients: Nutrients; macrosRes
 
   if (n["606"] && n["606"] > 0) {
     if (n.f === 0 && n["606"] > 0.5) {
-      if (n.k !== undefined && 4 * (n.p ?? 0) + 4 * (n.c ?? 0) >= n.k - 10) delete n["606"]; else delete n.f;
+      if (n.k !== undefined && 4 * (n.p ?? 0) + 4 * (n.c ?? 0) >= n.k - 10) { delete n["606"]; repaired = true; } else delete n.f;
     } else if (n.f !== undefined && n.f > 0 && n["606"] > n.f + 1.5) {
       const mk = 4 * (n.p ?? 0) + 9 * n.f + 4 * (n.c ?? 0);
-      if (n.k === undefined || Math.abs(mk - n.k) <= Math.max(40, 0.25 * n.k)) delete n["606"];
+      if (n.k === undefined || Math.abs(mk - n.k) <= Math.max(40, 0.25 * n.k)) { delete n["606"]; repaired = true; }
     }
     if (n.f === undefined && n["645"] !== undefined && n["646"] !== undefined) {
       const sum = tidy(n["606"] + n["645"] + n["646"] + (n["693"] ?? 0));
       if (!checkLabelContradiction({ ...n, f: sum }, unit, serv, src.name, src.categories)) n.f = sum;
     }
   }
+  if (n.f !== undefined) {
+    for (const id of FATTY_ACID_IDS) {
+      if (n[id] !== undefined && ((n.f === 0 && n[id]! > 0) || n[id]! > n.f + 1.5)) delete n[id];
+    }
+  }
   if (n.c !== undefined && n["291"] !== undefined && n["291"] >= 1 && n.c < n["291"] - 1) {
     const fib = n["291"], sumC = tidy(n.c + fib);
-    if (fib <= 95 && (n.p ?? 0) + (n.f ?? 0) + sumC <= maxPfc && !checkLabelContradiction({ ...n, c: sumC }, unit, serv, src.name, src.categories)) { n.c = sumC; repaired = true; }
-    else delete n["291"];
+    const mkAvail = 4 * (n.p ?? 0) + 9 * (n.f ?? 0) + 4 * n.c;
+    // Avoid turning 0-carb fat/protein/spice items (e.g. butter with app-guessed fiber) into carb foods,
+    // and avoid doubling carbs when calories already sit below available-carb energy (`c` already includes low-cal carbs/fiber).
+    const fatProteinFitsK = n.c === 0 && n.k !== undefined && 4 * (n.p ?? 0) + 9 * (n.f ?? 0) >= n.k - 15;
+    const availExceedsK = n.k !== undefined && (n.k < mkAvail - roundSlackK(n, serv) || (n.k < mkAvail && n.c >= 0.8 * fib));
+    const usdaNotNet = src.source === "usda" && (n.k === undefined || n.k <= mkAvail + 10);
+    if (!fatProteinFitsK && !availExceedsK && !usdaNotNet && fib <= 95 && (n.p ?? 0) + (n.f ?? 0) + sumC <= maxPfc && !checkLabelContradiction({ ...n, c: sumC }, unit, serv, src.name, src.categories)) { n.c = sumC; repaired = true; }
+    else { delete n["291"]; repaired = true; }
   }
-  return { nutrients: n, macrosRescaled, repaired, hadAppGuesses, hadExtremeMicro };
+  if (n.c !== undefined && n["269"] !== undefined) {
+    if (n["269"] > n.c + 1.5 || (n.c === 0 && n["269"] > 0 && (serv === null || (serv >= 10 && (n["269"] * serv) / 100 >= 0.5)))) {
+      const mk = 4 * (n.p ?? 0) + 9 * (n.f ?? 0) + 4 * n.c;
+      if (n.c === 0 || n.k === undefined || Math.abs(mk - n.k) <= Math.max(40, 0.25 * n.k)) { delete n["269"]; repaired = true; }
+    }
+  }
+  if (n["539"] !== undefined) {
+    if (n["539"] > 100 || (n["269"] !== undefined && n["539"] > n["269"] + 1.5) || (n.c !== undefined && n["539"] > n.c + 1.5) || (n["269"] === 0 && n["539"] > 0)) {
+      delete n["539"];
+    }
+  }
+  // OFF sometimes records the grams in a whole beer as its percentage by volume.
+  // A conflicting percentage is unreliable. A zero-calorie alcoholic drink is unreliable too.
+  if (excessAlcohol(n)) {
+    if (n.k === 0 && isAlcoholicName(src.name, src.categories, src.ingredients)) delete n.k;
+    delete n["221"];
+  }
+  return { nutrients: n, servingQty: serv, macrosRescaled, repaired, hadAppGuesses, hadExtremeMicro };
 }
 
 const macrosClose = (a: Nutrients, b: Nutrients) => (["k", "p", "f", "c"] as const).every((id) => {
@@ -331,95 +522,170 @@ const macrosAgree = (a: Nutrients, b: Nutrients) => (["k", "p", "f", "c"] as con
   const va = a[id], vb = b[id];
   return va === undefined || vb === undefined || Math.abs(va - vb) <= Math.max(id === "k" ? 10 : 1.5, 0.1 * Math.max(va, vb));
 });
+const macroCount = (n: Nutrients) => (["k", "p", "f", "c"] as const).filter((id) => n[id] !== undefined).length;
+const microCount = (n: Nutrients) => PANEL_MICRO_IDS.filter((id) => n[id] !== undefined).length;
+const coreCount = (n: Nutrients) => CORE_PANEL_IDS.filter((id) => n[id] !== undefined).length;
+
+/** Revisions arrive newest first. A sparse import can displace a full panel even if it omitted
+ * calories or the serving text. Keep the newest unless a more complete revision agrees with it. */
+function pickUsdaRevision(revisions: SourceRecord[]) {
+  let best: { rev: SourceRecord; res: ReturnType<typeof cleanSingleSource> } | undefined;
+  for (const rev of revisions) {
+    const res = cleanSingleSource(rev), n = res.nutrients;
+    if (!Object.keys(n).length || checkLabelContradiction(n, rev.perUnit, res.servingQty, rev.name, rev.categories)) continue;
+    if (best) {
+      const current = best.res.nutrients;
+      if (best.rev.perUnit !== rev.perUnit) continue;
+      const samePortion = current.k === undefined && best.res.servingQty && res.servingQty &&
+        macrosClose(scaled(current, best.res.servingQty / 100), scaled(n, res.servingQty / 100));
+      if (!samePortion && !macrosClose(current, n)) continue;
+      const addsDetails = !best.rev.servingText && !microCount(current) && microCount(n) &&
+        (rev.servingText || coreCount(n) >= coreCount(current) + 3);
+      if (macroCount(n) < macroCount(current) || (macroCount(n) === macroCount(current) && !addsDetails)) continue;
+      if (current.k !== undefined && n.k === undefined) continue;
+    }
+    best = { rev, res };
+    if (macroCount(n) === 4 && (rev.servingText || microCount(n))) break;
+  }
+  return best;
+}
 
 export function mergeNutrition(off: SourceRecord | null, usdaRevs: SourceRecord[]): MergedNutrition {
-  let usda: SourceRecord | null = null;
-  for (const rev of usdaRevs) {
-    const rc = cleanSingleSource(rev).nutrients;
-    if (Object.keys(rc).length && !checkLabelContradiction(rc, rev.perUnit, rev.servingQty, rev.name)) { usda = rev; break; }
-  }
-  if (!usda && usdaRevs.length) usda = usdaRevs[0]!;
+  const chosen = pickUsdaRevision(usdaRevs), usda = chosen?.rev ?? usdaRevs[0] ?? null;
   if (!off && !usda) return { perUnit: "g", servingQty: null, nutrients: {}, primarySource: "none", date: "" };
   if (!off || !usda) {
-    const only = (off ?? usda)!, { nutrients: cleaned, macrosRescaled } = cleanSingleSource(only);
-    const contra = checkLabelContradiction(cleaned, only.perUnit, only.servingQty, only.name, only.categories);
-    return { perUnit: only.perUnit, servingQty: only.servingQty, servingText: only.servingText, nutrients: contra ? {} : cleaned, primarySource: contra ? "none" : only.source, date: only.date, macrosRescaled };
+    const only = (off ?? usda)!, res = chosen?.res ?? cleanSingleSource(only);
+    const contra = checkLabelContradiction(res.nutrients, only.perUnit, res.servingQty, only.name, only.categories);
+    return { perUnit: only.perUnit, servingQty: res.servingQty, servingText: only.servingText, nutrients: contra ? {} : res.nutrients, primarySource: contra ? "none" : only.source, date: only.date, macrosRescaled: res.macrosRescaled };
   }
 
-  const offN: Nutrients = { ...off.nutrients }, usdaN: Nutrients = { ...usda.nutrients };
-  const serv = usda.servingQty || off.servingQty, perUnit = usda.perUnit || off.perUnit;
-  let offCupRepaired = false;
+  const offPre = repairServingFromEvidence(off), usdaPre = repairServingFromEvidence(usda);
+  const offN = offPre.nutrients, usdaN = usdaPre.nutrients;
+  const sameUnit = off.perUnit === usda.perUnit;
+  const serv = usdaPre.servingQty ?? (sameUnit ? offPre.servingQty : null), perUnit = usda.perUnit;
+  const maxPfc = perUnit === "mL" ? 151.5 : 106.5;
+  let offServRepaired = false, usdaServRepaired = false;
 
-  // Cross-source provable repairs (cup-as-100g ONLY divides the high side when clearly per-serving, Na/K x1000, net carbs, missing fat, duplicate minerals)
-  if (serv && serv >= 120 && offN.k && usdaN.k && offN.k > 15 && usdaN.k > 15) {
-    const t = serv / 100, r = offN.k / usdaN.k, offHi = Math.abs(r - t) / t <= 0.15, usdaHi = Math.abs(1 / r - t) / t <= 0.15;
-    if (offHi || usdaHi) {
-      const [hi, lo] = offHi ? [offN, usdaN] : [usdaN, offN];
-      const macroMatches = (["p", "f", "c"] as const).some((id) => hi[id] !== undefined && lo[id] !== undefined && lo[id]! >= 0.5 && Math.abs(hi[id]! / lo[id]! - t) / t <= 0.25);
-      const clearlyPerServing = t >= 1.5 || (roundness(hi, 1) < 0.08 && roundness(lo, t) < 0.08 && roundness(hi, t) > 0.25);
-      if (macroMatches && clearlyPerServing && roundness(hi, 1) <= roundness(hi, t)) {
-        for (const k of Object.keys(hi)) hi[k] = tidy(hi[k]! / t);
-        if (offHi) offCupRepaired = true;
+  // A gram of a food and a milliliter of it can have different nutrient densities.
+  if (sameUnit) {
+    // Check whether one source put per-serving values in the per-100 fields.
+    if (serv && serv >= 120 && offN.k && usdaN.k && offN.k > 15 && usdaN.k > 15) {
+      const t = serv / 100, r = offN.k / usdaN.k, offHi = Math.abs(r - t) / t <= 0.15, usdaHi = Math.abs(1 / r - t) / t <= 0.15;
+      if (offHi || usdaHi) {
+        const [hi, lo] = offHi ? [offN, usdaN] : [usdaN, offN];
+        const macroMatches = (["p", "f", "c"] as const).some((id) => hi[id] !== undefined && lo[id] !== undefined && lo[id]! >= 0.5 && Math.abs(hi[id]! / lo[id]! - t) / t <= 0.25);
+        const clearlyPerServing = t >= 1.5 || (roundness(hi, 1) < 0.08 && roundness(lo, t) < 0.08 && roundness(hi, t) > 0.25);
+        if (macroMatches && clearlyPerServing && roundness(hi, 1) <= roundness(hi, t)) {
+          for (const k of Object.keys(hi)) hi[k] = tidy(hi[k]! / t);
+          if (offHi) offServRepaired = true; else usdaServRepaired = true;
+        }
+      }
+    } else if (serv && serv >= 5 && serv <= 85 && offN.k && usdaN.k && offN.k > 15 && usdaN.k > 15) {
+      const t = serv / 100, offLo = Math.abs(offN.k / usdaN.k - t) / t <= 0.12, usdaLo = Math.abs(usdaN.k / offN.k - t) / t <= 0.12;
+      if (offLo || usdaLo) {
+        const [lo, hi] = offLo ? [offN, usdaN] : [usdaN, offN];
+        const hiKPerServ = hi.k! * t;
+        const hiKRound = Math.abs(hiKPerServ - Math.round(hiKPerServ / 5) * 5) <= 1.2;
+        const macroMatches = (["p", "f", "c"] as const).some((id) => lo[id] !== undefined && hi[id] !== undefined && hi[id]! >= 2 && Math.abs(lo[id]! / hi[id]! - t) / t <= 0.25);
+        // Never scale an already-round-per-serving USDA record up to match an app-guessed or non-round OFF record (e.g. 2x eggs at 50g).
+        const safeTarget = offLo || (roundness(lo, t) > 0.15 && hi["255"] === undefined && hi["209"] === undefined);
+        const clearlyPerServing = hiKRound && safeTarget && roundness(lo, 1) < 0.08 && roundness(hi, t) < 0.12 && (t <= 0.65 || roundness(lo, t) > 0.22);
+        if (macroMatches && clearlyPerServing) {
+          // Handle mixed labels (e.g. per-bar macros beside per-100g sub-nutrients) by only scaling keys closer to `t * hi[id]` than `hi[id]`.
+          const scaledLo: Nutrients = {};
+          for (const [id, v] of Object.entries(lo)) {
+            const hv = hi[id];
+            const already100 = hv !== undefined && hv > 0 && Math.abs(v - hv) <= Math.abs(v - hv * t) * 0.5;
+            scaledLo[id] = (id === "221" && v <= 20) || already100 ? v : tidy(v / t);
+          }
+          const loSrc = offLo ? off : usda;
+          if ((scaledLo.p ?? 0) + (scaledLo.f ?? 0) + (scaledLo.c ?? 0) <= maxPfc && !checkLabelContradiction(scaledLo, loSrc.perUnit, serv, loSrc.name, loSrc.categories)) {
+            for (const k of Object.keys(lo)) delete lo[k];
+            Object.assign(lo, scaledLo);
+            if (offLo) offServRepaired = true; else usdaServRepaired = true;
+          }
+        }
+      }
+    }
+    for (const id of ["307", "306"] as const) {
+      const vo = offN[id], vu = usdaN[id];
+      if (!vo || !vu) continue;
+      const r = vo / vu;
+      if ((r >= 700 && r <= 1400 && vu <= 15_000) || (vo < 1 && vu >= 10 && vu <= 15_000 && r >= 0.0004 && r <= 0.005)) offN[id] = vu;
+      else if ((r >= 0.0007 && r <= 0.0014 && vo <= 15_000) || (vu < 1 && vo >= 10 && vo <= 15_000 && r >= 200 && r <= 2500)) usdaN[id] = vo;
+    }
+    const nearNum = (a: number | undefined, b: number | undefined, abs: number, rel: number) =>
+      a === undefined || b === undefined || Math.abs(a - b) <= Math.max(abs, rel * Math.max(a, b));
+    // Only Open Food Facts carries EU/available-carb entries beside USDA total-carb labels; never overwrite USDA carbs from OFF,
+    // and only replace OFF carbs when the rest of the panel describes the same formulation and stays valid.
+    if (
+      offN.c !== undefined && usdaN.c !== undefined && offN["291"] !== undefined && offN["291"] >= 2
+      && usdaN.c > offN.c
+      && Math.abs(offN.c + offN["291"] - usdaN.c) <= 1.5 + 0.05 * usdaN.c
+      && usdaN.c - offN.c >= offN["291"] * 0.75
+      && nearNum(offN.k, usdaN.k, 20, 0.12) && nearNum(offN.p, usdaN.p, 1.5, 0.15)
+      && nearNum(offN.f, usdaN.f, 1.5, 0.15) && nearNum(offN["291"], usdaN["291"], 1.5, 0.2)
+      && (offN.p ?? 0) + (offN.f ?? 0) + usdaN.c <= maxPfc
+      && !checkLabelContradiction({ ...offN, c: usdaN.c }, off.perUnit, offPre.servingQty ?? serv, off.name, off.categories)
+    ) {
+      offN.c = usdaN.c;
+      offServRepaired = true;
+    }
+    for (const [a, b, aSrc, aServ] of [[offN, usdaN, off, offPre.servingQty], [usdaN, offN, usda, usdaPre.servingQty]] as const) {
+      if (a["606"] && a.f === undefined && b.f !== undefined && b.f >= a["606"] - 1 && nearNum(a.p, b.p, 2, 0.25) && nearNum(a.c, b.c, 2, 0.25) && !checkLabelContradiction({ ...a, f: b.f }, aSrc.perUnit, aServ, aSrc.name, aSrc.categories)) a.f = b.f;
+      const mins = ["301", "303", "304", "305", "306", "307", "309"] as const;
+      for (let i = 0; i < mins.length; i++) for (let j = i + 1; j < mins.length; j++) {
+        const m1 = mins[i]!, m2 = mins[j]!, v = a[m1];
+        if (v === undefined || v < 20 || a[m2] !== v) continue;
+        const o1 = b[m1], o2 = b[m2];
+        if (o1 === undefined || o2 === undefined || o1 === o2) continue;
+        const d1 = Math.abs(v - o1) > Math.max(5, 0.2 * Math.max(v, o1)), d2 = Math.abs(v - o2) > Math.max(5, 0.2 * Math.max(v, o2));
+        if (d1 && !d2) a[m1] = o1; else if (d2 && !d1) a[m2] = o2;
       }
     }
   }
-  for (const id of ["307", "306"] as const) {
-    const vo = offN[id], vu = usdaN[id];
-    if (!vo || !vu) continue;
-    const r = vo / vu;
-    if ((r >= 700 && r <= 1400 && vu <= 15_000) || (vo < 1 && vu >= 10 && vu <= 15_000 && r >= 0.0004 && r <= 0.005)) offN[id] = vu;
-    else if ((r >= 0.0007 && r <= 0.0014 && vo <= 15_000) || (vu < 1 && vo >= 10 && vo <= 15_000 && r >= 200 && r <= 2500)) usdaN[id] = vo;
-  }
-  for (const [a, b] of [[offN, usdaN], [usdaN, offN]] as const) {
-    if (a.c !== undefined && b.c !== undefined && a["291"] !== undefined && a["291"] >= 1.5 && Math.abs(a.c + a["291"] - b.c) <= 1.5 + 0.05 * b.c && Math.abs(a.c - b.c) >= a["291"] * 0.65) a.c = b.c;
-    if (a["606"] && a.f === undefined && b.f !== undefined && b.f >= a["606"] - 1) a.f = b.f;
-    const mins = ["301", "303", "304", "305", "306", "307", "309"] as const;
-    for (let i = 0; i < mins.length; i++) for (let j = i + 1; j < mins.length; j++) {
-      const m1 = mins[i]!, m2 = mins[j]!, v = a[m1];
-      if (v === undefined || v < 20 || a[m2] !== v) continue;
-      const o1 = b[m1], o2 = b[m2];
-      if (o1 === undefined || o2 === undefined || o1 === o2) continue;
-      const d1 = Math.abs(v - o1) > Math.max(5, 0.2 * Math.max(v, o1)), d2 = Math.abs(v - o2) > Math.max(5, 0.2 * Math.max(v, o2));
-      if (d1 && !d2) a[m1] = o1; else if (d2 && !d1) a[m2] = o2;
-    }
-  }
 
-  const offRes = cleanSingleSource({ ...off, nutrients: offN }), usdaRes = cleanSingleSource({ ...usda, nutrients: usdaN });
+  const offRes = cleanSingleSource(off, offPre), usdaRes = cleanSingleSource(usda, usdaPre);
   const offC = offRes.nutrients, usdaC = usdaRes.nutrients;
-  const offOk = Object.keys(offC).length > 0 && !checkLabelContradiction(offC, off.perUnit, off.servingQty, off.name, off.categories);
-  const usdaOk = Object.keys(usdaC).length > 0 && !checkLabelContradiction(usdaC, usda.perUnit, usda.servingQty, usda.name);
+  const offOk = Object.keys(offC).length > 0 && !checkLabelContradiction(offC, off.perUnit, offRes.servingQty, off.name, off.categories);
+  const usdaOk = Object.keys(usdaC).length > 0 && !checkLabelContradiction(usdaC, usda.perUnit, usdaRes.servingQty, usda.name, usda.categories);
   if (!offOk && !usdaOk) return { perUnit, servingQty: serv, servingText: usda.servingText || off.servingText, nutrients: {}, primarySource: "none", date: off.date >= usda.date ? off.date : usda.date };
 
   // Prefer manufacturer-submitted USDA whenever macros agree, OFF has all-zero macros while USDA has real kcal, OFF is incomplete/missing serving text on close macros, or OFF was bot-touched / app-guessed / repaired / had extreme micro errors.
-  const coreKeys = ["k", "p", "f", "c", "269", "291", "606", "307", "301", "303", "306", "328"] as const;
-  const offCore = coreKeys.filter((id) => offC[id] !== undefined).length;
-  const usdaCore = coreKeys.filter((id) => usdaC[id] !== undefined).length;
+  const offCore = coreCount(offC), usdaCore = coreCount(usdaC);
   const offAllZero = (offC.k ?? 0) === 0 && (offC.p ?? 0) === 0 && (offC.f ?? 0) === 0 && (offC.c ?? 0) === 0 && (usdaC.k ?? 0) >= 10;
+  const usdaMissingMacro = macroCount(usdaC) < macroCount(offC);
   const usdaCleanerClose = macrosClose(offC, usdaC) && usda.date >= "2022" && (usdaCore > offCore + 1 || (!off.servingText && Boolean(usda.servingText)));
-  const usdaPreferred =
+  const usdaPreferred = (offC.k === undefined || usdaC.k !== undefined) && (
     macrosAgree(offC, usdaC) || offAllZero || usdaCleanerClose || off.isStaleUsdaCopy || (offC.k === undefined && usdaC.k !== undefined) ||
-    offCupRepaired || offRes.repaired || offRes.hadAppGuesses || offRes.hadExtremeMicro ||
-    isNonNutrBot(off.modifiedBy) || !off.date || (Boolean(usda.date) && usda.date >= off.date);
+    (!usdaMissingMacro && !usdaServRepaired && (
+      offServRepaired || offRes.repaired || offRes.hadAppGuesses || offRes.hadExtremeMicro ||
+      isNonNutrBot(off.modifiedBy) || !off.date || (Boolean(usda.date) && usda.date >= off.date)
+    )));
   const primary: "off" | "usda" = offOk && !usdaOk ? "off" : usdaOk && !offOk ? "usda" : usdaPreferred ? "usda" : "off";
 
   const pSrc = primary === "off" ? off : usda, sSrc = primary === "off" ? usda : off;
+  const pRes = primary === "off" ? offRes : usdaRes, sRes = primary === "off" ? usdaRes : offRes;
   const pN = primary === "off" ? offC : usdaC, sN = primary === "off" ? usdaC : offC, sOk = primary === "off" ? usdaOk : offOk;
   const merged: Nutrients = { ...pN };
-  if (sOk && macrosClose(pN, sN)) {
+  if (sameUnit && sOk && macrosClose(pN, sN)) {
     const restrictFill = primary === "usda" && offRes.hadAppGuesses;
     for (const [id, val] of Object.entries(sN)) {
       if (merged[id] !== undefined) continue;
       if (restrictFill && !PANEL_OR_ADDITIVE.has(id)) continue;
-      if (!checkLabelContradiction({ ...merged, [id]: val }, pSrc.perUnit, pSrc.servingQty ?? sSrc.servingQty, pSrc.name)) merged[id] = val;
+      if ((id === "606" || (FATTY_ACID_IDS as readonly string[]).includes(id)) && ((merged.f === 0 && val > 0) || (merged.f !== undefined && val > merged.f + 1.5))) continue;
+      if ((id === "269" || id === "291") && ((merged.c === 0 && val > 0) || (merged.c !== undefined && val > merged.c + 1.5))) continue;
+      if (id === "539" && (((merged["269"] === 0 || merged.c === 0) && val > 0) || (merged["269"] !== undefined && val > merged["269"] + 1.5) || (merged.c !== undefined && val > merged.c + 1.5))) continue;
+      if (!checkLabelContradiction({ ...merged, [id]: val }, pSrc.perUnit, pRes.servingQty ?? sRes.servingQty, pSrc.name, pSrc.categories)) merged[id] = val;
     }
   }
-  const winServ = pSrc.servingQty ?? sSrc.servingQty;
-  const secServMatches = Boolean(pSrc.servingQty && sSrc.servingQty && Math.abs(sSrc.servingQty - pSrc.servingQty) <= 0.05 * pSrc.servingQty && sSrc.perUnit === pSrc.perUnit);
-  const winServText = pSrc.servingQty ? (pSrc.servingText || (secServMatches ? sSrc.servingText : undefined)) : (sSrc.servingText || pSrc.servingText);
+  const winServ = pRes.servingQty ?? (sameUnit ? sRes.servingQty : null);
+  const secServMatches = Boolean(pRes.servingQty && sRes.servingQty && Math.abs(sRes.servingQty - pRes.servingQty) <= 0.05 * pRes.servingQty && sSrc.perUnit === pSrc.perUnit);
+  const winServText = pRes.servingQty ? (pSrc.servingText || (secServMatches ? sSrc.servingText : undefined)) : (sameUnit ? sSrc.servingText : undefined);
   return {
     perUnit: pSrc.perUnit, servingQty: winServ, servingText: winServText, nutrients: merged, primarySource: primary,
-    date: pSrc.date, macrosRescaled: primary === "off" ? offRes.macrosRescaled : usdaRes.macrosRescaled,
-    ...(sOk && { other: { nutrients: sN, perUnit: sSrc.perUnit, servingQty: sSrc.servingQty, servingText: sSrc.servingText, macrosRescaled: (primary === "off" ? usdaRes : offRes).macrosRescaled, source: sSrc.source === "off" ? "open_food_facts" : "usda" } }),
+    date: pSrc.date, macrosRescaled: pRes.macrosRescaled,
+    ...(sOk && { other: { nutrients: sN, perUnit: sSrc.perUnit, servingQty: sRes.servingQty, servingText: sSrc.servingText, macrosRescaled: sRes.macrosRescaled, source: sSrc.source === "off" ? "open_food_facts" : "usda" } }),
   };
 }
 
@@ -602,7 +868,8 @@ export function cleanBrand(rawBrand: string, rawOwner = ""): string {
   if (!b || JUNK_BRAND.test(b)) return "";
   for (let i = 0; i < 4; i++) {
     const next = b.replace(CORP_RE, "").trim().replace(/[,-]+$/, "").trim();
-    if (next === b || next.length < 2) break;
+    // Stripping the company in "Smith & Co." would leave a dangling conjunction and a different brand.
+    if (next === b || next.length < 2 || /\s(?:&|and)$/i.test(next)) break;
     b = next;
   }
   b = b.replace(/\s+/g, " ").trim();
@@ -709,15 +976,32 @@ const ENGLISH_UNITS = new Set([
 export function cleanServingText(raw: string | undefined, qty: number | null, unit: "g" | "mL"): string | undefined {
   if (!raw) return undefined;
   let s = raw.replace(/\uFFFD/g, "").replace(/\s+/g, " ").trim();
-  if (!s || /^(?:amount\/serving|serving\s*size|nutrition\s*facts)$/i.test(s)) return undefined;
+  // OCR can capture a heading, the number of servings in the package or a label footnote.
+  // Keep a separate measure before the noise ("2 COOKIES, PER CONTAINER ABOUT").
+  // "Serving size 1 can (224g)" gives a count. Keep both measures in descriptions
+  // like "Serving size 3/4 cup frozen, 1/2 cup prepared" without choosing one.
+  s = s.replace(/^serving size[: ]+(?=\d[^(]*\([\d.]+\s*(?:g|ml)\)$)/i, "");
+  const noise = /\b(?:amount\/serving|serving\s*sizes?(?![: ]+\d)|per containers?|calories|(?:nutrition\s*)?facts|nutrition advice|contributes to|daily (?:diet|value))\b/i;
+  if (noise.test(s)) {
+    s = s.split(/[,|]/, 1)[0]!.trim();
+    if (noise.test(s) || !/[a-z]/i.test(s)) return undefined;
+  }
   // Normalize legacy USDA GDSN unit codes and round noisy floats (e.g. `28.000000000000004g` -> `28g`).
   s = s.replace(/\bOZA\b/g, "fl oz").replace(/\bONZ\b/g, "oz").replace(/\bGRM\b/g, "g").replace(/\bMLT\b/g, "mL");
   s = s.replace(/\b(\d+\.\d{3,})\b/g, (_, num: string) => String(Math.round(Number(num) * 10) / 10));
-  // Drop bare weight strings that contradict the winning serving quantity or unit (e.g. `"15g"` on `30mL`, `"340.194 g"` on `340mL`).
+  // Drop bare weight strings that contradict the winning serving quantity or unit (e.g. `"15g"` on `30mL`, `"340.194 g"` on `355mL`).
   const bare = /^(\d+(?:\.\d+)?)\s*(g|ml)$/i.exec(s);
   if (bare && qty) {
     const v = Number(bare[1]), u = bare[2]!.toLowerCase() === "ml" ? "mL" : "g";
     if (u !== unit || Math.abs(v - qty) > Math.max(2, 0.2 * qty)) return undefined;
+  }
+  // Drop trailing parenthesized gram/mL weight that contradicts the resolved serving or unit (e.g. `"1 can (340.2 g)"` on `355 mL`).
+  if (qty) {
+    const trail = /^(.*?)\s*\(\s*(\d+(?:\.\d+)?)\s*(g|ml)\s*\)$/i.exec(s);
+    if (trail && trail[1]!.trim()) {
+      const v = Number(trail[2]), u = trail[3]!.toLowerCase() === "ml" ? "mL" : "g";
+      if (u !== unit || Math.abs(v - qty) > Math.max(2, 0.2 * qty)) s = trail[1]!.trim();
+    }
   }
   return s || undefined;
 }
@@ -749,7 +1033,6 @@ export function parseServingCount(printed: string | undefined): Serving | undefi
   return undefined;
 }
 
-const VOLUMES: Record<string, number> = { cup: 240, tbsp: 15, tsp: 5 };
 /** What is counted out but sold by volume. */
 const COUNTED_LIQUIDS = new Set(["tea bag", ..."shake drop pump creamer gel pop popsicle bar sandwich cube straw spoon spray".split(" ")]);
 const PACKED_IN_RE = /\sin\s.*\b(oil|water|brine|syrup|juice|sauce)\b|\bwater chestnuts?\b/i;
@@ -763,7 +1046,11 @@ export function isWeighed(text: string | undefined, quantity: number | null, nam
   const printed = Number(/([\d.]+)\s*g(?:rams?)?\b/i.exec(text)?.[1]), grams = Math.abs(printed - quantity) <= 0.03 * quantity;
   const { unit = "", quantity: number = 0 } = parseServingCount(text) ?? {};
   const volume = (VOLUMES[unit] ?? 0) * number;
-  if (volume) return Math.abs(quantity - volume) > (grams ? 0.03 : 0.25) * volume;
+  if (volume) {
+    if (isSolidName(name)) return true;
+    if (grams && normalizeLiquidUnit("g", quantity, text, name, brand, cats, "off") === "g") return true;
+    return Math.abs(quantity - volume) > (grams ? 0.03 : 0.25) * volume;
+  }
   if (unit === "piece" || unit === "slice" || (unit && !CONTAINER_UNITS.has(unit) && !COUNTED_LIQUIDS.has(unit))) return true;
   return grams && (/^(scoop|stick|packet)$/.test(unit) || normalizeLiquidUnit("g", quantity, text, name, brand, cats, "off") === "g");
 }

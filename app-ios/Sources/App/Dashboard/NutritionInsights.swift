@@ -91,11 +91,11 @@ struct BalanceTag: View {
     let balance: NutritionMetrics.Balance
     let isExpenditure: Bool
 
-    static func signed(_ value: Double) -> String {
+    nonisolated static func signed(_ value: Double) -> String {
         (Int(value.rounded()) > 0 ? "+" : "") + value.wholeText
     }
 
-    var title: String {
+    nonisolated var title: String {
         switch (balance, isExpenditure) {
         case (.balanced, true): "Balance"
         case (.above, true): "Surplus"
@@ -106,7 +106,7 @@ struct BalanceTag: View {
         }
     }
 
-    var symbol: String {
+    nonisolated var symbol: String {
         switch balance {
         case .balanced: isExpenditure ? "scale.3d" : "equal"
         case .above: "arrowtriangle.up.fill"
@@ -114,7 +114,7 @@ struct BalanceTag: View {
         }
     }
 
-    var color: Color { isExpenditure ? Theme.coral : Theme.fat }
+    nonisolated var color: Color { isExpenditure ? Theme.coral : Theme.fat }
 
     var body: some View {
         Label {

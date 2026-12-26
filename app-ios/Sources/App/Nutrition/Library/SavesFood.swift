@@ -34,8 +34,10 @@ private struct FoodSaving: ViewModifier {
     @Environment(Toasts.self) private var toasts
     @State private var question: Question?
 
-    private struct Question {
-        let save: FoodSave
+    private struct Question: Sendable {
+        let edit: FoodEdit
+        let found: [FoundFood]
+        let picture: NewPicture?
         let impact: FoodImpact
     }
 
@@ -52,7 +54,7 @@ private struct FoodSaving: ViewModifier {
                         if impact.scopes.isEmpty {
                             toasts.show("Something logged is counted in a size this leaves out")
                         } else {
-                            question = Question(save: pending, impact: impact)
+                            question = Question(edit: edit, found: found, picture: pending.picture, impact: impact)
                         }
                     } catch {
                         failed(error)
@@ -61,7 +63,7 @@ private struct FoodSaving: ViewModifier {
             }
             .alert(question?.impact.changes.sentence ?? "", isPresented: .isPresent($question), presenting: question) { question in
                 ForEach(question.impact.scopes, id: \.self) { scope in
-                    Button(scope.title) { Task { await write(question.save, scope) } }
+                    Button(scope.title) { Task { await write(FoodSave(.edit(question.edit, found: question.found), picture: question.picture), scope) } }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { question in

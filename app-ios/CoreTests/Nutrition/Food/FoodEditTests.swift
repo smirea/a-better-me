@@ -290,7 +290,7 @@ struct FoodEditTests {
         label.food.sizes = [FoodSize("bottle", milliliters: 500), FoodSize("cup", milliliters: 120)]
         label.product?.label = FoodProduct.Label(per: FoodAmount(240, .mL), nutrients: [.energy: 110], ingredients: "Milk, cultures")
         label.parts = [FoundPart(id: "honey", food: honey.food, version: honey.version)]
-        try await store.join(label).value
+        _ = try await store.join(label).value
 
         let stored = try #require(try store.readBlocking(Food.one(kefir.food.id).fetch))
         #expect(stored.version.id == kefir.version.id)
@@ -303,7 +303,7 @@ struct FoodEditTests {
         // A photo of the same package later replaces none of it.
         label.version.ingredients = "Other"
         label.product?.label?.ingredients = "Other"
-        try await store.join(label).value
+        _ = try await store.join(label).value
         #expect(try store.readBlocking(Food.one(kefir.food.id).fetch) == stored)
     }
 
@@ -325,7 +325,7 @@ struct FoodEditTests {
         altered.changes = [.amount(id: "line-0", FoodAmount(1, "container"))]
         store.log(bowl, altered, on: today, minute: 480)
         for id in [eaten, inside, other] {
-            try await store.join(tub(id, 300)).value
+            _ = try await store.join(tub(id, 300)).value
             _ = try await store.create(tub(id, 300)).value
         }
         #expect(try await store.logged(on: yesterday).totals[.energy] == 270)
@@ -362,7 +362,7 @@ struct FoodEditTests {
         var label = kit
         label.version.contents.components += [FoodComponent(id: "croutons", croutons.portion(5, "g"), optional: .included)]
         label.parts += [FoundPart(id: "croutons", food: croutons.food, version: croutons.version)]
-        try await store.join(label).value
+        _ = try await store.join(label).value
         #expect(try store.readBlocking(Food.one(kit.food.id).fetch)?.version.contents.components.map(\.id) == ["dressing", "croutons"])
         #expect(try await store.logged(on: yesterday).totals[.energy] == 300)
     }

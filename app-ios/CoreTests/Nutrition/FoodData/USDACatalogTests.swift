@@ -17,6 +17,9 @@ struct USDACatalogTests {
         ("egg", "Egg"), ("eggs", "Egg"), ("oats", "Rolled oats, dry"), ("evoo", "Olive oil"), ("scallion", "Green onion"),
         ("salt", "Salt"), ("peas", "Green peas, cooked"), ("banana", "Banana"),
         ("soy milk", "Soy milk, unsweetened"), ("milk chocolate", "Milk chocolate"),
+        ("frozen cut green beans", "Green beans, frozen"), ("raw green beans", "Green beans, raw"),
+        ("frozen cauliflower florets", "Cauliflower, frozen"), ("frozen peas", "Green peas, frozen"),
+        ("frozen peas and carrots", "Peas and carrots, frozen"), ("frozen corn", "Sweet corn, frozen"),
     ])
     func whatAPersonTypesFindsThePlainFoodFirst(query: String, food: String) throws {
         #expect(try top(query) == [food])

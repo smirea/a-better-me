@@ -201,6 +201,48 @@ struct FoodSearchTests {
         #expect(names(try await offline.search("greek yogurt", branded: false)) == ["branded Nonfat Greek Yogurt"])
     }
 
+    @Test func theSamePlainFoodShowsItsPackageOnlyForAServerBrandMatch() async throws {
+        var oats = food("Rolled oats, dry", id: "usda-173904", [.energy: 380], source: .usda)
+        oats.product = FoodProduct(id: "00030000010402", of: oats.food.id, name: "Rolled Oats")
+        oats.product?.brand = "Kirkland Signature"
+        let search = try await search(StubBranded(hits: [oats], brandMatch: ["oats Costco": oats.food.id]))
+        #expect(try await search.search("oats Costco").first?.name == "Rolled Oats By Kirkland Signature")
+        #expect(try await search.search("Kirkland oats").first?.name == oats.food.name)
+    }
+
+    @Test func aNamedBrandShowsItsPackageOfTheSamePlainFood() async throws {
+        let oats = food("Rolled oats, dry", id: "usda-173904", [.energy: 380], source: .usda)
+        var quaker = oats
+        quaker.product = FoodProduct(id: "00030000010402", of: oats.food.id, name: "Old Fashioned Oats")
+        quaker.product?.brand = "Quaker"
+        for saved in [false, true] {
+            if saved { store.keep([oats]) }
+            let online = try await search(StubBranded(hits: [quaker], brandMatch: ["quaker oats": quaker.food.id]))
+            let result = try #require(try await online.search("quaker oats").first)
+            #expect(result.key == oats.food.id)
+            #expect(result.found?.product == quaker.product)
+            #expect(result.name == "Old Fashioned Oats By Quaker")
+            #expect(result.helping.name == oats.food.name)
+        }
+
+        let greek = food("Greek yogurt, nonfat", id: "usda-170894", [.energy: 59, .protein: 10], source: .usda)
+        var heb = greek
+        heb.product = FoodProduct(id: "00041220965793", of: greek.food.id, name: "Plain Nonfat Greek Yogurt")
+        heb.product?.brand = "H-E-B"
+        var savedWithoutBrand = greek
+        savedWithoutBrand.product = FoodProduct(id: "00041220965793", of: greek.food.id, name: "Plain Nonfat Greek Yogurt")
+        for seed in [[FoundFood](), [greek], [savedWithoutBrand]] {
+            if !seed.isEmpty { store.keep(seed) }
+            let online = try await search(StubBranded(hits: [heb], brandMatch: ["heb nonfat greek yogurt": heb.food.id, "H-E-B greek yogurt": heb.food.id]))
+            for query in ["heb nonfat greek yogurt", "H-E-B greek yogurt"] {
+                let result = try #require(try await online.search(query).first)
+                #expect(result.key == greek.food.id)
+                #expect(result.name == "Plain Nonfat Greek Yogurt By H-E-B")
+                #expect(result.helping.name == greek.food.name)
+            }
+        }
+    }
+
     /// One the owner made before the server heard of it is the server's too when its numbers are.
     @Test func brandedResultsOfOneNameAreAsManyAsTheirNumbers() async throws {
         func yogurt(_ id: String, _ nutrients: NutrientAmounts) -> FoundFood {
@@ -211,6 +253,82 @@ struct FoodSearchTests {
         #expect(try await found() == hits.map(\.food.id))
         store.keep([yogurt("mine", [.energy: 70, .protein: 12]), yogurt("unsure", [.energy: 70])])
         #expect(try await found() == ["mine", "unsure", hits[1].food.id])
+    }
+
+    @Test func aBrandRequestPutsItsCurrentPackagesAheadOfLegacyUSDAEntries() async throws {
+        let coke = food(
+            "Coca-Cola Original Taste", kind: .product, id: "gtin-00000003345665", brand: "Coca-Cola",
+            [.energy: 39], sizes: [FoodSize("can", milliliters: 355)], source: .openFoodFacts
+        )
+        let reeses = food(
+            "Milk Chocolate Peanut Butter Cups", kind: .product, id: "gtin-00000003433401", brand: "Reese's",
+            [.energy: 500], sizes: [FoodSize("package", grams: 42)], source: .openFoodFacts
+        )
+        let peanutButter = food(
+            "Dark Chocolatey Dreams Peanut Butter", kind: .product, id: "gtin-00851087000069", brand: "Peanut Butter &",
+            [.energy: 531], sizes: [FoodSize("serving", grams: 32)], source: .openFoodFacts
+        )
+        let search = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [chobani], brandMatch: ["Chobani": chobani.food.id]))
+        let named = try await search.search("Chobani")
+        #expect(named.first?.key == chobani.food.id)
+        #expect(named.contains { $0.group == .common })
+        #expect(try await search.search("greek yogurt").first?.group == .common)
+
+        let kraft = food(
+            "Macaroni & Cheese", kind: .product, id: "gtin-00021000658831", brand: "Kraft",
+            [.energy: 250], sizes: [FoodSize("serving", grams: 70)], source: .openFoodFacts
+        )
+        let maker = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [kraft], brandMatch: ["kraft": kraft.food.id]))
+        let packages = try await maker.search("kraft")
+        #expect(packages.first?.key == kraft.food.id)
+        #expect(packages.contains { $0.group == .common })
+
+        let soda = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [coke], brandMatch: ["coke": coke.food.id]))
+        let cokeResults = try await soda.search("coke")
+        #expect(cokeResults.first?.key == coke.food.id)
+        #expect(cokeResults.contains { $0.group == .common && $0.key == "usda-174852" })
+        #expect(try await soda.search("cola").first?.group == .common)
+
+        // A later hit can match a brand even when the leading answer is the generic food.
+        let cola = food("Cola", id: "usda-174852", [.energy: 39], source: .usda)
+        let mixed = StubBranded(hits: [cola, coke], brandMatch: ["coke": coke.food.id])
+        let generic = try await FoodSearch.load(store: store, catalog: .bundled, branded: mixed)
+        #expect(try await generic.search("coke").first?.group == .common)
+
+        let candy = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [reeses], brandMatch: ["reeses peanut butter cups": reeses.food.id]))
+        let reesesResults = try await candy.search("reeses peanut butter cups")
+        #expect(reesesResults.first?.key == reeses.food.id)
+        #expect(reesesResults.contains { $0.group == .common && $0.key == "usda-168763" })
+
+        let spread = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [peanutButter], brandMatch: ["peanut butter": peanutButter.food.id]))
+        #expect(try await spread.search("peanut butter").first?.group == .common)
+
+        // Owner's own foods still stay ahead of Branded and Common.
+        let mine = food("House Coke", [.energy: 120])
+        store.log(mine, on: monday, minute: 720)
+        try await store.settled()
+        let withHistory = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded(hits: [coke], brandMatch: ["coke": coke.food.id]))
+        let owned = try await withHistory.search("coke")
+        #expect(owned.prefix(3).map(\.group) == [.history, .branded, .common])
+        #expect(owned.first?.key == mine.food.id)
+    }
+
+    @Test func initialsStayTogetherInTheBundledCatalogAndTheResultHighlight() async throws {
+        let search = try await FoodSearch.load(store: store, catalog: .bundled, branded: StubBranded())
+        let candy = try search.local("M&M's")
+        #expect(!candy.isEmpty)
+        #expect(candy.allSatisfy { $0.helping.food.name.contains("M&M") })
+        #expect(try search.local("m&m").map(\.key) == candy.map(\.key))
+        let name = "Candies, M&M’s Peanut"
+        #expect(FoodText.matches(in: name, terms: FoodText.terms("m&ms")).map { String(name[$0]) } == ["M&M’s"])
+        let heb = "Plain Nonfat Greek Yogurt By H-E-B"
+        #expect(FoodText.matches(in: heb, terms: FoodText.terms("heb")).map { String(heb[$0]) } == ["H-E-B"])
+        #expect(FoodText.terms("H E B") == FoodText.terms("heb"))
+        #expect(FoodText.terms("A&W") == ["aw"])
+        #expect(FoodText.terms("R & D") == ["rd"])
+        let reeses = "Milk Chocolate Peanut Butter Cups By Reese's"
+        #expect(FoodText.matches(in: reeses, terms: FoodText.terms("reeses")).map { String(reeses[$0]) } == ["Reese's"])
+        #expect(FoodText.terms("Cookies & Cream") == FoodText.terms("Cookies Cream"))
     }
 
     @Test func aScannedPackageLoggedOnceScansOffline() async throws {
@@ -224,6 +342,9 @@ struct FoodSearchTests {
 
         let offline = try await search(StubBranded(offline: true))
         #expect(try await offline.lookup(barcode).pick?.helping.food.name == "Nonfat Greek Yogurt")
+        let pasted = try #require(try offline.local("8947-0001-0137").first)
+        #expect(pasted.helping.product?.id == "00894700010137")
+        #expect(pasted.helping.amount == found.helping.amount)
         await #expect(throws: URLError.self) { try await offline.lookup("4000000000006") }
     }
 
@@ -234,7 +355,11 @@ struct FoodSearchTests {
         var carton = eggs
         carton.product = FoodProduct(id: "00850000000014", of: eggs.food.id, name: "Pasture eggs")
         carton.product?.grams = 600
-        let pick = try #require(try await search(StubBranded(products: ["00850000000014": FoodAnswer(carton)])).lookup("850000000014").pick)
+        let online = try await search(StubBranded(products: ["00850000000014": FoodAnswer(carton)]))
+        let pick = try #require(try await online.lookup("850000000014").pick)
+        let pasted = try await online.search("850000000014")
+        #expect(pasted.first?.helping.product?.id == carton.product?.id)
+        #expect(pasted.first?.helping.amount == FoodAmount(2, "large"))
         #expect(pick.helping.food.id == "eggs")
         #expect(pick.helping.amount == FoodAmount(2, "large"))
         #expect(pick.helping.packageText == "Pasture eggs, 1 container (600 g)")
@@ -285,6 +410,33 @@ struct FoodSearchTests {
         #expect(try await search.lookup("850000000038").pick?.helping.amount == FoodAmount(1, "serving"))
     }
 
+    @Test func aPacketSmallerThanTheUsualServingStartsOnOnePacket() async throws {
+        var ketchup = food("Ketchup", id: "ketchup", [.energy: 100], sizes: [FoodSize("tbsp", grams: 17)])
+        func packet(_ id: String, grams: Double) -> FoodAnswer {
+            ketchup.product = FoodProduct(id: id, of: "ketchup", name: "Ketchup")
+            ketchup.product?.grams = grams
+            return FoodAnswer(ketchup)
+        }
+        let search = try await search(StubBranded(products: [
+            "00000087533132": packet("00000087533132", grams: 9), "00850000000038": packet("00850000000038", grams: 340),
+        ]))
+        let small = try #require(try await search.lookup("00000087533132").pick)
+        let large = try #require(try await search.lookup("850000000038").pick)
+        #expect(small.helping.grams == 9)
+        #expect(large.helping.grams == 17)
+    }
+
+    @Test func aSmallDrinkStartsOnItsOwnVolumeUntilAnotherAmountHasBeenLogged() async throws {
+        let code = "00007235000207"
+        var drink = food("Chocolate Drink", kind: .product, per: FoodAmount(325, .mL), [.energy: 153], sizes: [FoodSize("serving", milliliters: 325)])
+        drink.product = FoodProduct(id: code, of: drink.food.id, name: drink.food.name)
+        drink.product?.milliliters = 192
+        let online = try await search(StubBranded(products: [code: FoodAnswer(drink)]))
+        #expect(try await online.lookup(code).pick?.helping.milliliters == 192)
+        store.log(drink, FoodPortion(version: drink.version.id, product: code, amount: FoodAmount(2, "container")), on: monday, minute: 480)
+        #expect(try await search().lookup(code).pick?.helping.milliliters == 384)
+    }
+
     @Test func aTubScansAsTheWeightThatWasEatenOfASmallCup() async throws {
         func package(_ id: String, _ grams: Double) -> FoodProduct {
             var product = FoodProduct(id: id, of: yogurt.food.id, name: "Yogurt")
@@ -333,7 +485,17 @@ struct FoodSearchTests {
         var chips = food("Corn chips", kind: .product, brand: "Trader Joe's", [.energy: 536])
         chips.product = FoodProduct(id: "trader-joes-614207", of: chips.food.id, name: "Corn chips")
         store.keep([chips])
-        #expect(try await search(StubBranded(offline: true)).lookup("00614207").pick?.helping.food.id == chips.food.id)
+        let offline = try await search(StubBranded(offline: true))
+        #expect(try await offline.lookup("00614207").pick?.helping.food.id == chips.food.id)
+        for query in ["00614207", "trader-joes-614207"] {
+            #expect(try offline.local(query).map(\.helping.product?.id) == [chips.product?.id])
+        }
+        var milk = food("Milk", kind: .product, brand: "Wegmans", [.energy: 61])
+        milk.product = FoodProduct(id: "wegmans-614207", of: milk.food.id, name: "Milk")
+        store.keep([milk])
+        let both = try await search(StubBranded(offline: true))
+        #expect(try both.local("00614207").map(\.key) == [chips.food.id, milk.food.id])
+        #expect(try both.local("wegmans-614207").map(\.key) == [milk.food.id])
     }
 
     @Test func aDeliLabelNobodySavedIsLookedUpByItsItemAlone() async throws {

@@ -43,8 +43,12 @@ struct SettingRow<Control: View>: View {
     }
 
     private var label: some View {
-        let mark = info == nil ? Text("") : Text("  \(Image(systemName: "info.circle"))").font(.caption).foregroundStyle(Theme.textTertiary)
-        return RowLabel(title: Text(title) + mark, systemImage: systemImage)
+        let titleText = if info == nil {
+            Text(title)
+        } else {
+            Text("\(Text(title))\(Text("  \(Image(systemName: "info.circle"))").font(.caption).foregroundStyle(Theme.textTertiary))")
+        }
+        return RowLabel(title: titleText, systemImage: systemImage)
     }
 }
 

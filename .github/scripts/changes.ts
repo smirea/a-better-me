@@ -22,4 +22,9 @@ const uploadsAssets =
     ].some((path) => name.startsWith(path)),
   );
 
-appendFileSync(output, `assets=${uploadsAssets}\n`);
+// The previous pin can be several uploads older than this deployment.
+const catalog = "server/src/food/database.ts";
+const previous = paths.includes(catalog)
+  ? (await $`git diff -U0 ${base} ${head} -- ${catalog}`.text()).match(/^-export const RELEASE = "(\d{4}-\d{2}-\d{2}-[a-f0-9]{8})";$/m)?.[1]
+  : undefined;
+appendFileSync(output, `assets=${uploadsAssets}\nprevious_food=${previous ?? ""}\n`);

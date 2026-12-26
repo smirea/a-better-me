@@ -146,7 +146,7 @@ enum Calibration {
 
     static func slots(of program: MFProgram) -> [[MFSlot]] {
         let days = program.output.days.filter { !$0.isRest }
-        var raw: [[(track: Character, low: Int, exercise: MFExercise)]] = days.map { day in
+        let raw: [[(track: Character, low: Int, exercise: MFExercise)]] = days.map { day in
             (day.exercises ?? []).map { exercise in
                 let rirs = exercise.setsPerCycle[0].map(\.rir)
                 return (track(rirs), exercise.setsPerCycle[0][0].repsMin, exercise)

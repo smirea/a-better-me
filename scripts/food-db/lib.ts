@@ -1,4 +1,4 @@
-import { renameSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR } from "../../server/src/data-file";
 import { itemCode, packageId } from "../../server/src/food/find";
@@ -10,13 +10,29 @@ export const OUT_DIR = join(FOOD_DIR, "out");
 export const CURATION_FILE = join(FOOD_DIR, "curation.tsv");
 export const curationKey = (release: string) => `food/${release}/curation.tsv.gz`;
 export const USER_AGENT = "food-db-build/1.0";
-export const OFF_URL = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz";
-export const OFF_FILE = join(SOURCES_DIR, "en.openfoodfacts.org.products.csv.gz");
-export const USDA_VERSION = "2026-10-29";
-export const USDA_URL = `https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_csv_${USDA_VERSION}.zip`;
-export const USDA_FILE = join(SOURCES_DIR, `FoodData_Central_branded_food_csv_${USDA_VERSION}.zip`);
+export const OFF_URL = "https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz";
+export const OFF_FILE = join(SOURCES_DIR, "openfoodfacts-products.jsonl.gz");
+export const USDA_DATASETS_URL = "https://fdc.nal.usda.gov/download-datasets/";
+export const usdaFolder = (version: string) => `FoodData_Central_branded_food_csv_${version}`;
+export const usdaFile = (version: string, sourcesDir = SOURCES_DIR) => join(sourcesDir, `${usdaFolder(version)}.zip`);
 export const WORK_DB = join(STAGE_DIR, "work.sqlite");
 export const DROPPED_NOT_US_GZ = join(STAGE_DIR, "dropped-not-us.ndjson.gz");
+
+const USDA_ARCHIVE_RE = /^FoodData_Central_branded_food_csv_(\d{4}-\d{2}-\d{2})\.zip$/;
+
+export function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/** Resolves the newest completed USDA Branded Foods zip in `sourcesDir` (ignoring `.part` files). */
+export function resolveUsdaSource(sourcesDir = SOURCES_DIR): { version: string; file: string; folder: string } {
+  const files = existsSync(sourcesDir) ? readdirSync(sourcesDir) : [];
+  const version = files.map((name) => USDA_ARCHIVE_RE.exec(name)?.[1] ?? "").filter(isIsoDate).sort().at(-1);
+  if (!version) throw new Error(`No USDA Branded Foods archive found in ${sourcesDir}. Run \`bun scripts/food-db/download.ts\`.`);
+  return { version, file: usdaFile(version, sourcesDir), folder: usdaFolder(version) };
+}
 
 export const tidy = (v: number) => Number(v.toPrecision(6));
 export const parsePos = (raw: string | undefined) => { const n = raw ? Number(raw) : NaN; return Number.isFinite(n) && n >= 0 ? n : undefined; };
@@ -42,37 +58,16 @@ export function parseBarcode(raw: string): ParsedBarcode {
   return { kind: "gtin", id: padded };
 }
 
-const PKG_UNITS: Record<string, ["g" | "mL", number]> = {
-  g: ["g", 1], gm: ["g", 1], grm: ["g", 1], kg: ["g", 1000], oz: ["g", 28.349523125], onz: ["g", 28.349523125],
-  lb: ["g", 453.59237], lbs: ["g", 453.59237], ml: ["mL", 1], mlt: ["mL", 1], cl: ["mL", 10], dl: ["mL", 100],
-  l: ["mL", 1000], "fl oz": ["mL", 29.5735295625], oza: ["mL", 29.5735295625],
-};
-
-export function parsePackageSize(quantity = "", unit: "g" | "mL"): number | undefined {
-  if (!quantity) return undefined;
-  const text = quantity.replace(/(\d+)\s*lbs?\.?,?\s*(\d+(?:\.\d+)?)\s*oz\b/gi, (b, lb, oz) =>
-    Number(oz) < 16 ? `${Number(lb) + Number(oz) / 16} lb` : b,
-  );
-  const sizes = [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*(fl\.?\s*oz|kg|grm|gm|g|lbs?|onz|oza|oz|mlt|ml|cl|dl|l)\b/gi)].flatMap((m) => {
-    const said = m[2]!.toLowerCase().replace(/^fl\.?\s*oz$/, "fl oz");
-    const entry = PKG_UNITS[said === "oz" && unit === "mL" ? "fl oz" : said];
-    if (!entry) return [];
-    const amt = Number(m[1]!.replace(",", ".")) * entry[1];
-    return entry[0] === unit && amt > 0 && Number.isFinite(amt) ? [{ amt, metric: Number.isInteger(entry[1]) }] : [];
-  });
-  const picked = sizes.find((s) => s.metric) ?? sizes[0];
-  return picked && Number(picked.amt.toPrecision(4));
-}
+export { parsePackageSize } from "../../server/src/food/package-size";
 
 /** Atomic NDJSON writer: writes to `.tmp` and renames so stale tails can never survive; escapes U+2028/U+2029. */
-export function openNdjsonWriter(path: string) {
+export async function writeNdjson(path: string, rows: Iterable<{ json: string }>) {
   const tmp = `${path}.tmp`;
   rmSync(tmp, { force: true });
   const writer = Bun.file(tmp).writer();
-  return {
-    write: (obj: unknown) => writer.write(JSON.stringify(obj).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029") + "\n"),
-    async close() { await writer.end(); renameSync(tmp, path); },
-  };
+  for (const { json } of rows) writer.write(json.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029") + "\n");
+  await writer.end();
+  renameSync(tmp, path);
 }
 
 export function openGzipWriter(path: string) {
@@ -96,10 +91,10 @@ export function openGzipWriter(path: string) {
 }
 
 /** Runs `cmd`, streaming its stdout through `parse`, and throws if the process exits non-zero. */
-export async function* streamCmd(
+export async function* streamCmd<T>(
   cmd: string[],
-  parse: (stream: ReadableStream<Uint8Array>) => AsyncGenerator<string[]>,
-): AsyncGenerator<string[]> {
+  parse: (stream: ReadableStream<Uint8Array>) => AsyncGenerator<T>,
+): AsyncGenerator<T> {
   const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "inherit" });
   let finished = false;
   try {
@@ -141,7 +136,7 @@ export async function* streamCsvRows(stream: ReadableStream<Uint8Array>): AsyncG
   }
 }
 
-export async function* streamTsvRows(stream: ReadableStream<Uint8Array>): AsyncGenerator<string[]> {
+export async function* streamLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const dec = new TextDecoder("utf-8", { fatal: false });
   const r = stream.getReader();
   let buf = "";
@@ -152,13 +147,13 @@ export async function* streamTsvRows(stream: ReadableStream<Uint8Array>): AsyncG
     let start = 0;
     for (let nl = buf.indexOf("\n", start); nl !== -1; nl = buf.indexOf("\n", start)) {
       const line = nl > start && buf.charCodeAt(nl - 1) === 13 ? buf.slice(start, nl - 1) : buf.slice(start, nl);
-      if (line.length) yield line.split("\t");
+      if (line.length) yield line;
       start = nl + 1;
     }
     buf = buf.slice(start);
     if (done) {
       const line = buf.endsWith("\r") ? buf.slice(0, -1) : buf;
-      if (line.length) yield line.split("\t");
+      if (line.length) yield line;
       break;
     }
   }

@@ -450,7 +450,8 @@ final class LiveWorkoutController {
             return outcome
         }
         Task {
-            switch try await write.value {
+            guard let outcome = try? await write.value else { return }
+            switch outcome {
             case .none: return
             case .logged(let rowID, let path, let blocks):
                 live.drafts[rowID] = nil

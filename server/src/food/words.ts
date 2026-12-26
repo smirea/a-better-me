@@ -1,6 +1,8 @@
+import terms from "./search-terms.json";
+
 /**
  * Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. A release of
- * the food database holds them as they come out here (`namesLine` in `database.ts`), so a change needs a new one.
+ * the food database holds them as they come out here, so a change needs a new one.
  */
 export const words = (text: string): string[] =>
   text
@@ -26,6 +28,26 @@ export function stem(word: string): string {
 
 export const stems = (text: string | null | undefined) => words(text ?? "").map(stem);
 
+// Apply the longest spelling first so "Coke Classic" gets one substitution. Names used for ids keep their original words.
+const spellings: Record<string, string> = terms.spellings;
+const spelling = new RegExp("\\b(?:" + Object.keys(spellings).sort((a, b) => b.length - a.length).map(RegExp.escape).join("|") + ")\\b", "g");
+
+export function searchWords(text: string) {
+  const normalized = words(text.replaceAll("&", " and ")
+    .replace(/\b(\d+)\s+percent\b/gi, "$1%")
+    .replace(/\b(\d+)\s+g\b/gi, "$1g")).join(" ");
+  return normalized.replace(spelling, (match) => spellings[match]!).split(" ").map(stem).filter((word) => word && word !== "and");
+}
+
+/** A phrase can end in an unfinished word, as in "cream che", but never a different word like "cheesesteak". */
+function hasPhrase(terms: string[], phrase: string) {
+  const words = phrase.split(" ");
+  return terms.some((_, start) => words.every((word, i) => {
+    const typed = terms[start + i];
+    return typed === word || (i === words.length - 1 && typed && typed.length >= 3 && word.startsWith(typed));
+  }));
+}
+
 /**
  * What a search asks for, as its words can be read: as they are, and with the last as the plural it may be on the way to.
  * "Blueberri" and "peache" begin "blueberries" and "peaches", which `stem` makes "blueberry" and "peach", and "frie" begins
@@ -33,7 +55,16 @@ export const stems = (text: string | null | undefined) => words(text ?? "").map(
  */
 export function asked(query: string): string[][] {
   const plural = query.replace(/([^aeiou\W]i)e?$/i, "$1es").replace(/(\w{4}e)$/i, "$1s");
-  return [...new Set([query, plural].map((text) => stems(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
+  const literal = searchWords(query);
+  const text = literal.join(" ");
+  const variants = new Set([text, searchWords(plural).join(" ")]);
+  // A former product name can still be the name of a different formula under another brand.
+  const phrase = " " + text + " ";
+  for (const { with: context, from, to } of terms.alternatives) {
+    const part = " " + from + " ";
+    if (phrase.includes(part) && hasPhrase(literal, context)) variants.add(phrase.replace(part, " " + to + " ").trim());
+  }
+  return [...variants].filter(Boolean).map((text) => text.split(" "));
 }
 
 /** A readable id out of a name: "Olive Oil, extra virgin" is `olive-oil-extra-virgin`. */

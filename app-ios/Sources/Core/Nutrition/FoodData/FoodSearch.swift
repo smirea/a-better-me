@@ -3,7 +3,7 @@ import GRDB
 import os
 
 /// Where a result comes from, in the order the logger lists them: the hour's Picks above an empty search, MacroFactor's
-/// From History, then the owner's own foods, then Common (USDA) and Branded (the products and menus our server knows).
+/// From History, then the owner's own foods, then Common and Branded. A named brand leads the two catalogs.
 enum FoodSearchGroup: Int, Comparable, Sendable {
     case picks, history, favorites, custom, recipes, common, branded
 
@@ -17,10 +17,19 @@ struct FoodSearchResult: Identifiable, Hashable, Sendable {
     /// A food from the USDA or the server that is not stored yet, which logging it stores (`LocalStore.keep`), so it
     /// joins the history and shows offline.
     var found: FoundFood?
+    var matchedBrand = false
 
     /// One food appears once across groups.
     var key: String { helping.food.id }
     var id: String { "\(group.rawValue)/\(key)" }
+
+    /// Show the package that matched the search without renaming its plain food.
+    var name: String {
+        guard matchedBrand, helping.food.kind == .plain, let product = helping.product, let brand = product.brand else {
+            return helping.name
+        }
+        return Food.displayName(product.name, brand: brand)
+    }
 }
 
 /// The owner's side of a search, read once when the logger opens: everything stored, one history row per food (as last
@@ -117,8 +126,21 @@ struct FoodLibrary: Sendable {
     /// A stored food as it was last eaten, else as one of its first size.
     func helping(of food: String) -> Helping? { latest[food] ?? (try? book.helping(of: food)) }
 
+    /// The local search already has the packages and the last portions. Typing a saved UPC works offline.
+    func package(_ product: FoodProduct, _ barcode: ScannedBarcode? = nil) -> FoodSearchResult? {
+        guard let food = book.current(product.foodID) else { return nil }
+        let stored = StoredFood(food: food, last: latest[food.id]?.portion, book: book)
+        guard let pick = stored.pick(product, barcode, isNew: book.products[product.id] == nil) else { return nil }
+        return FoodSearchResult(group: .branded, helping: pick.helping, found: pick.found)
+    }
+
     /// A food a search found, as the one it is here when it is stored.
     func result(_ group: FoodSearchGroup, _ found: FoundFood) -> FoodSearchResult? {
+        if group == .branded, let product = found.product {
+            var stored = book.products[product.id] ?? product
+            if stored.brand?.isEmpty != false { stored.brand = product.brand }
+            if let result = package(stored) { return result }
+        }
         if let food = book.current(found.food.id) {
             // A deleted food comes back as it was, corrections and all.
             let back = food.isArchived ? book.version(of: food).map { FoundFood(food, $0) } : nil
@@ -188,6 +210,19 @@ final class FoodSearch {
         guard includeBranded, trimmed.count >= 2 else { return results }
         let remote: [FoodAnswer]
         do {
+            if let barcode = ScannedBarcode(trimmed) {
+                if !results.isEmpty { return results }
+                let picks: [LoggerPick]
+                switch try await lookup(barcode) {
+                case let .found(pick): picks = [pick]
+                case let .stores(options, _): picks = options
+                case .invalid, .unknown, .unreachable: return []
+                }
+                var seen = Set<String>()
+                return picks.filter { seen.insert($0.helping.food.id).inserted }.map {
+                    FoodSearchResult(group: .branded, helping: $0.helping, found: $0.found)
+                }
+            }
             remote = try await branded.search(trimmed, limit: Self.limit)
         } catch {
             Self.log.info("Branded search failed, showing local results: \(String(describing: error))")
@@ -212,6 +247,21 @@ final class FoodSearch {
             results.append(result)
             room -= 1
         }
+        // A hit can already be in the local list. Apply the server's match to the row we actually show.
+        let brands = Set(remote.filter(\.matchedBrand).map(\.food.id))
+        guard !brands.isEmpty else { return results }
+        for index in results.indices where results[index].group == .branded && brands.contains(results[index].key) {
+            results[index].matchedBrand = true
+        }
+        // Only a curated plain name like "peanut butter" can lead a brand hit. A legacy description
+        // can start with the brand, and a plain food's alias ("coke" for "cola") can be a brand too.
+        if remote.first?.matchedBrand == true,
+           let common = results.firstIndex(where: { $0.group == .common }),
+           let branded = results.firstIndex(where: { $0.group == .branded }),
+           results[branded].matchedBrand,
+           catalog.aliases[results[common].key] == nil || !FoodText(results[common].helping.food.name).opens(with: FoodText.terms(trimmed)) {
+            return Array(results[..<common] + results[branded...] + results[common..<branded])
+        }
         return results
     }
 
@@ -220,6 +270,10 @@ final class FoodSearch {
     /// finds stores what is new.
     func lookup(_ text: String) async throws -> BarcodeOutcome {
         guard let barcode = ScannedBarcode(text) else { return .invalid }
+        return try await lookup(barcode)
+    }
+
+    private func lookup(_ barcode: ScannedBarcode) async throws -> BarcodeOutcome {
         let id = barcode.productID()
         let stored = try await store.database.pool.read { db in
             let isIt = Column("id") == id
@@ -251,10 +305,12 @@ final class FoodSearch {
 /// The one stored food a scan is about: as it is now, and what was last eaten of it. Reading the whole library for it took
 /// longer with every logged day.
 private struct StoredFood {
-    private let food: Food
-    private let last: FoodPortion?
-    private let book: FoodBook
+    let food: Food
+    let last: FoodPortion?
+    let book: FoodBook
+}
 
+private extension StoredFood {
     /// The food with this id, or the one it turned out to be, whose entries may name any food that was merged into it.
     init?(_ id: String, in db: Database) throws {
         guard let food = try Food.current(id, in: db), let version = food.versionID else { return nil }
@@ -265,12 +321,12 @@ private struct StoredFood {
 
     /// The food from this package, with the rows it still needs: the package when it is new, and the food when it was
     /// deleted, which scanning brings back.
-    func pick(_ product: FoodProduct, _ barcode: ScannedBarcode, isNew: Bool) -> LoggerPick? {
+    func pick(_ product: FoodProduct, _ barcode: ScannedBarcode?, isNew: Bool) -> LoggerPick? {
         var (book, product) = (book, product)
         product.foodID = food.id
-        book.add(foods: [], versions: [], products: [product])
+        if book.products[product.id] != product { book.add(foods: [], versions: [], products: [product]) }
         guard let version = book.version(of: food), let helping = last.flatMap({ book.now($0, in: product.id) }) ?? (try? book.helping(of: food.id, product: product.id)) else { return nil }
-        return LoggerPick(barcode.helping(helping), found: isNew || food.isArchived ? FoundFood(food, version, product: product) : nil)
+        return LoggerPick(barcode?.helping(helping) ?? helping, found: isNew || food.isArchived ? FoundFood(food, version, product: product) : nil)
     }
 }
 
@@ -285,6 +341,19 @@ struct FoodIndex: Sendable {
 
     /// Everything that needs no network. An empty query lists the history, newest first (MacroFactor's Latest).
     func local(_ query: String, section: String? = nil) throws -> [FoodSearchResult] {
+        if let barcode = ScannedBarcode(query) {
+            let products = library.book.products
+            if let code = barcode.storeCode {
+                let id = barcode.productID()
+                var seen = Set<String>()
+                return products.values.filter { $0.id == id || $0.id.hasSuffix("-" + code) }
+                    .sorted { $0.id < $1.id }.compactMap { library.package($0, barcode) }
+                    .filter { seen.insert($0.key).inserted }
+            }
+            guard let id = barcode.productID(), let product = products[id], let result = library.package(product, barcode) else { return [] }
+            return [result]
+        }
+        if query.contains("-"), let product = library.book.products[query.lowercased()], let result = library.package(product) { return [result] }
         let terms = FoodText.terms(query)
         guard !terms.isEmpty else { return (library.items[.history] ?? []).prefix(Self.limit).map(\.result) }
         var shown = Set<String>()

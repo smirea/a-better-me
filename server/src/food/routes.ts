@@ -4,7 +4,8 @@ import { ApiError } from "../http";
 import { limit, route, type Route } from "../agent/route";
 import { FoodLabelRequest, readFoodLabel } from "./foodLabel";
 import type { FoodDatabase } from "./database";
-import { scan, searchBranded, settle } from "./found";
+import { asPackageId } from "./find";
+import { byBarcode, scan, searchBranded, settle } from "./found";
 import type { GeminiHost } from "./gemini";
 import { identify } from "./identify";
 import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
@@ -26,7 +27,7 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     tag: "Food database",
     summary: "Find the food a package is, by its barcode",
     description:
-      "A saved package is its food as it is now. Any other is looked up in our own database of US products, and is a plain food, a saved product that it is another package of, or a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
+      "A saved package is its food as it is now. Any other is looked up in our own database of North American products, and is a plain food, a saved product that it is another package of, or a product of its own. Nothing is saved: `POST /foods` with only `package: { barcode }` does the same and saves it. 404 says what to do when nobody knows the barcode.",
     response: M.FoundFood,
     run: ({ db, params, now }) => scan(db, params.barcode!, host.foodDatabase, now),
   }),
@@ -34,21 +35,29 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     method: "GET",
     path: "/food-database/search",
     tag: "Food database",
-    summary: "Search branded foods by name",
+    summary: "Search branded foods by name or barcode",
     description:
-      "Starbucks' US menu items matching `q` that aren't saved yet (a dish per item and size), then the products of our own database that hold every word of `q`, the best match and then the most scanned first. Each food is there once, as it is saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
-    // A product is a file to read, and a request can read 50.
+      "A barcode finds its package as a scan would. A name finds products and Starbucks' US menu items, with the menu first when the chain is named. Each food is there once, as saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
+    // A less popular match may still need a separate barcode lookup.
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 40) }),
     response: z.array(M.FoundFood),
     async run({ db, query, now }) {
+      // "Coke 12" is a name search. A store's explicit package id ends in a dash and its item code.
+      const barcode = /^[\d\s-]+$|-\d+\s*$/.test(query.q) && asPackageId(query.q);
+      if (barcode) {
+        const hit = await byBarcode(db, barcode, host.foodDatabase, now);
+        if (hit) return hit.version ? [hit] : [];
+      }
       const menu = searchStarbucks(db, query.q, query.limit, now);
-      if (namesStarbucks(query.q) && menu.length === query.limit) return menu;
+      const chain = namesStarbucks(query.q);
+      if (chain) for (const item of menu) item.matchedBrand = true;
+      if (chain && menu.length === query.limit) return menu;
       const products = await searchBranded(db, query.q, query.limit, host.foodDatabase, now);
       // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names
       // Starbucks, the menu takes half and the products the rest, and either fills what the other leaves.
-      const share = namesStarbucks(query.q) ? query.limit : Math.ceil(query.limit / 2);
-      const shown = Math.min(menu.length, Math.max(share, query.limit - products.length));
-      return [...menu.slice(0, shown), ...products].slice(0, query.limit);
+      if (chain) return [...menu, ...products].slice(0, query.limit);
+      const shown = Math.max(Math.ceil(query.limit / 2), query.limit - menu.length);
+      return [...products.slice(0, shown), ...menu].slice(0, query.limit);
     },
   }),
   route({

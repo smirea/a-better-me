@@ -86,7 +86,7 @@ extension FoodBook {
         return helping
     }
 
-    /// A food as it is now, one of its first size when no amount is given.
+    /// A food as it is now, starting on its usual size or the package serving.
     func helping(of food: String, _ amount: FoodAmount? = nil, product: String? = nil) throws -> Helping {
         guard let version = foods[food].flatMap(version(of:))?.id else { throw FoodError("\(food) has no version of its own") }
         return try helping(FoodPortion(version: version, product: product, amount: amount ?? firstAmount(of: version, product: product)))
@@ -95,7 +95,8 @@ extension FoodBook {
     /// The same food as it is now, to log again as it was last eaten, from `package` when another one was just scanned. An
     /// amount that says nothing now starts on the first size, with only what was a share.
     func now(_ portion: FoodPortion, in package: String? = nil) -> Helping? {
-        guard var (next, isMeasured) = again(portion, in: package) else { return nil }
+        guard let (previous, isMeasured) = again(portion, in: package) else { return nil }
+        var next = previous
         if !isMeasured {
             next.amount = firstAmount(of: next.version, product: next.product)
             next.changes.removeAll { !$0.isPart }
@@ -239,17 +240,29 @@ extension FoodBook {
         return FoodVolume(unit)?.name ?? unit
     }
 
-    /// One of the first size, else what the numbers are for: 100 g, one serving. A package starts on its whole container
-    /// only when that is the label's serving: a cup, never a tub.
+    /// A new package starts on its own portion, at most one container. Previous amounts bypass this default.
     private func firstAmount(of version: String, product: String?) -> FoodAmount {
         let per = versions[version]?.contents.per ?? FoodAmount(servings: 1)
         let first = units(of: version, product: product).sizes.first.map { FoodAmount(1, $0.id) } ?? per
         guard let package = product.flatMap({ products[$0] }) else { return first }
         func portion(_ amount: FoodAmount) -> FoodPortion { FoodPortion(version: version, product: product, amount: amount) }
         let container = FoodAmount(1, FoodAmount.containerUnit)
-        let label = package.label.flatMap { measures($0.per.unit, of: version, product: product) ? $0.per : nil } ?? per
-        guard weighsTheSame(portion(container), portion(label)) else { return first == container ? label : first }
-        return weighsTheSame(portion(first), portion(container)) ? first : container
+        let printed = package.label.flatMap { measures($0.per.unit, of: version, product: product) ? $0.per : nil }
+        let label = printed ?? per
+        if weighsTheSame(portion(container), portion(label)) {
+            return weighsTheSame(portion(first), portion(container)) ? first : container
+        }
+        // A generic “serving” can be 170 g while this yogurt's is 150 g. Keep real
+        // units like tablespoons and slices, and ignore per-100 comparison panels.
+        var choice = first == container ? label : first
+        if first.unit == FoodAmount.servingUnit, let printed, printed.quantity != 100,
+           !weighsTheSame(portion(first), portion(printed)) { choice = printed }
+        // A condiment packet can be smaller than the bottle's tablespoon.
+        if package.isWeighed, let mass = try? held(portion(choice)).mass,
+           (mass.grams ?? 0) > (package.grams ?? .infinity) || (mass.milliliters ?? 0) > (package.milliliters ?? .infinity) {
+            return container
+        }
+        return choice
     }
 }
 

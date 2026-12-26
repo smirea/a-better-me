@@ -1,6 +1,6 @@
 # Continuous integration
 
-`workflows/ci.yml` runs checks, tests, and builds on pull requests, default-branch pushes, and manual dispatches. Every task runs on every change. On pushes, `scripts/changes.ts` decides whether the app's downloaded assets need an upload. All CI helpers run with Bun, pinned by `.bun-version`.
+`workflows/ci.yml` runs checks, tests, and builds on pull requests, default-branch pushes, and manual dispatches. On pushes, `scripts/changes.ts` detects asset uploads and changes to the food catalog pin. After a successful Worker deploy, catalog cleanup keeps the previous pin available for rollback. All CI helpers run with Bun, pinned by `.bun-version`.
 
 Actions are pinned to commit SHAs. Dependabot checks for action updates weekly.
 

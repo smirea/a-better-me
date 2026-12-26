@@ -1,0 +1,7 @@
+{
+  "Costco": ["Kirkland Signature"],
+  "Sam's Club": ["Member's Mark"],
+  "Walmart": ["Great Value", "Equate", "Marketside", "Better Goods", "Parent's Choice"],
+  "Target": ["Good & Gather", "Good & Gather Baby", "Market Pantry", "Favorite Day", "Favorite Day Bakery"],
+  "Kroger": ["Simple Truth", "Simple Truth Organic", "Private Selection"]
+}

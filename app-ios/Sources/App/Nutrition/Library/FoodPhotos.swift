@@ -144,7 +144,7 @@ struct PhotosSection<Label: PhotoLabel>: View {
                     for item in items {
                         if let loaded = try? await item.loadTransferable(type: Data.self) { data.append(loaded) }
                     }
-                    load { data.compactMap(PhotoUpload.init) }
+                    load { [data] in data.compactMap(PhotoUpload.init) }
                 }
             }
             .feedback(self)

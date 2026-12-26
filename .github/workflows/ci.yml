@@ -28,13 +28,14 @@ defaults:
     shell: bash
 
 jobs:
-  # Only `assets` reads this, and it runs only on pushes.
+  # Asset uploads and catalog cleanup only run on pushes.
   changes:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       assets: ${{ steps.changes.outputs.assets }}
+      previous_food: ${{ steps.changes.outputs.previous_food }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,7 +131,7 @@ jobs:
 
   deploy:
     name: Deploy the Worker
-    needs: bun
+    needs: [bun, changes]
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -157,3 +158,8 @@ jobs:
         run: bun scripts/verify-secrets.ts
       - name: Deploy
         run: bunx wrangler deploy
+      - name: Prune old food catalogs
+        if: needs.changes.outputs.previous_food != ''
+        env:
+          PREVIOUS_FOOD: ${{ needs.changes.outputs.previous_food }}
+        run: bun scripts/food-db/release.ts prune "$PREVIOUS_FOOD"
