@@ -95,7 +95,8 @@ extension FoodBook {
     /// The same food as it is now, to log again as it was last eaten, from `package` when another one was just scanned. An
     /// amount that says nothing now starts on the first size, with only what was a share.
     func now(_ portion: FoodPortion, in package: String? = nil) -> Helping? {
-        guard var (next, isMeasured) = again(portion, in: package) else { return nil }
+        guard let (previous, isMeasured) = again(portion, in: package) else { return nil }
+        var next = previous
         if !isMeasured {
             next.amount = firstAmount(of: next.version, product: next.product)
             next.changes.removeAll { !$0.isPart }

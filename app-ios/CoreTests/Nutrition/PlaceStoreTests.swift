@@ -34,7 +34,7 @@ struct PlaceStoreTests {
         }
         try await store.settled()
         #expect(try await store.impact(of: edit).days == 1)
-        try await store.save(edit, .fix).value
+        _ = try await store.save(edit, .fix).value
 
         let page = try #require(try store.readBlocking(Place.page(place.id).fetch))
         #expect(page.visits.flatMap(\.entries).map(\.food.name) == ["Al Pastor Taco"])
