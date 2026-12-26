@@ -1,3 +1,5 @@
+import terms from "./search-terms.json";
+
 /**
  * Lowercase words without accents or punctuation, which is how names are compared, searched, and made into ids. A release of
  * the food database holds them as they come out here, so a change needs a new one.
@@ -26,20 +28,24 @@ export function stem(word: string): string {
 
 export const stems = (text: string | null | undefined) => words(text ?? "").map(stem);
 
-/** Search has a few spellings that are interchangeable on a package. Keep them out of the words that form saved ids.
- * In particular, treating M&M's as two one-letter prefixes would match nearly every item on a coffee menu. */
+// Apply the longest spelling first so "Coke Classic" gets one substitution. Names used for ids keep their original words.
+const spellings: Record<string, string> = terms.spellings;
+const spelling = new RegExp("\\b(?:" + Object.keys(spellings).sort((a, b) => b.length - a.length).map(RegExp.escape).join("|") + ")\\b", "g");
+
 export function searchWords(text: string) {
-  const normalized = text
-    .replace(/\bm\s*(?:&|and)\s*m(?:['’]?s)?\b/gi, "mms")
-    .replace(/\ba\s*(?:&|and)\s*w\b/gi, "aw")
-    .replace(/\bh[ -]e[ -]b\b/gi, "heb")
-    .replace(/\b7[ -]+up\b/gi, "7up")
-    .replace(/\bcoke\b|\bcocacola\b/gi, "coca cola")
-    .replace(/\bcoca[ -]cola\s+classic\b/gi, "coca cola original")
-    .replace(/\btj['’]?s\b/gi, "trader joes")
+  const normalized = words(text.replaceAll("&", " and ")
     .replace(/\b(\d+)\s+percent\b/gi, "$1%")
-    .replace(/\b(\d+)\s+g\b/gi, "$1g");
-  return stems(normalized).filter((word) => word !== "and");
+    .replace(/\b(\d+)\s+g\b/gi, "$1g")).join(" ");
+  return normalized.replace(spelling, (match) => spellings[match]!).split(" ").map(stem).filter((word) => word && word !== "and");
+}
+
+/** A phrase can end in an unfinished word, as in "cream che", but never a different word like "cheesesteak". */
+function hasPhrase(terms: string[], phrase: string) {
+  const words = phrase.split(" ");
+  return terms.some((_, start) => words.every((word, i) => {
+    const typed = terms[start + i];
+    return typed === word || (i === words.length - 1 && typed && typed.length >= 3 && word.startsWith(typed));
+  }));
 }
 
 /**
@@ -49,13 +55,16 @@ export function searchWords(text: string) {
  */
 export function asked(query: string): string[][] {
   const plural = query.replace(/([^aeiou\W]i)e?$/i, "$1es").replace(/(\w{4}e)$/i, "$1s");
-  const variants = [query, plural];
-  // 7UP renamed Diet to Zero Sugar. Other brands sell both as different formulas.
-  if (/\b7[ -]*up\b/i.test(query)) variants.push(query.replace(/\bdiet\b|\bsugar[ -]+free\b/i, "zero sugar"));
-  // Keep the city name literal for cheesesteaks and other Philly dishes.
-  if (/\bphilly\b/i.test(query) && /\bcream[ -]+(che|chee|chees|cheese)\b/i.test(query))
-    variants.push(query.replace(/\bphilly\b/i, "philadelphia"));
-  return [...new Set(variants.map((text) => searchWords(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
+  const literal = searchWords(query);
+  const text = literal.join(" ");
+  const variants = new Set([text, searchWords(plural).join(" ")]);
+  // A former product name can still be the name of a different formula under another brand.
+  const phrase = " " + text + " ";
+  for (const { with: context, from, to } of terms.alternatives) {
+    const part = " " + from + " ";
+    if (phrase.includes(part) && hasPhrase(literal, context)) variants.add(phrase.replace(part, " " + to + " ").trim());
+  }
+  return [...variants].filter(Boolean).map((text) => text.split(" "));
 }
 
 /** A readable id out of a name: "Olive Oil, extra virgin" is `olive-oil-extra-virgin`. */

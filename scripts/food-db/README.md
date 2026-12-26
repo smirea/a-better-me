@@ -26,6 +26,12 @@ bun scripts/food-db/release.ts
 - The builder checks the market, formula and unit before joining packages. It keeps differences in serving, total package weight or volume, ingredient list and reported nutrition by barcode. One bad label does not invalidate a whole family of sizes.
 - Search can group equivalent results without merging their barcode records. Manufacturer, product words, formula, serving size, country and package amount can all distinguish a match. A prefix index narrows the candidates, then [the same scoring code](../../server/src/food/database.ts) ranks full and precomputed lists. Queries for a specific package size use the full candidates.
 
+## Updating names and brands
+
+- Correct an individual package in the curation file below. Enter the brand as printed. The importer cleans source names before applying reviewed spellings.
+- [Search terms](../../server/src/food/search-terms.json) lists normalized spellings for both the index and the query, contextual alternatives that keep the literal query, and descriptions that may be implicit in a product name. [House brands](../../server/src/food/house-brands.json) lists the labels a store name can find. Rebuild the search files when changing indexed spellings or ranking so the short lists and full search agree.
+- [Label brands](label-brands.json) supplies brand clues for serving units and sodium checks. A brand can have several spellings. A name followed by a word under `exceptBefore` gives no clue. Check the resulting servings in the next build.
+
 ## Package decisions
 
 `curation.tsv` has one tab-separated row per reviewed package. [The parser](build.ts) also accepts the previous header without the final column.

@@ -1,9 +1,10 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { z } from "zod";
-import stores from "./house-brands.json";
 import { nutrientAmounts } from "../../../shared/db/schema";
 import { gtinCheckDigit, PLAIN } from "./find";
+import stores from "./house-brands.json";
 import { packageAmount, sizeInQuery } from "./package-size";
+import { implied } from "./search-terms.json";
 import { asked, searchWords } from "./words";
 
 /**
@@ -115,6 +116,8 @@ function corrected(terms: string[], vocabulary: SearchIndex["vocabulary"], match
   }
 }
 
+const impliedByWord = new Map(Object.entries(implied.byWord));
+
 /** Prefer the product itself over one containing it, a complete word over a prefix, and the named formula over a flavor.
  * Leave brand words out of BOTH sides. "Coca-Cola Zero Sugar" is the exact name even when Coca-Cola is also the brand. */
 function rank(terms: string[], name: string[], brand: string[], market: string, scans: number, partial: boolean, same: string, brandNamed: boolean) {
@@ -127,17 +130,17 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
   const contains = (part: string[]) => rest.every((word, i) => part[i]?.startsWith(word));
   const about = rest.length ? contains(food.slice(0, rest.length)) || contains(food.slice(-rest.length)) ||
     (title[0] === rest[0] && title.at(-1) === rest.at(-1)) : brandNamed || (brand[0] === words[0] && (words.length > 1 || name[0] === words[0]));
-  // "Red Bull" is the regular energy drink. "Chobani strawberry" is the strawberry yogurt,
-  // whereas strawberry cheesecake and strawberry banana both need one more word.
-  const implied = (word: string) => {
-    if (["original", "taste", "classic", "can", "bottle", "pack"].includes(word)) return true;
-    if (rest.length > 1 && (word === "cereal" || word === "beer")) return true;
-    if (word === "sugar" && rest.includes("zero")) return true;
+  // An extra flavor distinguishes two products, while a category or package description may be implicit.
+  const optional = (word: string) => {
+    if (implied.common.includes(word) || (rest.length > 1 && implied.afterTwoWords.includes(word))) return true;
+    const trigger = impliedByWord.get(word);
+    if (trigger && rest.includes(trigger)) return true;
     if (!brandNamed) return false;
-    if (rest.length && (title.includes("yogurt") || title.includes("skyr"))) return word === "greek" || word === "yogurt" || word === "skyr";
-    return (word === "drink" && title.includes("energy")) || (word === "energy" && title.includes("drink"));
+    return implied.brandPhrases.some((phrase) => phrase.includes(word) && phrase.every((w) => title.includes(w))) ||
+      (rest.length > 0 && implied.brandCategories.some(({ names, descriptors }) =>
+        (names.includes(word) || descriptors.includes(word)) && names.some((w) => title.includes(w))));
   };
-  const exact = title.length > 0 && title.every((word) => rest.includes(word) || implied(word)) && rest.every((word) => title.includes(word));
+  const exact = title.length > 0 && title.every((word) => rest.includes(word) || optional(word)) && rest.every((word) => title.includes(word));
   // A jar of salsa is a closer match for "Tostitos salsa" than salsa-flavored chips. Equivalent
   // jars should compete on popularity, even if one omits a descriptor like "chunky".
   const plain = brandNamed && rest.length ? PLAIN.get(same) : undefined;

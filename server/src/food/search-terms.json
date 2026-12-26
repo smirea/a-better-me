@@ -1,0 +1,30 @@
+{
+  "spellings": {
+    "7 up": "7up",
+    "a and w": "aw",
+    "aandw": "aw",
+    "coca cola classic": "coca cola original",
+    "cocacola": "coca cola",
+    "cocacola classic": "coca cola original",
+    "coke": "coca cola",
+    "coke classic": "coca cola original",
+    "h e b": "heb",
+    "m and m": "mms",
+    "m and ms": "mms",
+    "mandm": "mms",
+    "mandms": "mms",
+    "tjs": "trader joes"
+  },
+  "alternatives": [
+    { "with": "7up", "from": "diet", "to": "zero sugar" },
+    { "with": "7up", "from": "sugar free", "to": "zero sugar" },
+    { "with": "cream cheese", "from": "philly", "to": "philadelphia" }
+  ],
+  "implied": {
+    "common": ["original", "taste", "classic", "can", "bottle", "pack"],
+    "afterTwoWords": ["beer", "cereal"],
+    "byWord": { "sugar": "zero" },
+    "brandPhrases": [["energy", "drink"]],
+    "brandCategories": [{ "names": ["yogurt", "skyr"], "descriptors": ["greek"] }]
+  }
+}

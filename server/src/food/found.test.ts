@@ -530,7 +530,9 @@ test("the requested formula beats its more popular flavor, including a repeated 
   for (const q of ["coca-cola zero sugar", "cocacola zero", "coke zero"]) expect((await server.search(q))[0].food.name).toBe("Coca-Cola Zero Sugar");
   expect((await server.search("barebells cookies and cream"))[0].food.brand).toBe("Barebells");
   expect((await server.search("la croix lime"))[0].food.brand).toBe("LaCroix");
-  expect((await server.search("m&m")).map((one) => one.food.brand)).toEqual(["M&M's"]);
+  for (const q of ["m&m", "M & M's", "m and m", "mandms"]) {
+    expect((await server.search(q)).map((one) => one.food.brand)).toEqual(["M&M's"]);
+  }
 });
 
 test("a single typo can recover a brand without changing a number or a valid flavor", async () => {
@@ -1098,6 +1100,10 @@ test("either name on a store brand keeps the package, with nonfat as a fallback 
   expect((await server.search("chobani zero"))[0].food.name).toBe("Zero Sugar Greek Yogurt");
   expect((await server.search("fage 0%"))[0].food.name).toBe("Total 0% Greek Yogurt");
   expect((await server.search("organic sliced mushrooms 365"))[0].product.id).toBe("00011110000478");
-  expect((await server.search("heb nonfat greek yogurt"))[0].product.id).toBe("00011110000480");
-  expect((await server.search("coke classic 12 oz"))[0].food.name).toBe("Coca-Cola Original Taste");
+  for (const query of ["heb", "H-E-B", "H.E.B."]) {
+    expect((await server.search(query + " nonfat greek yogurt"))[0]).toMatchObject({ matchedBrand: true, product: { id: "00011110000480" } });
+  }
+  for (const query of ["coke", "Coca-Cola", "cocacola"]) {
+    expect((await server.search(query + " classic 12 oz"))[0]).toMatchObject({ matchedBrand: true, food: { name: "Coca-Cola Original Taste" } });
+  }
 });

@@ -1,0 +1,17 @@
+{
+  "drinks": [
+    "7UP", "Alani", "Arizona", "Bai", "Bloom Pop", "Bodyarmor", "Boost", "Bubbl'r", "Bubly",
+    "Canada Dry", "Celsius", "Coke", "Core Power", "Dr Pepper", "Dr. Pepper", "Dr.Pepper", "DrPepper",
+    "Electrolit", "Ensure", "Fanta", "Fresca", "Gatorade", "Glucerna", "Guinness", "La Croix", "LaCroix",
+    "Liquid Death", "Michelob", "Monster", "Mountain Dew", "Mtn Dew", "Muscle Milk", "Olipop", "Pedialyte",
+    "Pepsi", "Perrier", "Polar", "Poppi", "Powerade", "Premier Protein",
+    { "name": "Prime", "exceptBefore": ["fresh", "rib", "cut", "beef", "pork", "turkey", "chicken", "steak", "grade", "time", "fillet", "roast"] },
+    "Propel", "Red Bull", "San Pellegrino", "SanPellegrino", "Schweppes", "Smartwater", "Snapple", "Spindrift",
+    "Sprite", "Squirt", "Sunkist", "Topo Chico", "Vitaminwater", "Waterloo", "Wtrmln"
+  ],
+  "shakes": ["Core Power", "Fairlife", "OWYN", "Premier Protein"],
+  "solids": ["Jell-O", "Jello"],
+  "electrolytes": ["DripDrop", "Liquid I.V", "Liquid IV", "LMNT", "Nuun", "Pedialyte", "Propel"],
+  "saltyDrinks": ["Clamato", "V8"],
+  "saltyFoods": ["Flavacol", "Lawry", "Old Bay", "Spam", "Tajin", "Tajín"]
+}
