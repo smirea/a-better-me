@@ -249,15 +249,20 @@ function storeOf(id: string, brand = ""): string | undefined {
   return store && (slug(brand) === store ? brand : store.split("-").map(capital).join(" "));
 }
 
-/** The food a package is, by its barcode: its own when the package is known, else what our own database says it is. */
-export async function scan(db: Db, text: string, database: FoodDatabase, now: string): Promise<FoundFood> {
-  const barcode = packageId(text);
+/** A scan and a barcode pasted into search look up the same package, including the owner's corrections. */
+export async function byBarcode(db: Db, barcode: string, database: FoodDatabase, now: string): Promise<FoundFood | undefined> {
   const there = knownPackage(db, barcode);
   if (there) return there;
   // A store's own code without the store is the one product with that code, whosever it is.
   const item = itemCode(barcode);
   const found = await database.product(item === undefined ? barcode : `-${item}`);
   if (found) return knownPackage(db, found.barcode) ?? fromDatabase(db, found, now);
+}
+
+export async function scan(db: Db, text: string, database: FoodDatabase, now: string): Promise<FoundFood> {
+  const barcode = packageId(text);
+  const found = await byBarcode(db, barcode, database, now);
+  if (found) return found;
   const byHand = "POST /foods with `kind`, `name`, `brand`, `version` (the numbers its label prints), and this `package`";
   throw new ApiError(
     404,

@@ -92,6 +92,18 @@ const OATS_PHOTO = {
 const oats = { Oats: { plain: "Rolled oats, dry" } };
 
 describe("a barcode", () => {
+  test("a barcode pasted into search finds the same package and label as a scan, including after saving", async () => {
+    const server = serverIn({ products: [QUAKER] });
+    const code = QUAKER.barcodes[0]!;
+    for (const typed of ["0 30000 01040 2", code]) {
+      const [hit] = await server.search(typed);
+      const { body } = await server.look(code);
+      expect(hit).toMatchObject({ food: { id: body.food.id }, product: { id: code, label: body.product.label } });
+      await server.add(code);
+    }
+    expect(await server.search("999999010402")).toEqual([]);
+  });
+
   test("packages our database calls one plain food are packages of it, each with the label it prints", async () => {
     // Its label is further from the plain food's numbers than rounding explains, but 40 g of it count the same.
     const store = made("00099482434618", "Organic Rolled Oats", "365", 40, { ...OATS, k: 165 }, { plain: QUAKER.plain });
@@ -343,6 +355,12 @@ test("a search lists the food asked for before what only holds it or starts like
   const seasoning = made("00072252100924", "Clásico Seasoning", "Tajín", 85, BAR, { scans: 9 });
   const tajin = serverIn({ products: [seasoning, made("00072252100931", "Tajin Peanuts", "Snak Club", 85, BAR)] });
   expect((await tajin.search("tajin")).map((one) => one.food.name)).toEqual(["Clásico Seasoning", "Tajin Peanuts"]);
+});
+
+test("a product search puts the product ahead of a menu item containing it, unless the chain is named", async () => {
+  const server = serverIn({ products: [made("00072252100900", "Peanut Butter", "Maker", 68, BAR)] });
+  expect((await server.search("peanut butter"))[0].food.kind).toBe("product");
+  expect((await server.search("starbucks peanut butter"))[0].food.kind).toBe("dish");
 });
 
 test("what nobody scanned is found by name after what was scanned, when that is little", async () => {

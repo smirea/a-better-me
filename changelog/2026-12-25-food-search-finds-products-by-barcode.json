@@ -1,0 +1,4 @@
+{
+	"title": "Food search finds products by barcode and puts groceries ahead of menu matches",
+	"description": "Paste the number on a package or type the product name. Searching for Starbucks still brings up its menu first."
+}
