@@ -107,6 +107,18 @@ struct FoodPartsTests {
         #expect(try none.choosing("line-2", for: row(none))?.portion.changes == [])
     }
 
+    @Test func resettingOneOfTwoThatAreEatenTogetherInAlterKeepsTheOther() throws {
+        var chili = chili
+        chili.version.contents.components.append(FoodComponent(id: "milk", milk.portion(30, "g"), optional: .extra, instead: "line-2"))
+        let both = FoodPortion(version: chili.version.id, amount: FoodAmount(servings: 1), changes: [.amount(id: "line-2", FoodAmount(10, .g)), .part(id: "milk", 1)])
+        var draft = AlterDraft(try book([beans, beef, sauce, milk, chili]).helping(both))
+        draft.restore("line-2")
+        #expect(draft.changes == [.part(id: "milk", 1)])
+        draft.remove("milk")
+        draft.restore("milk")
+        #expect(draft.changes == [.part(id: "line-2", 0), .part(id: "milk", 1)])
+    }
+
     @Test func whatIsAlwaysInAFoodHasARowOnceSomethingCanTakeItsPlace() throws {
         var chili = chili
         chili.version.contents.components.append(FoodComponent(id: "turkey", turkey.portion(160, "g"), optional: .extra, instead: "line-1"))

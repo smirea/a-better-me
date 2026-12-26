@@ -158,6 +158,19 @@ struct RambleResolverTests {
         #expect(heard.lines.filter { $0.eaten != nil }.map(\.helping.food.name) == ["Grilled Filet"])
     }
 
+    @Test func aPartLeftOutThatIsMixedInIsSaidToBeMissingThoughMoreOfItCouldBeAdded() throws {
+        let blue = food("Blue Cheese", [.energy: 300]), greens = food("Greens", [.energy: 20])
+        var salad = recipe("Salad", [greens.portion(80, "g")])
+        salad.version.contents.components.append(FoodComponent(id: "blue", blue.portion(10, "g"), optional: .extra))
+        func missing(_ ingredients: String) throws -> [String] {
+            var salad = salad
+            salad.version.ingredients = ingredients
+            return RambleAmount.missing(RambleItem(name: "salad", changes: [RambleItem.Change(name: "cheese", part: 0)]), in: try book([blue, greens, salad]).helping(salad.portion()))
+        }
+        #expect(try missing("Lettuce, cheddar cheese (milk, salt)") == ["cheese"])
+        #expect(try missing("Lettuce") == [])
+    }
+
     @Test func aCountedContainerIsThePackage() throws {
         var tomatoes = food("Tomatoes", kind: .product, [.energy: 22])
         let can = RambleItem(name: "San Marzano tomatoes", amount: 1, unit: "can")

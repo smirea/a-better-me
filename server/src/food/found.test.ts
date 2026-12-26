@@ -579,10 +579,17 @@ test("a dish made by hand with a menu item's name doesn't hide the item once the
   expect((await server.search("chick fil a spicy deluxe"))[0]).toMatchObject({ food: { name: "Spicy Deluxe Sandwich", saved: false } });
 });
 
+test("a chain's item comes first by its own name, before a shorter one with other words", async () => {
+  const first = async (query: string) => (await serverIn({}).search(query))[0].food.name;
+  for (const name of ["Chick-fil-A Nuggets, 12 ct", "Chick-fil-A Sauce", "Chick-fil-A Chicken Sandwich", "Grilled Nuggets, 12 ct"]) expect(await first(name)).toBe(name);
+});
+
 test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {
   const names = async (query: string) => (await serverIn({}).search(query)).map((one) => one.food.name);
   expect(await names("pepper jack cheese")).not.toContain("Pepper Jack Cheese");
   expect(await names("chick fil a pepper jack cheese")).toContain("Pepper Jack Cheese");
+  // What only a sandwich's own numbers say of its cheese is no food to look for.
+  expect((await names("chick fil a pepper jack")).filter((name) => name.includes("Pepper Jack"))).toEqual(["Pepper Jack Cheese"]);
   expect(await names("chick lettuce")).not.toContain("Lettuce");
 });
 

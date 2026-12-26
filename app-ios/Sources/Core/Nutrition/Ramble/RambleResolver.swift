@@ -473,9 +473,16 @@ enum RambleAmount {
         }
     }
 
-    /// The parts the item says were left out that the food doesn't have. Any other was eaten, and is a row of its own.
+    /// The parts the item says were left out that the food doesn't have. Any other was eaten, and is a row of its own. A
+    /// salad whose ingredients have cheese in them and that can only have more of it on top still has it.
     static func missing(_ item: RambleItem, in helping: Helping) -> [String] {
-        item.changes.filter { $0.part == 0 && !has($0, helping) }.map(\.name)
+        let components = helping.version.contents.components
+        return item.changes.filter { change in
+            guard change.part == 0 else { return false }
+            guard let id = part(change.name, of: helping), let named = components.first(where: { $0.id == id }) else { return true }
+            guard !components.contains(where: { $0.choice == named.choice && $0.usual > 0 }) else { return false }
+            return RambleResolver.words(change.name).isSubset(of: RambleResolver.words(helping.version.ingredients ?? ""))
+        }.map(\.name)
     }
 
     static func has(_ change: RambleItem.Change, _ helping: Helping) -> Bool { part(change.name, of: helping) != nil }

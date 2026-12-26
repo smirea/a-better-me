@@ -133,7 +133,7 @@ type Numbers = ReturnType<typeof row>;
 
 const WORDS = [
   "sandwich", "biscuit", "muffin", "burrito", "wrap", "salad", "bowl", "cookie", "brownie", "cone", "milkshake", "float", "parfait", "bun", "filet",
-  "nugget", "strip", "mini", "cup", "roll",
+  "nugget", "strip", "mini", "roll",
 ];
 /** The one size: the cup's, or the word for one of it. A count also gives one piece. */
 function sizesOf(category: string, name: string, grams: number) {
@@ -142,8 +142,8 @@ function sizesOf(category: string, name: string, grams: number) {
   const words = name.toLowerCase().replaceAll("chick-n-strips", "strips").replaceAll("chick-n-minis", "minis").split(/[^a-z]+/).map((word) => word.replace(/s$/, ""));
   const piece = /Drinks|Coffee|Salad Toppings/.test(category) ? undefined : WORDS.findLast((word) => words.includes(word));
   if (count) return [weighs("order"), ...(piece ? [weighs(piece, grams / Number(count))] : [])];
-  // A gallon's numbers are for a cup of it, and a tray's for one piece, or for all of what has no pieces.
-  if (name.startsWith("Gallon ")) return [weighs("cup")];
+  // A tray's numbers are for one piece, or for all of what has no pieces. A gallon's are for a serving of 12 fl oz. Never
+  // "cup", which means 240 mL.
   if (name.endsWith(" Tray") && grams > 500) return [weighs("tray")];
   const size = /, (Small|Medium|Large)$/.exec(name)?.[1]?.toLowerCase();
   if (size) return [weighs(size)];
@@ -204,7 +204,7 @@ function ownOr(name: string, on: string, numbers: Numbers) {
   console.log(`${own} has its own numbers: ${numbers.nutrients.k} kcal and ${numbers.nutrients.p} g of protein in ${numbers.grams} g`);
   items.set(own, {
     code: codeOf(own), name: own, per: { quantity: numbers.grams, unit: "g" }, sizes: CHEESES.includes(name) ? sizesOf("Sandwich Toppings", name, numbers.grams) : [],
-    nutrients: numbers.nutrients, topping: true,
+    nutrients: numbers.nutrients, within: true,
   });
   return { name: own, grams: numbers.grams };
 }

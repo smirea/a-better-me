@@ -114,7 +114,8 @@ struct AlterDraft: Equatable {
         // Nobody left out a share the plate only has no room for, so it comes back by itself, as it was.
         if case let .part(_, share)? = rows[index].change, share > 0 { return }
         var next = rows
-        for other in next.indices where other != index && next[index].choice != nil && next[other].choice == next[index].choice { next[other].isRemoved = true }
+        // One that is eaten beside another only goes back to its own amount.
+        for other in next.indices where next[index].isRemoved && other != index && next[index].choice != nil && next[other].choice == next[index].choice { next[other].isRemoved = true }
         next[index].ingredient = RecipeDraft.Ingredient(usual, id: id)
         next[index].isRemoved = false
         rows = next
