@@ -100,9 +100,11 @@ private struct PartRow: View {
     /// The name is what is picked when something else can be had instead: the cheese, the bun, the dressing.
     private var choices: some View {
         Menu {
-            Picker(part.helping.food.shortLabel, selection: Binding { part.id } set: { choose($0) }) {
-                ForEach(part.choices) { choice in
-                    Text("\(choice.helping.food.shortLabel), \((choice.helping.amounts[.energy] ?? 0).wholeText) cal")
+            // A picker's rows can't have the calories as a second line.
+            ForEach(part.choices) { choice in
+                Toggle(isOn: Binding { choice.id == part.id } set: { _ in choose(choice.id) }) {
+                    Text(choice.helping.food.name)
+                    Text("\((choice.helping.amounts[.energy] ?? 0).wholeText) cal")
                 }
             }
         } label: {

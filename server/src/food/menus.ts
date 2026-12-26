@@ -13,7 +13,7 @@ import { asked, searchWords, words } from "./words";
 /** What can be left out of an item, added to it, or eaten in it instead: another item of the menu, by its code. */
 export type MenuPart = { id: string; code: string; grams: number; optional: "included" | "extra"; instead?: string };
 export type MenuItem = {
-  code: string; name: string; per: Label["per"]; sizes: FoodSize[]; nutrients: Nutrients; ingredients?: string;
+  code: string; name: string; shortName?: string; per: Label["per"]; sizes: FoodSize[]; nutrients: Nutrients; ingredients?: string;
   parts?: MenuPart[];
   /** Only ordered on something else (a bun, a slice of cheese), so it is found only when the chain is named. */
   topping?: true;
@@ -70,7 +70,7 @@ export function namedChain(query: string): string | undefined {
 /**
  * The menu items whose name or brand has every query word, or a word it starts. More whole-word matches first, then the
  * shorter item name, so "latte" lists the plain latte before a Pistachio Latte, and an item's sizes smallest first. Those
- * logged before are left out.
+ * logged before are left out. What only goes on something else comes after everything else.
  */
 export function searchMenus(db: Db, query: string, limit: number, now: string): FoundFood[] {
   const readings = asked(query);
@@ -89,7 +89,7 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
     })
     .toSorted(
       (a, b) =>
-        Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || b.whole - a.whole || a.item.length - b.item.length ||
+        Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || b.whole - a.whole || a.item.length - b.item.length ||
         a.item.localeCompare(b.item) || a.size - b.size,
     )
     // A topping is saved along with what it can go on, which the phone doesn't list, so it is still found here.
@@ -129,10 +129,10 @@ function saved(db: Db, entry: Entry, place: string | null, now: string) {
 }
 
 /** Its ids follow from its code, so logging it on two devices makes one. */
-function dish({ menu, food: { code, name, per, sizes, nutrients, ingredients }, id }: Entry, placeId: string | null, now: string) {
+function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Entry, placeId: string | null, now: string) {
   const versionId = derivedId(menu.key, code, "v1");
   return {
-    food: { ...newFood({ id, kind: "dish", name, brand: menu.brand, placeId, sizes, versionId }, now), saved: false },
+    food: { ...newFood({ id, kind: "dish", name, shortName: shortName ?? null, brand: menu.brand, placeId, sizes, versionId }, now), saved: false },
     version: {
       id: versionId, foodId: id, contents: { per, nutrients }, ingredients: ingredients ?? null, source: "published" as const,
       sourceUrl: menu.url, sourceNote: null, createdAt: now, updatedAt: now, saved: false,

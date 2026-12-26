@@ -260,6 +260,12 @@ for (const [name, build] of Object.entries(BUILDS)) {
 }
 if (problems.length) throw new Error(problems.join("\n"));
 
+/** What a part is called on a sandwich's row and in "no pepper jack": the app's own two words make both Jacks "Jack Cheese". */
+const shortOf = (name: string) =>
+  name.replace(/, (?:\d+ ct|Small)$| \(.*\)$| Dressing$/g, "").replace(/^(\S+ \S+) Cheese$/, "$1").replace(/^Chick-fil-A (?!Sauce)/, "");
+const used = new Set([...items.values()].flatMap((item) => (item.parts ?? []).map(({ code }) => code)));
+for (const item of items.values()) if (used.has(item.code)) item.shortName = shortOf(item.name);
+
 // The sizes of a tray are the same piece.
 for (const [name, item] of items) {
   const [, tray] = /^(?:Small|Medium|Large) (.+ Tray)$/.exec(name) ?? [];
