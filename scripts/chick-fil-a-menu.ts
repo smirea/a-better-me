@@ -10,7 +10,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { countsTheSame } from "../server/src/food/label";
+import { countsTheSame, type Label } from "../server/src/food/label";
 import type { MenuItem, MenuPart } from "../server/src/food/menus";
 
 const SITE = "https://www.chick-fil-a.com";
@@ -139,7 +139,7 @@ function sizesOf(category: string, name: string, grams: number) {
   }
   // A tray's numbers are for one piece, or for all of what has no pieces. A gallon's are for a serving of 12 fl oz. Never
   // "cup", which means 240 mL.
-  if (name.endsWith(" Tray") && grams > 500) return [weighs(`${/^(?:Small|Medium|Large) /.exec(name)?.[0].toLowerCase() ?? ""}tray`)];
+  if (name.endsWith(" Tray") && grams > 500) return [weighs("tray")];
   const size = /, (Small|Medium|Large)$/.exec(name)?.[1]?.toLowerCase();
   if (size) return [weighs(size)];
   if (/Sauces|Dressings/.test(category)) return [weighs("packet")];
@@ -264,25 +264,23 @@ for (const [name, build] of Object.entries(BUILDS)) {
 }
 if (problems.length) throw new Error(problems.join("\n"));
 
-/** What an item is besides how much of it there is: "Grilled Nuggets, 12 ct" and a tray of them are grilled nuggets. */
+/** The piece an item is so many of: "Grilled Nuggets, 12 ct" and a tray of them are grilled nuggets. */
 const kindOf = (name: string) =>
-  name.replace(/, (?:\d+ ct|Small|Medium|Large)$/i, "").replace(/ Kid['’]s Meal$/, "").replace(/ Tray$/, "").replace(/ \(Cooked & Chilled for Later\)$/, "")
+  name.replace(/, \d+ ct$/i, "").replace(/ Kid['’]s Meal$/, "").replace(/ Tray$/, "").replace(/ \(Cooked & Chilled for Later\)$/, "")
     .replace(/^(?:(?:\d+ ct|\d+ pack|Small|Medium|Large|Chilled) )+/i, "").replace(/^Chick-fil-A /, "");
 const pieceOf = ({ sizes }: MenuItem) => sizes.find(({ id }) => WORDS.includes(id))?.grams;
-/** Its numbers for so many pieces, or for its weight when it has none. */
-const labelOf = (item: MenuItem) => ({ nutrients: item.nutrients, per: pieceOf(item) ? { quantity: Math.round(item.per.quantity / pieceOf(item)!), unit: "serving" as const } : item.per });
-/** Whether two are more and less of one food. Half a brownie on a tray is another piece. */
+const countOf = (item: MenuItem) => Math.round(item.per.quantity / pieceOf(item)!);
+/** Whether two are more and fewer of one piece. Half a brownie on a tray is another. */
 function isSame(one: MenuItem, other: MenuItem) {
-  const [a, b] = [pieceOf(one), pieceOf(other)];
-  if (a && b && Math.abs(a - b) > 0.1 * Math.max(a, b)) return false;
-  const [x, y] = [labelOf(one), labelOf(other)];
-  return countsTheSame(x, y, Math.min(x.per.quantity, y.per.quantity));
+  const [a, b] = [pieceOf(one)!, pieceOf(other)!];
+  const [x, y] = [one, other].map((item) => ({ nutrients: item.nutrients, per: { quantity: countOf(item), unit: "serving" as const } })) as [Label, Label];
+  return Math.abs(a - b) <= 0.1 * Math.max(a, b) && countsTheSame(x, y, Math.min(x.per.quantity, y.per.quantity));
 }
 
-// What is sold by several counts or in several sizes is one food, eaten by the piece or the size.
+// What is sold by several counts is one food, eaten by the piece. A small and a large are not: each has numbers of its own.
 const foldedInto = new Map<string, string>();
-const bySize = Object.groupBy([...items.values()].filter(({ within }) => !within), ({ name }) => kindOf(name));
-for (const group of Object.values(bySize)) {
+const byKind = Object.groupBy([...items.values()].filter((item) => pieceOf(item) && !item.within), ({ name }) => kindOf(name));
+for (const group of Object.values(byKind)) {
   const isPlain = ({ name }: MenuItem) => !/ Tray$|Kid['’]s Meal|^\d+ pack /.test(name);
   const foods: MenuItem[][] = [];
   for (const item of group!.toSorted((a, b) => Number(isPlain(b)) - Number(isPlain(a)))) {
@@ -291,17 +289,16 @@ for (const group of Object.values(bySize)) {
     else foods.push([item]);
   }
   for (const all of foods) {
-    const name = all[0]!.name.replace(/, (?:\d+ ct|Small|Medium|Large)$/, "").replace(/^(?:\d+ ct|Small|Medium|Large) (?=.* Tray$)/, "");
+    const name = all[0]!.name.replace(/, \d+ ct$/, "").replace(/^(?:Small|Medium|Large) (?=.* Tray$)/, "");
     if (all.length === 1 && name === all[0]!.name) continue;
     // The middle one by its calories, so the others are off by the least.
-    const caloriesOf = (item: MenuItem) => item.nutrients.k! / labelOf(item).per.quantity;
+    const caloriesOf = (item: MenuItem) => item.nutrients.k! / countOf(item);
     const plain = all.filter((one) => isPlain(one) || !isPlain(all[0]!)).toSorted((a, b) => caloriesOf(a) - caloriesOf(b));
     const base = plain[Math.floor(plain.length / 2)]!;
-    const sizes = pieceOf(base) ? base.sizes : [...new Map(all.flatMap((one) => one.sizes).map((size) => [size.id, size])).values()].filter(({ id }) => id !== "serving").toSorted((a, b) => a.grams! - b.grams!);
     const ingredients = base.ingredients ?? all.find((one) => one.ingredients)?.ingredients;
     for (const one of all) { items.delete(one.name); foldedInto.set(one.code, codeOf(name)); }
     if (items.has(name)) throw new Error(`Two foods are called ${name}`);
-    items.set(name, { ...base, code: codeOf(name), name, sizes, ...(ingredients && { ingredients }), also: all.map((one) => one.name).filter((one) => one !== name) });
+    items.set(name, { ...base, code: codeOf(name), name, ...(ingredients && { ingredients }), also: all.map((one) => one.name).filter((one) => one !== name) });
     console.log(`${name} (as ${base.name}): ${all.map((one) => one.name).join("; ")}`);
   }
 }
@@ -311,7 +308,7 @@ for (const item of items.values()) {
 }
 
 /** What a part is called on a sandwich's row and in "no pepper jack": the app's own two words make both Jacks "Jack Cheese". */
-const shortOf = (name: string) => name.replace(/ \(.*\)$| Dressing$/g, "").replace(/^(\S+ \S+) Cheese$/, "$1").replace(/^Chick-fil-A (?!Sauce)/, "");
+const shortOf = (name: string) => name.replace(/, Small$| \(.*\)$| Dressing$/g, "").replace(/^(\S+ \S+) Cheese$/, "$1").replace(/^Chick-fil-A (?!Sauce)/, "");
 const used = new Set([...items.values()].flatMap((item) => (item.parts ?? []).map(({ code }) => code)));
 for (const item of items.values()) if (used.has(item.code)) item.shortName = shortOf(item.name);
 

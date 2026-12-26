@@ -588,16 +588,15 @@ test("a chain's item comes first by its own name, before a shorter one with othe
   for (const name of ["Chick-fil-A Nuggets", "Chick-fil-A Sauce", "Chick-fil-A Chicken Sandwich", "Grilled Nuggets"]) expect(await first(name)).toBe(name);
 });
 
-test("an item sold by several counts or in several sizes is one food, found by any of them", async () => {
+test("an item sold by several counts is one food, found by any of them, and a small and a large are two", async () => {
   const server = serverIn({});
-  const kcal = async (query: string, name: string, quantity: number, unit: string) => {
-    const hits = (await server.search(query)).filter((one) => one.food.name.startsWith(name));
-    expect(hits.map((one) => one.food.name)).toEqual([name]);
-    const items = [{ foodId: hits[0].food.id, amount: { quantity, unit } }];
-    return Math.round((await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items })).body.entries[0].amounts.k);
-  };
-  expect(await kcal("chick-fil-a grilled nuggets 12 ct", "Grilled Nuggets", 12, "nugget")).toBe(200);
-  expect(await kcal("chick-fil-a large fries", "Chick-fil-A Waffle Potato Fries", 1, "large")).toBe(600);
+  const all = async (query: string, word: string) => (await server.search(query)).filter((one) => one.food.name.includes(word)).map((one) => one.food);
+  const [nuggets, ...more] = await all("chick-fil-a grilled nuggets 12 ct", "Grilled Nuggets");
+  expect(more).toEqual([]);
+  const log = { day: "2026-12-26", minute: 800, items: [{ foodId: nuggets.id, amount: { quantity: 12, unit: "nugget" } }] };
+  expect(Math.round((await server.call("POST", "/food-entries", log)).body.entries[0].amounts.k)).toBe(200);
+  expect((await all("cfa grilled nuggets 8 ct", "Grilled Nuggets")).map(({ id }) => id)).toEqual([nuggets.id]);
+  expect(await all("chick-fil-a fries", "Fries")).toHaveLength(3);
 });
 
 test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {
