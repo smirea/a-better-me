@@ -123,6 +123,16 @@ test("a beverage serving entered in avoirdupois ounces is converted to fluid mil
   expect(cleanServingText(juice.servingText, juice.servingQty, "mL")).toBe("8 fl oz");
 });
 
+test("a Nutrition Facts heading or footnote is not a household serving", () => {
+  for (const text of ["1 f food contributes to a daily diet (170 g)", "37 Per Container (18 g)", "120 calories per (28 g)", "1 , serving size (397 g)"])
+    expect(cleanServingText(text, 170, "g")).toBeUndefined();
+  expect(cleanServingText("2 COOKIES, PER CONTAINER ABOUT", 30, "g")).toBe("2 COOKIES");
+  expect(cleanServingText("1 PACKAGE | SERVING SIZE -", 200, "g")).toBe("1 PACKAGE");
+  expect(cleanServingText("Serving size 1 can (224g)", 224, "g")).toBe("1 can (224g)");
+  const vegetables = "Serving size 3/4 cup frozen, 1/2 cup prepared";
+  expect(cleanServingText(vegetables, 113, "g")).toBe(vegetables);
+});
+
 test("solid foods stay in grams even when measured in cups, while liquid drinks and syrups resolve to milliliters", () => {
   // Chobani 40 oz tub: USDA filed "1 cup" with missing raw unit and a weight-only package.
   expect(inferUsdaUnit("", "1 cup", "40 oz/2.5 lbs/1.13 kg", "Yogurt")).toEqual(["g", 0]);

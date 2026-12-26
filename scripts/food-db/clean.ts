@@ -976,7 +976,16 @@ const ENGLISH_UNITS = new Set([
 export function cleanServingText(raw: string | undefined, qty: number | null, unit: "g" | "mL"): string | undefined {
   if (!raw) return undefined;
   let s = raw.replace(/\uFFFD/g, "").replace(/\s+/g, " ").trim();
-  if (!s || /^(?:amount\/serving|serving\s*size|nutrition\s*facts)$/i.test(s)) return undefined;
+  // OCR can capture a heading, the number of servings in the package or a label footnote.
+  // Keep a separate measure before the noise ("2 COOKIES, PER CONTAINER ABOUT").
+  // "Serving size 1 can (224g)" gives a count. Keep both measures in descriptions
+  // like "Serving size 3/4 cup frozen, 1/2 cup prepared" without choosing one.
+  s = s.replace(/^serving size[: ]+(?=\d[^(]*\([\d.]+\s*(?:g|ml)\)$)/i, "");
+  const noise = /\b(?:amount\/serving|serving\s*sizes?(?![: ]+\d)|per containers?|calories|(?:nutrition\s*)?facts|nutrition advice|contributes to|daily (?:diet|value))\b/i;
+  if (noise.test(s)) {
+    s = s.split(/[,|]/, 1)[0]!.trim();
+    if (noise.test(s) || !/[a-z]/i.test(s)) return undefined;
+  }
   // Normalize legacy USDA GDSN unit codes and round noisy floats (e.g. `28.000000000000004g` -> `28g`).
   s = s.replace(/\bOZA\b/g, "fl oz").replace(/\bONZ\b/g, "oz").replace(/\bGRM\b/g, "g").replace(/\bMLT\b/g, "mL");
   s = s.replace(/\b(\d+\.\d{3,})\b/g, (_, num: string) => String(Math.round(Number(num) * 10) / 10));
