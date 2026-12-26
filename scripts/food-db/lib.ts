@@ -1,4 +1,4 @@
-import { renameSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { FOOD_DIR } from "../../server/src/data-file";
 import { itemCode, packageId } from "../../server/src/food/find";
@@ -10,13 +10,29 @@ export const OUT_DIR = join(FOOD_DIR, "out");
 export const CURATION_FILE = join(FOOD_DIR, "curation.tsv");
 export const curationKey = (release: string) => `food/${release}/curation.tsv.gz`;
 export const USER_AGENT = "food-db-build/1.0";
-export const OFF_URL = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz";
-export const OFF_FILE = join(SOURCES_DIR, "en.openfoodfacts.org.products.csv.gz");
-export const USDA_VERSION = "2026-10-29";
-export const USDA_URL = `https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_csv_${USDA_VERSION}.zip`;
-export const USDA_FILE = join(SOURCES_DIR, `FoodData_Central_branded_food_csv_${USDA_VERSION}.zip`);
+export const OFF_URL = "https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz";
+export const OFF_FILE = join(SOURCES_DIR, "openfoodfacts-products.jsonl.gz");
+export const USDA_DATASETS_URL = "https://fdc.nal.usda.gov/download-datasets/";
+export const usdaFolder = (version: string) => `FoodData_Central_branded_food_csv_${version}`;
+export const usdaFile = (version: string, sourcesDir = SOURCES_DIR) => join(sourcesDir, `${usdaFolder(version)}.zip`);
 export const WORK_DB = join(STAGE_DIR, "work.sqlite");
 export const DROPPED_NOT_US_GZ = join(STAGE_DIR, "dropped-not-us.ndjson.gz");
+
+const USDA_ARCHIVE_RE = /^FoodData_Central_branded_food_csv_(\d{4}-\d{2}-\d{2})\.zip$/;
+
+export function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/** Resolves the newest completed USDA Branded Foods zip in `sourcesDir` (ignoring `.part` files). */
+export function resolveUsdaSource(sourcesDir = SOURCES_DIR): { version: string; file: string; folder: string } {
+  const files = existsSync(sourcesDir) ? readdirSync(sourcesDir) : [];
+  const version = files.map((name) => USDA_ARCHIVE_RE.exec(name)?.[1] ?? "").filter(isIsoDate).sort().at(-1);
+  if (!version) throw new Error(`No USDA Branded Foods archive found in ${sourcesDir}. Run \`bun scripts/food-db/download.ts\`.`);
+  return { version, file: usdaFile(version, sourcesDir), folder: usdaFolder(version) };
+}
 
 export const tidy = (v: number) => Number(v.toPrecision(6));
 export const parsePos = (raw: string | undefined) => { const n = raw ? Number(raw) : NaN; return Number.isFinite(n) && n >= 0 ? n : undefined; };
@@ -96,10 +112,10 @@ export function openGzipWriter(path: string) {
 }
 
 /** Runs `cmd`, streaming its stdout through `parse`, and throws if the process exits non-zero. */
-export async function* streamCmd(
+export async function* streamCmd<T>(
   cmd: string[],
-  parse: (stream: ReadableStream<Uint8Array>) => AsyncGenerator<string[]>,
-): AsyncGenerator<string[]> {
+  parse: (stream: ReadableStream<Uint8Array>) => AsyncGenerator<T>,
+): AsyncGenerator<T> {
   const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "inherit" });
   let finished = false;
   try {
@@ -141,7 +157,7 @@ export async function* streamCsvRows(stream: ReadableStream<Uint8Array>): AsyncG
   }
 }
 
-export async function* streamTsvRows(stream: ReadableStream<Uint8Array>): AsyncGenerator<string[]> {
+export async function* streamLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const dec = new TextDecoder("utf-8", { fatal: false });
   const r = stream.getReader();
   let buf = "";
@@ -152,13 +168,13 @@ export async function* streamTsvRows(stream: ReadableStream<Uint8Array>): AsyncG
     let start = 0;
     for (let nl = buf.indexOf("\n", start); nl !== -1; nl = buf.indexOf("\n", start)) {
       const line = nl > start && buf.charCodeAt(nl - 1) === 13 ? buf.slice(start, nl - 1) : buf.slice(start, nl);
-      if (line.length) yield line.split("\t");
+      if (line.length) yield line;
       start = nl + 1;
     }
     buf = buf.slice(start);
     if (done) {
       const line = buf.endsWith("\r") ? buf.slice(0, -1) : buf;
-      if (line.length) yield line.split("\t");
+      if (line.length) yield line;
       break;
     }
   }
