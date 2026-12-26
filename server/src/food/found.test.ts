@@ -571,6 +571,14 @@ test("nuggets a salad could have had still come with their sauces when they are 
   expect(await log(nuggets.food.id, "order", [{ id: "polynesian-sauce", part: 1 }])).toBe(240);
 });
 
+test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {
+  const server = serverIn({});
+  const placeId = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
+  const made = { kind: "dish", name: "Spicy Deluxe Sandwich", placeId, version: { per: { quantity: 1, unit: "serving" }, nutrients: { k: 550 }, source: "estimate" } };
+  expect((await server.call("POST", "/foods", made)).status).toBeLessThan(300);
+  expect((await server.search("chick fil a spicy deluxe"))[0]).toMatchObject({ food: { name: "Spicy Deluxe Sandwich", saved: false } });
+});
+
 test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {
   const names = async (query: string) => (await serverIn({}).search(query)).map((one) => one.food.name);
   expect(await names("pepper jack cheese")).not.toContain("Pepper Jack Cheese");

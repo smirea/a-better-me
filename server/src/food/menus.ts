@@ -74,7 +74,8 @@ export function namedChain(query: string): string | undefined {
  * The menu items whose name or brand has every query word, or a word it starts. More whole-word matches first, then the
  * shorter item name, so "latte" lists the plain latte before a Pistachio Latte, and an item's sizes smallest first. Those
  * logged before are left out, since whoever asks finds them among their own foods by the same words, but not by another
- * name of the chain ("cfa"): then they are here, as they are saved. What only goes on something else comes after everything else.
+ * name of the chain ("cfa"): then they are here, as they are saved. A dish the owner made with an item's name stands in for it until the chain is named,
+ * since it has none of the item's choices. What only goes on something else comes after everything else.
  */
 export function searchMenus(db: Db, query: string, limit: number, now: string): FoundFood[] {
   const readings = asked(query);
@@ -92,7 +93,7 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
       const { ids, names } = homes.get(entry.menu)!;
       const isKnown = ids.has(entry.id);
       const isTheirs = readings.some((terms) => terms.every((term) => entry.own.some((word) => word.startsWith(term))));
-      if (isKnown ? isTheirs : names.has(nameKey(entry.food.name, null))) return [];
+      if (isKnown ? isTheirs : entry.menu.brand !== chain && names.has(nameKey(entry.food.name, null))) return [];
       return [{ ...entry, isKnown, whole: Math.max(...fitting.map((terms) => terms.filter((term) => entry.words.includes(term)).length)) }];
     })
     .toSorted(
