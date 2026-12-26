@@ -98,37 +98,43 @@ function sameBrandedAt(amt: number, a: Product, b: Product): boolean {
 /** Rows arrive in descending scan count. Prefer the brand's own representative before checking
  * equivalent generic names. A match for one spelling must still be found under its other spellings. */
 function searchGrouper() {
-  const named = new Map<string, Product[]>(), brands = new Map<string, Product[]>(), aliases = new Map<string, Product[]>();
-  const shownAs = new Map<Product, Map<string, Product[]>>();
-  const add = (map: Map<string, Product[]>, key: string, product: Product) => {
+  // Reuse the barcode file's JSON lines. Keeping a parsed copy of every label alive
+  // through the end of the build is expensive, and only name collisions need a comparison.
+  const named = new Map<string, string[]>(), brands = new Map<string, string[]>(), aliases = new Map<string, string[]>();
+  const shownAs = new Map<string, Map<string, string[]>>();
+  const add = (map: Map<string, string[]>, key: string, line: string) => {
     const entries = map.getOrInsertComputed(key, () => []);
-    if (!entries.includes(product)) entries.push(product);
+    if (!entries.includes(line)) entries.push(line);
   };
-  return (product: Product) => {
+  const read = (line: string) => JSON.parse(line) as Product;
+  return (product: Product, line: string) => {
     const maker = groupWords(product.brand ?? ""), title = groupWords(product.name);
     // A plain equivalent can cover many varieties, e.g. both jasmine and basmati are white rice.
     const brand = maker.join("");
     const name = product.like ? product.like + "|" + title.filter((w) => !maker.includes(w) && !SEARCH_FILLER.has(w)).join(" ") : title.join(" ");
     const keys = brandKeys(product, maker, title);
-    const hidesNone = (root: Product) => !brand || (shownAs.get(root)?.get(brand) ?? []).every((one) =>
-      sameServing(product, one) && sameBrandedProduct(product, one));
-    const matches = (root: Product) => sameServing(product, root) && sameBrandedProduct(product, root) && hidesNone(root);
-    let same: Product | undefined;
+    const compatible = (one: Product) => sameServing(product, one) && sameBrandedProduct(product, one);
+    const hidesNone = (root: string) => !brand || (shownAs.get(root)?.get(brand) ?? []).every((other) => compatible(read(other)));
+    const matches = (root: string) => compatible(read(root)) && hidesNone(root);
+    let same: string | undefined;
     if (keys.primary) same = brands.get(keys.primary)?.find(matches) ?? aliases.get(keys.primary)?.find(matches);
     for (const key of keys.aliases) {
       if (same) break;
       same = brands.get(key)?.find(matches);
     }
-    if (!same) same = named.get(name)?.find((one) => sameServing(product, one) && [product, one].every((either) =>
-      countsTheSame({ per: product.per, nutrients: product.nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(either))) && hidesNone(one));
-    const root = same ?? product;
+    if (!same) same = named.get(name)?.find((root) => {
+      const one = read(root);
+      return sameServing(product, one) && [product, one].every((either) =>
+        countsTheSame({ per: product.per, nutrients: product.nutrients! }, { per: one.per, nutrients: one.nutrients! }, amountOf(either))) && hidesNone(root);
+    });
+    const root = same ?? line;
     add(named, name, root);
     if (keys.primary) {
       add(brands, keys.primary, root);
       for (const key of keys.aliases) add(aliases, key, root);
-      add(shownAs.getOrInsertComputed(root, () => new Map()), brand, product);
+      add(shownAs.getOrInsertComputed(root, () => new Map()), brand, line);
     }
-    return same;
+    return same && read(same).barcodes[0];
   };
 }
 
@@ -192,7 +198,7 @@ export function pack(lines: Iterable<string>) {
     }
     const { name, brand, plain, nutrients } = product;
     if (!plain && nutrients?.k === undefined) continue;
-    const same = plain ? undefined : group(product);
+    const same = plain ? undefined : group(product, line);
 
     const title = searchWords(name);
     const maker = searchWords(brand ?? "");
@@ -209,7 +215,7 @@ export function pack(lines: Iterable<string>) {
     }
     // Name and brand words always start with a space. Keep the labels separate so a match never comes from ingredients.
     const amounts = product.barcodes.map((code) => packageAmount(product, code)).join("|");
-    const row = [product.barcodes.join(","), plain ?? same?.barcodes[0] ?? "", " " + title.join(" "), " " + maker.join(" "), " " + (market ?? ""), scans, amounts].join("\t");
+    const row = [product.barcodes.join(","), plain ?? same ?? "", " " + title.join(" "), " " + maker.join(" "), " " + (market ?? ""), scans, amounts].join("\t");
     const bytes = Buffer.byteLength(line) + 1;
     for (const start of starts) {
       const group = prefixes.getOrInsertComputed(start, () => ({ rows: [], labels: [], bytes: 0 }));
