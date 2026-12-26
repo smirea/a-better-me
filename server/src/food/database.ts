@@ -1,7 +1,7 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { nutrientAmounts } from "../../../shared/db/schema";
-import { PLAIN } from "./find";
+import { gtinCheckDigit, PLAIN } from "./find";
 import { packageAmount, sizeInQuery } from "./package-size";
 import { asked, searchWords } from "./words";
 
@@ -180,10 +180,7 @@ type Hit = { barcode: string; score: number; labels: string };
 // A short or mistyped code can still find a product. Prefer a complete retail GTIN when
 // choosing between otherwise interchangeable packages for a name search.
 function retailCode(id: string) {
-  if (!/^\d{14}$/.test(id) || id.startsWith("000000")) return false;
-  let sum = 0;
-  for (let i = 0; i < id.length; i++) sum += Number(id[i]) * (i % 2 ? 1 : 3);
-  return sum % 10 === 0;
+  return /^\d{14}$/.test(id) && !id.startsWith("000000") && id[13] === gtinCheckDigit(id.slice(0, -1));
 }
 
 export type FoodDatabase = ReturnType<typeof foodDatabase>;

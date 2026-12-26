@@ -7,7 +7,7 @@ import { density } from "../../shared/food/food";
 import { scaled, type Nutrients } from "../../shared/food/nutrients";
 import { z } from "zod";
 import { PackagePanel, Product } from "../../server/src/food/database";
-import { PLAIN, packageId, type PlainFood } from "../../server/src/food/find";
+import { gtinCheckDigit, inStore, PLAIN, packageId, type PlainFood } from "../../server/src/food/find";
 import { comparedAt, contradiction, countsTheSame, type Label } from "../../server/src/food/label";
 import { stems } from "../../server/src/food/words";
 import {
@@ -825,11 +825,41 @@ export function additionalPackages(entries: CurationEntry[], inSource: (barcode:
   return items;
 }
 
+/** USDA sometimes reports only the first 11 digits of a UPC-A. A missing leading zero is also
+ * possible, so require other UPCs from this owner to support only the first interpretation. */
+export function completedUPCs(
+  usda: ReadonlyMap<string, readonly Pick<UsdaRow, "gtin_raw" | "brand_owner" | "modified_date" | "discontinued_date">[]>,
+  off: ReadonlyMap<string, ImportHistory & Pick<OffRow, "market">>,
+  curation: CurationEntry[],
+) {
+  const prefixes = new Set<string>();
+  for (const [label] of usda.values()) {
+    if (!label?.brand_owner || !/^\d{12}$/.test(label.gtin_raw)) continue;
+    const code = label.gtin_raw;
+    if (gtinCheckDigit(code.slice(0, -1)) === code[11]) prefixes.add(label.brand_owner + code.slice(0, 6));
+  }
+  const reserved = new Set(curation.flatMap((c) => c.same ? [c.barcode, c.same.target] : [c.barcode]));
+  const aliases = new Map<string, string>();
+  for (const [id, [label]] of usda) {
+    if (!label?.brand_owner || label.discontinued_date || !label.modified_date || isStaleProduct(0, false, label.modified_date)) continue;
+    const { gtin_raw: code, brand_owner: owner } = label;
+    if (!/^0\d{10}$/.test(code) || gtinCheckDigit(code.slice(0, -1)) === code[10] || inStore(id)) continue;
+    if (!prefixes.has(owner + code.slice(0, 6)) || prefixes.has(owner + "0" + code.slice(0, 5))) continue;
+    const copy = off.get(id);
+    if (copy && (copy.market !== "US" || !copiedFromUsda(copy))) continue;
+    const full = packageId(code + gtinCheckDigit(code));
+    // Even a retired or rejected label at the full code is evidence against guessing.
+    if (!inStore(full) && !usda.has(full) && !off.has(full) && !reserved.has(full)) aliases.set(id, full);
+  }
+  return aliases;
+}
+
 /** Runs curation, brand+name collapsing, plain matching, and `checkRecord` validation on prepared single-barcode records. */
 export function buildProductLines(
   packages: InternalProduct[],
   decisions: CurationEntry[],
   drop: (reason: DropReason, row: Record<string, unknown>) => void = () => {},
+  completed: ReadonlyMap<string, string> = new Map(),
 ) {
   // In one order, whatever order they came in.
   const inOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -906,7 +936,21 @@ export function buildProductLines(
   // Keep only the sort keys and the emitted line. Retaining a second catalog of
   // nutrient objects alongside the raw labels costs several GB at this point.
   const finalRecords: { barcode: string; scans: number; hasN: boolean; json: string }[] = [];
-  const add = (p: Product) => {
+  const add = (record: Product) => {
+    // The extra barcode must find exactly the original package in its final group.
+    if (completed.size && !record.market && (record.plain || record.nutrients?.k !== undefined)) {
+      const original = record.barcodes;
+      for (const code of original) {
+        const alias = completed.get(code);
+        if (!alias) continue;
+        if (record.barcodes === original) record.barcodes = [...original];
+        record.barcodes.push(alias);
+        if (record.packages?.[code]) record.packages[alias] = record.packages[code];
+      }
+      if (record.barcodes !== original) record.barcodes.sort();
+    }
+    const { product: p, error } = checkRecord(record);
+    if (error || !p) throw new Error(`Invalid product ${record.barcodes[0]} (${record.name}): ${error}`);
     // An old forced link can erase a newer reading. Check what a scan will actually see.
     for (const code of p.barcodes) {
       const expected = reviewed.get(code);
@@ -1028,9 +1072,7 @@ export function buildProductLines(
       ...(p.parts?.length && { parts: p.parts }),
       source: p.source, ...(p.sourceUrl && { sourceUrl: p.sourceUrl }), ...(p.scans > 0 && { scans: p.scans }),
     };
-    const checked = checkRecord(rec);
-    if (checked.error || !checked.product) throw new Error(`Invalid product ${rec.barcodes[0]} (${rec.name}): ${checked.error}`);
-    add(checked.product);
+    add(rec);
   }
 
   for (const p of collapsed) {
@@ -1090,6 +1132,7 @@ async function main() {
     if (revs.length > 1) revs.sort((a, b) => usdaDateOf(b).localeCompare(usdaDateOf(a)) || a.rev_rank - b.rev_rank || b.fdc_id - a.fdc_id);
   }
 
+  const completed = completedUPCs(usdaMap, offMap, curation);
   const allBarcodes = [...new Set([...offMap.keys(), ...usdaMap.keys()])].sort();
   const singleProducts = additionalPackages(curation, (bc) => offMap.has(bc) || usdaMap.has(bc));
   const fromLabels = singleProducts.length;
@@ -1151,7 +1194,7 @@ async function main() {
     singleProducts.push({ barcodes: [bc], name, brand, market, ...taken, other, ingredients, scans, hasImage, date: merged.date, nameOnly, previous });
   }
 
-  const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProductLines(singleProducts, curation, drop);
+  const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProductLines(singleProducts, curation, drop, completed);
 
   await writeNdjson(join(OUT_DIR, "products.ndjson"), finalRecords);
   await dropped.close();

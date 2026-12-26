@@ -20,6 +20,7 @@ bun scripts/food-db/release.ts
 
 ## What counts as the same food
 
+- Some current USDA rows have 11 digits beginning with zero. If the value already passes the [GS1 check](https://ref.gs1.org/standards/genspecs/15.0.0/#page=465), leave it alone. Otherwise the builder checks which six leading digits occur on valid UPCs from the same owner. When only the interpretation with an omitted check digit fits, the full UPC can point to the original package. A store code, another observation at the short code or any source or review at the destination blocks this inference. Two existing records still need an ordinary match or review.
 - [Serving comparisons](../../server/src/food/label.ts) consider both packages' servings. A label per 100 g or a pinch calls for a meaningful comparison amount. A tablespoon of two dips can look the same when a tub of each differs. Missing values are unknown. A form full of zeros may describe a real zero-calorie serving or an empty form, which the builder checks against comparable names and portions.
 - [Plain foods](build.ts) use the same comparison as the server, including salted and unsalted variants. A label in mL requires a usable volume on the plain food. The package keeps its own label.
 - The builder checks the market, formula and unit before joining packages. It keeps differences in serving, total package weight or volume, ingredient list and reported nutrition by barcode. One bad label does not invalidate a whole family of sizes.

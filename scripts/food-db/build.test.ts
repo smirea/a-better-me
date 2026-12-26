@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Product } from "../../server/src/food/database";
-import { PLAIN } from "../../server/src/food/find";
+import { packageId, PLAIN } from "../../server/src/food/find";
 import { isCleanIngredients, isWeighed, normalizeServingQty, resolveUnit } from "./clean";
-import { additionalPackages, buildProductLines, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, obsoleteCopy, parseCuration, pickPackage, type InternalProduct } from "./build";
+import { additionalPackages, buildProductLines, completedUPCs, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, obsoleteCopy, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function buildProducts(...args: Parameters<typeof buildProductLines>) {
   const { finalRecords, ...stats } = buildProductLines(...args);
@@ -29,6 +29,37 @@ function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): Interna
     ...overrides,
   };
 }
+
+test("an omitted check digit adds the printed UPC without losing the old code or its package", () => {
+  const short = packageId("07203695964"), full = packageId("072036959645");
+  const label = { gtin_raw: "07203695964", brand_owner: "Harris-Teeter Inc.", modified_date: "2022-12-08", discontinued_date: "" };
+  const owner = { ...label, gtin_raw: "072036420732" };
+  const usda = new Map([[short, [label]], [packageId(owner.gtin_raw), [owner]]]);
+  const copy = { market: "US" as const, scans: 0, has_image: 0, label_at: "2020-04-23", created_at: "2020-04-23", creator: "org-database-usda" };
+  const aliases = completedUPCs(usda, new Map([[short, copy]]), []);
+  expect([...aliases]).toEqual([[short, full]]);
+  const product = pkg(short, { packages: { [short]: { grams: 340 } } });
+  const sibling = packageId("072036959652");
+  const [result] = buildProducts([product, pkg(sibling)], [], undefined, aliases).finalRecords;
+  expect(result?.barcodes).toEqual([short, full, sibling]);
+  expect(result?.packages?.[full]?.grams).toBe(340);
+  expect(result?.packages?.[full]).toEqual(result?.packages?.[short]);
+
+  expect(completedUPCs(usda, new Map([[full, copy]]), []).size).toBe(0);
+  expect(completedUPCs(usda, new Map([[short, { ...copy, scans: 1 }]]), []).size).toBe(0);
+  expect(completedUPCs(usda, new Map(), [{ barcode: full, drop: "notfood" }]).size).toBe(0);
+  usda.set(full, [{ ...label, gtin_raw: "072036959645", discontinued_date: "2023-01-01" }]);
+  expect(completedUPCs(usda, new Map(), []).size).toBe(0);
+});
+
+test("short UPCs with a valid check digit, stale data or ambiguous owner prefixes stay untouched", () => {
+  const row = (gtin_raw: string, modified_date = "2024-01-01") =>
+    [packageId(gtin_raw), [{ gtin_raw, brand_owner: "Store", modified_date, discontinued_date: "" }]] as const;
+  const other = row("072036420732"), short = row("07203695964");
+  for (const rows of [[short], [other, row("07203695965")], [short, other, row("007203123451")], [other, row("07203695964", "2020-01-01")]]) {
+    expect(completedUPCs(new Map(rows), new Map(), []).size).toBe(0);
+  }
+});
 
 type Row = Partial<Record<"drop" | "numbers" | "same" | "name" | "short" | "brand" | "plain" | "parts" | "seenName" | "seenMacros" | "portion", string>>;
 const curate = (...rows: [string, Row][]) =>

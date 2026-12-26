@@ -16,6 +16,13 @@ type Food = RowOf<"foods">;
 type Named = { foodId?: string; version?: string; barcode?: string };
 type ChangeInput = z.output<typeof M.FoodChange> | (Named & { id?: string; amount: { quantity: number; unit: string } });
 
+/** GS1 weights the rightmost digit before the check digit by three, regardless of leading zeros. */
+export function gtinCheckDigit(body: string) {
+  let sum = 0;
+  for (let i = body.length - 1; i >= 0; i--) sum += Number(body[i]) * ((body.length - i) % 2 ? 3 : 1);
+  return String((10 - sum % 10) % 10);
+}
+
 /** A package's id: any barcode as 14 digits, or `<store>-<item code>`. */
 export function packageId(text: string): string {
   const id = asPackageId(text);
