@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAIN } from "../../server/src/food/find";
-import { isCleanIngredients, isWeighed } from "./clean";
+import { isCleanIngredients, isWeighed, normalizeServingQty, resolveUnit } from "./clean";
 import { buildProducts, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function pkg(barcode: string, overrides: Partial<InternalProduct> = {}): InternalProduct {
@@ -363,4 +363,16 @@ test("a detail that exceeds the total stays unknown without losing the rest of a
   expect(food?.nutrients?.k).toBe(160);
   expect(food?.nutrients?.["269"]).toBe(3.2);
   expect(food?.nutrients?.["539"]).toBeUndefined();
+});
+
+test("a bowl with milk cannot be weighed as dry cereal", () => {
+  const portion = "3/4 cup with 1/2 cup skim milk";
+  expect(normalizeServingQty(150, portion, "Blueberry Cheerios Cereal", 407)).toBeNull();
+  expect(normalizeServingQty(150, portion, "Prepared Cereal", 110)).toBe(150);
+  expect(normalizeServingQty(27, "3/4 cup (27 g)", "Blueberry Cheerios Cereal", 407)).toBe(27);
+});
+
+test("the volume unit in an Open Food Facts panel survives a missing household measure", () => {
+  const unit = resolveUnit({ source: "off", rawUnit: "mL", serv: 30, servText: "", name: "Maple", brand: "", cats: "", nutrients: { k: 180 } });
+  expect(unit).toBe("mL");
 });

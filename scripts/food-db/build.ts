@@ -172,8 +172,8 @@ function matchPlainWithTwin(lbl: Label | null, plainCand: string, serving: Inter
 const offToSource = (r: OffRow, brand: string): SourceRecord => {
   const name = r.name || r.generic_name;
   const rawServ = r.serving_quantity && r.serving_quantity > 0 && r.serving_quantity <= 1500 ? r.serving_quantity : null;
-  const serv = normalizeServingQty(rawServ, r.serving_size, name);
   const nutrients = JSON.parse(r.nutrients_json) as Nutrients;
+  const serv = normalizeServingQty(rawServ, r.serving_size, name, nutrients.k);
   const perUnit = resolveUnit({ source: "off", rawUnit: r.per_unit, serv, servText: r.serving_size, qty: r.quantity, name, brand, cats: r.categories, nutrients });
   return {
     source: "off", date: r.label_at.slice(0, 10), perUnit, servingQty: serv,
@@ -186,11 +186,11 @@ const offToSource = (r: OffRow, brand: string): SourceRecord => {
 const usdaToSource = (r: UsdaRow, brand: string): SourceRecord => {
   const nutrients = JSON.parse(r.nutrients_json) as Nutrients;
   const rawServ = r.serving_size && r.serving_size > 0 && r.serving_size <= 1500 ? r.serving_size : null;
-  const serv = normalizeServingQty(rawServ, r.household_serving, r.description);
+  const serv = normalizeServingQty(rawServ, r.household_serving, r.description, nutrients.k);
   const perUnit = resolveUnit({ source: "usda", rawUnit: r.per_unit, serv, servText: r.household_serving, name: r.description, brand, cats: r.category, nutrients });
   return {
     source: "usda", date: (r.modified_date || r.available_date || r.publication_date || "").slice(0, 10),
-    perUnit, servingQty: serv, servingText: r.household_serving?.trim() || undefined,
+    perUnit, servingQty: serv, servingText: serv ? r.household_serving?.trim() || undefined : undefined,
     nutrients, name: r.description, brand, ingredients: r.ingredients, categories: r.category,
   };
 };

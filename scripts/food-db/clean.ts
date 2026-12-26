@@ -104,7 +104,7 @@ export function resolveUnit(opts: {
   name: string; brand: string; cats: string; nutrients: Nutrients;
 }): "g" | "mL" {
   let unit: "g" | "mL" = opts.source === "off"
-    ? inferOffUnit(opts.servText, opts.qty ?? "", opts.cats, opts.name)
+    ? opts.rawUnit ?? inferOffUnit(opts.servText, opts.qty ?? "", opts.cats, opts.name)
     : (opts.rawUnit === "mL" && (!isSolidName(opts.name) || LIQUID_CAT_RE.test(opts.cats)) ? "mL" : "g");
   // Oils labeled per 14 g (1 tbsp ≈ 15 mL) stay in `g`, even when OFF typed `14 mL`.
   const isOilTbsp = /\boil\b/i.test(`${opts.brand} ${opts.name}`) && opts.serv != null && Math.abs(opts.serv - 14) <= 0.5;
@@ -116,8 +116,11 @@ export function resolveUnit(opts: {
 const TINY_SERVING_OK_RE = /\b(spice|salt|pepper|seasoning|herb|rub|cinnamon|garlic|onion|paprika|cumin|oregano|basil|thyme|turmeric|ginger|clove|nutmeg|curry|chili\s+powder|spray|mint|mints|gum\b|sweetener|stevia|monk\s+fruit|splenda|sucralose|aspartame|erythritol|allulose|extract|yeast|baking\s+(?:powder|soda)|cream\s+of\s+tartar|tea\s+bag|pod|k-?cup|espresso|instant\s+coffee|drop|drops|bitters|tabasco|hot\s+sauce|food\s+color|saffron|vanilla\s+bean|bouillon|tic\s+tac|altoids)\b/i;
 
 /** Fixes obvious multi-serving strings (`10 serving (430 g)`), package-weight serving bugs (`453g` with `1 serving (14 g)`), and broken `<= 1` servings. */
-export function normalizeServingQty(serv: number | null, servText: string | undefined, name = ""): number | null {
+export function normalizeServingQty(serv: number | null, servText: string | undefined, name = "", kcal100 = 0): number | null {
   if (!serv || serv <= 0) return serv;
+  // Some US cereal panels give dry nutrition per 100 g but weigh the serving with milk. A dry portion
+  // from the other source can still be used. Subtracting a guessed weight for the milk would change it.
+  if (serv >= 100 && kcal100 >= 300 && /\bwith\b.*\bmilk\b/i.test(servText ?? "")) return null;
   if (serv <= 1.2 && !TINY_SERVING_OK_RE.test(name)) return null;
   // Corrupted `8 fl oz` typed as `8 g` on milk/juice/soda/drinks
   if (serv <= 15 && /\b(milk|juice|soda|cola|lemonade|kombucha|coconut\s+water|energy\s+drink|sports\s+drink|protein\s+shake)\b/i.test(name) && !/\b(powder|mix|concentrate|creamer|evaporated|condensed|syrup|bar|candy|gumm|cookie|cheese|chocolate)\b/i.test(name) && /\bg\b/i.test(servText ?? "")) return null;
