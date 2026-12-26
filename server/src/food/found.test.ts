@@ -914,6 +914,20 @@ test("store searches fill open places with the house brand while keeping literal
   expect(await brands("Kroger oats")).toEqual(["Simple Truth Organic"]);
 });
 
+test("short names and sliced servings find the printed product without outranking a literal match", async () => {
+  const server = serverIn({ products: [
+    made("00072252100220", "Extra Virgin Olive Oil", "Olive Grove", 14, { k: 120 }, { shortName: "EVOO", scans: 50 }),
+    made("00072252100221", "EVOO", "Mill", 14, { k: 120 }),
+    made("00072252100222", "Smoked Turkey Breast", "Member's Mark", 56, { k: 60 }, { size: { unit: "slice", quantity: 2 } }),
+    made("00072252100223", "Oven Roasted Turkey Breast", "Kirkland Signature", 56, { k: 60 }, { shortName: "Sliced Turkey Breast" }),
+    made("00072252100224", "Turkey Pepperoni Pizza", "Kirkland Signature", 140, { k: 340 }, { size: { unit: "slice", quantity: 1 } }),
+  ] });
+  const names = async (query: string) => (await server.search(query)).map((hit) => hit.food.name);
+  expect(await names("EVOO")).toEqual(["EVOO", "Extra Virgin Olive Oil"]);
+  expect(await names("sliced turkey Costco")).toEqual(["Oven Roasted Turkey Breast"]);
+  expect(await names("Sam's Club sliced turkey")).toEqual(["Smoked Turkey Breast"]);
+});
+
 test("a named cereal or beer beats a flavor unless the query specifies the variant", async () => {
   const server = serverIn({ products: [
     made("00072252100202", "Raisin Bran Cereal", "Kellogg's", 59, { k: 190 }, { scans: 60 }),

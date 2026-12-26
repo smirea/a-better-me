@@ -203,6 +203,12 @@ export function pack(lines: Iterable<string>) {
     const maker = searchWords(brand ?? "");
     const market = product.market && marketName(product.market).toLowerCase();
     const tokens = new Set([...title, ...maker, ...(market ? [market] : [])]);
+    // Index additional ways to find the package without changing its printed name or
+    // giving an abbreviation the same rank as a literal title match.
+    const extra = product.shortName ? searchWords(product.shortName).filter((word) => !tokens.has(word)) : [];
+    if (product.size?.unit === "slice" && !tokens.has("sliced") && /\b(turkey|ham|roast beef|chicken breast|pastrami|bologna|salami|bread|cheese)\b/i.test(name)
+      && !/\b(pizza|cake|pie|sandwich|whole turkey|whole ham)\b/i.test(name)) extra.push("sliced");
+    for (const word of extra) tokens.add(word);
     const starts = new Set<string>();
     for (const token of tokens) {
       for (let i = Math.min(2, token.length); i <= Math.min(4, token.length); i++) starts.add(token.slice(0, i));
@@ -214,7 +220,9 @@ export function pack(lines: Iterable<string>) {
     }
     // Name and brand words always start with a space. Keep the labels separate so a match never comes from ingredients.
     const amounts = product.barcodes.map((code) => packageAmount(product, code)).join("|");
-    const row = [product.barcodes.join(","), plain ?? same ?? "", " " + title.join(" "), " " + maker.join(" "), " " + (market ?? ""), scans, amounts].join("\t");
+    const fields = [product.barcodes.join(","), plain ?? same ?? "", " " + title.join(" "), " " + maker.join(" "), " " + (market ?? ""), scans, amounts];
+    if (extra.length) fields.push(" " + extra.join(" "));
+    const row = fields.join("\t");
     const bytes = Buffer.byteLength(line) + 1;
     for (const start of starts) {
       const group = prefixes.getOrInsertComputed(start, () => ({ rows: [], labels: [], bytes: 0 }));
