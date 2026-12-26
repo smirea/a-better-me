@@ -216,6 +216,16 @@ struct FoodSearchTests {
         }
     }
 
+    @Test func phillyIdentifiesTheCreamCheeseBrandOnlyForCreamCheese() async throws {
+        var cheese = food("Cream cheese", id: "usda-173418", [.energy: 350], source: .usda)
+        cheese.product = FoodProduct(id: "00021000612239", of: cheese.food.id, name: "Original Cream Cheese")
+        cheese.product?.brand = "Philadelphia"
+        let online = try await search(StubBranded(hits: [cheese]))
+        let result = try #require(try await online.search("philly cream cheese").first)
+        #expect(result.helping.name(matching: FoodText.terms("philly cream cheese")) == "Original Cream Cheese By Philadelphia")
+        #expect(result.helping.name(matching: FoodText.terms("philly cheesesteak")) == cheese.food.name)
+    }
+
     @Test func aNamedBrandShowsItsPackageOfTheSamePlainFood() async throws {
         let oats = food("Rolled oats, dry", id: "usda-173904", [.energy: 380], source: .usda)
         var quaker = oats

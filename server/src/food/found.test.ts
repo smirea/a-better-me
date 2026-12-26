@@ -928,6 +928,19 @@ test("short names and sliced servings find the printed product without outrankin
   expect(await names("Sam's Club sliced turkey")).toEqual(["Smoked Turkey Breast"]);
 });
 
+test("Philly finds Philadelphia cream cheese and keeps Philly cheesesteak literal", async () => {
+  const server = serverIn({ products: [
+    made("00072252100226", "Philly Cheesesteak with Creamy Sauce", "Deli", 200, { k: 350 }, { scans: 200 }),
+    made("00072252100225", "Original Cream Cheese", "Philadelphia", 28, { k: 100 }),
+    made("00072252100227", "Cheesesteak", "Philadelphia", 180, { k: 300 }),
+  ] });
+  const names = async (query: string) => (await server.search(query)).map((hit) => hit.food.name);
+  for (const query of ["Philly cream cheese", "cream cheese philly", "philly cream chees"]) {
+    expect((await names(query))[0]).toBe("Original Cream Cheese");
+  }
+  expect(await names("philly cheesesteak")).toEqual(["Philly Cheesesteak with Creamy Sauce"]);
+});
+
 test("a named cereal or beer beats a flavor unless the query specifies the variant", async () => {
   const server = serverIn({ products: [
     made("00072252100202", "Raisin Bran Cereal", "Kellogg's", 59, { k: 190 }, { scans: 60 }),

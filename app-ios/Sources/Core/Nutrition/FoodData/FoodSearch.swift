@@ -34,6 +34,8 @@ private func brandQueryTerms(_ terms: [String]) -> [String] {
         switch term {
         case "coke", "cocacola": ["coca", "cola"]
         case "tjs": ["trader", "joe"]
+        case "philly" where terms.contains("cream") && terms.contains(where: { $0.count >= 3 && "cheese".hasPrefix($0) }):
+            [term, "philadelphia"]
         default: [term]
         }
     }

@@ -52,6 +52,9 @@ export function asked(query: string): string[][] {
   const variants = [query, plural];
   // 7UP renamed Diet to Zero Sugar. Other brands sell both as different formulas.
   if (/\b7[ -]*up\b/i.test(query)) variants.push(query.replace(/\bdiet\b|\bsugar[ -]+free\b/i, "zero sugar"));
+  // Keep the city name literal for cheesesteaks and other Philly dishes.
+  if (/\bphilly\b/i.test(query) && /\bcream[ -]+(che|chee|chees|cheese)\b/i.test(query))
+    variants.push(query.replace(/\bphilly\b/i, "philadelphia"));
   return [...new Set(variants.map((text) => searchWords(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
 }
 
