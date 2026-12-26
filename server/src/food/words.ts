@@ -33,6 +33,7 @@ export function searchWords(text: string) {
     .replace(/\bm\s*(?:&|and)\s*m(?:['’]?s)?\b/gi, "mms")
     .replace(/\ba\s*(?:&|and)\s*w\b/gi, "aw")
     .replace(/\bh[ -]e[ -]b\b/gi, "heb")
+    .replace(/\b7[ -]+up\b/gi, "7up")
     .replace(/\bcoke\b|\bcocacola\b/gi, "coca cola")
     .replace(/\bcoca[ -]cola\s+classic\b/gi, "coca cola original")
     .replace(/\btj['’]?s\b/gi, "trader joes")
@@ -48,7 +49,10 @@ export function searchWords(text: string) {
  */
 export function asked(query: string): string[][] {
   const plural = query.replace(/([^aeiou\W]i)e?$/i, "$1es").replace(/(\w{4}e)$/i, "$1s");
-  return [...new Set([query, plural].map((text) => searchWords(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
+  const variants = [query, plural];
+  // 7UP renamed Diet to Zero Sugar. Other brands sell both as different formulas.
+  if (/\b7[ -]*up\b/i.test(query)) variants.push(query.replace(/\bdiet\b|\bsugar[ -]+free\b/i, "zero sugar"));
+  return [...new Set(variants.map((text) => searchWords(text).join(" ")))].filter(Boolean).map((text) => text.split(" "));
 }
 
 /** A readable id out of a name: "Olive Oil, extra virgin" is `olive-oil-extra-virgin`. */

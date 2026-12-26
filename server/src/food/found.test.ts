@@ -862,6 +862,18 @@ test("a match in both the name and brand outranks a popular collaboration", asyn
   expect((await server.search("coca"))[0].food.brand).toBe("Coca-Cola");
 });
 
+test("the former name of Diet 7UP finds the renamed drink without treating Diet Coke as Coke Zero", async () => {
+  const server = serverIn({ products: [
+    made("00072252100204", "Zero Sugar", "Coca-Cola", 355, { k: 0 }, { scans: 90 }),
+    made("00072252100201", "Zero Sugar Lemon Lime Soda", "7UP", 355, { k: 0 }, { scans: 6 }),
+    made("00072252100202", "Diet Cherry Flavored Caffeine Free Soda", "7UP", 355, { k: 0 }),
+    made("00072252100203", "Diet Coke", "Coca-Cola", 355, { k: 0 }),
+  ] });
+  for (const q of ["diet 7up", "7-Up Diet", "7 up sugar free"]) expect((await server.search(q))[0].food.name).toBe("Zero Sugar Lemon Lime Soda");
+  expect((await server.search("diet cherry 7 up"))[0].food.name).toContain("Cherry");
+  expect((await server.search("diet coke")).map((hit) => hit.food.name)).toEqual(["Diet Coke"]);
+});
+
 test("store searches fill open places with the house brand while keeping literal matches first", async () => {
   const server = serverIn({ products: [
     made("00072252100205", "Pure Maple Syrup", "Kirkland Signature", 30, { k: 80 }, { scans: 70 }),
