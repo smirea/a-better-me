@@ -243,11 +243,17 @@ export function foodDatabase(bucket: R2Bucket) {
     const { counts, vocabulary, brands, partial } = await directory;
     let size = sizeInQuery(query);
     const found = new Map<string, Hit>();
-    const homes = new Map<string, string>();
+    const homes = new Map<string, { food: string; barcode: string }>();
     const sorted = () => [...found].sort((a, b) => b[1].score - a[1].score).slice(0, limit);
     let floor = -Infinity;
-    const offer = (id: string, barcode: string, { score, matchedBrand }: Pick<Hit, "score" | "matchedBrand">, labels: string) => {
-      if (score <= floor || (found.get(id)?.score ?? -Infinity) >= score) return;
+    const offer = (id: string, barcode: string, { score, matchedBrand }: Pick<Hit, "score" | "matchedBrand">, labels: string, replaces?: string) => {
+      // A sibling can supply a better score, but the result needs the owner's barcode in either row order.
+      const sibling = replaces && found.get(replaces);
+      if (replaces && sibling) {
+        found.delete(replaces);
+        score = Math.max(score, sibling.score);
+      } else if (score <= floor) return;
+      if ((found.get(id)?.score ?? -Infinity) >= score) return;
       // Ties follow the order of the best matching labels, even when a weaker match for the same
       // food came earlier in the full file but was omitted from the short list.
       found.delete(id);
@@ -289,17 +295,22 @@ export function foodDatabase(bucket: R2Bucket) {
           codes = codes.filter((_, i) => matches(sizes[i]!));
         }
         if (!codes.length) continue;
-        let free: string | undefined;
+        const groupId = same || first, plain = same.startsWith("usda-");
+        let free: string | undefined, savedHere = false;
         for (const barcode of codes) {
           const food = saved(barcode);
           if (food) {
-            if (!homes.has(first)) homes.set(first, food);
-            offer(food, barcode, scored, labels);
+            savedHere = true;
+            // A package split off from a plain food doesn't own every other brand of that food.
+            const claim = !plain && !homes.has(groupId);
+            if (claim) homes.set(groupId, { food, barcode });
+            offer(food, barcode, scored, labels, claim ? groupId : undefined);
           } else if (food !== null) free ??= barcode;
         }
-        if (homes.has(first)) continue;
-        const generic = !size && !matchedBrand && same.startsWith("usda-");
-        offer(homes.get(same) ?? (same || first), generic ? same : free ?? codes[0]!, scored, labels);
+        if (savedHere) continue;
+        const home = homes.get(groupId);
+        const generic = !size && !matchedBrand && plain;
+        offer(home?.food ?? groupId, home?.barcode ?? (generic ? same : free ?? codes[0]!), scored, labels);
       }
       // A user can have merged several of the leading packages into a single saved food.
       if (quick && found.size < limit) await match(terms, true);

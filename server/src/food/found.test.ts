@@ -447,6 +447,25 @@ test("a package the owner split off is that food in a search, whatever our datab
   expect((await server.search("365 oats")).map((one) => one.food.id)).toEqual([id]);
 });
 
+test("grouped results show the owner's saved package and corrections whichever label ranked higher", async () => {
+  const products = [
+    made("00000074986712", "Chocolate Deluxe Protein Bar", "Pure Protein", 50, { k: 180, p: 21 }, { scans: 9 }),
+    made("00749826004181", "Chocolate Deluxe", "Pure Protein", 50, { k: 200, p: 21 }, { scans: 8 }),
+  ];
+  for (const product of products) {
+    const server = serverIn({ products });
+    const code = product.barcodes[0]!;
+    const { id } = (await server.add(code)).body.food;
+    expect((await server.call("PATCH", `/foods/${id}`, { name: "My bar", version: { nutrients: { k: 190, p: 20 } } })).status).toBe(200);
+    const results = await server.search("pure protein chocolate deluxe");
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      food: { id, name: "My bar", saved: true }, product: { id: code, saved: true },
+      version: { saved: true, contents: { nutrients: { k: 190, p: 20 } } }, matchedBrand: true,
+    });
+  }
+});
+
 test("a product whose packages were saved as two foods is both in a search, and never a dish made with one", async () => {
   const [first, second, third] = ["00057000032463", "00057000032470", "00057000032487"] as const;
   const server = serverIn({ products: [made(first, "Tomato Ketchup", "Heinz", 17, { k: 20, p: 0, f: 0, c: 5 }, { barcodes: [first, second, third] })] });
