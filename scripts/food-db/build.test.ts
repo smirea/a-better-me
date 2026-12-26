@@ -318,7 +318,9 @@ test("a barcode that is another product now isn't what it was, also when nothing
   const { finalRecords } = buildProducts([pkg("00011110000080"), pkg("00011110000081", { name: "Walnut Halves", brand: "Other", nutrients100: {}, ingredients: undefined })], curate(
     ["00011110000081", { same: "!00011110000080", seenName: "Granola Bar", seenMacros: "400/10/12/64/?/?" }],
   ));
-  expect(finalRecords.map((r) => r.barcodes)).toEqual([["00011110000080"]]);
+  expect(finalRecords.map((r) => r.barcodes)).toEqual([["00011110000080"], ["00011110000081"]]);
+  expect(finalRecords[1]!.name).toBe("Walnut Halves");
+  expect(finalRecords[1]!.nutrients).toBeUndefined();
 });
 
 test("a missing curation file stops the build", () => {

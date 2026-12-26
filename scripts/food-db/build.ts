@@ -761,14 +761,14 @@ export function buildProducts(
     if (nutrients) {
       // A secondary panel or another package can supply a component missing on the winning label.
       // It cannot supply more added sugar than that label has sugar, or more sugar than it has carbs.
-      for (const [part, total] of [["269", "c"], ["539", "269"], ["539", "c"], ["606", "f"], ["693", "f"]] as const) {
+      for (const [part, total] of [["269", "c"], ["291", "c"], ["539", "269"], ["539", "c"], ["606", "f"], ["693", "f"]] as const) {
         if (nutrients[part]! > nutrients[total]!) { nutrients = { ...nutrients }; delete nutrients[part]; }
       }
       const c = contradiction({ per, nutrients });
       if (c) { nutrients = undefined; per = { quantity: 100, unit: p.perUnit }; finalStrippedNutrients++; }
     }
     // A plain food has numbers, so a package of one needs none.
-    if (!nutrients && !p.ingredients && !PLAIN.has(p.plainCand ?? "")) { drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand }); continue; }
+    if (!p.scans && !nutrients && !p.ingredients && !PLAIN.has(p.plainCand ?? "")) { drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand }); continue; }
 
     const exactOk = p.scans === 0 && Boolean(nutrients) && !NON_PLAIN_BRAND_RE.test(p.brand ?? "");
     const plainCand = p.plainCand ?? nameDecisions.get(decisionKey(p.name, p.brand)) ?? (exactOk ? exactPlainId(p.name, p.brand, p.ingredients) : undefined);
