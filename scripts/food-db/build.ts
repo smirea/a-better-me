@@ -777,6 +777,21 @@ export function applyCuration(
   return { records: liveRecords, nameDecisions, panels, counts };
 }
 
+/** A complete, sourced label can cover a gap in both imports. Check before filtering
+ * so a discontinued or rejected product cannot reappear through its old correction. */
+export function additionalPackages(entries: CurationEntry[], inSource: (barcode: string) => boolean): InternalProduct[] {
+  const items: InternalProduct[] = [];
+  for (const { barcode, name, brand, portion, drop } of entries) {
+    if (!name || !brand || brand === "none" || !portion?.nutrients || drop || inSource(barcode)) continue;
+    // applyCuration fills the serving, package and exact panel just as it does for an imported product.
+    items.push({
+      barcodes: [barcode], name, brand, perUnit: portion.unit, serving: null, packages: {},
+      nutrients100: {}, macrosRescaled: false, source: "label", scans: 0, hasImage: false, date: "",
+    });
+  }
+  return items;
+}
+
 /** Runs curation, brand+name collapsing, plain matching, and `checkRecord` validation on prepared single-barcode records. */
 export function buildProductLines(
   packages: InternalProduct[],
@@ -989,7 +1004,8 @@ async function main() {
   }
 
   const allBarcodes = [...new Set([...offMap.keys(), ...usdaMap.keys()])].sort();
-  const singleProducts: InternalProduct[] = [];
+  const singleProducts = additionalPackages(curation, (bc) => offMap.has(bc) || usdaMap.has(bc));
+  const fromLabels = singleProducts.length;
 
   for (const bc of allBarcodes) {
     const candidate = offMap.get(bc), usdaRevs = usdaMap.get(bc) ?? [], usda = usdaRevs[0] ?? null;
@@ -1054,7 +1070,7 @@ async function main() {
   renameSync(tmpDrop, join(OUT_DIR, "dropped.ndjson.gz"));
   db.close();
   console.log("[build] Complete:", JSON.stringify({
-    uniqueBarcodes: allBarcodes.length, singleProducts: singleProducts.length, collapsedByName, finalProducts: finalRecords.length,
+    uniqueBarcodes: allBarcodes.length + fromLabels, fromLabels, singleProducts: singleProducts.length, collapsedByName, finalProducts: finalRecords.length,
     scannedProducts: finalRecords.filter((r) => r.scans > 0).length, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped,
     finalStrippedNutrients, drops, curation: curationCounts,
   }, null, 2));

@@ -40,6 +40,8 @@ barcode	drop	numbers	same	name	short	brand	plain	parts	seen_name	seen_macros	por
 - `name`, `short`, `brand`, `plain` and `parts` record corrections. `none` clears a short name or brand or blocks an automatic match to a plain food. A generic rename can expire when the source gains a more specific flavor or variant.
 - `portion` is JSON for one package. `quantity` and `unit` (`g` or `mL`) describe a serving. Optional `text` names the portion and `total` is the entire package in the same unit. A reviewed `nutrients` object gives the amounts printed for that serving, including `k` and only other known values. `ingredients` belongs to that label. A label or a corrected `market` (`CA` or `MX`) carries a `sourceUrl` so the evidence can be checked again. A serving and a pack total can be corrected without supplying new nutrition.
 
+A package missing from both archives can enter through a sourced panel with a name and brand. Record the label name and per-100 values in the seen columns to detect a changed formula on the next import. The builder checks for a source record before filtering, so a rejected or discontinued package cannot return through a correction.
+
 ## Publishing a release
 
 The local build prints `<date>-<hash>`. The hash covers the barcode records, search files, directory and curation. Under `food/<release>/`, each barcode belongs to a `barcodes/<last four digits>.ndjson.gz` file. The `search/<prefix>.tsv.gz` files include frequent labels. Files starting with `~` hold the leading matches for busy single-word searches. The directory `index.json.gz` records prefix counts, brand spellings, partial words and vocabulary.

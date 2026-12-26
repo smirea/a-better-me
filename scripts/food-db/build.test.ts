@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Product } from "../../server/src/food/database";
 import { PLAIN } from "../../server/src/food/find";
 import { isCleanIngredients, isWeighed, normalizeServingQty, resolveUnit } from "./clean";
-import { buildProductLines, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
+import { additionalPackages, buildProductLines, currentNutrition, CURATION_HEADER, emptyForms, loadCuration, parseCuration, pickPackage, type InternalProduct } from "./build";
 
 function buildProducts(...args: Parameters<typeof buildProductLines>) {
   const { finalRecords, ...stats } = buildProductLines(...args);
@@ -38,6 +38,22 @@ const curate = (...rows: [string, Row][]) =>
       [bc, r.drop ?? "", r.numbers ?? "", r.same ?? "", r.name ?? "", r.short ?? "", r.brand ?? "", r.plain ?? "", r.parts ?? "", r.seenName ?? "", r.seenMacros ?? "", r.portion ?? ""].join("\t"),
     ),
   ].join("\n"));
+
+test("a sourced package fills a gap without recreating an imported or rejected barcode", () => {
+  const barcode = "00099482549831", sourceUrl = "https://example.org/package";
+  const nutrients = { k: 30, f: 0, c: 3, p: 3, "307": 320 };
+  const portion = JSON.stringify({ quantity: 113, unit: "g", text: "1 can drained", total: 113, nutrients, sourceUrl });
+  const label = { name: "Organic Sliced Mushrooms", brand: "365 by Whole Foods Market", portion, plain: "none" };
+  const decisions = curate([barcode, label], ["00099482549832", { ...label, portion: "" }],
+    ["00099482549833", { ...label, name: "" }], ["00099482549834", label]);
+  const added = additionalPackages(decisions, (bc) => bc.endsWith("34"));
+  expect(added.map((p) => p.barcodes)).toEqual([[barcode]]);
+  const { finalRecords } = buildProducts(added, decisions);
+  expect(finalRecords).toMatchObject([{
+    barcodes: [barcode], name: label.name, brand: label.brand, source: "label", sourceUrl, nutrients,
+    serving: { quantity: 113, unit: "g", text: "1 can drained" }, packages: { [barcode]: { grams: 113 } },
+  }]);
+});
 
 test("a decision about one package never empties the others of the product", () => {
   const bad = pkg("00011110000001", { scans: 10, date: "2026-06-01", nutrients100: { k: 500, p: 2, f: 50, c: 10 } });
