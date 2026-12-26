@@ -353,7 +353,8 @@ test("Canadian and Mexican formulas keep their labels apart from the US package,
   const us = pkg("00011110000011");
   const ca = pkg("00011110000012", { market: "CA", nutrients100: { ...us.nutrients100, k: 410 } });
   const mx = pkg("00011110000013", { market: "MX", nutrients100: { ...us.nutrients100, k: 395 } });
-  const { finalRecords } = buildProducts([us, mx, ca], []);
+  const links = curate([mx.barcodes[0]!, { same: us.barcodes[0] }], [ca.barcodes[0]!, { same: "!" + us.barcodes[0]! }]);
+  const { finalRecords } = buildProducts([us, mx, ca], links);
   expect(finalRecords.map((p) => [p.market, p.nutrients?.k])).toEqual([[undefined, 160], ["CA", 164], ["MX", 158]]);
 });
 

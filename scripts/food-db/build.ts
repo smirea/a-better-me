@@ -604,7 +604,9 @@ export function applyCuration(
   const linksOf = (force: boolean): Links =>
     new Map(curation.flatMap(({ barcode, same }) => {
       const rec = byBc.get(barcode), target = byBc.get(same?.target ?? "");
-      return same && same.force === force && rec && target && rec !== target && !rec.droppedReason && !target.droppedReason ? [[rec, same]] : [];
+      // The same name and barcode family can refer to a different formula across borders.
+      if (!rec || !target || rec === target || rec.market !== target.market || rec.droppedReason || target.droppedReason) return [];
+      return same?.force === force ? [[rec, same]] : [];
     }));
   const groupsOf = (links: Links) => {
     const groups = new Map<InternalProduct, InternalProduct[]>();
@@ -843,7 +845,7 @@ export function buildProducts(
       source: p.source, ...(p.scans > 0 && { scans: p.scans }),
     };
     const checked = checkRecord(rec);
-    if (checked.error || !checked.product) { console.warn(`[build] REFUSED FINAL ${rec.barcodes[0]} (${rec.name}): ${checked.error}`); continue; }
+    if (checked.error || !checked.product) throw new Error(`Invalid product ${rec.barcodes[0]} (${rec.name}): ${checked.error}`);
     finalRecords.push(checked.product);
   }
 
