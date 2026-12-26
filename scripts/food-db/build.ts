@@ -976,8 +976,11 @@ export function buildProductLines(
       const c = contradiction({ per, nutrients });
       if (c) { nutrients = undefined; per = { quantity: 100, unit: p.perUnit }; finalStrippedNutrients++; }
     }
-    // A plain food has numbers, so a package of one needs none.
-    if (!p.scans && !nutrients && !p.ingredients && !PLAIN.has(p.plainCand ?? "")) { drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand }); continue; }
+    // A reviewed package can still identify a scan after a bad panel is removed. Plain foods supply their own numbers.
+    if (!p.scans && !nutrients && !p.ingredients && !PLAIN.has(p.plainCand ?? "") && !p.barcodes.some((code) => reviewed.has(code))) {
+      drop("no_numbers_and_no_ingredients", { barcodes: p.barcodes, name: p.name, brand: p.brand });
+      continue;
+    }
 
     const exactOk = p.scans === 0 && Boolean(nutrients) && !NON_PLAIN_BRAND_RE.test(p.brand ?? "");
     const plainCand = p.plainCand ?? nameDecisions.get(decisionKey(p.name, p.brand)) ?? (exactOk ? exactPlainId(p.name, p.brand, p.ingredients) : undefined);

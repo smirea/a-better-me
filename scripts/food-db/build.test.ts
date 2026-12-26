@@ -682,6 +682,18 @@ test("similar amounts by weight and volume do not replace each other's labels", 
   });
 });
 
+test("a verified can still identifies a scan after removing its only unsubstantiated calorie count", () => {
+  const code = "00896221002585";
+  const can = pkg(code, {
+    name: "Perroquet IPA", brand: "Trou du Diable", scans: 0, ingredients: undefined,
+    perUnit: "mL", serving: { quantity: 473, unit: "mL" }, nutrients100: { k: 19.0275 },
+  });
+  const portion = JSON.stringify({ quantity: 473, unit: "mL", total: 473, market: "CA", sourceUrl: "https://example.org/can" });
+  const { finalRecords } = buildProducts([can], curate([code, { numbers: "wrong", portion }]));
+  expect(finalRecords).toMatchObject([{ barcodes: [code], market: "CA", serving: { quantity: 473, unit: "mL" } }]);
+  expect(finalRecords[0]?.nutrients).toBeUndefined();
+});
+
 test("a prior forced link cannot silently erase a reviewed label", () => {
   const box = "00011110000301", pack = "00011110000302";
   const portion = JSON.stringify({ quantity: 25, unit: "g", nutrients: { k: 75, p: 3, c: 12, f: 1.5 }, sourceUrl: "https://example.org/pack" });
