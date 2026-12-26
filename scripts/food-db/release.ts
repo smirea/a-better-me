@@ -281,7 +281,7 @@ export function pack(lines: Iterable<string>) {
   const index: SearchIndex = {
     counts: Object.fromEntries([...prefixes].map(([prefix, group]) => [prefix, group.rows.length])),
     partial: [...partial],
-    // A word on a single unscanned product is a valid spelling, even though it cannot suggest a correction.
+    // Even one unscanned product can establish a spelling worth protecting from automatic correction.
     vocabulary: [...vocabulary].filter(([word]) => word.length >= 5).sort((a, b) => b[1] - a[1]),
     // A brand written with different spacing should still find its most common spelling.
     brands: Object.fromEntries([...brandNames].filter(([, n]) => n > 1).sort((a, b) => a[1] - b[1]).map(([brand]) => [brand.replaceAll(" ", ""), brand])),

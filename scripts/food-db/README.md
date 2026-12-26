@@ -30,6 +30,7 @@ bun scripts/food-db/release.ts
 
 - Correct an individual package in the curation file below. Enter the brand as printed. The importer cleans source names before applying reviewed spellings.
 - [Search terms](../../server/src/food/search-terms.json) lists normalized spellings for both the index and the query, contextual alternatives that keep the literal query, and descriptions that may be implicit in a product name. [House brands](../../server/src/food/house-brands.json) lists the labels a store name can find. Rebuild the search files when changing indexed spellings or ranking so the short lists and full search agree.
+- `corrections` in that same file pairs a known misspelling with its intended word after normalization and singularization. For example, “tortilas” becomes `tortila` and can retry as `tortilla` after a miss. These pairs only affect queries and need no catalog rebuild.
 - [Label brands](label-brands.json) supplies brand clues for serving units and sodium checks. A brand can have several spellings. A name followed by a word under `exceptBefore` gives no clue. Check the resulting servings in the next build.
 
 ## Package decisions

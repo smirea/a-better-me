@@ -561,6 +561,19 @@ test("a store's own brand can satisfy the literal query, and an unavailable comb
   expect(await names("barilla psata")).toEqual(["Penne Pasta"]);
 });
 
+test("a spelling printed on one package can still be a typo for another brand or a store's own label", async () => {
+  const server = serverIn({ products: [
+    made("00072252100302", "Breakfast Sausage", "Gardein", 50, { k: 95 }, { scans: 90 }),
+    made("00072252100301", "Plant-Based Saus'ge", "Gardein", 50, { k: 90 }),
+    made("00072252100303", "Pork Sausage", "Jimmy Dean", 50, { k: 160 }),
+    made("00072252100304", "Sausage Patties", "Kirkland Signature", 50, { k: 140 }),
+  ] });
+  const names = async (q: string) => (await server.search(q)).map((hit) => hit.food.name);
+  expect(await names("gardein sausge")).toEqual(["Plant-Based Saus'ge"]);
+  expect(await names("jimmy dean sausge")).toEqual(["Pork Sausage"]);
+  expect(await names("costco sausge")).toEqual(["Sausage Patties"]);
+});
+
 test("a package amount finds the corresponding barcode and its own serving, even when a different package was saved", async () => {
   const bottle = "00011110000711", cans = "00011110000712", mini = "00011110000713";
   const ml = (quantity: number) => ({ quantity, unit: "mL" as const });
@@ -649,6 +662,7 @@ test("word order distinguishes chocolate milk from milk chocolate, and a common 
   expect((await server.search("chocolate milk"))[0].food.name).toBe("Chocolate Milk");
   expect((await server.search("milk chocolate"))[0].food.name).toBe("Milk Chocolate");
   expect((await server.search("protien bar"))[0].food.brand).toBe("Quest");
+  expect((await server.search("quest protien bar"))[0].food.brand).toBe("Quest");
   expect((await server.search("typo protien bar"))[0].food.brand).toBe("Typo");
 });
 

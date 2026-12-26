@@ -4,7 +4,7 @@ import { nutrientAmounts } from "../../../shared/db/schema";
 import { gtinCheckDigit, PLAIN } from "./find";
 import stores from "./house-brands.json";
 import { packageAmount, sizeInQuery } from "./package-size";
-import { implied } from "./search-terms.json";
+import { corrections, implied } from "./search-terms.json";
 import { asked, searchWords } from "./words";
 
 /**
@@ -99,17 +99,20 @@ const houseBrands = Object.entries(stores).map(([store, names]) => ({
   store: searchWords(store), brands: new Set(names.map((name) => searchWords(name).join(" "))),
 }));
 
-/** An actual word or a prefix the user is still typing is stronger evidence than a spelling guess. */
+const reviewedCorrections = new Map(Object.entries(corrections));
+
+/** A label can contain the same typo as the query. Only try reviewed corrections for a known
+ * word when the literal combination is missing. Popularity alone would turn "paste" into "pasta". */
 function corrected(terms: string[], vocabulary: SearchIndex["vocabulary"], matched: boolean) {
   for (const [i, word] of terms.entries()) {
     if (!/^[a-z]{5,}$/.test(word)) continue;
+    const reviewed = !matched && reviewedCorrections.get(word);
+    if (reviewed) return terms.with(i, reviewed);
     const candidate = vocabulary.find(([other, weight]) => weight > 1 && neighbor(word, other));
     if (!candidate || candidate[0].startsWith(word)) continue;
-    // A missing combination ("Barilla paste") doesn't make a real word a typo.
     if (!matched && vocabulary.some(([exact]) => exact === word)) continue;
     const [other, weight] = candidate;
-    // Real listings also contain typos. If matches exist, only supplement them for a very lopsided transposition
-    // ("protien" occurs hundreds of times). Keep the literal matches, including a rarer brand, in contention.
+    // If matches exist, only supplement them for a very lopsided transposition. Keep literal matches in contention.
     if (matched && (other.length !== word.length || other.split("").sort().join("") !== word.split("").sort().join("") ||
       weight < 50 * (vocabulary.find(([exact]) => exact === word)?.[1] ?? 1))) continue;
     return terms.with(i, other);
@@ -301,30 +304,31 @@ export function foodDatabase(bucket: R2Bucket) {
       // A user can have merged several of the leading packages into a single saved food.
       if (quick && found.size < limit) await match(terms, true);
     };
-    const readings = asked(size?.name ?? query);
-    for (const terms of readings) {
-      const alternate = spaced(terms, brands);
-      if (alternate) await match(alternate);
-      await match(terms);
-    }
-    // Some dairy brands print “0%” and others “nonfat”. Keep a literal percentage
-    // match ahead of a substitution, and don't confuse zero sugar with zero fat.
-    if (!found.size && /(?:^|\s)0\s*(?:%|percent\b)/i.test(size?.name ?? query)) {
-      for (const terms of readings) await match(terms.map((term) => term === "0" ? "nonfat" : term));
-    }
-    if (found.size < limit && readings.length) {
-      const terms = readings[0]!;
-      for (const { store, brands } of houseBrands) {
-        if (terms.length <= store.length || !store.every((word) => terms.includes(word))) continue;
-        // Read one list for the food, even if the store has several brands.
-        const rest = terms.filter((word) => !store.includes(word));
-        if (rest.length) await match(rest, true, brands);
+    const matchReadings = async (readings: string[][]) => {
+      for (const terms of readings) {
+        const alternate = spaced(terms, brands);
+        if (alternate) await match(alternate);
+        await match(terms);
       }
-    }
-    if (readings.length) {
-      const typo = corrected(readings[0]!, vocabulary, found.size > 0);
-      if (typo) await match(typo);
-    }
+      // Some dairy brands print “0%” and others “nonfat”. Keep a literal percentage
+      // match ahead of a substitution, and don't confuse zero sugar with zero fat.
+      if (!found.size && /(?:^|\s)0\s*(?:%|percent\b)/i.test(size?.name ?? query)) {
+        for (const terms of readings) await match(terms.map((term) => term === "0" ? "nonfat" : term));
+      }
+      if (found.size < limit && readings.length) {
+        const terms = readings[0]!;
+        for (const { store, brands } of houseBrands) {
+          if (terms.length <= store.length || !store.every((word) => terms.includes(word))) continue;
+          // Read one list for the food, even if the store has several brands.
+          const rest = terms.filter((word) => !store.includes(word));
+          if (rest.length) await match(rest, true, brands);
+        }
+      }
+    };
+    const readings = asked(size?.name ?? query);
+    await matchReadings(readings);
+    const typo = readings[0] && corrected(readings[0], vocabulary, found.size > 0);
+    if (typo) await matchReadings([typo]);
     // An amount may be printed in the name even when the structured serving is missing.
     if (size && !found.size) {
       size = undefined;
