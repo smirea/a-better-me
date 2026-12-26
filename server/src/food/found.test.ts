@@ -543,6 +543,8 @@ test("a chain's item is saved with what it can be ordered with once an agent nam
   expect(await log({ id: id("pepper-jack"), part: 0 })).toEqual([460, 28]);
   expect(await log({ id: id("pepper-jack"), part: 0 }, { id: id("american"), part: 1 })).toEqual([510, 31]);
   expect((await server.search("spicy deluxe")).map((one) => one.food.id)).not.toContain(deluxe.food.id);
+  // The owner's own foods don't answer to the chain's other names.
+  expect((await server.search("cfa spicy deluxe"))[0]).toMatchObject({ known: true, food: { id: deluxe.food.id, saved: true } });
 });
 
 test("what a logged item could have had is no food of the owner's until it is logged, and is still found", async () => {
@@ -558,6 +560,15 @@ test("what a logged item could have had is no food of the owner's until it is lo
   expect((await first("chick fil a polynesian sauce")).id).toBe(sauce.id);
   await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId: sauce.id, amount: { quantity: 1, unit: "packet" } }] });
   expect(await menu()).toEqual([nuggets.name, sauce.name].toSorted());
+});
+
+test("nuggets a salad could have had still come with their sauces when they are ordered", async () => {
+  const server = serverIn({});
+  const log = async (foodId: string, unit: string, changes: { id: string; part: number }[] = []) =>
+    (await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit }, changes }] })).body.entries[0].amounts.k;
+  await log((await server.search("chick fil a cobb salad"))[0].food.id, "salad");
+  const nuggets = (await server.search("chick fil a grilled nuggets 8"))[0];
+  expect(await log(nuggets.food.id, "order", [{ id: "polynesian-sauce", part: 1 }])).toBe(240);
 });
 
 test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {

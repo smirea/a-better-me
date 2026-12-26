@@ -102,7 +102,7 @@ private struct PartRow: View {
         Menu {
             // A picker's rows can't have the calories as a second line.
             ForEach(part.choices) { choice in
-                Toggle(isOn: Binding { choice.id == part.id && !part.isSwapped } set: { _ in choose(choice.id) }) {
+                Toggle(isOn: Binding { choice.id == part.id && !part.isSwapped && part.eaten != nil } set: { _ in choose(choice.id) }) {
                     Text(choice.helping.food.shortName ?? choice.helping.food.name)
                     Text("\((choice.helping.amounts[.energy] ?? 0).wholeText) cal")
                 }

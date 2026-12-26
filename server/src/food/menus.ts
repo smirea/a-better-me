@@ -4,7 +4,7 @@ import type { Nutrients } from "../../../shared/food/nutrients";
 import type { Db } from "../agent/db";
 import chickFilA from "./chick-fil-a-menu.json";
 import { live, nameKey, newFood } from "./find";
-import type { FoundFood } from "./found";
+import { known, type FoundFood } from "./found";
 import type { Label } from "./label";
 import { foodNames } from "./lookup";
 import starbucks from "./starbucks-menu.json";
@@ -51,7 +51,10 @@ function sized(name: string) {
 
 const compact = (text: string) => words(text).join("");
 const indexed = MENUS.flatMap((menu) =>
-  menu.items.map((food) => ({ menu, food, id: derivedId(menu.key, food.code), words: searchWords([food.name, menu.brand, ...(menu.aliases ?? [])].join(" ")), ...sized(food.name) })),
+  menu.items.map((food) => {
+    const own = searchWords(`${food.name} ${menu.brand}`);
+    return { menu, food, id: derivedId(menu.key, food.code), own, words: [...own, ...(menu.aliases ?? [])], ...sized(food.name) };
+  }),
 );
 const byId = new Map(indexed.map((entry) => [entry.id, entry]));
 const byCode = new Map(indexed.map((entry) => [`${entry.menu.key}/${entry.food.code}`, entry]));
@@ -70,7 +73,8 @@ export function namedChain(query: string): string | undefined {
 /**
  * The menu items whose name or brand has every query word, or a word it starts. More whole-word matches first, then the
  * shorter item name, so "latte" lists the plain latte before a Pistachio Latte, and an item's sizes smallest first. Those
- * logged before are left out. What only goes on something else comes after everything else.
+ * logged before are left out, since whoever asks finds them among their own foods by the same words, but not by another
+ * name of the chain ("cfa"): then they are here, as they are saved. What only goes on something else comes after everything else.
  */
 export function searchMenus(db: Db, query: string, limit: number, now: string): FoundFood[] {
   const readings = asked(query);
@@ -79,22 +83,25 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
   const homes = new Map(MENUS.map((menu) => {
     const place = placeOf(db, menu);
     const there = foodNames(db).filter((food) => food.kind === "dish" && (!food.archived || food.mergedInto) && (food.brand === menu.brand || (place && food.placeId === place)));
-    return [menu, { place, known: new Set(there.flatMap((food) => [food.id, nameKey(food.name, null)])) }];
+    return [menu, { place, ids: new Set(there.map((food) => food.id)), names: new Set(there.map((food) => nameKey(food.name, null))) }];
   }));
   return indexed
     .flatMap((entry) => {
       const fitting = readings.filter((terms) => terms.every((term) => entry.words.some((word) => word.startsWith(term))));
       if (!fitting.length || (entry.food.topping && entry.menu.brand !== chain)) return [];
-      return [{ ...entry, whole: Math.max(...fitting.map((terms) => terms.filter((term) => entry.words.includes(term)).length)) }];
+      const { ids, names } = homes.get(entry.menu)!;
+      const isKnown = ids.has(entry.id);
+      const isTheirs = readings.some((terms) => terms.every((term) => entry.own.some((word) => word.startsWith(term))));
+      if (isKnown ? isTheirs : names.has(nameKey(entry.food.name, null))) return [];
+      return [{ ...entry, isKnown, whole: Math.max(...fitting.map((terms) => terms.filter((term) => entry.words.includes(term)).length)) }];
     })
     .toSorted(
       (a, b) =>
         Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || b.whole - a.whole || a.item.length - b.item.length ||
         a.item.localeCompare(b.item) || a.size - b.size,
     )
-    .filter(({ menu, food, id }) => !(homes.get(menu)!.known.has(id) || homes.get(menu)!.known.has(nameKey(food.name, null))))
     .slice(0, limit)
-    .map((entry) => found(db, entry, homes.get(entry.menu)!.place, now));
+    .map((entry) => (entry.isKnown ? known(db, live(db, entry.id)) : found(db, entry, homes.get(entry.menu)!.place, now)));
 }
 
 /** The menu item with this food id, for an agent that names one a search found. */
@@ -122,9 +129,13 @@ function found(db: Db, entry: Entry, place: string | null, now: string): FoundFo
 
 /**
  * A part as it is saved already, corrections and all, else as it would be: archived, since nobody ate it by itself. That
- * keeps it out of the library and the place's menu until it is logged, which brings an archived food back.
+ * keeps it out of the library and the place's menu until it is logged, which brings an archived food back. An item with
+ * parts of its own (nuggets and their sauces) is another food on a salad, one without them: the row the item itself is
+ * saved as has to have them.
  */
-function saved(db: Db, entry: Entry, place: string | null, now: string) {
+function saved(db: Db, item: Entry, place: string | null, now: string) {
+  const code = `${item.food.code}|part`;
+  const entry = item.food.parts ? { ...item, id: derivedId(item.menu.key, code), food: { ...item.food, code } } : item;
   const food = db.get("foods", entry.id) && live(db, entry.id);
   const version = food?.versionId ? db.get("food_versions", food.versionId) : undefined;
   return food && version ? { food: { ...food, saved: true }, version: { ...version, saved: true } } : dish(entry, place, now, true);

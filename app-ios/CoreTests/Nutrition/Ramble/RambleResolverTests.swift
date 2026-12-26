@@ -148,6 +148,16 @@ struct RambleResolverTests {
         #expect(changes("american cheese", 1) == [.part(id: "line-0", 0), .part(id: "american", 1)])
     }
 
+    @Test func aPartsExactNameIsThatPartWhateverIsEatenInItsPlace() throws {
+        let spicy = food("Spicy Grilled Filet", kind: .dish, brand: "Grill", [.energy: 100]), plain = food("Grilled Filet", kind: .dish, brand: "Grill", [.energy: 100])
+        var salad = recipe("Salad", [spicy.portion(80, "g")])
+        salad.version.contents.components[0].optional = .included
+        salad.version.contents.components.append(FoodComponent(id: UUID().uuidString.lowercased(), plain.portion(80, "g"), optional: .extra, instead: "line-0"))
+        let whole = try book([spicy, plain, salad]).helping(salad.portion())
+        let heard = RambleAmount.heard(RambleItem(name: "salad", changes: [RambleItem.Change(name: "grilled filet", part: 1)]), in: whole)
+        #expect(heard.lines.filter { $0.eaten != nil }.map(\.helping.food.name) == ["Grilled Filet"])
+    }
+
     @Test func aCountedContainerIsThePackage() throws {
         var tomatoes = food("Tomatoes", kind: .product, [.energy: 22])
         let can = RambleItem(name: "San Marzano tomatoes", amount: 1, unit: "can")

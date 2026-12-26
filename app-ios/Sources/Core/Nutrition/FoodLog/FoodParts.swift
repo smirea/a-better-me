@@ -64,8 +64,8 @@ struct FoodParts: Equatable, Sendable {
         // What can be eaten in place of each other is one row, about the one eaten.
         let choices = Dictionary(grouping: lines.filter { $0.component != nil }) { $0.component!.choice }
         let rows = lines.compactMap { line -> FoodPart? in
-            guard line.isPart || shown.contains(line.id) else { return nil }
             let others = line.component.flatMap { choices[$0.choice] } ?? []
+            guard line.isPart || shown.contains(line.id) || others.count > 1 else { return nil }
             let eaten = others.count { $0.eaten != nil }
             if line.eaten == nil, eaten > 0 || line.id != others.first?.id && !others.isEmpty { return nil }
             let isOther = line.isAdded || line.isSwapped || line.eaten == nil && first[line.id] != nil
@@ -116,7 +116,7 @@ extension Helping {
 
     /// Another of the foods the part can be, as much of it as there was of this one, or all of it when that was none.
     func choosing(_ choice: String, for part: FoodPart) -> Helping? {
-        if choice == part.id { return part.isSwapped ? resetting(part) : self }
+        if choice == part.id, part.eaten != nil, !part.isSwapped { return self }
         return with(part.share.flatMap { $0 > 0 ? $0 : nil } ?? 1, of: choice)
     }
 

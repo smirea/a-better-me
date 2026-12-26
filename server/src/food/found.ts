@@ -36,7 +36,7 @@ type Part = { id: string; food: Saved<Food>; version: Saved<Version> };
 const is = <Row extends object>(row: Row, saved: boolean): Saved<Row> => ({ ...row, saved });
 
 /** A food that is there, with its current version, that version's parts, and the package it was found by. */
-function known(db: Db, food: Food, scanned?: Saved<Package>): FoundFood {
+export function known(db: Db, food: Food, scanned?: Saved<Package>): FoundFood {
   const versionOf = (one: Food) => (one.versionId ? db.get("food_versions", one.versionId) : undefined);
   const version = versionOf(food);
   const lines = (version?.contents.components ?? []).filter((line) => line.optional);
