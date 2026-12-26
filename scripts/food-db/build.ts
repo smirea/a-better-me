@@ -82,8 +82,8 @@ export type InternalProduct = {
   market?: Product["market"];
   /** Still listed, but its numbers haven't been read recently enough for a search or a log. */
   nameOnly?: boolean;
-  /** An out-of-date package can disprove a link. It cannot supply the current nutrition. */
-  previous?: BySource;
+  /** An older panel can confirm or disprove a match. It cannot supply the current nutrition. */
+  previous?: BySource & { ingredients?: string };
   droppedReason?: DropReason;
   /** Curation set the brand, so its spelling wins over the more common raw one. */
   brandRead?: boolean;
@@ -392,13 +392,26 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   // formula cannot be filled in from a sibling barcode with similar calories.
   const nWin = list.filter((x) => Object.keys(x.nutrients100).length > 0).sort(byNumbers(preferred))[0] ?? p;
   const barcodes = [...new Set(list.flatMap((x) => x.barcodes))].sort();
-  const packages: Record<string, { grams?: number; milliliters?: number }> = {};
   const nutrients100: Nutrients = { ...nWin.nutrients100 };
   const labels = list.flatMap((x) => x.labels ?? [x]);
   // The serving of the one scanned most, unless a label no longer counts the same in as much.
   const matching = list.filter(({ serving }) => serving?.unit === nWin.perUnit);
   const usual = matching.find((x) => !referenceAmount(x.serving!))?.serving ?? matching[0]?.serving ?? list.find((x) => x.serving)?.serving ?? null;
   const serv = labels.every((one) => canCollapse({ ...nWin, serving: usual }, one, true)) ? usual : (nWin.serving ?? usual);
+  const plainHolder = list.find((x) => x.plainCand && x.plainCand !== "none") ?? list.find((x) => x.plainCand);
+  return {
+    barcodes, market: p.market, name: p.name, shortName: p.shortName ?? list.find((x) => x.shortName)?.shortName,
+    brand: canonicalBrand !== undefined ? canonicalBrand : p.brand, perUnit: nWin.perUnit, nutrients100, macrosRescaled: nWin.macrosRescaled,
+    serving: serv, ...packageDetails(list), labels,
+    ingredients: list.find((x) => x.source === "usda" && x.ingredients)?.ingredients ?? p.ingredients ?? list.find((x) => x.ingredients)?.ingredients,
+    parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: plainHolder?.plainCand,
+    source: nWin.source, sourceUrl: nWin.sourceUrl, scans: list.reduce((s, x) => s + x.scans, 0),
+    hasImage: list.some((x) => x.hasImage), date: nWin.date,
+  };
+}
+
+function packageDetails(list: InternalProduct[]) {
+  const packages: Record<string, { grams?: number; milliliters?: number }> = {};
   const containers: InternalProduct["packages"] = {};
   const servings: Record<string, ServingSpec> = {};
   for (const x of list) {
@@ -408,16 +421,7 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
     Object.assign(containers, containersOf(pack));
     Object.assign(servings, servingsOf(pack));
   }
-  const plainHolder = list.find((x) => x.plainCand && x.plainCand !== "none") ?? list.find((x) => x.plainCand);
-  return {
-    barcodes, market: p.market, name: p.name, shortName: p.shortName ?? list.find((x) => x.shortName)?.shortName,
-    brand: canonicalBrand !== undefined ? canonicalBrand : p.brand, perUnit: nWin.perUnit, nutrients100, macrosRescaled: nWin.macrosRescaled,
-    serving: serv, packages, containers, servings, labels,
-    ingredients: list.find((x) => x.source === "usda" && x.ingredients)?.ingredients ?? p.ingredients ?? list.find((x) => x.ingredients)?.ingredients,
-    parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: plainHolder?.plainCand,
-    source: nWin.source, sourceUrl: nWin.sourceUrl, scans: list.reduce((s, x) => s + x.scans, 0),
-    hasImage: list.some((x) => x.hasImage), date: nWin.date,
-  };
+  return { packages, containers, servings };
 }
 
 // --- Consolidated Curation (`curation.tsv`) ---
@@ -649,6 +653,7 @@ export function applyCuration(
       continue;
     }
     if (c.numbers) {
+      delete rec.previous;
       const serv = c.portion?.quantity ?? rec.serving?.quantity ?? 0;
       let scaled: Nutrients | undefined;
       if (c.numbers === "macros" && !rec.macrosRescaled && hasN && serv >= 5 && serv < 98) {
@@ -678,6 +683,7 @@ export function applyCuration(
         rec.source = "label";
         rec.sourceUrl = sourceUrl;
         rec.nameOnly = false;
+        delete rec.previous;
       } else if (rec.perUnit !== unit && Object.keys(rec.nutrients100).length) continue;
       reviewed.set(c.barcode, { quantity, unit, panel: nutrients && sourceUrl ? { nutrients, sourceUrl, source: "label" } : undefined });
       if (market) rec.market = market;
@@ -859,6 +865,21 @@ export function buildProductLines(
     }
   }
 
+  // Older labels can confirm a single current formula under the very same name. Match
+  // after grouping so an old package never picks the spelling, serving or nutrition.
+  const identity = (p: InternalProduct) => (p.market ?? "US") + "|" + decisionKey(p.name, p.brand);
+  const older = new Map<string, { old: InternalProduct; match?: InternalProduct | null }[]>();
+  for (const p of unbranded) {
+    if (!p.nameOnly || !p.previous || !p.brand || !hasMacros(p.previous.nutrients100)) continue;
+    older.getOrInsertComputed(identity(p), () => []).push({ old: p });
+  }
+  for (const p of collapsed) {
+    if (!p.brand || !tellsCalories(p) || !hasMacros(p.nutrients100)) continue;
+    for (const entry of older.get(identity(p)) ?? []) {
+      if (canCollapse(p, entry.old)) entry.match = entry.match === undefined ? p : null;
+    }
+  }
+
   // Plain-food matching + contract validation (shared `checkRecord` from `release.ts`, so release refuses 0)
   let plainMatched = 0, plainLiked = 0, plainTwinSwapped = 0, plainSubDropped = 0, finalStrippedNutrients = 0;
   // Keep only the sort keys and the emitted line. Retaining a second catalog of
@@ -877,14 +898,9 @@ export function buildProductLines(
     }
     finalRecords.push({ barcode: p.barcodes[0]!, scans: p.scans ?? 0, hasN: Boolean(p.nutrients), json: JSON.stringify(p) });
   };
-  for (const p of collapsed) {
-    if (p.nameOnly) {
-      add({
-        barcodes: p.barcodes, name: p.name, ...(p.brand && { brand: p.brand }), ...(p.market && { market: p.market }),
-        per: { quantity: 100, unit: p.perUnit }, source: p.source,
-      });
-      continue;
-    }
+  const attached = new Set<InternalProduct>();
+  for (let p of collapsed) {
+    if (p.nameOnly) continue;
     const hasN = Object.keys(p.nutrients100).length > 0;
     const lbl = hasN ? productLabel(p) : { per: { quantity: 100, unit: p.serving?.unit ?? p.perUnit }, nutrients: undefined as Nutrients | undefined };
     const exact = p.barcodes.length === 1 && reviewed.get(p.barcodes[0]!)?.panel;
@@ -906,24 +922,34 @@ export function buildProductLines(
       plain = m.plain; like = m.like;
       // The plain food's numbers are what is logged then, so each package has to count the same as those too, or be its own.
       const isIt = (one: InternalProduct) => {
+        if (one.nameOnly && one.previous) one = { ...one, ...one.previous };
         const { per, nutrients } = productLabel(one);
         return countsAs({ per, nutrients: Object.fromEntries(Object.entries(nutrients).filter(([id]) => id !== m.dropNutrient)) }, PLAIN.get(plain!)!, one.serving ?? p.serving);
       };
-      const odd = plain ? (p.labels ?? []).filter((one) => !isIt(one)) : [], leaving = new Set(odd.flatMap((one) => one.barcodes));
+      const odd = plain ? (p.labels ?? []).filter((one) => !isIt(one)) : [];
       if (odd.length) {
-        const { name, shortName, brand } = p, stay = <T>(by: Record<string, T> = {}) => Object.fromEntries(Object.entries(by).filter(([bc]) => !leaving.has(bc)));
-        collapsed.push(...odd.map((one) => ({ ...one, name, shortName, brand, plainCand })));
-        const barcodes = p.barcodes.filter((bc) => !leaving.has(bc));
-        const keptServings = stay(servingsOf(p));
-        const keptServing = p.serving && Object.values(keptServings).some((s) => s.unit === p.serving!.unit && sameAmount(s.quantity, p.serving!.quantity))
-          ? p.serving
-          : (Object.values(keptServings).find((s) => s.unit === p.perUnit) ?? Object.values(keptServings)[0] ?? p.serving);
-        Object.assign(p, { barcodes, packages: stay(p.packages), containers: stay(containersOf(p)), servings: keptServings, serving: keptServing, scans: odd.reduce((scans, one) => scans - one.scans, p.scans) });
-        if (!p.barcodes.length) continue;
+        // A departing package may have supplied the serving, ingredients or numbers.
+        // Choose again from those that remain, with their own labels intact.
+        const { name, shortName, brand } = p;
+        const kept = p.labels!.filter((one) => !odd.includes(one));
+        const together = kept.length > 1 && kept.some(tellsCalories) ? [mergeGroup(kept)] : kept;
+        collapsed.push(...[...odd, ...together].map((one) => ({ ...one, name, shortName, brand, plainCand })));
+        continue;
       }
       if (m.dropNutrient && nutrients) { nutrients = { ...nutrients }; delete nutrients[m.dropNutrient]; plainSubDropped++; }
       if (plain) { plainMatched++; if (m.twinSwapped) plainTwinSwapped++; }
       else if (like) plainLiked++;
+    }
+    const matches = nutrients && older.get(identity(p))?.flatMap(({ old, match }) => {
+      if (match !== p || !old.previous) return [];
+      if (plain && !countsAs(productLabel({ ...old, ...old.previous }), PLAIN.get(plain)!, old.previous.serving)) return [];
+      return [old];
+    });
+    if (matches?.length) {
+      const list = [p, ...matches];
+      p = { ...p, barcodes: list.flatMap((x) => x.barcodes).sort(), ...packageDetails(list) };
+      for (const old of matches) attached.add(old);
+      collapsedByName += matches.length;
     }
     let { serving } = p, size = parseServingCount(serving?.text);
     // "1 container" is a cup of yogurt on one package and says nothing of the tub it was joined with, so where they
@@ -981,6 +1007,19 @@ export function buildProductLines(
     const checked = checkRecord(rec);
     if (checked.error || !checked.product) throw new Error(`Invalid product ${rec.barcodes[0]} (${rec.name}): ${checked.error}`);
     add(checked.product);
+  }
+
+  for (const p of collapsed) {
+    if (!p.nameOnly || attached.has(p)) continue;
+    const old = p.previous;
+    const id = old && old.nutrients100.k !== undefined && hasMacros(old.nutrients100) && !NON_PLAIN_BRAND_RE.test(p.brand ?? "")
+      ? p.plainCand ?? exactPlainId(p.name, p.brand, old.ingredients) : undefined;
+    const food = id && PLAIN.get(id);
+    const plain = food && old && countsAs(productLabel({ ...p, ...old }), food, old.serving) ? food.id : undefined;
+    add({
+      barcodes: p.barcodes, name: p.name, ...(p.brand && { brand: p.brand }), ...(p.market && { market: p.market }),
+      per: { quantity: 100, unit: p.perUnit }, source: p.source, ...(plain && { plain }),
+    });
   }
 
   finalRecords.sort((a, b) => b.scans - a.scans || Number(b.hasN) - Number(a.hasN) || a.barcode.localeCompare(b.barcode));
@@ -1076,8 +1115,11 @@ async function main() {
     const other = merged.other && (!merged.nutrients.k || corrected.has(bc)) ? by(merged.other, merged.other.servingText?.trim()) : undefined;
     // How much a serving is, either source can say.
     if (other && !other.serving && taken.serving?.unit === other.perUnit) other.serving = taken.serving;
-    const prior = nameOnly && linked.has(bc) ? mergeNutrition(community, revisions) : undefined;
-    const previous = prior && by({ ...prior, source: prior.primarySource === "off" ? "open_food_facts" : "usda" }, prior.servingText);
+    const prior = nameOnly && (linked.has(bc) || revisions.length) ? mergeNutrition(community, revisions) : undefined;
+    const previous = prior && {
+      ...by({ ...prior, source: prior.primarySource === "off" ? "open_food_facts" : "usda" }, prior.servingText),
+      ingredients: usda?.ingredients || off?.ingredients,
+    };
     singleProducts.push({ barcodes: [bc], name, brand, market, ...taken, other, ingredients, scans, hasImage, date: merged.date, nameOnly, previous });
   }
 

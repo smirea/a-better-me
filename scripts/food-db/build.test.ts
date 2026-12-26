@@ -364,6 +364,12 @@ test("every package of a product counts the same as the numbers it has, not as a
   const plainOf = (...kcal: number[]) => buildProducts(kcal.map((k, at) => butter(at, k)), curate()).finalRecords.map(({ barcodes, plain, like }) => ({ packages: barcodes.length, plain, like }));
   expect(plainOf(640, 620)).toEqual([{ packages: 2, plain: "usda-172470", like: undefined }]);
   expect(plainOf(640, 620, 690)).toEqual([{ packages: 2, plain: "usda-172470", like: undefined }, { packages: 1, plain: undefined, like: "usda-172470" }]);
+  const bigger = { ...butter(1, 690), scans: 5, serving: { quantity: 64, unit: "g" as const }, ingredients: "Peanuts, sugar" };
+  const smaller = { ...butter(0, 640), ingredients: "Peanuts" };
+  const split = buildProducts([bigger, smaller], []).finalRecords;
+  expect(split.find((food) => food.plain)).toMatchObject({
+    serving: { quantity: 32 }, per: { quantity: 32 }, nutrients: { k: 205 }, ingredients: "Peanuts",
+  });
   // What was joined with one whatever it says goes where that one goes.
   const alias = curate([butter(2, 690).barcodes[0]!, { same: `!${butter(1, 690).barcodes[0]}` }]);
   expect(buildProducts([butter(0, 640), butter(1, 690), butter(2, 690)], alias).finalRecords.map(({ barcodes, plain }) => [barcodes.length, plain])).toEqual([[2, undefined], [1, "usda-172470"]]);
@@ -402,6 +408,57 @@ test("a barcode without a current label cannot inherit numbers from a similarly 
   const { finalRecords } = buildProducts([old, pkg("00011110000008")], []);
   expect(finalRecords).toHaveLength(2);
   expect(finalRecords.find((p) => p.barcodes[0] === old.barcodes[0])?.nutrients).toBeUndefined();
+});
+
+test("an old label can confirm a current product without contributing any nutrition", () => {
+  const id = "00011110000007", current = "00011110000008";
+  const old = (numbers: InternalProduct["nutrients100"], name = "Oat Granola") => pkg(id, {
+    name, scans: 0, hasImage: false, nameOnly: true, nutrients100: {}, ingredients: undefined, serving: null,
+    previous: { ...pkg(id), nutrients100: numbers },
+  });
+  const previous = { k: 399, p: 10, f: 12, c: 64, "307": 300 };
+  const find = (p: InternalProduct, ...others: InternalProduct[]) =>
+    buildProducts([p, ...others], []).finalRecords.find((food) => food.barcodes.includes(id))!;
+  const matched = find(old(previous), pkg(current));
+  expect(matched.barcodes).toEqual([id, current]);
+  expect(matched.nutrients).toEqual({ k: 160, p: 4, f: 4.8, c: 25.6 });
+  expect(matched.packages?.[id]?.panel).toBeUndefined();
+  for (const prior of [old({ k: 400 }), old({ ...previous, f: 1 }), old(previous, "Organic Oat Granola")]) {
+    expect(find(prior, pkg(current)).nutrients).toBeUndefined();
+  }
+  expect(find(old(previous), pkg(current, { nutrients100: { k: 400 } })).nutrients).toBeUndefined();
+  expect(find(old(previous)).nutrients).toBeUndefined();
+  const formula = (code: string, k: number) => pkg(code, { nutrients100: { ...previous, k } });
+  expect(find(old(previous), formula(current, 370), formula("00011110000010", 430)).nutrients).toBeUndefined();
+  const wrong = buildProducts([old(previous), pkg(current)], curate([id, { numbers: "wrong", seenMacros: "399/10/12/64/?/300" }]));
+  expect(wrong.finalRecords.find((p) => p.barcodes.includes(id))?.nutrients).toBeUndefined();
+});
+
+test("a matching old package keeps its own serving and cannot choose the current spelling or serving", () => {
+  const previous = (id: string) => pkg(id, {
+    brand: "ACME", scans: 0, hasImage: false, nameOnly: true, nutrients100: {}, serving: null,
+    previous: pkg(id, { serving: { quantity: 30, unit: "g", text: "1 pouch" } }),
+  });
+  const old = "00011110000007", current = pkg("00011110000009", { serving: { quantity: 45, unit: "g" } });
+  const { finalRecords } = buildProducts([previous(old), previous("00011110000008"), current], []);
+  expect(finalRecords).toHaveLength(1);
+  expect(finalRecords[0]).toMatchObject({ brand: "Acme", serving: { quantity: 45 }, per: { quantity: 45 }, nutrients: { k: 180 } });
+  expect(finalRecords[0]?.packages?.[old]?.serving?.quantity).toBe(30);
+});
+
+test("an unambiguous old label can confirm a plain food but cannot supply a number", () => {
+  const id = "00011110000009", oats = PLAIN.get("usda-173904")!;
+  const previous = pkg(id, { nutrients100: { ...oats.nutrients }, ingredients: "Rolled oats" });
+  const find = (old: InternalProduct) => buildProducts([pkg(id, {
+    name: oats.name, scans: 0, hasImage: false, nameOnly: true, nutrients100: {}, ingredients: undefined, serving: null, previous: old,
+  })], []).finalRecords[0]!;
+  const hit = find(previous);
+  expect(hit.plain).toBe(oats.id);
+  expect(hit.nutrients).toBeUndefined();
+  expect(hit.ingredients).toBeUndefined();
+  expect(find({ ...previous, ingredients: "Oats, honey" }).plain).toBeUndefined();
+  expect(find({ ...previous, nutrients100: { k: 380 } }).plain).toBeUndefined();
+  expect(find({ ...previous, nutrients100: { ...oats.nutrients, c: 1 } }).plain).toBeUndefined();
 });
 
 test("Canadian and Mexican formulas keep their labels apart from the US package, even for close values", () => {
