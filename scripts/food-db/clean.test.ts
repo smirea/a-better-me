@@ -121,6 +121,7 @@ test("solid foods stay in grams even when measured in cups, while liquid drinks 
   expect(isWeighed("1 cup", 227, "Greek Yogurt Nonfat Plain", "Chobani", "Yogurt")).toBe(true);
   expect(isWeighed("1/2 cup (122 g)", 122, "Chick Peas Garbanzos", "Goya", "Canned Vegetables")).toBe(true);
   const check = (expected: "g" | "mL", options: Parameters<typeof resolveUnit>[0]) => expect(resolveUnit(options), options.name).toBe(expected);
+  check("g", { source: "off", rawUnit: "g", serv: null, servText: "", qty: "1 oz", name: "Organic Smoothie Melts", brand: "Amara", cats: "", nutrients: {} });
   check("g", { source: "usda", rawUnit: "g", serv: 140, servText: "3/4 cup", qty: "16 oz/453 g", name: "Strawberries", brand: "Pardes Farms", cats: "Frozen Fruit & Fruit Juice Concentrates", nutrients: { c: 8.57 } });
   check("g", { source: "usda", rawUnit: "g", serv: 3, servText: "1 packet, makes 8 fl oz", name: "Iced Tea", brand: "Mix", cats: "Tea Bags", nutrients: {} });
   check("mL", { source: "usda", rawUnit: "g", serv: 240, servText: "1 cup", qty: "96 fl oz/2.8 L", name: "Oat Milk", brand: "Oatly", cats: "Plant Based Milk", nutrients: { k: 46 } });
