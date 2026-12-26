@@ -82,6 +82,8 @@ export type InternalProduct = {
   market?: Product["market"];
   /** Still listed, but its numbers haven't been read recently enough for a search or a log. */
   nameOnly?: boolean;
+  /** An out-of-date package can disprove a link. It cannot supply any part of the current label. */
+  previous?: BySource;
   droppedReason?: DropReason;
   /** Curation set the brand, so its spelling wins over the more common raw one. */
   brandRead?: boolean;
@@ -308,6 +310,12 @@ const beyond = (one: InternalProduct, product: InternalProduct): InternalProduct
   ({ ...product, nutrients100: Object.fromEntries(Object.entries(product.nutrients100).filter(([id]) => one.nutrients100[id] === undefined)) });
 
 function canCollapse(a: InternalProduct, b: InternalProduct, fromReader = false): boolean {
+  if (a.nameOnly || b.nameOnly) {
+    if (a.nameOnly && b.nameOnly) return false;
+    if (a.nameOnly && a.previous) a = { ...a, ...a.previous };
+    if (b.nameOnly && b.previous) b = { ...b, ...b.previous };
+    if (!tellsCalories(a) || !tellsCalories(b) || a.perUnit !== b.perUnit) return false;
+  }
   if (!fromReader && !(tellsCalories(a) && tellsCalories(b)) && variantsDiffer(a.name, b.name)) return false;
   const la = productLabel(a), lb = productLabel(b);
   // A serving of either has to count the same, since either can be the one that is logged. A spoonful tells too little.
@@ -567,22 +575,19 @@ function repeatedPanel(a: BySource, b: BySource) {
 /** A package by the source that wasn't taken, or without numbers when there is none. */
 const byOther = ({ other }: InternalProduct) => ({ ...(other ?? { nutrients100: {} }), other: undefined });
 
-const ADOPT_DROPS = new Set(["stale"]);
-
 /**
  * Applies settled per-package curation to `records`:
  * 1. Per-package `drop` and `numbers` (with staleness check against `seenMacros`) BEFORE any packages are joined.
- * 2. Order-independent `same` groups (with `canCollapse` guard unless forced, adopting stale/empty alias barcodes).
+ * 2. Order-independent `same` groups. A stale label always has to agree with a current one.
  * 3. Product metadata (`name`, `short`, `brand`, `parts`, `plain`, with staleness check on `name` against `seenName`).
  */
 export function applyCuration(
   records: InternalProduct[],
   all: CurationEntry[],
-  droppedBarcodes: Map<string, string>,
   drop: (reason: DropReason, row: Record<string, unknown>) => void = () => {},
 ) {
   const counts = {
-    entries: all.length, missingFromSource: 0, stalePackages: 0, adoptedDroppedHubs: 0,
+    entries: all.length, missingFromSource: 0, stalePackages: 0,
     staleNumbersSkipped: 0, genericNameSkipped: 0, sameContradictions: 0,
     applied: {} as Record<string, number>,
   };
@@ -599,7 +604,7 @@ export function applyCuration(
   for (const c of curation) {
     const rec = byBc.get(c.barcode);
     if (!rec) {
-      if (!c.same || !ADOPT_DROPS.has(droppedBarcodes.get(c.barcode) ?? "")) counts.missingFromSource++;
+      counts.missingFromSource++;
       continue;
     }
     if (c.drop) {
@@ -663,7 +668,8 @@ export function applyCuration(
       const rec = byBc.get(barcode), target = byBc.get(same?.target ?? "");
       // The same name and barcode family can refer to a different formula across borders.
       if (!rec || !target || rec === target || rec.market !== target.market || rec.droppedReason || target.droppedReason) return [];
-      return same?.force === force ? [[rec, same]] : [];
+      const forced = same?.force && !rec.nameOnly && !target.nameOnly;
+      return same && forced === force ? [[rec, same]] : [];
     }));
   const groupsOf = (links: Links) => {
     const groups = new Map<InternalProduct, InternalProduct[]>();
@@ -685,18 +691,6 @@ export function applyCuration(
     records.push(merged);
     return merged;
   };
-  // An old package without a record of its own is one more barcode of what it is linked to, also through others like it.
-  const old = new Map(curation.flatMap(({ barcode, same }) => (same && !byBc.has(barcode) && ADOPT_DROPS.has(droppedBarcodes.get(barcode) ?? "") ? [[barcode, same.target]] : [])));
-  for (const barcode of old.keys()) {
-    const path = new Set([barcode]);
-    let end = old.get(barcode)!;
-    while (old.has(end) && !path.has(end)) { path.add(end); end = old.get(end)!; }
-    const target = old.has(end) ? undefined : byBc.get(end);
-    if (!target || target.droppedReason) continue;
-    Object.assign(target, { containers: containersOf(target), servings: servingsOf(target), barcodes: [...target.barcodes, barcode].sort() });
-    counts.adoptedDroppedHubs++;
-  }
-  for (const rec of records) for (const bc of rec.barcodes) byBc.set(bc, rec);
   // Those that are the target whatever they say are one package with it from here on, and it speaks for them.
   const forced = linksOf(true);
   for (const [target, members] of groupsOf(forced).groups) {
@@ -762,7 +756,6 @@ export function applyCuration(
 export function buildProducts(
   packages: InternalProduct[],
   decisions: CurationEntry[],
-  droppedBarcodes: Map<string, string> = new Map(),
   drop: (reason: DropReason, row: Record<string, unknown>) => void = () => {},
 ) {
   // In one order, whatever order they came in.
@@ -773,7 +766,7 @@ export function buildProducts(
     if (p.other && isEmpty({ ...p, ...byOther(p) }, p)) delete p.other;
     if (isEmpty(p)) Object.assign(p, byOther(p));
   }
-  const { records: readProducts, nameDecisions, panels, counts: curationCounts } = applyCuration(singleProducts, curation, droppedBarcodes, drop);
+  const { records: readProducts, nameDecisions, panels, counts: curationCounts } = applyCuration(singleProducts, curation, drop);
 
   // Collapse branded duplicates: compare brands without spaces/punctuation/accents; a curated spelling wins, then the most common
   const unbranded: InternalProduct[] = [], byBrand = new Map<string, InternalProduct[]>();
@@ -931,12 +924,11 @@ async function main() {
   if (!db.query("SELECT 1 FROM meta WHERE key = 'off_release'").get()) throw new Error("Rebuild the stage from the Open Food Facts JSONL export with bun scripts/food-db/ingest.ts");
   const dropped = openGzipWriter(`${STAGE_DIR}/dropped-stage.ndjson.gz`);
   const drops: Record<string, number> = {};
-  const droppedBarcodes = new Map<string, string>();
+  const linked = new Set(curation.flatMap((c) => c.same ? [c.barcode, c.same.target] : []));
+  const verified = new Set(curation.filter((c) => c.portion?.nutrients).map((c) => c.barcode));
   const drop = (reason: DropReason, row: Record<string, unknown>) => {
     drops[reason] = (drops[reason] ?? 0) + 1;
     dropped.write({ reason, ...row });
-    if (typeof row.barcode === "string") droppedBarcodes.set(row.barcode, reason);
-    if (Array.isArray(row.barcodes)) for (const b of row.barcodes) droppedBarcodes.set(String(b), reason);
   };
 
   const offMap = new Map<string, OffRow>();
@@ -975,16 +967,19 @@ async function main() {
     const offDate = (off?.modified_at || off?.created_at || "").slice(0, 10), usdaDate = usda ? usdaDateOf(usda).slice(0, 10) : "";
     const lastChange = offDate >= usdaDate ? offDate : usdaDate;
     if (usda?.discontinued_date && (!off || off.label_at.slice(0, 10) <= usda.discontinued_date)) { drop("discontinued", { barcode: bc, name, brand }); continue; }
-    if (isStaleProduct(scans, hasImage, lastChange, off && !usda ? { createdAt: off.created_at, modifiedAt: off.modified_at, modifiedBy: off.modified_by } : undefined)) { drop("stale", { barcode: bc, name, brand }); continue; }
-    const merged = currentNutrition(off ? offToSource(off, brand ?? "") : null,
-      usda?.discontinued_date ? [] : usdaRevs.filter((r) => !r.discontinued_date).map((r) => usdaToSource(r, brand ?? "")), scans > 0 || hasImage);
+    const stale = isStaleProduct(scans, hasImage, lastChange, off && !usda ? { createdAt: off.created_at, modifiedAt: off.modified_at, modifiedBy: off.modified_by } : undefined);
+    if (stale && !linked.has(bc) && !verified.has(bc)) { drop("stale", { barcode: bc, name, brand }); continue; }
+    const community = off ? offToSource(off, brand ?? "") : null;
+    const revisions = usda?.discontinued_date ? [] : usdaRevs.filter((r) => !r.discontinued_date).map((r) => usdaToSource(r, brand ?? ""));
+    const merged = stale ? mergeNutrition(null, []) : currentNutrition(community, revisions, scans > 0 || hasImage);
+    const nameOnly = !merged.date && !scans && !hasImage;
     if (!hasUsableName(name, brand ?? "") && scans > 0 && brand && Object.keys(merged.nutrients).length > 0 && hasUsableName(brand, brand)) {
       name = brand;
     }
     if (!hasUsableName(name, brand ?? "")) { drop("no_usable_name", { barcode: bc, rawName: off?.name || usda?.description }); continue; }
     if (isNonFood(name, brand ?? "", off?.categories ?? "", usda?.category ?? "", usda?.ingredients || off?.ingredients || "")) { drop("non_food", { barcode: bc, name, brand }); continue; }
     if (isSupplement(name, off?.categories ?? "", usda?.category ?? "", brand ?? "", merged.nutrients, merged.servingQty)) { drop("supplement", { barcode: bc, name, brand }); continue; }
-    const ingredients = pickCleanIngredients(off?.ingredients, usda?.ingredients);
+    const ingredients = nameOnly ? undefined : pickCleanIngredients(off?.ingredients, usda?.ingredients);
     const fallbackServOk = merged.servingQty != null && (merged.primarySource === "off"
       ? (usda?.serving_size != null && Math.abs(usda.serving_size - merged.servingQty) <= 0.05 * merged.servingQty)
       : (off?.serving_quantity != null && Math.abs(off.serving_quantity - merged.servingQty) <= 0.05 * merged.servingQty));
@@ -1003,10 +998,12 @@ async function main() {
     const taken = by({ ...merged, source }, rawServText), other = merged.other && by(merged.other, merged.other.servingText?.trim());
     // How much a serving is, either source can say.
     if (other && !other.serving && taken.serving?.unit === other.perUnit) other.serving = taken.serving;
-    singleProducts.push({ barcodes: [bc], name, brand, market, ...taken, other, ingredients, scans, hasImage, date: merged.date, nameOnly: !merged.date && !scans && !hasImage });
+    const prior = nameOnly && linked.has(bc) ? mergeNutrition(community, revisions) : undefined;
+    const previous = prior && by({ ...prior, source: prior.primarySource === "off" ? "open_food_facts" : "usda" }, prior.servingText);
+    singleProducts.push({ barcodes: [bc], name, brand, market, ...taken, other, ingredients, scans, hasImage, date: merged.date, nameOnly, previous });
   }
 
-  const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProducts(singleProducts, curation, droppedBarcodes, drop);
+  const { finalRecords, collapsedByName, plainMatched, plainLiked, plainTwinSwapped, plainSubDropped, finalStrippedNutrients, curationCounts } = buildProducts(singleProducts, curation, drop);
 
   const out = openNdjsonWriter(join(OUT_DIR, "products.ndjson"));
   for (const r of finalRecords) out.write(r);

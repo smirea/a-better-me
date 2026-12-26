@@ -225,11 +225,33 @@ test("nothing but zeros is a label where such names count nothing, and an empty 
   expect([says("Virgin Olive Oil", 14), says("Salt and Vinegar Potato Chips", 28), says("Walnut Halves", 100)]).toEqual([false, false, false]);
 });
 
-test("an old barcode is found through other old ones, in any order of the rows", () => {
+test("old barcode links only survive when the old labels agree with the current formula, in any order", () => {
   const rows: [string, Row][] = [["00011110000141", { same: "00011110000142" }], ["00011110000142", { same: "00011110000143" }]];
-  const stale = new Map(rows.map(([barcode]) => [barcode, "stale"]));
-  for (const some of [rows, rows.toReversed()])
-    expect(buildProducts([pkg("00011110000143")], curate(...some), stale).finalRecords.map(({ barcodes }) => barcodes)).toEqual([["00011110000141", "00011110000142", "00011110000143"]]);
+  for (const some of [rows, rows.toReversed()]) {
+    const previous = rows.map(([id]) => pkg(id, {
+      nameOnly: true, nutrients100: {}, serving: null,
+      previous: { ...pkg(id), nutrients100: { k: 399, p: 10, f: 12, c: 64, "307": 470 } },
+    }));
+    const { finalRecords } = buildProducts([...previous, pkg("00011110000143")], curate(...some));
+    expect(finalRecords).toHaveLength(1);
+    expect(finalRecords[0]!.barcodes).toEqual(["00011110000141", "00011110000142", "00011110000143"]);
+    expect(finalRecords[0]!.nutrients).toEqual({ k: 160, p: 4, f: 4.8, c: 25.6 });
+  }
+});
+
+test("a stale low-calorie soda cannot inherit a regular formula even through a curated link", () => {
+  const old = "00078000020809", regular = "00078000000010";
+  const can = { perUnit: "mL" as const, serving: { quantity: 473, unit: "mL" as const } };
+  for (const same of [regular, "^" + regular, "!" + regular]) {
+    const ten = pkg(old, { ...can, name: "Dr Pepper TEN", nutrients100: { k: 3, p: 0, f: 0, c: 0.7 } });
+    const soda = pkg(regular, { ...can, name: "Dr Pepper", nutrients100: { k: 42, p: 0, f: 0, c: 11 } });
+    for (const previous of [ten, undefined]) {
+      const noLabel = pkg(old, { name: ten.name, nameOnly: true, previous, nutrients100: {}, serving: null });
+      const { finalRecords } = buildProducts([noLabel, soda], curate([old, { same }]));
+      expect(finalRecords.find((p) => p.barcodes.includes(old))?.nutrients).toBeUndefined();
+      expect(finalRecords.find((p) => p.barcodes.includes(regular))?.barcodes).toEqual([regular]);
+    }
+  }
 });
 
 test("what one source leaves empty is taken from the other, each by its own serving", () => {
