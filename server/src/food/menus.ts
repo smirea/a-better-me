@@ -15,6 +15,8 @@ export type MenuPart = { id: string; code: string; grams: number; optional: "inc
 export type MenuItem = {
   code: string; name: string; shortName?: string; per: Label["per"]; sizes: FoodSize[]; nutrients: Nutrients; ingredients?: string;
   parts?: MenuPart[];
+  /** What else the chain sells it as, which a search finds it by: "Grilled Nuggets, 12 ct" for the nuggets. */
+  also?: string[];
   /** Only ordered on something else (a bun, a slice of cheese), so it is found only when the chain is named. */
   topping?: true;
   /** What a part adds to one item, where that is other numbers than the part's by itself. Never found by a search. */
@@ -41,13 +43,12 @@ const MENUS: Menu[] = [
   },
 ];
 
-/** The size suffixes the menu scripts add to an item sold in several, smallest first. A count ("12 ct") goes by its number. */
+/** The size suffixes the menu scripts add to an item sold in several, smallest first. */
 const SIZES = ["kids", "short", "tall", "grande", "venti", "trenta", "single", "double", "triple", "quad", "small", "medium", "large"];
 function sized(name: string) {
   // Only a size suffix is split off: "Bacon, Gouda & Egg Sandwich" is one item, sold in one size.
   const [, item = name, suffix = ""] = /^(.*), ([^,]+)$/.exec(name) ?? [];
-  const count = /^(\d+) ct$/.exec(suffix);
-  const size = count ? Number(count[1]) : SIZES.indexOf(suffix.toLowerCase());
+  const size = SIZES.indexOf(suffix.toLowerCase());
   return size >= 0 ? { item, size } : { item: name, size };
 }
 
@@ -59,7 +60,7 @@ const indexed = MENUS.flatMap((menu) =>
     const { item, size } = sized(food.name);
     // What tells it from the rest of the menu.
     const named = searchWords(item).filter((word) => !brand.includes(word));
-    return { menu, food, id: derivedId(menu.key, food.code), own, words: [...own, ...(menu.aliases ?? [])], named, item, size };
+    return { menu, food, id: derivedId(menu.key, food.code), own, words: [...own, ...(menu.aliases ?? []), ...searchWords((food.also ?? []).join(" "))], named, item, size };
   }),
 );
 const byId = new Map(indexed.map((entry) => [entry.id, entry]));
@@ -127,21 +128,11 @@ export function menuItem(db: Db, id: string, now: string): FoundFood | undefined
 const placeOf = (db: Db, { brand }: Menu): string | null => db.all("places").find(({ name }) => compact(name).startsWith(compact(brand)))?.id ?? null;
 
 type Entry = (typeof indexed)[number];
-/**
- * What a menu item is as a part of another: archived, since nobody ate it by itself. That keeps it out of the library and
- * the place's menu until it is logged, which brings an archived food back. An item with parts of its own (nuggets and
- * their sauces) is another food on a salad, one without them: the row the item itself is saved as has to have them.
- */
-function asPart({ menu, food, id }: Entry): Pick<Entry, "menu" | "food" | "id"> {
-  const code = `${food.code}|part`;
-  return food.parts ? { menu, id: derivedId(menu.key, code), food: { ...food, code } } : { menu, food, id };
-}
-
 /** Menu items as the dishes they are saved as, with what each can be ordered with, as that is saved already, corrections and all. */
 function found(db: Db, items: Entry[], now: string): FoundFood[] {
   const places = new Map([...new Set(items.map(({ menu }) => menu))].map((menu) => [menu, placeOf(db, menu)]));
-  const lines = items.map(({ menu, food }) => (food.parts ?? []).map((line) => ({ line, part: asPart(byCode.get(`${menu.key}/${line.code}`)!) })));
-  // Read once for all of them: every size of the nuggets has the same nine sauces.
+  const lines = items.map(({ menu, food }) => (food.parts ?? []).map((line) => ({ line, part: byCode.get(`${menu.key}/${line.code}`)! })));
+  // Read once for all of them: every sandwich has the same buns.
   const foods = lives(db, lines.flat().map(({ part }) => part.id));
   const versions = new Map(db.byIds("food_versions", [...foods.values()].flatMap(({ versionId }) => versionId ?? [])).map((version) => [version.id, version]));
   return items.map((entry, at) => {
@@ -159,8 +150,11 @@ function found(db: Db, items: Entry[], now: string): FoundFood[] {
   });
 }
 
-/** Its ids follow from its code, so logging it on two devices makes one. */
-function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Pick<Entry, "menu" | "food" | "id">, placeId: string | null, now: string, archived = false) {
+/**
+ * Its ids follow from its code, so logging it on two devices makes one. A part is archived, since nobody ate it by itself.
+ * That keeps it out of the library and the place's menu until it is logged, which brings an archived food back.
+ */
+function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Entry, placeId: string | null, now: string, archived = false) {
   const versionId = derivedId(menu.key, code, "v1");
   return {
     food: { ...newFood({ id, kind: "dish", name, shortName: shortName ?? null, brand: menu.brand, placeId, sizes, versionId, archived }, now), saved: false },

@@ -10,6 +10,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { countsTheSame, type Label } from "../server/src/food/label";
 import type { MenuItem, MenuPart } from "../server/src/food/menus";
 
 const SITE = "https://www.chick-fil-a.com";
@@ -34,10 +35,6 @@ const BUNS = ["Buttery White Bun", "White Bun (Unbuttered)", "Multigrain Brioche
 const DRESSINGS = [
   "Avocado Lime Ranch Dressing", "Creamy Salsa Dressing", "Garden Herb Ranch Dressing", "Zesty Apple Cider Vinaigrette Dressing",
   "Light Balsamic Vinaigrette Dressing", "Light Italian Dressing", "Fat-Free Honey Mustard Dressing",
-];
-const SAUCES = [
-  "Chick-fil-A Sauce", "Polynesian Sauce", "Barbeque Sauce", "Honey Mustard Sauce", "Garden Herb Ranch Sauce", "Honey Roasted BBQ Sauce",
-  "Sweet & Spicy Sriracha Sauce", "Spicy Chick-fil-A Sauce", "Zesty Buffalo Sauce",
 ];
 const SPICY_GRILLED = "Spicy Grilled Filet (Cold)";
 const CHICKEN = [
@@ -72,11 +69,6 @@ const BUILDS: Record<string, Build> = {
   "Side Salad": { with: [DRESSINGS, ["Crispy Bell Peppers"]] },
   "Hash Brown Scramble Burrito": { with: [["Hash Browns, Small"]], protein: "Chick-fil-A Nuggets, 8 ct" },
   "Hash Brown Scramble Bowl": { with: [["Hash Browns, Small"]], protein: "Chick-fil-A Nuggets, 8 ct" },
-  // A packet to dip in. A second kind is logged by itself.
-  ...Object.fromEntries(
-    ["Chick-fil-A Nuggets, 8 ct", "Chick-fil-A Nuggets, 12 ct", "Chick-fil-A Nuggets, 30 ct", "Grilled Nuggets, 8 ct", "Grilled Nuggets, 12 ct", "Grilled Nuggets, 30 ct",
-      ...[2, 3, 4, 10].map((count) => `Chick-fil-A Chick-n-Strips, ${count} ct`)].map((name) => [name, { extra: [SAUCES] }]),
-  ),
   "Chick-fil-A Chicken Biscuit": breakfast(false),
   "Spicy Chicken Biscuit": breakfast(false),
   "Egg White Grill": breakfast(true),
@@ -135,13 +127,16 @@ const WORDS = [
   "sandwich", "biscuit", "muffin", "burrito", "wrap", "salad", "bowl", "cookie", "brownie", "cone", "milkshake", "float", "parfait", "bun", "filet",
   "nugget", "strip", "mini", "roll",
 ];
-/** The one size: the cup's, or the word for one of it. A count also gives one piece. */
+/** The one size: the cup's, or the word for one of it. */
 function sizesOf(category: string, name: string, grams: number) {
-  const weighs = (id: string, weight = grams) => ({ id, name: id, grams: Math.round(weight * 10) / 10 });
+  const weighs = (id: string, weight = grams) => ({ id, name: id, grams: Math.round(weight * 100) / 100 });
   const count = /(?:^|, )(\d+) ct(?:$| )/i.exec(name)?.[1];
   const words = name.toLowerCase().replaceAll("chick-n-strips", "strips").replaceAll("chick-n-minis", "minis").split(/[^a-z]+/).map((word) => word.replace(/s$/, ""));
   const piece = /Drinks|Coffee|Salad Toppings/.test(category) ? undefined : WORDS.findLast((word) => words.includes(word));
-  if (count) return [weighs("order"), ...(piece ? [weighs(piece, grams / Number(count))] : [])];
+  if (count) {
+    if (!piece) throw new Error(`${name} has no word for one of it`);
+    return [weighs(piece, grams / Number(count))];
+  }
   // A tray's numbers are for one piece, or for all of what has no pieces. A gallon's are for a serving of 12 fl oz. Never
   // "cup", which means 240 mL.
   if (name.endsWith(" Tray") && grams > 500) return [weighs("tray")];
@@ -156,7 +151,7 @@ mkdirSync(CACHE, { recursive: true });
 const table = /<script[^>]*application\/json[^>]*>([\s\S]*?)<\/script>/.exec((await page(`${SITE}/nutrition-allergens`))!)![1]!;
 const categories: Category[] = JSON.parse(table).state["nutrition-allergens-table-store"].tableData.nutrition;
 
-/** What is sold in several sizes is one item each, and what is sold with several things is one item with them as parts. */
+/** What is sold with several things is one item with them as parts. */
 const sold = categories.flatMap(({ menu, items }) =>
   items.flatMap((item) => {
     const isBuilt = item.sub_items?.some((one) => /w\/ No /.test(clean(one.title)));
@@ -269,20 +264,53 @@ for (const [name, build] of Object.entries(BUILDS)) {
 }
 if (problems.length) throw new Error(problems.join("\n"));
 
+/** The piece an item is so many of: "Grilled Nuggets, 12 ct" and a tray of them are grilled nuggets. */
+const kindOf = (name: string) =>
+  name.replace(/, \d+ ct$/i, "").replace(/ Kid['’]s Meal$/, "").replace(/ Tray$/, "").replace(/ \(Cooked & Chilled for Later\)$/, "")
+    .replace(/^(?:(?:\d+ ct|\d+ pack|Small|Medium|Large|Chilled) )+/i, "").replace(/^Chick-fil-A /, "");
+const pieceOf = ({ sizes }: MenuItem) => sizes.find(({ id }) => WORDS.includes(id))?.grams;
+const countOf = (item: MenuItem) => Math.round(item.per.quantity / pieceOf(item)!);
+/** Whether two are more and fewer of one piece. Half a brownie on a tray is another. */
+function isSame(one: MenuItem, other: MenuItem) {
+  const [a, b] = [pieceOf(one)!, pieceOf(other)!];
+  const [x, y] = [one, other].map((item) => ({ nutrients: item.nutrients, per: { quantity: countOf(item), unit: "serving" as const } })) as [Label, Label];
+  return Math.abs(a - b) <= 0.1 * Math.max(a, b) && countsTheSame(x, y, Math.min(x.per.quantity, y.per.quantity));
+}
+
+// What is sold by several counts is one food, eaten by the piece. A small and a large are not: each has numbers of its own.
+const foldedInto = new Map<string, string>();
+const byKind = Object.groupBy([...items.values()].filter((item) => pieceOf(item) && !item.within), ({ name }) => kindOf(name));
+for (const group of Object.values(byKind)) {
+  const isPlain = ({ name }: MenuItem) => !/ Tray$|Kid['’]s Meal|^\d+ pack /.test(name);
+  const foods: MenuItem[][] = [];
+  for (const item of group!.toSorted((a, b) => Number(isPlain(b)) - Number(isPlain(a)))) {
+    const same = foods.find((all) => all.every((one) => isSame(one, item)));
+    if (same) same.push(item);
+    else foods.push([item]);
+  }
+  for (const all of foods) {
+    const name = all[0]!.name.replace(/, \d+ ct$/, "").replace(/^(?:Small|Medium|Large) (?=.* Tray$)/, "");
+    if (all.length === 1 && name === all[0]!.name) continue;
+    // The middle one by its calories, so the others are off by the least.
+    const caloriesOf = (item: MenuItem) => item.nutrients.k! / countOf(item);
+    const plain = all.filter((one) => isPlain(one) || !isPlain(all[0]!)).toSorted((a, b) => caloriesOf(a) - caloriesOf(b));
+    const base = plain[Math.floor(plain.length / 2)]!;
+    const ingredients = base.ingredients ?? all.find((one) => one.ingredients)?.ingredients;
+    for (const one of all) { items.delete(one.name); foldedInto.set(one.code, codeOf(name)); }
+    if (items.has(name)) throw new Error(`Two foods are called ${name}`);
+    items.set(name, { ...base, code: codeOf(name), name, ...(ingredients && { ingredients }), also: all.map((one) => one.name).filter((one) => one !== name) });
+    console.log(`${name} (as ${base.name}): ${all.map((one) => one.name).join("; ")}`);
+  }
+}
+for (const item of items.values()) {
+  const now = (code: string) => foldedInto.get(code) ?? code;
+  if (item.parts) item.parts = item.parts.map((part) => ({ ...part, id: now(part.id), code: now(part.code), ...(part.instead && { instead: now(part.instead) }) }));
+}
+
 /** What a part is called on a sandwich's row and in "no pepper jack": the app's own two words make both Jacks "Jack Cheese". */
-const shortOf = (name: string) =>
-  name.replace(/, (?:\d+ ct|Small)$| \(.*\)$| Dressing$/g, "").replace(/^(\S+ \S+) Cheese$/, "$1").replace(/^Chick-fil-A (?!Sauce)/, "");
+const shortOf = (name: string) => name.replace(/, Small$| \(.*\)$| Dressing$/g, "").replace(/^(\S+ \S+) Cheese$/, "$1").replace(/^Chick-fil-A (?!Sauce)/, "");
 const used = new Set([...items.values()].flatMap((item) => (item.parts ?? []).map(({ code }) => code)));
 for (const item of items.values()) if (used.has(item.code)) item.shortName = shortOf(item.name);
-
-// The sizes of a tray are the same piece.
-for (const [name, item] of items) {
-  const [, tray] = /^(?:Small|Medium|Large) (.+ Tray)$/.exec(name) ?? [];
-  const same = tray && [...items.values()].filter((one) => one.name.endsWith(` ${tray}`) && Bun.deepEquals([one.per, one.nutrients], [item.per, item.nutrients]));
-  if (!same || same.length < 2) continue;
-  for (const one of same) items.delete(one.name);
-  items.set(tray, { ...item, code: codeOf(tray), name: tray });
-}
 
 const all = [...items.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 if (new Set(all.map(({ code }) => code)).size < all.length) throw new Error("Two items share a code");

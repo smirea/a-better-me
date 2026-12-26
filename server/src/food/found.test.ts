@@ -549,34 +549,30 @@ test("a chain's item is saved with what it can be ordered with once an agent nam
 
 test("menu items that were merged are one result, and leave room for the next", async () => {
   const server = serverIn({});
-  const [small, medium, large] = (await server.search("grilled nuggets")).map((one) => one.food.id);
-  for (const foodId of [small, medium]) await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "order" } }] });
-  expect((await server.call("POST", `/foods/${medium}/merge`, { from: [small] })).status).toBe(200);
-  expect((await server.search("cfa grilled nuggets")).map((one) => one.food.id).slice(0, 2)).toEqual([medium, large]);
+  // Its cherry and root beer have the same numbers.
+  const id = (all: any[], name: string) => all.find((one) => one.food.name === name).food.id;
+  const all = await server.search("chick fil a frosted");
+  const [cherry, beer] = [id(all, "Frosted Coca-Cola Cherry"), id(all, "Frosted Barq’s Root Beer")];
+  for (const foodId of [cherry, beer]) await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "serving" } }] });
+  expect((await server.call("POST", `/foods/${beer}/merge`, { from: [cherry] })).status).toBe(200);
+  const ids = (await server.search("cfa frosted")).map((one) => one.food.id);
+  expect(ids).toHaveLength(all.length);
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 test("what a logged item could have had is no food of the owner's until it is logged, and is still found", async () => {
   const server = serverIn({});
   const place = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
   const first = async (query: string) => (await server.search(query))[0].food;
-  const log = async (foodId: string) => server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "order" } }] });
+  const log = async (foodId: string) => server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "salad" } }] });
   const menu = async () => (await server.call("GET", `/places/${place}`)).body.items.map((one: { name: string }) => one.name).toSorted();
-  const nuggets = await first("chick fil a nuggets 12");
-  const sauce = await first("chick fil a polynesian sauce");
-  await log(nuggets.id);
-  expect(await menu()).toEqual([nuggets.name]);
-  expect((await first("chick fil a polynesian sauce")).id).toBe(sauce.id);
-  await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId: sauce.id, amount: { quantity: 1, unit: "packet" } }] });
-  expect(await menu()).toEqual([nuggets.name, sauce.name].toSorted());
-});
-
-test("nuggets a salad could have had still come with their sauces when they are ordered", async () => {
-  const server = serverIn({});
-  const log = async (foodId: string, unit: string, changes: { id: string; part: number }[] = []) =>
-    (await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit }, changes }] })).body.entries[0].amounts.k;
-  await log((await server.search("chick fil a cobb salad"))[0].food.id, "salad");
-  const nuggets = (await server.search("chick fil a grilled nuggets 8"))[0];
-  expect(await log(nuggets.food.id, "order", [{ id: "polynesian-sauce", part: 1 }])).toBe(240);
+  const salad = await first("chick fil a cobb salad");
+  const dressing = await first("chick fil a creamy salsa dressing");
+  await log(salad.id);
+  expect(await menu()).toEqual([salad.name]);
+  expect((await first("chick fil a creamy salsa dressing")).id).toBe(dressing.id);
+  await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId: dressing.id, amount: { quantity: 1, unit: "packet" } }] });
+  expect(await menu()).toEqual([salad.name, dressing.name].toSorted());
 });
 
 test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {
@@ -589,7 +585,18 @@ test("a dish made by hand with a menu item's name doesn't hide the item once the
 
 test("a chain's item comes first by its own name, before a shorter one with other words", async () => {
   const first = async (query: string) => (await serverIn({}).search(query))[0].food.name;
-  for (const name of ["Chick-fil-A Nuggets, 12 ct", "Chick-fil-A Sauce", "Chick-fil-A Chicken Sandwich", "Grilled Nuggets, 12 ct"]) expect(await first(name)).toBe(name);
+  for (const name of ["Chick-fil-A Nuggets", "Chick-fil-A Sauce", "Chick-fil-A Chicken Sandwich", "Grilled Nuggets"]) expect(await first(name)).toBe(name);
+});
+
+test("an item sold by several counts is one food, found by any of them, and a small and a large are two", async () => {
+  const server = serverIn({});
+  const all = async (query: string, word: string) => (await server.search(query)).filter((one) => one.food.name.includes(word)).map((one) => one.food);
+  const [nuggets, ...more] = await all("chick-fil-a grilled nuggets 12 ct", "Grilled Nuggets");
+  expect(more).toEqual([]);
+  const log = { day: "2026-12-26", minute: 800, items: [{ foodId: nuggets.id, amount: { quantity: 12, unit: "nugget" } }] };
+  expect(Math.round((await server.call("POST", "/food-entries", log)).body.entries[0].amounts.k)).toBe(200);
+  expect((await all("cfa grilled nuggets 8 ct", "Grilled Nuggets")).map(({ id }) => id)).toEqual([nuggets.id]);
+  expect(await all("chick-fil-a fries", "Fries")).toHaveLength(3);
 });
 
 test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {
