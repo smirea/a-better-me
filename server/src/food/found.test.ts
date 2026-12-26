@@ -862,6 +862,25 @@ test("a match in both the name and brand outranks a popular collaboration", asyn
   expect((await server.search("coca"))[0].food.brand).toBe("Coca-Cola");
 });
 
+test("store searches fill open places with the house brand while keeping literal matches first", async () => {
+  const server = serverIn({ products: [
+    made("00072252100205", "Pure Maple Syrup", "Kirkland Signature", 30, { k: 80 }, { scans: 70 }),
+    made("00072252100206", "Maple Syrup", "Costco", 30, { k: 85 }),
+    made("00072252100207", "Rolled Oats", "Member's Mark", 40, OATS, { plain: QUAKER.plain }),
+    made("00072252100208", "Rolled Oats", "Good & Gather", 40, OATS),
+    made("00072252100209", "Rolled Oats", "Great Value", 40, OATS),
+    made("00072252100210", "Great Value Oat Bars", "Another Brand", 68, BAR),
+  ] });
+  const brands = async (query: string) => (await server.search(query)).map((hit) => hit.product?.brand ?? hit.food.brand);
+  expect(await brands("maple syrup costco")).toEqual(["Costco", "Kirkland Signature"]);
+  expect(await brands("Costco Kirkland maple syrup")).toEqual(["Kirkland Signature"]);
+  expect(await brands("Costco")).toEqual(["Costco"]);
+  expect(await brands("Sam's Club oats")).toEqual(["Member's Mark"]);
+  expect(await brands("club oats")).toEqual([]);
+  expect(await brands("Target oats")).toEqual(["Good & Gather"]);
+  expect(await brands("Walmart oat")).toEqual(["Great Value"]);
+});
+
 test("a named cereal or beer beats a flavor unless the query specifies the variant", async () => {
   const server = serverIn({ products: [
     made("00072252100202", "Raisin Bran Cereal", "Kellogg's", 59, { k: 190 }, { scans: 60 }),

@@ -201,6 +201,20 @@ struct FoodSearchTests {
         #expect(names(try await offline.search("greek yogurt", branded: false)) == ["branded Nonfat Greek Yogurt"])
     }
 
+    @Test func aStoreSearchShowsTheActualHouseBrandOfAPlainFood() async throws {
+        var oats = food("Rolled oats, dry", id: "usda-173904", [.energy: 380], source: .usda)
+        for (storeName, brand) in [("Costco", "Kirkland Signature"), ("Sam's Club", "Member's Mark"),
+                                   ("Target", "Good & Gather"), ("Walmart", "Great Value")] {
+            oats.product = FoodProduct(id: "00030000010402", of: oats.food.id, name: "Rolled Oats")
+            oats.product?.brand = brand
+            let online = try await search(StubBranded(hits: [oats]))
+            let query = "oats \(storeName)"
+            let result = try #require(try await online.search(query).first)
+            #expect(result.helping.name(matching: FoodText.terms(query)) == "Rolled Oats By \(brand)")
+            #expect(result.helping.name(matching: FoodText.terms("club oats")) == oats.food.name)
+        }
+    }
+
     @Test func aNamedBrandShowsItsPackageOfTheSamePlainFood() async throws {
         let oats = food("Rolled oats, dry", id: "usda-173904", [.energy: 380], source: .usda)
         var quaker = oats

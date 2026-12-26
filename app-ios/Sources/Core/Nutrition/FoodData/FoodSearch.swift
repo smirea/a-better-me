@@ -28,6 +28,11 @@ private func brandQueryTerms(_ terms: [String]) -> [String] {
         switch term {
         case "coke", "cocacola": ["coca", "cola"]
         case "tjs": ["trader", "joe"]
+        // A store search can also find a plain food sold under the store's own brand.
+        case "costco": [term, "kirkland", "signature"]
+        case "sam" where terms.contains("club"): [term, "member", "mark"]
+        case "walmart": [term, "great", "value"]
+        case "target": [term, "good", "gather"]
         default: [term]
         }
     }

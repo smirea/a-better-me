@@ -92,6 +92,13 @@ function spaced(terms: string[], brands: SearchIndex["brands"]) {
   }
 }
 
+// Search the store's own label without claiming a store stocks any particular food.
+// The phone also recognizes these pairs when showing which package matched a plain food.
+const houseBrands = ([
+  ["Costco", "Kirkland Signature"], ["Sam's Club", "Member's Mark"],
+  ["Walmart", "Great Value"], ["Target", "Good & Gather"],
+] as const).map(([store, brand]) => ({ store: searchWords(store), brand: searchWords(brand) }));
+
 /** An actual word or a prefix the user is still typing is stronger evidence than a spelling guess. */
 function corrected(terms: string[], vocabulary: SearchIndex["vocabulary"], matched: boolean) {
   for (const [i, word] of terms.entries()) {
@@ -149,9 +156,10 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
 }
 
 /** Both the release's short lists and full searches use exactly the same scoring and tie order. */
-export function scoreRow(line: string, terms: string[], partial: boolean) {
+export function scoreRow(line: string, terms: string[], partial: boolean, house?: string) {
   if (!terms.every((word) => line.includes(" " + word))) return;
   const [ids, same, title, maker, country, scans, amounts] = line.split("\t") as [string, string, string, string, string, string, string];
+  if (house && maker.trim() !== house) return;
   const name = title.trim().split(" "), brand = maker.trim() ? maker.trim().split(" ") : [];
   if (terms.some((word) => /^\d+$/.test(word) && ![...name, ...brand].some((token) => token === word || token === word + "g"))) return;
   // “365 by Whole Foods Market” can be named by either half. “H-E-B Organics”
@@ -162,7 +170,8 @@ export function scoreRow(line: string, terms: string[], partial: boolean) {
   const keepPackage = brandMatch || (terms.length > 1 && terms[0] === brand[0] && !name.includes(terms[0]!));
   const hiddenBrand = terms.length === 1 && same.startsWith("usda-") && brand[0]?.startsWith(terms[0]!);
   const score = rank(terms, name, brand, country.trim(), Number(scans), partial, same, brandMatch);
-  return { ids, same, amounts, keepPackage, score: hiddenBrand ? score - 6 : score };
+  // House brands fill spare places below every literal match, even one without any scans.
+  return { ids, same, amounts, keepPackage, score: score - (hiddenBrand ? 6 : 0) - (house ? 200 : 0) };
 }
 
 type Match = { barcode: string; product: Product };
@@ -247,7 +256,7 @@ export function foodDatabase(bucket: R2Bucket) {
         floor = best.at(-1)![1].score;
       }
     };
-    const match = async (terms: string[], fullList = false): Promise<void> => {
+    const match = async (terms: string[], fullList = false, house?: string): Promise<void> => {
       const full = terms.filter((word) => word.length >= 2);
       const starts = (full.length ? full : terms).map((word) => {
         for (let size = Math.min(4, word.length); size > 2; size--) {
@@ -266,7 +275,7 @@ export function foodDatabase(bucket: R2Bucket) {
       const rows = file.slice(0, split), labels = file.slice(split + 2);
       const longest = terms.reduce((a, b) => a.length >= b.length ? a : b);
       for (const line of linesWith(rows, " " + longest)) {
-        const scored = scoreRow(line, terms, typing);
+        const scored = scoreRow(line, terms, typing, house);
         if (!scored) continue;
         const { ids, same, score, amounts, keepPackage } = scored;
         let codes = ids.split(",");
@@ -305,6 +314,14 @@ export function foodDatabase(bucket: R2Bucket) {
     if (readings.length) {
       const typo = corrected(readings[0]!, vocabulary, found.size > 0);
       if (typo) await match(typo);
+    }
+    if (found.size < limit && readings.length) {
+      const terms = readings[0]!;
+      for (const { store, brand } of houseBrands) {
+        if (terms.length <= store.length || !store.every((word) => terms.includes(word))) continue;
+        const rest = terms.filter((word) => !store.includes(word) && !brand.includes(word));
+        await match([...brand, ...rest], true, brand.join(" "));
+      }
     }
     // An amount may be printed in the name even when the structured serving is missing.
     if (size && !found.size) {
