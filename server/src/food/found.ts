@@ -226,18 +226,28 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
   const suffix = product.market ? ` (${marketName(product.market)})` : "";
   const name = product.name + suffix, shortName = product.shortName ? product.shortName + suffix : null;
   const isTaken = Boolean(db.get("food_products", barcode));
-  const label = nutrients && { per, nutrients };
+  const { serving: own, size: count, ...whole } = packages?.[barcode] ?? {};
+  let label = nutrients && { per, nutrients };
+  if (own && nutrients && own.quantity !== per.quantity) {
+    const { quantity, unit } = own;
+    const amounts = Object.fromEntries(Object.entries(nutrients).map(([id, value]) => [id, value * quantity / per.quantity]));
+    const printed = { per: { quantity, unit }, nutrients: amounts };
+    if (!contradiction(printed)) label = printed;
+  }
+  // Parts are recorded for one serving, independently of the label's per-100 or per-serving basis.
+  const scale = own && serving && own.unit === serving.unit ? own.quantity / serving.quantity : 1;
+  const portions = scale === 1 ? parts : parts.map((part) => ({ ...part, grams: tidy(part.grams * scale) }));
   // A dish is only of its own place. Where the owner made two foods of its packages, this is of the one with its numbers.
   const others = db.byIds("food_products", barcodes).map((row) => live(db, row.foodId)).filter((food) => food.kind !== "dish");
   const another = others.find((food) => stays(db, known(db, food), label)) ?? others[0];
   return settle(
     db,
     {
-      barcode: isTaken ? undefined : barcode, name, brand, store: storeOf(barcode, brand), serving, whole: packages?.[barcode] ?? {}, ingredients, source,
+      barcode: isTaken ? undefined : barcode, name, brand, store: storeOf(barcode, brand), serving: own ?? serving, whole, ingredients, source,
       label,
       sourceUrl: source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined,
     },
-    { is: another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: size, parts },
+    { is: another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: own ? count : size, parts: portions },
     now,
   );
 }

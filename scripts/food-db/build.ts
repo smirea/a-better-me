@@ -65,13 +65,17 @@ function exactPlainId(name: string, brand: string | null, ingredients?: string):
   return id;
 }
 
+type ServingSpec = { quantity: number; unit: "g" | "mL"; text?: string };
+
 export type InternalProduct = {
   barcodes: string[]; name: string; shortName?: string; brand: string | null;
   perUnit: "g" | "mL"; nutrients100: Nutrients; macrosRescaled: boolean;
-  serving: { quantity: number; unit: "g" | "mL"; text?: string } | null;
+  serving: ServingSpec | null;
   packages: Record<string, { grams?: number; milliliters?: number }>;
   /** Of joined packages, what one container is on those whose own label counts a serving in them. */
   containers?: InternalProduct["packages"];
+  /** Of joined packages, each package's own serving by barcode. */
+  servings?: Record<string, ServingSpec>;
   ingredients?: string; parts?: Product["parts"]; plainCand?: string;
   source: "open_food_facts" | "usda"; scans: number; hasImage: boolean; date: string;
   market?: Product["market"];
@@ -318,6 +322,15 @@ function containersOf({ containers, barcodes: [barcode], serving }: InternalProd
   return containers ?? (count?.unit === "container" ? { [barcode!]: { [serving!.unit === "mL" ? "milliliters" : "grams"]: tidy(serving!.quantity / count.quantity) } } : {});
 }
 
+/** Each package's own serving, by barcode. */
+function servingsOf({ servings, barcodes: [barcode], serving }: InternalProduct): Record<string, ServingSpec> {
+  return servings ?? (serving ? { [barcode!]: serving } : {});
+}
+
+const sameAmount = (a: number, b: number) => Math.abs(a - b) <= 0.005 * Math.max(a, b);
+const sameServingSize = (a: NonNullable<Product["size"]>, b?: Product["size"]) =>
+  Boolean(b && a.unit === b.unit && sameAmount(a.quantity, b.quantity));
+
 /** Whose numbers a product takes comes first, so what is joined is compared with that one: "counts the same" doesn't chain. */
 const byNumbers = (preferred?: InternalProduct) => (a: InternalProduct, b: InternalProduct) => {
   const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
@@ -347,7 +360,8 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   const usual = list.find((x) => x.serving && x.serving.unit === nWin.perUnit)?.serving ?? list.find((x) => x.serving)?.serving ?? null;
   const serv = labels.every((one) => canCollapse({ ...nWin, serving: usual }, one, true)) ? usual : (nWin.serving ?? usual);
   const containers: InternalProduct["packages"] = {};
-  for (const x of list) { Object.assign(packages, x.packages); Object.assign(containers, containersOf(x)); }
+  const servings: Record<string, ServingSpec> = {};
+  for (const x of list) { Object.assign(packages, x.packages); Object.assign(containers, containersOf(x)); Object.assign(servings, servingsOf(x)); }
   for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
     for (const [id, v] of Object.entries(x.nutrients100)) {
       if (nutrients100[id] !== undefined) continue;
@@ -360,7 +374,7 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   return {
     barcodes, market: p.market, name: p.name, shortName: p.shortName ?? list.find((x) => x.shortName)?.shortName,
     brand: canonicalBrand !== undefined ? canonicalBrand : p.brand, perUnit: nWin.perUnit, nutrients100, macrosRescaled: nWin.macrosRescaled,
-    serving: serv, packages, containers, labels,
+    serving: serv, packages, containers, servings, labels,
     ingredients: list.find((x) => x.source === "usda" && x.ingredients)?.ingredients ?? p.ingredients ?? list.find((x) => x.ingredients)?.ingredients,
     parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: plainHolder?.plainCand,
     source: nWin.source, scans: list.reduce((s, x) => s + x.scans, 0),
@@ -620,7 +634,7 @@ export function applyCuration(
     while (old.has(end) && !path.has(end)) { path.add(end); end = old.get(end)!; }
     const target = old.has(end) ? undefined : byBc.get(end);
     if (!target || target.droppedReason) continue;
-    Object.assign(target, { containers: containersOf(target), barcodes: [...target.barcodes, barcode].sort() });
+    Object.assign(target, { containers: containersOf(target), servings: servingsOf(target), barcodes: [...target.barcodes, barcode].sort() });
     counts.adoptedDroppedHubs++;
   }
   for (const rec of records) for (const bc of rec.barcodes) byBc.set(bc, rec);
@@ -771,20 +785,50 @@ export function buildProducts(
       if (odd.length) {
         const { name, shortName, brand } = p, stay = <T>(by: Record<string, T> = {}) => Object.fromEntries(Object.entries(by).filter(([bc]) => !leaving.has(bc)));
         collapsed.push(...odd.map((one) => ({ ...one, name, shortName, brand, plainCand })));
-        Object.assign(p, { barcodes: p.barcodes.filter((bc) => !leaving.has(bc)), packages: stay(p.packages), containers: stay(containersOf(p)), scans: odd.reduce((scans, one) => scans - one.scans, p.scans) });
+        const barcodes = p.barcodes.filter((bc) => !leaving.has(bc));
+        const keptServings = stay(servingsOf(p));
+        const keptServing = p.serving && Object.values(keptServings).some((s) => s.unit === p.serving!.unit && sameAmount(s.quantity, p.serving!.quantity))
+          ? p.serving
+          : (Object.values(keptServings).find((s) => s.unit === p.perUnit) ?? Object.values(keptServings)[0] ?? p.serving);
+        Object.assign(p, { barcodes, packages: stay(p.packages), containers: stay(containersOf(p)), servings: keptServings, serving: keptServing, scans: odd.reduce((scans, one) => scans - one.scans, p.scans) });
         if (!p.barcodes.length) continue;
       }
       if (m.dropNutrient && nutrients) { nutrients = { ...nutrients }; delete nutrients[m.dropNutrient]; plainSubDropped++; }
       if (plain) { plainMatched++; if (m.twinSwapped) plainTwinSwapped++; }
       else if (like) plainLiked++;
     }
-    let { serving, packages } = p, size = parseServingCount(serving?.text);
+    let { serving } = p, size = parseServingCount(serving?.text);
     // "1 container" is a cup of yogurt on one package and says nothing of the tub it was joined with, so where they
     // differ, each package's weight is its own container.
     const containers = containersOf(p), one = size?.unit === "container" ? serving!.quantity / size.quantity : undefined;
-    if ((one || Object.keys(containers).length) && !p.barcodes.every((bc) => one && Math.abs((containers[bc]?.grams ?? containers[bc]?.milliliters ?? 0) - one) <= 0.02 * one)) {
-      if (one) { size = undefined; serving = { quantity: serving!.quantity, unit: serving!.unit }; }
-      packages = { ...packages, ...containers };
+    const mixedContainers = Boolean(
+      (one || Object.keys(containers).length) &&
+      !p.barcodes.every((bc) => one && Math.abs((containers[bc]?.grams ?? containers[bc]?.milliliters ?? 0) - one) <= 0.02 * one),
+    );
+    if (mixedContainers && one) {
+      size = undefined;
+      serving = { quantity: serving!.quantity, unit: serving!.unit };
+    }
+    const baseWeights = mixedContainers ? { ...p.packages, ...containers } : p.packages;
+    const packages: NonNullable<Product["packages"]> = {};
+    for (const [bc, weight] of Object.entries(baseWeights)) packages[bc] = { ...weight };
+    if (p.barcodes.length > 1) {
+      const ownServings = servingsOf(p);
+      for (const bc of p.barcodes) {
+        const raw = ownServings[bc];
+        if (!raw || raw.unit !== per.unit) continue;
+        const own: ServingSpec = raw.text ? raw : { quantity: raw.quantity, unit: raw.unit };
+        const ownSize = parseServingCount(own.text);
+        const differs = !serving || own.unit !== serving.unit || !sameAmount(own.quantity, serving.quantity) || (ownSize !== undefined && !sameServingSize(ownSize, size));
+        if (!differs) continue;
+        // A multipack whose own serving counts containers keeps its pack weight beside `size: 1 container`, so a scan gets both.
+        let weight = packages[bc];
+        if (mixedContainers && ownSize?.unit === "container") {
+          const pack = p.packages[bc], unit = own.unit === "mL" ? "milliliters" : "grams";
+          if ((pack?.[unit] ?? 0) > (own.quantity / ownSize.quantity) * 1.02) weight = { ...pack };
+        }
+        packages[bc] = { ...weight, serving: own, ...(ownSize && { size: ownSize }) };
+      }
     }
     const rec: Product = {
       barcodes: p.barcodes, name: p.name, ...(p.market && { market: p.market }),

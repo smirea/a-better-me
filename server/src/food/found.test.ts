@@ -150,6 +150,134 @@ describe("a barcode", () => {
     expect(body.food.packages.map((row: any) => [row.barcode, row.grams])).toEqual([[one, null], [other, 408]]);
   });
 
+  const [packCode, bagCode, ozCode] = ["00014100040001", "00014100042952", "00014100049999"] as const;
+  const crackers = made(packCode, "Cheddar Crackers", "Pepperidge Farm", 30, { k: 140, p: 3, f: 5, c: 20 }, {
+    barcodes: [packCode, bagCode, ozCode],
+    serving: { quantity: 30, unit: "g", text: "55 Pieces (30g)" },
+    size: { quantity: 55, unit: "piece" },
+    packages: {
+      [packCode]: { grams: 56.7, serving: { quantity: 57, unit: "g", text: "1 Pack (57g)" }, size: { quantity: 1, unit: "pack" } },
+      [bagCode]: { grams: 187.1 },
+      [ozCode]: { serving: { quantity: 28, unit: "g", text: "1 oz" } },
+    },
+  });
+  const [fourPack, tub] = ["00818290010001", "00818290010002"] as const;
+  const yogurt = made(fourPack, "Plain Yogurt", "Chobani", 150, { k: 90, p: 15, f: 0, c: 6 }, {
+    barcodes: [fourPack, tub],
+    serving: { quantity: 150, unit: "g" },
+    packages: {
+      [fourPack]: { grams: 600, serving: { quantity: 150, unit: "g", text: "1 container" }, size: { quantity: 1, unit: "container" } },
+      [tub]: { grams: 907, serving: { quantity: 170, unit: "g", text: "3/4 cup" }, size: { quantity: 0.75, unit: "cup" } },
+    },
+  });
+
+  test("a scan of a multi-barcode product uses that package's serving size and count while search lists the product once", async () => {
+    const server = serverIn({ products: [crackers, yogurt] });
+
+    // Search lists the product once at its canonical serving even when another package sorts first.
+    const hits = await server.search("cheddar crackers");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({
+      food: { id: `gtin-${packCode}`, sizes: [{ id: "serving", grams: 30 }, { id: "piece", grams: 0.5455 }, { id: "container", grams: 187.1 }] },
+      version: { contents: { per: { quantity: 30, unit: "g" }, nutrients: { k: 140, p: 3, f: 5, c: 20 } } },
+      product: { id: bagCode, grams: 187.1 },
+    });
+
+    // Scanning each barcode gets its own serving size, count, scaled label, and package weight under one food id.
+    const scannedPack = (await server.look(packCode)).body;
+    expect(scannedPack).toMatchObject({
+      food: { id: `gtin-${packCode}`, sizes: [{ id: "pack", grams: 57 }, { id: "container", grams: 56.7 }] },
+      version: { contents: { per: { quantity: 57, unit: "g" }, nutrients: { k: 266, p: 5.7, f: 9.5, c: 38 } } },
+      product: { id: packCode, grams: 56.7 },
+    });
+    const scannedBag = (await server.look(bagCode)).body;
+    expect(scannedBag).toMatchObject({
+      food: { id: `gtin-${packCode}`, sizes: [{ id: "serving", grams: 30 }, { id: "piece", grams: 0.5455 }, { id: "container", grams: 187.1 }] },
+      version: { contents: { per: { quantity: 30, unit: "g" }, nutrients: { k: 140 } } },
+      product: { id: bagCode, grams: 187.1 },
+    });
+    const scannedOz = (await server.look(ozCode)).body;
+    expect(scannedOz.food.sizes).toEqual([{ id: "serving", name: "serving", grams: 28 }]);
+    expect(scannedOz.version.contents.per).toEqual({ quantity: 28, unit: "g" });
+
+    // Mixed containers: 4-pack keeps one cup as `container` and the whole pack as `package`; tub keeps its 3/4 cup serving.
+    const scannedFourPack = (await server.look(fourPack)).body;
+    expect(scannedFourPack).toMatchObject({
+      food: { sizes: [{ id: "container", grams: 150 }, { id: "package", grams: 600 }] },
+      version: { contents: { per: { quantity: 150, unit: "g" }, nutrients: { k: 90, p: 15, f: 0, c: 6 } } },
+      product: { id: fourPack, grams: 150 },
+    });
+    const scannedTub = (await server.look(tub)).body;
+    expect(scannedTub).toMatchObject({
+      food: { sizes: [{ id: "serving", grams: 170 }, { id: "cup", grams: 226.7 }, { id: "container", grams: 907 }] },
+      version: { contents: { per: { quantity: 170, unit: "g" }, nutrients: { k: 102, p: 17, f: 0, c: 6.8 } } },
+      product: { id: tub, grams: 907 },
+    });
+    const [yogurtHit] = await server.search("chobani plain yogurt");
+    expect(yogurtHit).toMatchObject({
+      food: { id: `gtin-${fourPack}`, sizes: [{ id: "container", grams: 150 }, { id: "package", grams: 600 }] },
+      version: { contents: { per: { quantity: 150, unit: "g" } } },
+    });
+    expect(yogurtHit.product.id).toBe(fourPack);
+  });
+
+  test("scanning another package of an already logged product keeps the logged food and entries intact", async () => {
+    const server = serverIn({ products: [crackers, yogurt] });
+
+    const saved = (await server.add(bagCode)).body.food;
+    const logged = await server.call("POST", "/food-entries", {
+      day: "2026-12-26", minute: 720, items: [{ barcode: bagCode, amount: { quantity: 1, unit: "serving" } }],
+    });
+    expect(logged.status).toBe(200);
+
+    const looked = (await server.look(packCode)).body;
+    expect(looked).toMatchObject({
+      known: true,
+      food: { id: saved.id, saved: true, sizes: saved.sizes },
+      version: { id: saved.versionId, saved: true },
+      product: { id: packCode, foodId: saved.id, grams: 56.7, saved: false },
+    });
+    const added = (await server.add(packCode)).body;
+    expect(added).toMatchObject({ created: false, food: { id: saved.id, sizes: saved.sizes } });
+    expect(added.food.packages.map((row: any) => [row.barcode, row.grams])).toEqual([
+      [packCode, 56.7],
+      [bagCode, 187.1],
+    ]);
+
+    const entry = (await server.call("GET", `/food-entries/${logged.body.entries[0].id}`)).body;
+    expect(entry).toMatchObject({ grams: 30, amounts: { k: 140, p: 3, f: 5, c: 20 } });
+
+    // Adding a four-pack to a saved tub keeps the tub's sizes and records one cup as the four-pack's container weight.
+    const savedTub = (await server.add(tub)).body.food;
+    const addedFourPack = (await server.add(fourPack)).body;
+    expect(addedFourPack).toMatchObject({ created: false, food: { id: savedTub.id, sizes: savedTub.sizes } });
+    expect(addedFourPack.food.packages.map((row: any) => [row.barcode, row.grams])).toEqual([
+      [fourPack, 150],
+      [tub, 907],
+    ]);
+  });
+
+  test("each package of a plain food with several barcodes keeps its own serving label and weight", async () => {
+    const [canister, packet] = ["00030000010402", "00030000010419"] as const;
+    const multiOats = made(canister, "Old Fashioned Oats", "Quaker", 40, OATS, {
+      barcodes: [canister, packet],
+      plain: plain("Rolled oats, dry"),
+      packages: {
+        [canister]: { grams: 1190 },
+        [packet]: { grams: 55, serving: { quantity: 55, unit: "g", text: "1 packet" }, size: { quantity: 1, unit: "packet" } },
+      },
+    });
+    const server = serverIn({ products: [multiOats] });
+    const first = (await server.add(canister)).body;
+    const second = (await server.add(packet)).body;
+    expect([first.created, second.created]).toEqual([true, false]);
+    expect(second.food.id).toBe(multiOats.plain);
+    expect(second.food.packages.map((row: any) => [row.barcode, row.grams, row.label.per.quantity, row.label.nutrients.k])).toEqual([
+      [canister, 1190, 40, 150],
+      [packet, 55, 55, 206.25],
+    ]);
+  });
+
   test("a store's own code without the store is the one product with that code, and none when two stores have it", async () => {
     const chips = (id: string) => made(id, "Corn Chips", "Trader Joe's", 28, { k: 150, f: 8, c: 17, p: 2 });
     const almonds = made("00085239270158", "Roasted Almonds", "Good & Gather", 28, { k: 170, f: 15, c: 6, p: 6 }, { plain: "usda-170158" });

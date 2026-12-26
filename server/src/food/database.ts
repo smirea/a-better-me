@@ -13,6 +13,8 @@ export const RELEASE = "2026-12-25-77abd6cb";
 const positive = z.number().positive();
 const text = z.string().min(1);
 const measured = z.strictObject({ quantity: positive, unit: z.enum(["g", "mL"]) });
+const serving = measured.extend({ text: text.optional() });
+const size = z.strictObject({ quantity: positive, unit: text });
 /** One product, as a line of a release holds it. The release step refuses any other. */
 export const Product = z.strictObject({
   /** Every package of it: 14 digits, or a store's own code as `<store>-<item code>`. */
@@ -25,10 +27,13 @@ export const Product = z.strictObject({
   /** What `nutrients` are for. */
   per: measured,
   nutrients: nutrientAmounts.optional(),
-  serving: measured.extend({ text: text.optional() }).optional(),
+  serving: serving.optional(),
   /** What one serving counts, as `Identity.serving`. */
-  size: z.strictObject({ quantity: positive, unit: text }).optional(),
-  packages: z.record(z.string(), z.strictObject({ grams: positive.optional(), milliliters: positive.optional() })).optional(),
+  size: size.optional(),
+  /** Per-package weight and, when it differs from the product's, its own printed serving and count. */
+  packages: z
+    .record(z.string(), z.strictObject({ grams: positive.optional(), milliliters: positive.optional(), serving: serving.optional(), size: size.optional() }))
+    .optional(),
   ingredients: text.optional(),
   /** The plain food it is, by its name and its numbers. */
   plain: text.optional(),
@@ -222,13 +227,24 @@ export function foodDatabase(bucket: R2Bucket) {
       const typo = corrected(readings[0]!, vocabulary, found.size > 0);
       if (typo) await match(typo);
     }
-    return Promise.all(sorted().map(async ([, { barcode, labels }]) => {
-      if (barcode.startsWith("usda-") || saved(barcode)) return barcode;
+    const detailsFor = async (barcode: string, labels: string) => {
       for (const line of linesWith(labels, `"${barcode}"`)) {
         const details = JSON.parse(line) as Product;
-        if (details.barcodes.includes(barcode)) return { barcode, product: details };
+        if (details.barcodes.includes(barcode)) return details;
       }
-      return product(barcode);
+      return (await product(barcode))?.product;
+    };
+    return Promise.all(sorted().map(async ([, { barcode, labels }]) => {
+      if (barcode.startsWith("usda-") || saved(barcode)) return barcode;
+      const details = await detailsFor(barcode, labels);
+      if (!details) return;
+      // Lists show the usual serving. Use a real package for it so a later scan and the search result agree.
+      if (details.packages?.[barcode]?.serving) {
+        const available = details.barcodes.filter((id) => saved(id) === undefined);
+        barcode = available.find((id) => !details.packages?.[id]?.serving) ??
+          available.find((id) => details.packages?.[id]?.serving?.quantity === details.serving?.quantity) ?? barcode;
+      }
+      return { barcode, product: details };
     }));
   }
   return { product, search };

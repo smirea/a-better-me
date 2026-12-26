@@ -140,8 +140,56 @@ test("a container is as much as the package it is on says, not one it was joined
 
   const [joined] = buildProducts([cup, small, tub], curate()).finalRecords;
   expect(joined?.size).toBeUndefined();
-  expect(joined?.packages).toEqual({ "00011110000050": { grams: 150 }, "00011110000051": { grams: 100 }, "00011110000052": { grams: 907 } });
+  expect(joined?.packages).toEqual({
+    "00011110000050": { grams: 150, serving: { quantity: 150, unit: "g", text: "1 container" }, size: { quantity: 1, unit: "container" } },
+    "00011110000051": { grams: 100, serving: { quantity: 100, unit: "g", text: "1 container" }, size: { quantity: 1, unit: "container" } },
+    "00011110000052": { grams: 907, serving: { quantity: 170, unit: "g", text: "3/4 cup" }, size: { quantity: 0.75, unit: "cup" } },
+  });
   expect(buildProducts([cup], curate()).finalRecords[0]?.size).toEqual({ quantity: 1, unit: "container" });
+});
+
+test("a multi-barcode product keeps each package's own serving size and count when different", () => {
+  const crackers = { name: "Cheddar Crackers", nutrients100: { k: 467, p: 10, f: 17, c: 67 } };
+  const bag = pkg("00011110000201", { ...crackers, scans: 10, serving: { quantity: 30, unit: "g", text: "55 Pieces (30g)" }, packages: { "00011110000201": { grams: 187.1 } } });
+  const pack = pkg("00011110000202", { ...crackers, scans: 2, serving: { quantity: 57, unit: "g", text: "1 Pack (57g)" }, packages: { "00011110000202": { grams: 56.7 } } });
+  const singleOz = pkg("00011110000203", { ...crackers, serving: { quantity: 28, unit: "g", text: "1 oz" } });
+  const sparse = pkg("00011110000204", { ...crackers, serving: { quantity: 30, unit: "g", text: "30g" } });
+  const wrongUnit = pkg("00011110000205", { ...crackers, perUnit: "mL", serving: { quantity: 30, unit: "mL", text: "1 cup" } });
+
+  const [joined] = buildProducts([bag, pack, singleOz, sparse, wrongUnit], curate()).finalRecords;
+  expect(joined?.serving).toEqual({ quantity: 30, unit: "g", text: "55 Pieces (30g)" });
+  expect(joined?.size).toEqual({ quantity: 55, unit: "piece" });
+  expect(joined?.packages).toEqual({
+    "00011110000201": { grams: 187.1 },
+    "00011110000202": { grams: 56.7, serving: { quantity: 57, unit: "g", text: "1 Pack (57g)" }, size: { quantity: 1, unit: "pack" } },
+    "00011110000203": { serving: { quantity: 28, unit: "g", text: "1 oz" } },
+  });
+
+  // Same weight with a different countable unit still overrides the product's count.
+  const granola = { name: "Ancient Grain Granola", nutrients100: { k: 433, p: 10, f: 17, c: 60 } };
+  const pouch = pkg("00011110000210", { ...granola, scans: 5, serving: { quantity: 30, unit: "g", text: "1/3 cup" } });
+  const bar = pkg("00011110000211", { ...granola, serving: { quantity: 30, unit: "g", text: "1 bar" } });
+  const [sameWeight] = buildProducts([pouch, bar], curate()).finalRecords;
+  expect(sameWeight?.size).toEqual({ quantity: 0.333333, unit: "cup" });
+  expect(sameWeight?.packages).toEqual({
+    "00011110000211": { serving: { quantity: 30, unit: "g", text: "1 bar" }, size: { quantity: 1, unit: "bar" } },
+  });
+
+  // A multipack whose own serving is one container keeps its pack weight beside `size: 1 container`.
+  const fourPack = pkg("00011110000220", {
+    name: "Plain Yogurt", nutrients100: { k: 60, p: 10, f: 0, c: 4 }, scans: 4,
+    serving: { quantity: 150, unit: "g", text: "1 container" }, packages: { "00011110000220": { grams: 600 } },
+  });
+  const tub = pkg("00011110000221", {
+    name: "Plain Yogurt", nutrients100: { k: 60, p: 10, f: 0, c: 4 },
+    serving: { quantity: 170, unit: "g", text: "3/4 cup" }, packages: { "00011110000221": { grams: 907 } },
+  });
+  const [yogurt] = buildProducts([fourPack, tub], curate()).finalRecords;
+  expect(yogurt?.size).toBeUndefined();
+  expect(yogurt?.packages).toEqual({
+    "00011110000220": { grams: 600, serving: { quantity: 150, unit: "g", text: "1 container" }, size: { quantity: 1, unit: "container" } },
+    "00011110000221": { grams: 907, serving: { quantity: 170, unit: "g", text: "3/4 cup" }, size: { quantity: 0.75, unit: "cup" } },
+  });
 });
 
 test("a package is its plain food by the numbers only, in its own serving too", () => {

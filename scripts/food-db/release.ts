@@ -67,8 +67,10 @@ export function problem({ barcodes, per, nutrients, packages = {}, plain, like, 
   if (barcodes.some((id, at) => at && barcodes[at - 1]! >= id)) return "its barcodes aren't sorted";
   const nobodys = barcodes.find((id) => /^\d+$/.test(id) && inStore(id));
   if (nobodys) return `${nobodys} is a store's own code without the store`;
-  const other = Object.entries(packages).find(([id, { grams, milliliters }]) => !barcodes.includes(id) || !(grams ?? milliliters));
-  if (other) return `its package ${other[0]} is none of its barcodes, or has no weight`;
+  const other = Object.entries(packages).find(([id, { grams, milliliters, serving }]) => !barcodes.includes(id) || !(grams ?? milliliters ?? serving));
+  if (other) return `its package ${other[0]} is none of its barcodes, or has no weight or serving`;
+  const badServing = Object.entries(packages).find(([, { serving, size }]) => (size && !serving) || (serving && serving.unit !== per.unit));
+  if (badServing) return `its package ${badServing[0]} has a serving that doesn't match the product`;
   if (nutrients && !Object.keys(nutrients).length) return "its numbers are empty";
   return nutrients && contradiction({ per, nutrients });
 }

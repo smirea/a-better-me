@@ -28,6 +28,21 @@ test("a search for a brand shows both of its products that differ, also when eac
   expect(shownAs(yogurt("00011110000001", "Other", 116, 3), ...maker)).toEqual(["", "00011110000001", ""]);
 });
 
+test("a release keeps valid per-package servings and refuses incomplete or unit-mismatched ones", () => {
+  const base = { barcodes: ["00011110000001", "00011110000002"], name: "Cheddar Crackers", per: { quantity: 30, unit: "g" }, nutrients: { k: 140, p: 3, f: 5, c: 20 }, source: "usda" };
+  const valid = {
+    ...base,
+    packages: { "00011110000002": { serving: { quantity: 57, unit: "g", text: "1 pack" }, size: { quantity: 1, unit: "pack" } } },
+  };
+  expect(pack([JSON.stringify(valid)]).barcodes.get("0002")).toEqual([JSON.stringify(valid)]);
+  const invalid = [
+    { ...base, packages: { "00011110000002": {} } },
+    { ...base, packages: { "00011110000002": { grams: 57, size: { quantity: 1, unit: "pack" } } } },
+    { ...base, packages: { "00011110000002": { serving: { quantity: 240, unit: "mL" } } } },
+  ];
+  for (const one of invalid) expect(() => pack([JSON.stringify(one)])).toThrow();
+});
+
 test("the releases kept are the last ones uploaded, not the last ones by name", () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 12, minute));
   const files = { "2026-12-25-ffdc652b": at(1), "2026-12-25-6bf10aed": at(2), "2026-12-24-99999999": at(0) };
