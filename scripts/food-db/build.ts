@@ -127,7 +127,8 @@ function countsAs(lbl: Label, pf: PlainFood, serving: InternalProduct["serving"]
   const own = lbl.per.quantity === 100 && serving?.unit === lbl.per.unit ? serving.quantity : 0;
   if (!countsTheSame(lbl, food, comparedAt(lbl.per, pf.sizes)) || !countsTheSame(lbl, food, own)) return false;
   // A 62 g bun and a 44 g bun can agree per 100 g. Logging "1 bun" would still use the plain food's weight.
-  if (!serving || serving.unit !== lbl.per.unit) return true;
+  // With no calorie panel of its own the package can still use the plain food at its measured weight.
+  if (!serving || serving.unit !== lbl.per.unit || lbl.nutrients.k === undefined) return true;
   const count = parseServingCount(serving.text);
   if (!count || count.unit === "container" || count.unit === "serving") return true;
   const each = pf.sizes.find((s) => s.id === count.unit)?.grams;
@@ -311,6 +312,7 @@ const variantsDiffer = (a: string, b: string) => {
 /** How many of the numbers that are compared a package tells, besides its calories. */
 const told = ({ nutrients100 }: InternalProduct) => ["p", "f", "c", "606", "269", "291", "307"].filter((id) => nutrients100[id] !== undefined).length;
 const tellsCalories = ({ nutrients100 }: InternalProduct) => nutrients100.k !== undefined;
+const hasMacros = (n: Nutrients) => n.p !== undefined && n.f !== undefined && n.c !== undefined;
 /** What a product tells once a package joins it: its own numbers, and those only the package has. */
 const withAlso = (product: InternalProduct, one: InternalProduct): InternalProduct => ({ ...product, nutrients100: { ...one.nutrients100, ...product.nutrients100 } });
 /** What a product tells that a package doesn't. */
@@ -352,7 +354,7 @@ const sameAmount = (a: number, b: number) => Math.abs(a - b) <= 0.005 * Math.max
 // A close enough match to share a search result can still have different numbers on the wrapper.
 function packagePanel(one: InternalProduct, quantity: number, per: number, shared: Nutrients, source: Product["source"]) {
   const n = one.nutrients100;
-  if (one.nameOnly || n.k === undefined || n.f === undefined || n.c === undefined || n.p === undefined) return;
+  if (one.nameOnly || n.k === undefined || !hasMacros(n)) return;
   // A shorter panel doesn't confirm another package's extra nutrients or its source.
   if (one.source === source && Object.keys(n).length === Object.keys(shared).length &&
     Object.entries(n).every(([id, v]) => shared[id] !== undefined && sameAmount(v, shared[id]! * 100 / per))) return;
@@ -368,7 +370,8 @@ const sameServingSize = (a: NonNullable<Product["size"]>, b?: Product["size"]) =
 const byNumbers = (preferred?: InternalProduct) => (a: InternalProduct, b: InternalProduct) => {
   const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
   const servRank = (x: InternalProduct) => Math.min(x.serving?.quantity ?? 0, 15);
-  return Number(tellsCalories(b)) - Number(tellsCalories(a)) || Number(b === preferred) - Number(a === preferred) || told(b) - told(a) ||
+  return Number(tellsCalories(b)) - Number(tellsCalories(a)) || Number(b === preferred) - Number(a === preferred) ||
+    Number(hasMacros(b.nutrients100)) - Number(hasMacros(a.nutrients100)) || told(b) - told(a) ||
     servRank(b) - servRank(a) || freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) ||
     Number(b.source === "usda") - Number(a.source === "usda") || b.scans - a.scans || a.barcodes[0]!.localeCompare(b.barcodes[0]!);
 };
@@ -383,8 +386,9 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
     Number(b.hasImage) - Number(a.hasImage) || b.date.localeCompare(a.date) || a.barcodes[0]!.localeCompare(b.barcodes[0]!),
   );
   const p = list[0]!;
-  const numList = list.filter((x) => Object.keys(x.nutrients100).length > 0).sort(byNumbers(preferred));
-  const nWin = numList[0] ?? p;
+  // Compare all the labels when grouping, but publish one actual panel. A missing vitamin on a new
+  // formula cannot be filled in from a sibling barcode with similar calories.
+  const nWin = list.filter((x) => Object.keys(x.nutrients100).length > 0).sort(byNumbers(preferred))[0] ?? p;
   const barcodes = [...new Set(list.flatMap((x) => x.barcodes))].sort();
   const packages: Record<string, { grams?: number; milliliters?: number }> = {};
   const nutrients100: Nutrients = { ...nWin.nutrients100 };
@@ -401,14 +405,6 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
     Object.assign(packages, pack.packages);
     Object.assign(containers, containersOf(pack));
     Object.assign(servings, servingsOf(pack));
-  }
-  for (const x of numList.slice(1)) if (x.perUnit === nWin.perUnit) {
-    for (const [id, v] of Object.entries(x.nutrients100)) {
-      if (nutrients100[id] !== undefined) continue;
-      if ((id === "606" && (nutrients100.f ?? 0) === 0) || ((id === "269" || id === "291") && (nutrients100.c ?? 0) === 0) || (id === "539" && (nutrients100["269"] ?? 0) === 0)) continue;
-      const cand = { ...nutrients100, [id]: v };
-      if (!checkLabelContradiction(cand, nWin.perUnit, serv?.quantity ?? null, p.name)) nutrients100[id] = v;
-    }
   }
   const plainHolder = list.find((x) => x.plainCand && x.plainCand !== "none") ?? list.find((x) => x.plainCand);
   return {

@@ -229,6 +229,8 @@ test("a package is its plain food by the numbers only, in its own serving too", 
   const bun = "Hamburger bun", nutrients100 = PLAIN.get(called(bun))!.nutrients;
   expect(is(bun, { nutrients100, serving: { quantity: 62, unit: "g", text: "1 bun" } })).toBe(false);
   expect(is(bun, { nutrients100, serving: { quantity: 90, unit: "g", text: "2 buns" } })).toBe(true);
+  // The USDA branded record only has macros. Its 28 g serving still counts as plain almonds.
+  expect(is("Almonds", { nutrients100: { p: 21.43, f: 50, c: 21.43 }, serving: { quantity: 28, unit: "g", text: "1/4 cup" } })).toBe(true);
 });
 
 test("a serving in mL is a weight when the package says so", () => {
@@ -559,14 +561,23 @@ test("a package cannot add more sugar than its own total when products share a r
   expect(() => curate([next, { portion }])).toThrow("invalid package portion");
 });
 
-test("equal macros don't give the shorter label a sibling's extra nutrients", () => {
+test("the group uses one complete panel even if a partial one lists more nutrients", () => {
+  const [food] = buildProducts([
+    pkg("00011110000449", { scans: 10, nutrients100: { k: 400, f: 12, c: 64, "269": 14, "291": 4, "307": 165 } }),
+    pkg("00011110000450"),
+  ], []).finalRecords;
+  expect(food?.nutrients).toEqual({ k: 160, p: 4, f: 4.8, c: 25.6 });
+});
+
+test("equal macros don't give either label a sibling's extra nutrients", () => {
   const bottle = "00011110000451", can = "00011110000452";
   const [food] = buildProducts([
     pkg(bottle, { scans: 10, nutrients100: { k: 400, p: 10, f: 12, c: 64, "307": 165 } }),
-    pkg(can),
+    pkg(can, { nutrients100: { k: 400, p: 10, f: 12, c: 64, "401": 250 } }),
   ], []).finalRecords;
   expect(food?.nutrients?.["307"]).toBe(66);
-  expect(food?.packages?.[can]?.panel?.nutrients).toEqual({ k: 160, p: 4, f: 4.8, c: 25.6 });
+  expect(food?.nutrients?.["401"]).toBeUndefined();
+  expect(food?.packages?.[can]?.panel?.nutrients).toEqual({ k: 160, p: 4, f: 4.8, c: 25.6, "401": 100 });
 });
 
 test("a verified Canadian package joins the Canadian label even if the uploader selected the US", () => {
