@@ -93,7 +93,9 @@ const PROTEINS: Record<string, string> = {
 
 type Field = { label: string; value: string | number };
 type Row = { title: string; link: string; fields: Field[]; sub_items?: Row[] };
-type Page = { activeOption?: { title?: string; nutrition?: Field[] }; extras?: { title: string; calories?: string }[] };
+type Offered = { title: string; calories?: string };
+type Option = { title?: string; nutrition?: Field[]; ingredients?: string };
+type Page = { activeOption?: Option; options?: Option[]; includes?: Offered[]; extras?: Offered[] };
 type Category = { menu: string; items: Row[] };
 
 /** A page, cached under its path. A few rows have no link, and the site sends one page in circles: those have none. */
@@ -112,10 +114,11 @@ async function page(link: string): Promise<string | undefined> {
   return file.text();
 }
 
+const statement = (text: string | undefined) => text?.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 /** The statement of what the page shows, which is in the JSON it is drawn from. */
 function ingredientsOf(html: string | undefined) {
   const found = /"ingredients":("(?:[^"\\]|\\.)+")/.exec(html ?? "")?.[1];
-  return found && (JSON.parse(found) as string).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  return found && statement(JSON.parse(found) as string);
 }
 
 /** The data a page is drawn from. */
@@ -201,32 +204,40 @@ const inTable = new Set(categories.flatMap(({ items }) => items.flatMap((item) =
 const extras = new Map<string, number>();
 const aliases = new Map<string, Set<string>>();
 const unprinted = new Set<string>();
-for (const link of links) {
-  const html = await page(link);
-  const { activeOption, extras: offered = [] }: Page = stateOf(html)["cfa-pdp-store"] ?? {};
+// A packaged meal has a page with its dressing or sauce, and one each for the regular and the premium without it: the first is
+// what is handed over.
+const isPart = (link: string) => /packaged-meals\/(?:regular|premium)/.test(link);
+for (const link of links.toSorted((a, b) => Number(isPart(a)) - Number(isPart(b)))) {
+  const { activeOption, options = [], includes = [], extras: offered = [] }: Page = stateOf(await page(link))["cfa-pdp-store"] ?? {};
   for (const one of offered) extras.set(clean(one.title), Number.parseInt(one.calories ?? ""));
-  // A page for a wrap's packaged meal counts its dressing, and the one for the regular or premium meal does not.
-  if (inTable.has(link.replace(/\/$/, "")) || /packaged-meals\/(?!regular|premium)/.test(link)) continue;
-  const value = (label: string) => String(activeOption?.nutrition?.find((one) => one.label === label)?.value ?? "");
-  // What isn't printed is missing, or "0" without its unit.
-  if (!activeOption?.title || !value("Fat").endsWith("g")) { unprinted.add(new URL(link).pathname); continue; }
-  const name = named(activeOption.title);
-  if (SAME[name]) { aliases.set(SAME[name], (aliases.get(SAME[name]) ?? new Set()).add(name)); continue; }
-  if (NO_FOOD.includes(name) || ordered.has(name.split(" w/ ")[0]!.replace("Grilled Chicken Club", "Chick-fil-A Grilled Chicken Club Sandwich"))) continue;
-  const nutrients = Object.fromEntries(Object.entries({ k: "Calories", f: "Fat", c: "Carbs", p: "Protein" }).map(([id, label]) => [id, Number.parseFloat(value(label))]));
-  const there = items.get(name);
-  if (there) {
-    // The table is right: a family meal's page adds a dressing and crackers to the nuggets.
-    if (Object.entries(nutrients).some(([id, amount]) => there.nutrients[id] !== amount)) console.log(`${link} has other numbers for ${name}: ${JSON.stringify(nutrients)}`);
-    continue;
+  if (inTable.has(link.replace(/\/$/, ""))) continue;
+  const isMeal = link.includes("/packaged-meals/");
+  for (const option of isMeal && options.length ? options : [activeOption]) {
+    const value = (label: string) => String(option?.nutrition?.find((one) => one.label === label)?.value ?? "");
+    // What isn't printed is missing, or "0" without its unit.
+    if (!option?.title || !value("Fat").endsWith("g")) { unprinted.add(new URL(link).pathname); continue; }
+    // "8 oz" is two words to a search.
+    const name = named(option.title).replace(/^8oz (.+)$/, "$1, 8 oz Bottle");
+    if (SAME[name]) { aliases.set(SAME[name], (aliases.get(SAME[name]) ?? new Set()).add(name)); continue; }
+    if (NO_FOOD.includes(name) || ordered.has(name.split(" w/ ")[0]!.replace("Grilled Chicken Club", "Chick-fil-A Grilled Chicken Club Sandwich"))) continue;
+    const nutrients = Object.fromEntries(Object.entries({ k: "Calories", f: "Fat", c: "Carbs", p: "Protein" }).map(([id, label]) => [id, Number.parseFloat(value(label))]));
+    const there = items.get(name);
+    if (there) {
+      // The table is right: a family meal's page adds a dressing and crackers to the nuggets.
+      if (!isPart(link) && Object.entries(nutrients).some(([id, amount]) => there.nutrients[id] !== amount)) console.log(`${link} has other numbers for ${name}: ${JSON.stringify(nutrients)}`);
+      continue;
+    }
+    const ingredients = statement(option.ingredients);
+    const bottle = name.endsWith(" Bottle") && { per: { quantity: 236.6, unit: "mL" as const }, sizes: [{ id: "bottle", name: "bottle", milliliters: 236.6 }], also: [clean(option.title)] };
+    items.set(name, { code: codeOf(name), name, per: { quantity: 1, unit: "serving" }, sizes: [], ...bottle, nutrients, ...(ingredients && { ingredients }) });
+    // The dressing or sauce in it, and what the page offers for it.
+    const packet = isMeal && includes.find(({ calories }) => Number.parseInt(calories ?? "") > 0);
+    if (packet) BUILDS[name] = { with: [[packet, ...offered].map(({ title }) => clean(title))] };
   }
-  const ingredients = ingredientsOf(html);
-  const bottle = name.startsWith("8oz ") && { per: { quantity: 236.6, unit: "mL" as const }, sizes: [{ id: "bottle", name: "bottle", milliliters: 236.6 }] };
-  items.set(name, { code: codeOf(name), name, per: { quantity: 1, unit: "serving" }, sizes: [], ...bottle, nutrients, ...(ingredients && { ingredients }) });
 }
 // A packet of honey or an egg has only its calories printed, beside what it goes on.
 for (const [name, k] of extras) {
-  if (!items.has(name) && !NO_FOOD.includes(name) && !Number.isNaN(k)) items.set(name, { code: codeOf(name), name, per: { quantity: 1, unit: "serving" }, sizes: [], nutrients: { k }, topping: true });
+  if (!items.has(name) && !NO_FOOD.includes(name) && !name.startsWith("8oz ") && !Number.isNaN(k)) items.set(name, { code: codeOf(name), name, per: { quantity: 1, unit: "serving" }, sizes: [], nutrients: { k }, topping: true });
 }
 console.log(`No numbers are printed for ${[...unprinted].join(", ")}`);
 

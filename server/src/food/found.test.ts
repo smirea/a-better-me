@@ -588,6 +588,10 @@ test("a chain's item comes first by its own name, before a shorter one with othe
   for (const name of ["Chick-fil-A Nuggets", "Chick-fil-A Sauce", "Chick-fil-A Chicken Sandwich", "Grilled Nuggets"]) expect(await first(name)).toBe(name);
   for (const name of ["Honey", "Coke Float", "Regular Spicy Cool Wrap Packaged Meal"]) expect(await first(`chick-fil-a ${name}`)).toBe(name);
   expect(await first("chick-fil-a bacon biscuit")).toBe("Bacon Biscuit");
+  expect(await first("cfa 8 oz polynesian sauce")).toBe("Polynesian Sauce, 8 oz Bottle");
+  expect(await first("cfa 8oz polynesian sauce")).toBe("Polynesian Sauce, 8 oz Bottle");
+  // What goes on something else is not what these ask for.
+  for (const query of ["Chick-fil-A", "Chick-fil-A grilled", "Chick-fil-A spicy"]) expect(await first(query)).not.toMatch(/Filet$/);
 });
 
 test("an item sold by several counts is one food, found by any of them, and a small and a large are two", async () => {
