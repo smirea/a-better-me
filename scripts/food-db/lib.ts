@@ -66,9 +66,15 @@ const PKG_UNITS: Record<string, ["g" | "mL", number]> = {
 
 export function parsePackageSize(quantity = "", unit: "g" | "mL"): number | undefined {
   if (!quantity) return undefined;
-  const text = quantity.replace(/(\d+)\s*lbs?\.?,?\s*(\d+(?:\.\d+)?)\s*oz\b/gi, (b, lb, oz) =>
-    Number(oz) < 16 ? `${Number(lb) + Number(oz) / 16} lb` : b,
-  );
+  const text = quantity
+    .replace(/(\d)\s+\.(\d)/g, "$1.$2")
+    .replace(/\b([1-9]\d{0,2}),(\d{3})\b(?=\s*(?:g|grm|gm|ml|mlt)\b)/gi, "$1$2")
+    .replace(/(?:(\d+)\s+)?(\d+)\/(\d+)(?=\s*(?:fl\.?\s*oz|oz|lbs?)\b)/gi, (_, whole, numerator, denominator) =>
+      String(Number(whole ?? 0) + Number(numerator) / Number(denominator)),
+    )
+    .replace(/(\d+)\s*lbs?\.?,?\s*(\d+(?:\.\d+)?)\s*oz\b/gi, (b, lb, oz) =>
+      Number(oz) < 16 ? `${Number(lb) + Number(oz) / 16} lb` : b,
+    );
   const sizes = [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*(fl\.?\s*oz|kg|grm|gm|g|lbs?|onz|oza|oz|mlt|ml|cl|dl|l)\b/gi)].flatMap((m) => {
     const said = m[2]!.toLowerCase().replace(/^fl\.?\s*oz$/, "fl oz");
     const entry = PKG_UNITS[said === "oz" && unit === "mL" ? "fl oz" : said];
@@ -76,7 +82,11 @@ export function parsePackageSize(quantity = "", unit: "g" | "mL"): number | unde
     const amt = Number(m[1]!.replace(",", ".")) * entry[1];
     return entry[0] === unit && amt > 0 && Number.isFinite(amt) ? [{ amt, metric: Number.isInteger(entry[1]) }] : [];
   });
-  const picked = sizes.find((s) => s.metric) ?? sizes[0];
+  const metric = sizes.find((s) => s.metric), imperial = sizes.find((s) => !s.metric);
+  // Some USDA rows lost digits in conversion ("5.3 OZ/50 g"). Do not pick either of two
+  // materially different net weights. The other source may still supply a reliable one.
+  if (metric && imperial && Math.abs(metric.amt - imperial.amt) > Math.max(1, imperial.amt * 0.05)) return;
+  const picked = metric ?? imperial;
   return picked && Number(picked.amt.toPrecision(4));
 }
 
