@@ -868,7 +868,8 @@ export function cleanBrand(rawBrand: string, rawOwner = ""): string {
   if (!b || JUNK_BRAND.test(b)) return "";
   for (let i = 0; i < 4; i++) {
     const next = b.replace(CORP_RE, "").trim().replace(/[,-]+$/, "").trim();
-    if (next === b || next.length < 2) break;
+    // Stripping the company in "Smith & Co." would leave a dangling conjunction and a different brand.
+    if (next === b || next.length < 2 || /\s(?:&|and)$/i.test(next)) break;
     b = next;
   }
   b = b.replace(/\s+/g, " ").trim();

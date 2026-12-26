@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  checkLabelContradiction, cleanServingText, inferOffUnit, inferUsdaUnit, isWeighed, mergeNutrition, resolveUnit, type SourceRecord,
+  checkLabelContradiction, cleanBrand, cleanServingText, inferOffUnit, inferUsdaUnit, isWeighed, mergeNutrition, resolveUnit, type SourceRecord,
 } from "./clean";
 
 function src(overrides: Partial<SourceRecord> = {}): SourceRecord {
@@ -18,6 +18,14 @@ function src(overrides: Partial<SourceRecord> = {}): SourceRecord {
     ...overrides,
   };
 }
+
+test("trimming a corporate suffix leaves a complete brand", () => {
+  expect(cleanBrand("Peanut Butter & Co., Inc.")).toBe("Peanut Butter & Co.");
+  expect(cleanBrand("KETO AND CO LLC")).toBe("Keto and Co");
+  expect(cleanBrand("Cookwell & Company")).toBe("Cookwell & Company");
+  expect(cleanBrand("Test Foods, Inc.")).toBe("Test Foods");
+  expect(cleanBrand("Test Foods LLC")).toBe("Test Foods");
+});
 
 test("a five-calorie condiment can round all three macros to zero", () => {
   const mustard = { k: 100, p: 0, f: 0, c: 0, "307": 800 };
