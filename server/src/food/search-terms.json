@@ -30,8 +30,10 @@
     "cripsy": "crispy",
     "expresso": "espresso",
     "gulten": "gluten",
+    "hummo": "hummu",
     "jalepeno": "jalapeno",
     "jalpeno": "jalapeno",
+    "marinera": "marinara",
     "marshmellow": "marshmallow",
     "natrual": "natural",
     "oragnic": "organic",
@@ -50,6 +52,7 @@
     "tomatoe": "tomato",
     "tortila": "tortilla",
     "tortillia": "tortilla",
+    "tumeric": "turmeric",
     "turky": "turkey",
     "vanila": "vanilla"
   },
