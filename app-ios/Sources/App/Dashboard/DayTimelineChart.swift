@@ -325,9 +325,9 @@ struct DayTimelineChart<Selection: Equatable, Trigger: Equatable, Tooltip: View>
     @State private var selection: Selection?
     @State private var tooltipSize = CGSize.zero
 
-    private static var rightPad: CGFloat { 6 }
-    private static var topPad: CGFloat { 20 }
-    private static var bottomPad: CGFloat { 34 }
+    private nonisolated static var rightPad: CGFloat { 6 }
+    private nonisolated static var topPad: CGFloat { 20 }
+    private nonisolated static var bottomPad: CGFloat { 34 }
 
     var body: some View {
         let start = windowStart.timeIntervalSince1970

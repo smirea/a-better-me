@@ -211,6 +211,7 @@ struct StepGoalSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", role: .confirm) {
+                        let goal = goal
                         store.updateSettings { $0.profile.dailyStepGoal = goal }
                         dismiss()
                     }

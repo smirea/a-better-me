@@ -343,7 +343,7 @@ extension ProgressViewStyle where Self == BarProgressStyle {
 
 extension Binding {
     /// True while an optional is set; setting false clears it. For `isPresented:` APIs driven by an optional.
-    static func isPresent<Wrapped>(_ value: Binding<Wrapped?>) -> Binding<Bool> where Value == Bool {
+    static func isPresent<Wrapped: Sendable>(_ value: Binding<Wrapped?>) -> Binding<Bool> where Value == Bool {
         Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
     }
 

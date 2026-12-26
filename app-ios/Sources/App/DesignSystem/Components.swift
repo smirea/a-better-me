@@ -35,6 +35,7 @@ extension View {
 
 enum NavigationAppearance {
     /// Native bars keep Liquid Glass. Only their title fonts change to the app's.
+    @MainActor
     static func apply() {
         let bar = UINavigationBar.appearance()
         bar.largeTitleTextAttributes = [.font: UIFont(name: "DMSans-Bold", size: 30)!]

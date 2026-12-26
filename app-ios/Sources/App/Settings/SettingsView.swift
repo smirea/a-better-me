@@ -114,7 +114,7 @@ enum SettingsRoute: Hashable {
         }
     }
 
-    @ViewBuilder
+    @MainActor @ViewBuilder
     var destination: some View {
         switch self {
         case .levels: LevelsView()

@@ -6,7 +6,7 @@ enum PingRoute: Hashable {
     case manage
     case history(UUID)
 
-    @ViewBuilder
+    @MainActor @ViewBuilder
     var destination: some View {
         switch self {
         case .manage: ManagePingsView()

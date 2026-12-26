@@ -92,7 +92,7 @@ enum StrategyRoute: Hashable {
     case planHistory, nutrientGoals, strategySettings
     case nutrient(NutrientID)
 
-    @ViewBuilder
+    @MainActor @ViewBuilder
     var destination: some View {
         switch self {
         case .planHistory: PlanHistoryView()

@@ -33,7 +33,7 @@ final class LiveWorkoutPresenter {
             return (true, session)
         }
         Task {
-            let (didStart, session) = try await started.value
+            guard let (didStart, session) = try? await started.value else { return }
             if didStart { isExpanded = true } else { pendingStart = session }
         }
     }

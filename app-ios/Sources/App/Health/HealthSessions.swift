@@ -181,7 +181,7 @@ extension HKWorkoutActivityType {
         case .transition: "transition"
         case .underwaterDiving: "underwater_diving"
         case .other: "other"
-        @unknown default: "type_\(rawValue)"
+        default: "type_\(rawValue)"
         }
     }
 }

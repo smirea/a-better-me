@@ -12,7 +12,7 @@ struct PlateCalculatorView: View {
     let isExpanded: Bool
     var offset: PlateOffset? = nil
     var showsOffset = false
-    var onBar: ((Double) -> Void)? = nil
+    var onBar: (@MainActor (Double) -> Void)? = nil
     var onOffset: (() -> Void)? = nil
     var onBase: (() -> Void)? = nil
     @ScaledMetric(relativeTo: .body) private var markerHeight: CGFloat = 13
@@ -76,7 +76,7 @@ struct PlateCalculatorView: View {
         .fixedSize()
     }
 
-    private func barMenu(_ onBar: @escaping (Double) -> Void) -> some View {
+    private func barMenu(_ onBar: @escaping @MainActor (Double) -> Void) -> some View {
         Menu {
             Picker("Bar Weight", selection: Binding(get: { plan.loading.ownBaseWeight }, set: onBar)) {
                 ForEach(plan.loading.baseWeights, id: \.self) { Text("\(NumberText.plain($0)) \(unit.rawValue)").tag($0) }
