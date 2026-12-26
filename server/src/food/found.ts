@@ -242,7 +242,12 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
   const portions = scale === 1 ? parts : parts.map((part) => ({ ...part, grams: tidy(part.grams * scale) }));
   // A dish is only of its own place. Where the owner made two foods of its packages, this is of the one with its numbers.
   const others = db.byIds("food_products", barcodes).map((row) => live(db, row.foodId)).filter((food) => food.kind !== "dish");
-  const another = others.find((food) => stays(db, known(db, food), label)) ?? others[0];
+  // Keep the owner's corrections when the packages can be measured alike. Without a density,
+  // a version in grams cannot log the milliliters printed on a different package.
+  const another = others.find((food) => stays(db, known(db, food), label)) ?? others.find((food) => {
+    const found = known(db, food);
+    return !label || !found.version || !readerOf(db, found).read({ version: found.version.id, amount: label.per }).error;
+  });
   return settle(
     db,
     {

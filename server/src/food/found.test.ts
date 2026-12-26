@@ -908,6 +908,28 @@ test("an earlier weak match for the same food does not move a tied result up", a
   }
 });
 
+test("a saved weight cannot replace a new package's volume when no density is known", async () => {
+  const weighed = "00041500805023", fluid = "00041500930992";
+  const panel = { nutrients: { k: 15, c: 3, p: 0, f: 0, "307": 190 }, source: "label" as const, sourceUrl: "https://example.org/sauce" };
+  const serving = { quantity: 15, unit: "mL" as const };
+  const sauce = made(weighed, "Cayenne Sauce", "Maker", 15, { k: 15, c: 3, p: 0, f: 0, "307": 165 }, {
+    barcodes: [weighed, fluid], packages: { [fluid]: { serving, panel } },
+  });
+  const server = serverIn({ products: [sauce] });
+  expect(await server.search("Maker Cayenne Sauce")).toHaveLength(1);
+  const saved = (await server.add(weighed)).body.food;
+  const hit = (await server.look(fluid)).body;
+  expect(hit.version.contents).toMatchObject({ per: serving, nutrients: panel.nutrients });
+  expect((await server.add(fluid)).body.created).toBe(true);
+  const log = await server.call("POST", "/food-entries", {
+    day: "2026-12-26", minute: 720, items: [{ barcode: fluid, amount: serving }],
+  });
+  expect(log.status).toBe(200);
+  const entry = (await server.call("GET", `/food-entries/${log.body.entries[0].id}`)).body;
+  expect(entry.amounts).toMatchObject(panel.nutrients);
+  expect((await server.look(weighed)).body).toMatchObject({ food: { id: saved.id }, version: { contents: { per: { unit: "g" } } } });
+});
+
 test("a verified can uses the calories printed for that can even when a bottle's serving is slightly larger", async () => {
   const bottle = "00011110000381", can = "00011110000382";
   const panel = { nutrients: { k: 150, c: 39, p: 0, f: 0, "307": 35 }, source: "label" as const, sourceUrl: "https://example.org/can" };

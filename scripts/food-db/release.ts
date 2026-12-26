@@ -148,10 +148,9 @@ export function problem({ barcodes, per, nutrients, packages = {}, plain, like, 
   if (nobodys) return `${nobodys} is a store's own code without the store`;
   const other = Object.entries(packages).find(([id, { grams, milliliters, serving, ingredients }]) => !barcodes.includes(id) || !(grams ?? milliliters ?? serving ?? ingredients));
   if (other) return `its package ${other[0]} is none of its barcodes, or has no details`;
-  const badServing = Object.entries(packages).find(([, { serving, size }]) => (size && !serving) || (serving && serving.unit !== per.unit));
-  if (badServing) return `its package ${badServing[0]} has a serving that doesn't match the product`;
   if (source === "label" && !sourceUrl) return "the verified label has no source";
-  for (const [id, { serving, panel }] of Object.entries(packages)) {
+  for (const [id, { serving, size, panel }] of Object.entries(packages)) {
+    if ((size && !serving) || (serving && serving.unit !== per.unit && !panel)) return `its package ${id} has a serving that doesn't match the product`;
     if (panel?.source === "label" && !panel.sourceUrl) return `the verified label of ${id} has no source`;
     if (panel && (!serving || panel.nutrients.k === undefined || contradiction({ per: serving, nutrients: panel.nutrients }))) return `invalid panel for package ${id}`;
   }

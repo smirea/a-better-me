@@ -517,6 +517,34 @@ test("two packages can share a product and retain exactly what each serving prin
   expect(() => curate([can, { portion: portion.replace('"c":39', '"c":990') }])).toThrow("portion");
 });
 
+test("similar amounts by weight and volume do not replace each other's labels", () => {
+  const fluid = "00041500805023", weighed = "00041500930992";
+  const sauce = (code: string) => pkg(code, {
+    name: "Original Cayenne Pepper Sauce", brand: "Frank's RedHot", serving: { quantity: 5, unit: "g" },
+    nutrients100: { k: 25, p: 2.6, c: 1.8, f: 0.6, "291": 1.5, "307": 3300 },
+  });
+  const nutrients = { k: 0, p: 0, f: 0, c: 0, "307": 190 };
+  const portion = JSON.stringify({ quantity: 5, unit: "mL", text: "1 tsp", nutrients, sourceUrl: "https://example.org/sauce" });
+  const { finalRecords } = buildProducts([sauce(fluid), sauce(weighed)], curate([fluid, { portion, same: "^" + weighed }]));
+  expect(finalRecords).toHaveLength(1);
+  expect(finalRecords[0]).toMatchObject({
+    barcodes: [fluid, weighed], per: { quantity: 5, unit: "g" }, nutrients: { "307": 165 },
+    packages: { [fluid]: { serving: { quantity: 5, unit: "mL" }, panel: { source: "label", nutrients } } },
+  });
+  const usual = buildProducts([sauce(fluid), sauce(weighed)], curate([fluid, { portion }], [weighed, { same: fluid }])).finalRecords;
+  expect(usual).toHaveLength(1);
+  expect(usual[0]).toMatchObject({
+    per: { quantity: 5, unit: "mL" }, source: "label", nutrients,
+    packages: { [weighed]: { serving: { quantity: 5, unit: "g" }, panel: { nutrients: { "307": 165 } } } },
+  });
+});
+
+test("a prior forced link cannot silently erase a reviewed label", () => {
+  const box = "00011110000301", pack = "00011110000302";
+  const portion = JSON.stringify({ quantity: 25, unit: "g", nutrients: { k: 75, p: 3, c: 12, f: 1.5 }, sourceUrl: "https://example.org/pack" });
+  expect(() => buildProducts([pkg(box), pkg(pack)], curate([pack, { portion, same: "!" + box }]))).toThrow("lost its reviewed serving or panel");
+});
+
 test("a tub of yogurt missing nutrition cannot inherit a yogurt drink's panel", () => {
   const tub = pkg("00840290700132", {
     name: "Whole Milk Vanilla Yogurt", nutrients100: {}, serving: { quantity: 170, unit: "g" },

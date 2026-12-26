@@ -353,12 +353,12 @@ function servingsOf({ servings, barcodes: [barcode], serving }: InternalProduct)
 
 const sameAmount = (a: number, b: number) => Math.abs(a - b) <= 0.005 * Math.max(a, b);
 // A close enough match to share a search result can still have different numbers on the wrapper.
-function packagePanel(one: InternalProduct, quantity: number, per: number, shared: Nutrients, source: Product["source"]) {
+function packagePanel(one: InternalProduct, quantity: number, per: Product["per"], shared: Nutrients, source: Product["source"]) {
   const n = one.nutrients100;
   if (one.nameOnly || n.k === undefined || !hasMacros(n)) return;
   // A shorter panel doesn't confirm another package's extra nutrients or its source.
-  if (one.source === source && Object.keys(n).length === Object.keys(shared).length &&
-    Object.entries(n).every(([id, v]) => shared[id] !== undefined && sameAmount(v, shared[id]! * 100 / per))) return;
+  if (one.perUnit === per.unit && one.source === source && Object.keys(n).length === Object.keys(shared).length &&
+    Object.entries(n).every(([id, v]) => shared[id] !== undefined && sameAmount(v, shared[id]! * 100 / per.quantity))) return;
   const nutrients = withoutExcess(Object.fromEntries(Object.entries(n).map(([id, v]) => [id, printedNum(v * quantity / 100)])));
   if (contradiction({ per: { quantity, unit: one.perUnit }, nutrients })) return;
   return { source: one.source, nutrients };
@@ -372,7 +372,8 @@ const byNumbers = (preferred?: InternalProduct) => (a: InternalProduct, b: Inter
   const freshUsda = (x: InternalProduct) => Number(x.source === "usda" && x.date >= "2022");
   const servRank = (x: InternalProduct) => Math.min(x.serving?.quantity ?? 0, 15);
   return Number(tellsCalories(b)) - Number(tellsCalories(a)) || Number(b === preferred) - Number(a === preferred) ||
-    Number(hasMacros(b.nutrients100)) - Number(hasMacros(a.nutrients100)) || told(b) - told(a) ||
+    Number(hasMacros(b.nutrients100)) - Number(hasMacros(a.nutrients100)) ||
+    Number(b.source === "label") - Number(a.source === "label") || told(b) - told(a) ||
     servRank(b) - servRank(a) || freshUsda(b) - freshUsda(a) || b.date.localeCompare(a.date) ||
     Number(b.source === "usda") - Number(a.source === "usda") || b.scans - a.scans || a.barcodes[0]!.localeCompare(b.barcodes[0]!);
 };
@@ -620,7 +621,7 @@ export function applyCuration(
     applied: {} as Record<string, number>,
   };
   const inc = (k: string) => (counts.applied[k] = (counts.applied[k] ?? 0) + 1);
-  const panels = new Map<string, z.output<typeof PackagePanel>>();
+  const reviewed = new Map<string, { quantity: number; unit: "g" | "mL"; panel?: z.output<typeof PackagePanel> }>();
   const byBc = new Map<string, InternalProduct>();
   for (const r of records) for (const bc of r.barcodes) byBc.set(bc, r);
   const changed = new Set(all.flatMap((c) => { const rec = byBc.get(c.barcode); return rec && isAnother(rec, c) ? c.barcode : []; }));
@@ -672,13 +673,13 @@ export function applyCuration(
       const { quantity, unit, text, total, nutrients, sourceUrl, ingredients, market } = c.portion;
       if (nutrients && sourceUrl) {
         // The per-100 form is for comparisons. A scan should still see the exact rounded amounts.
-        panels.set(c.barcode, { nutrients, sourceUrl, source: "label" });
         if (ingredients) rec.ingredients = ingredients;
         rec.nutrients100 = scaled(nutrients, 100 / quantity);
         rec.source = "label";
         rec.sourceUrl = sourceUrl;
         rec.nameOnly = false;
       } else if (rec.perUnit !== unit && Object.keys(rec.nutrients100).length) continue;
+      reviewed.set(c.barcode, { quantity, unit, panel: nutrients && sourceUrl ? { nutrients, sourceUrl, source: "label" } : undefined });
       if (market) rec.market = market;
       rec.perUnit = unit;
       rec.serving = { quantity, unit, ...(text && { text }) };
@@ -779,7 +780,7 @@ export function applyCuration(
     const dk = decisionKey(r.name, r.brand);
     if (r.plainCand !== "none" || !nameDecisions.has(dk)) nameDecisions.set(dk, r.plainCand);
   }
-  return { records: liveRecords, nameDecisions, panels, counts };
+  return { records: liveRecords, nameDecisions, reviewed, counts };
 }
 
 /** A complete, sourced label can cover a gap in both imports. Check before filtering
@@ -811,7 +812,7 @@ export function buildProductLines(
     if (p.other && isEmpty({ ...p, ...byOther(p) }, p)) delete p.other;
     if (isEmpty(p)) Object.assign(p, byOther(p));
   }
-  const { records: readProducts, nameDecisions, panels, counts: curationCounts } = applyCuration(singleProducts, curation, drop);
+  const { records: readProducts, nameDecisions, reviewed, counts: curationCounts } = applyCuration(singleProducts, curation, drop);
   const originals = new Map<string, InternalProduct>();
   for (const one of packages) originals.set(one.barcodes[0]!, one);
 
@@ -863,7 +864,19 @@ export function buildProductLines(
   // Keep only the sort keys and the emitted line. Retaining a second catalog of
   // nutrient objects alongside the raw labels costs several GB at this point.
   const finalRecords: { barcode: string; scans: number; hasN: boolean; json: string }[] = [];
-  const add = (p: Product) => finalRecords.push({ barcode: p.barcodes[0]!, scans: p.scans ?? 0, hasN: Boolean(p.nutrients), json: JSON.stringify(p) });
+  const add = (p: Product) => {
+    // An old forced link can erase a newer reading. Check what a scan will actually see.
+    for (const code of p.barcodes) {
+      const expected = reviewed.get(code);
+      if (!expected) continue;
+      const pack = p.packages?.[code], serving = pack?.serving ?? p.serving, label = pack?.panel ?? p;
+      if (serving?.unit !== expected.unit || serving.quantity !== expected.quantity ||
+        (expected.panel && (label.sourceUrl !== expected.panel.sourceUrl || !Bun.deepEquals(label.nutrients, expected.panel.nutrients)))) {
+        throw new Error(`Package ${code} lost its reviewed serving or panel while grouping ${p.name}`);
+      }
+    }
+    finalRecords.push({ barcode: p.barcodes[0]!, scans: p.scans ?? 0, hasN: Boolean(p.nutrients), json: JSON.stringify(p) });
+  };
   for (const p of collapsed) {
     if (p.nameOnly) {
       add({
@@ -874,7 +887,7 @@ export function buildProductLines(
     }
     const hasN = Object.keys(p.nutrients100).length > 0;
     const lbl = hasN ? productLabel(p) : { per: { quantity: 100, unit: p.serving?.unit ?? p.perUnit }, nutrients: undefined as Nutrients | undefined };
-    const exact = p.barcodes.length === 1 && panels.get(p.barcodes[0]!);
+    const exact = p.barcodes.length === 1 && reviewed.get(p.barcodes[0]!)?.panel;
     let nutrients = exact ? exact.nutrients : lbl.nutrients;
     let per = lbl.per as { quantity: number; unit: "g" | "mL" };
     if (nutrients) {
@@ -935,8 +948,11 @@ export function buildProductLines(
         const one = originals.get(bc);
         if (!ingredients && one?.ingredients) packages[bc] = { ...packages[bc], ingredients: one.ingredients };
         const raw = ownServings[bc];
-        if (!raw || raw.unit !== per.unit || (!panels.has(bc) && referenceAmount(raw))) continue;
-        const panel = panels.get(bc) ?? (one && nutrients && packagePanel(one, raw.quantity, per.quantity, nutrients, p.source));
+        if (!raw || (!reviewed.has(bc) && referenceAmount(raw))) continue;
+        const panel = reviewed.get(bc)?.panel ?? (one && nutrients && packagePanel(one, raw.quantity, per, nutrients, p.source));
+        // A package with its own panel can be measured by volume even if a sibling is weighed.
+        // Without a panel the server must scale the shared numbers, which needs matching units.
+        if (raw.unit !== per.unit && !panel) continue;
         const own: ServingSpec = raw.text ? raw : { quantity: raw.quantity, unit: raw.unit };
         const ownSize = parseServingCount(own.text);
         const differs = !serving || own.unit !== serving.unit || !sameAmount(own.quantity, serving.quantity) || (ownSize !== undefined && !sameServingSize(ownSize, size));
