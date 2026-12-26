@@ -611,13 +611,17 @@ test("a package amount finds the corresponding barcode and its own serving, even
     },
   });
   const server = serverIn({ products: [cola] });
+  for (const partial of ["1", "12", "12 fl o"]) expect((await server.search("coke " + partial))[0].food.name).toBe(cola.name);
   for (const [query, code] of [["Coke 12 oz", cans], ["355ml Coke", cans], ["Coca-Cola 20 fl. oz.", bottle],
+    ["Coke 12 fl oz (355 m", cans], ["Coke 12 fl oz (355 mL)", cans], ["coke 222ml / 7.5 oz", mini],
     ["coke 7.5oz", mini], ["coke 1.33 L", mini], ["coke 222 mL", mini]] as const) {
     const [hit] = await server.search(query);
     expect(hit, query).toMatchObject({ product: { id: code }, version: { contents: (await server.look(code)).body.version.contents } });
   }
   expect(await server.search("coke 223ml")).toEqual([]);
   expect(await server.search("coke 355g")).toEqual([]);
+  expect(await server.search("coke 12 fl oz (222 mL)")).toEqual([]);
+  expect(await server.search("coke 12 fl oz (356 mL)")).toEqual([]);
   await server.add(bottle);
   expect((await server.search("coke 12oz"))[0].product.id).toBe(cans);
 });
@@ -638,7 +642,9 @@ test("sizes compare rounded US weights and explicit protein amounts, without mat
   const yogurt = made("00011110000721", "Strawberry Greek Yogurt", "Oikos", 150, { k: 110, p: 15 });
   const bar = made("00011110000722", "Cookies & Cream Protein Bar", "Quest", 60, { k: 190, p: 21 });
   const server = serverIn({ products: [yogurt, bar] });
-  for (const query of ["oikos 5.3 oz", "oikos 150g", "oikos 15 g"]) expect((await server.search(query))[0]?.product.id, query).toBe(yogurt.barcodes[0]);
+  for (const query of ["oikos 5.3 oz", "oikos 5.3 oz (150 g)", "oikos 150g", "oikos 15 g", "oikos 15g 150g"]) {
+    expect((await server.search(query))[0]?.product.id, query).toBe(yogurt.barcodes[0]);
+  }
   for (const query of ["quest cookies and cream 60g", "quest 21g protein"]) expect((await server.search(query))[0]?.product.id, query).toBe(bar.barcodes[0]);
   for (const query of ["quest 6g", "oikos 1g", "oikos 5.3 fl oz", "quest 22g"]) expect(await server.search(query), query).toEqual([]);
 });

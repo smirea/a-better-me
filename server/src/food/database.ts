@@ -3,7 +3,7 @@ import { z } from "zod";
 import { nutrientAmounts } from "../../../shared/db/schema";
 import { gtinCheckDigit, PLAIN } from "./find";
 import stores from "./house-brands.json";
-import { packageAmount, sizeInQuery } from "./package-size";
+import { packageAmount, sizeInQuery, withoutUnfinishedSize } from "./package-size";
 import { corrections, implied } from "./search-terms.json";
 import { asked, searchWords, stem } from "./words";
 
@@ -341,10 +341,18 @@ export function foodDatabase(bucket: R2Bucket) {
         await matchBrands(readings.map((terms) => terms.map((term) => term === "0" ? "nonfat" : term)));
       }
     };
-    const readings = asked(size?.name ?? query);
-    await matchReadings(readings);
-    const typo = readings[0] && corrected(readings[0], vocabulary, found.size > 0);
-    if (typo) await matchReadings([typo]);
+    const matchName = async (name: string) => {
+      const readings = asked(name);
+      await matchReadings(readings);
+      const typo = readings[0] && corrected(readings[0], vocabulary, found.size > 0);
+      if (typo) await matchReadings([typo]);
+    };
+    const name = size?.name ?? query;
+    await matchName(name);
+    if (!found.size) {
+      const prefix = withoutUnfinishedSize(name);
+      if (prefix) await matchName(prefix);
+    }
     // An amount may be printed in the name even when the structured serving is missing.
     if (size && !found.size) {
       size = undefined;

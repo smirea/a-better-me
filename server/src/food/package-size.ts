@@ -69,17 +69,34 @@ export function packageAmount(product: Product, code: string) {
 /** "12 oz" can be the weight of a bar or the volume of a drink. Only allow the
  * rounding of one printed unit to the other, never a different explicit metric size. */
 export function sizeInQuery(query: string) {
-  const [size, more] = query.match(PACKAGE_SIZE) ?? [];
-  if (!size || more) return;
-  const name = query.replace(size, " ").trim();
+  const sizes = query.match(PACKAGE_SIZE);
+  if (!sizes) return;
+  const name = query.replace(PACKAGE_SIZE, " ").trim();
   if (!/[a-z]/i.test(name)) return;
-  const g = parsePackageSize(size, "g"), ml = parsePackageSize(size, "mL");
-  if (!g && !ml) return;
-  const converted = /oz|lb|pt|qt|gal/i.test(size);
-  const matches = (field: string) => field.split(",").some((amount) => {
-    if (amount.endsWith("p")) return !converted && parseFloat(amount) === g;
-    const target = amount.endsWith("mL") ? ml : g;
-    return target !== undefined && Math.abs(parseFloat(amount) - target) <= (converted ? Math.max(0.5, target * 0.015) : 0.5);
-  });
+  // A label can give both units or both protein and net weight. One barcode must satisfy them all.
+  const requested = sizes.map((size) => ({
+    g: parsePackageSize(size, "g"), ml: parsePackageSize(size, "mL"), converted: /oz|lb|pt|qt|gal/i.test(size),
+  }));
+  if (requested.some(({ g, ml }) => !g && !ml)) return;
+  const matches = (field: string) => {
+    const amounts = field.split(",");
+    return requested.every(({ g, ml, converted }) => amounts.some((amount) => {
+      if (amount.endsWith("p")) return !converted && parseFloat(amount) === g;
+      const target = amount.endsWith("mL") ? ml : g;
+      return target !== undefined && Math.abs(parseFloat(amount) - target) <= (converted ? Math.max(0.5, target * 0.015) : 0.5);
+    }));
+  };
   return { name, matches };
+}
+
+const unitNames = Object.keys(PKG_UNITS).map((unit) => unit.replace(" ", ""));
+
+/** Only after a literal miss. A trailing number may name a formula, or start a size like "12 fl o". */
+export function withoutUnfinishedSize(name: string) {
+  const tail = /[\s(](?:\d+\s*[x×*]\s*)?(?:\d+(?:[.,]\d*)?|\.\d+)\s*([a-z.]+(?:\s+[a-z]+)?)?$/i.exec(name);
+  if (!tail) return;
+  const unit = (tail[1] ?? "").toLowerCase().replaceAll(/[.\s]/g, "");
+  if (unitNames.includes(unit) || !unitNames.some((name) => name.startsWith(unit))) return;
+  const prefix = name.slice(0, tail.index).trim();
+  if (/[a-z]/i.test(prefix)) return prefix;
 }
