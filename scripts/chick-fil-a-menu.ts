@@ -1,0 +1,290 @@
+#!/usr/bin/env bun
+/**
+ * Regenerates the Chick-fil-A US menu the food database searches, `server/src/food/chick-fil-a-menu.json`:
+ * `scripts/chick-fil-a-menu.ts`. `server/src/food/menus.ts` serves it. The numbers are the site's nutrition table, and each
+ * item's page has its ingredients and what it can be ordered with. Pages are cached under `.cache/chick-fil-a/`; delete the
+ * folder to read them again. A full first read takes about ten minutes.
+ *
+ * Chick-fil-A prints each cheese, bun, filet, and dressing by itself, and most items as ordered with each ("w/ American",
+ * "w/ No Cheese"). So an item is one food with those as its parts, and this fails when they don't add up to what is printed.
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { MenuItem, MenuPart } from "../server/src/food/menus";
+
+const SITE = "https://www.chick-fil-a.com";
+const CACHE = join(import.meta.dir, "../.cache/chick-fil-a");
+const OUT = join(import.meta.dir, "../server/src/food/chick-fil-a-menu.json");
+/** The site refuses a plain fetch without a browser's user agent. */
+const HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+};
+
+/** The table's columns as registry ids. */
+const NUTRIENTS: Record<string, string> = {
+  Calories: "k", "Fat (g)": "f", "Sat. Fat (g)": "606", "Trans Fat (g)": "693", "Cholesterol (mg)": "601", "Sodium (mg)": "307",
+  "Carbohydrates (g)": "c", "Fiber (g)": "291", "Sugar (g)": "269", "Protein (g)": "p",
+};
+/** What the site lists only for what it goes on. */
+const TOPPINGS = ["Buns", "Proteins", "Salad Toppings", "Sandwich Toppings"];
+
+const CHEESES = ["American Cheese", "Colby Jack Cheese", "Pepper Jack Cheese"];
+const BUNS = ["Buttery White Bun", "White Bun (Unbuttered)", "Multigrain Brioche Bun", "Gluten Free Bun"];
+const DRESSINGS = [
+  "Avocado Lime Ranch Dressing", "Creamy Salsa Dressing", "Garden Herb Ranch Dressing", "Zesty Apple Cider Vinaigrette Dressing",
+  "Light Balsamic Vinaigrette Dressing", "Light Italian Dressing", "Fat-Free Honey Mustard Dressing",
+];
+const SAUCES = [
+  "Chick-fil-A Sauce", "Polynesian Sauce", "Barbeque Sauce", "Honey Mustard Sauce", "Garden Herb Ranch Sauce", "Honey Roasted BBQ Sauce",
+  "Sweet & Spicy Sriracha Sauce", "Spicy Chick-fil-A Sauce", "Zesty Buffalo Sauce",
+];
+const SPICY_GRILLED = "Spicy Grilled Filet (Cold)";
+const CHICKEN = [
+  "Grilled Filet", SPICY_GRILLED, "Grilled Nuggets, 8 ct", "Chick-fil-A Nuggets, 8 ct", "Chick-fil-A Chick-n-Strips, 3 ct",
+  "Chick-fil-A Filet", "Spicy Filet",
+];
+/** What an item comes with, and what else can go on it. The first of a list is the usual one, and the others can take its place. */
+type Build = { with?: string[][]; extra?: string[][]; protein?: string };
+const others = (all: string[], first: string) => [first, ...all.filter((one) => one !== first)];
+const sandwich = (bun: string, cheese: string | undefined, has: string[]): Build => {
+  const loose = ["Lettuce", "Tomato", "Bacon"].filter((one) => !has.includes(one));
+  return {
+    with: [others(BUNS, bun), ...(cheese ? [others(CHEESES, cheese)] : []), ...has.map((one) => [one])],
+    extra: [...(cheese ? [] : [CHEESES]), ...loose.map((one) => [one])],
+  };
+};
+const breakfast = (cheese: boolean, meat?: string): Build => ({
+  with: [...(meat ? [[meat]] : []), ...(cheese ? [CHEESES] : [])], extra: [...(cheese ? [] : [CHEESES]), ...(meat === "Bacon" ? [] : [["Bacon"]])],
+});
+/** From the items' descriptions and ingredients. The grilled sandwiches' numbers have their sauce in them: 60 kcal of the 390. */
+const BUILDS: Record<string, Build> = {
+  "Chick-fil-A Chicken Sandwich": sandwich("Buttery White Bun", undefined, []),
+  "Spicy Chicken Sandwich": sandwich("Buttery White Bun", undefined, []),
+  "Grilled Chicken Sandwich": sandwich("Multigrain Brioche Bun", undefined, ["Lettuce", "Tomato", "Honey Roasted BBQ Sauce"]),
+  "Chick-fil-A Deluxe Sandwich": sandwich("Buttery White Bun", "American Cheese", ["Lettuce", "Tomato"]),
+  "Spicy Deluxe Sandwich": sandwich("Buttery White Bun", "Pepper Jack Cheese", ["Lettuce", "Tomato"]),
+  "Chick-fil-A Grilled Chicken Club Sandwich": sandwich("Multigrain Brioche Bun", "Colby Jack Cheese", ["Bacon", "Lettuce", "Tomato", "Honey Roasted BBQ Sauce"]),
+  "Chick-fil-A Cool Wrap": { with: [DRESSINGS] },
+  "Cobb Salad": { protein: "Chick-fil-A Nuggets, 8 ct", with: [DRESSINGS, ["Crispy Bell Peppers"]], extra: [["Blue Cheese Crumbles"]] },
+  "Spicy Southwest Salad": { protein: SPICY_GRILLED, with: [others(DRESSINGS, "Creamy Salsa Dressing"), ["Chili Lime Pepitas"], ["Seasoned Tortilla Strips"]], extra: [["Blue Cheese Crumbles"]] },
+  "Market Salad": { protein: "Grilled Filet", with: [others(DRESSINGS, "Zesty Apple Cider Vinaigrette Dressing"), ["Harvest Nut Granola"], ["Blue Cheese Crumbles"]] },
+  "Side Salad": { with: [DRESSINGS, ["Crispy Bell Peppers"]] },
+  "Hash Brown Scramble Burrito": { with: [["Hash Browns, Small"]], protein: "Chick-fil-A Nuggets, 8 ct" },
+  "Hash Brown Scramble Bowl": { with: [["Hash Browns, Small"]], protein: "Chick-fil-A Nuggets, 8 ct" },
+  // A packet to dip in. A second kind is logged by itself.
+  ...Object.fromEntries(
+    ["Chick-fil-A Nuggets, 8 ct", "Chick-fil-A Nuggets, 12 ct", "Chick-fil-A Nuggets, 30 ct", "Grilled Nuggets, 8 ct", "Grilled Nuggets, 12 ct", "Grilled Nuggets, 30 ct",
+      ...[2, 3, 4, 10].map((count) => `Chick-fil-A Chick-n-Strips, ${count} ct`)].map((name) => [name, { extra: [SAUCES] }]),
+  ),
+  "Chick-fil-A Chicken Biscuit": breakfast(false),
+  "Spicy Chicken Biscuit": breakfast(false),
+  "Egg White Grill": breakfast(true),
+  ...Object.fromEntries(["Muffin", "Biscuit"].flatMap((bread) => [
+    [`Sausage, Egg & Cheese ${bread}`, breakfast(true, "Sausage")], [`Bacon, Egg & Cheese ${bread}`, breakfast(true, "Bacon")], [`Chicken, Egg & Cheese ${bread}`, breakfast(true, "Chick-fil-A Breakfast Filet")],
+  ])),
+};
+/** The item each "w/ …" is, for the chicken or meat of a salad or a scramble. A cold filet is the same filet. */
+const PROTEINS: Record<string, string> = {
+  "Nuggets": "Chick-fil-A Nuggets, 8 ct", "Grilled Nuggets": "Grilled Nuggets, 8 ct", "Chick-fil-A Chick-n-Strips": "Chick-fil-A Chick-n-Strips, 3 ct",
+  "Grilled Filet": "Grilled Filet", [SPICY_GRILLED]: SPICY_GRILLED, "Sausage": "Sausage", "Spicy Chicken": "Spicy Breakfast Filet", "Bacon": "Bacon",
+};
+
+type Field = { label: string; value: string | number };
+type Row = { title: string; link: string; fields: Field[]; sub_items?: Row[] };
+type Category = { menu: string; items: Row[] };
+
+/** A page, cached under its path. A few rows have no link, and the site sends one page in circles: those have none. */
+async function page(link: string): Promise<string | undefined> {
+  if (!link) return undefined;
+  const file = Bun.file(join(CACHE, `${new URL(link).pathname.replace(/^\/|\/$/g, "").replaceAll("/", "__")}.html`));
+  if (await file.exists()) return file.text();
+  const response = await fetch(link, { headers: HEADERS }).catch((error: Error & { code?: string }) => {
+    if (error.code === "TooManyRedirects") return undefined;
+    throw error;
+  });
+  if (!response) return undefined;
+  if (!response.ok) throw new Error(`${link} answered ${response.status}`);
+  await Bun.write(file, await response.text());
+  await Bun.sleep(1000);
+  return file.text();
+}
+
+/** The statement of what the page shows, which is in the JSON it is drawn from. */
+function ingredientsOf(html: string | undefined) {
+  const found = /"ingredients":("(?:[^"\\]|\\.)+")/.exec(html ?? "")?.[1];
+  return found && (JSON.parse(found) as string).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+}
+
+const clean = (title: string) => title.replace(/[®™​]/g, "").replace(/\s+/g, " ").replace(/w\/ +/, "w/ ").replace(/ Football-Shaped Tray$/, " Tray").replace(/Chick-fil-A(?=[A-Z])/, "Chick-fil-A ").trim();
+/** Its size goes last ("Grilled Nuggets, 12 ct"), so an item's sizes list together. */
+function named(title: string) {
+  const [, size, item] = /^(\d+ ct|Small|Medium|Large) (.+)$/i.exec(clean(title)) ?? [];
+  return size && !item!.endsWith(" Tray") ? `${item}, ${size}` : clean(title);
+}
+const codeOf = (name: string) => name.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "");
+const row = ({ fields }: Row) => {
+  const value = (label: string) => fields.find((one) => one.label === label)?.value;
+  const grams = Number(/^([\d.]+)\s*g$/.exec(String(value("Serving Size")))?.[1]);
+  const nutrients = Object.fromEntries(Object.entries(NUTRIENTS).map(([label, id]) => [id, Number(value(label))]));
+  return { grams, nutrients };
+};
+type Numbers = ReturnType<typeof row>;
+
+const WORDS = [
+  "sandwich", "biscuit", "muffin", "burrito", "wrap", "salad", "bowl", "cookie", "brownie", "cone", "milkshake", "float", "parfait", "bun", "filet",
+  "nugget", "strip", "mini", "roll",
+];
+/** The one size: the cup's, or the word for one of it. A count also gives one piece. */
+function sizesOf(category: string, name: string, grams: number) {
+  const weighs = (id: string, weight = grams) => ({ id, name: id, grams: Math.round(weight * 10) / 10 });
+  const count = /(?:^|, )(\d+) ct(?:$| )/i.exec(name)?.[1];
+  const words = name.toLowerCase().replaceAll("chick-n-strips", "strips").replaceAll("chick-n-minis", "minis").split(/[^a-z]+/).map((word) => word.replace(/s$/, ""));
+  const piece = /Drinks|Coffee|Salad Toppings/.test(category) ? undefined : WORDS.findLast((word) => words.includes(word));
+  if (count) return [weighs("order"), ...(piece ? [weighs(piece, grams / Number(count))] : [])];
+  // A tray's numbers are for one piece, or for all of what has no pieces. A gallon's are for a serving of 12 fl oz. Never
+  // "cup", which means 240 mL.
+  if (name.endsWith(" Tray") && grams > 500) return [weighs("tray")];
+  const size = /, (Small|Medium|Large)$/.exec(name)?.[1]?.toLowerCase();
+  if (size) return [weighs(size)];
+  if (/Sauces|Dressings/.test(category)) return [weighs("packet")];
+  if (name.endsWith("Cheese") && category === "Sandwich Toppings") return [weighs("slice")];
+  return [weighs(piece ?? "serving")];
+}
+
+mkdirSync(CACHE, { recursive: true });
+const table = /<script[^>]*application\/json[^>]*>([\s\S]*?)<\/script>/.exec((await page(`${SITE}/nutrition-allergens`))!)![1]!;
+const categories: Category[] = JSON.parse(table).state["nutrition-allergens-table-store"].tableData.nutrition;
+
+/** What is sold in several sizes is one item each, and what is sold with several things is one item with them as parts. */
+const sold = categories.flatMap(({ menu, items }) =>
+  items.flatMap((item) => {
+    const isBuilt = item.sub_items?.some((one) => /w\/ No /.test(clean(one.title)));
+    return (isBuilt || !item.sub_items?.length ? [item] : item.sub_items).map((one) => ({ menu, row: one, variants: isBuilt ? item.sub_items! : [] }));
+  }),
+);
+const items = new Map<string, MenuItem>();
+const ordered = new Map<string, Row[]>();
+const queue = [...sold];
+await Promise.all(Array.from({ length: 4 }, async () => {
+  for (let one = queue.shift(); one; one = queue.shift()) {
+    const ingredients = ingredientsOf(await page(one.variants[0]?.link ?? one.row.link));
+    // The one listed under Drinks has cane syrup in it, and the one under Coffee does not.
+    const name = one.row.link.endsWith("/iced-coffee-sm") ? "Iced Coffee, Sweetened" : named(one.row.title);
+    const { grams, nutrients } = row(one.row);
+    if (!grams || Object.values(nutrients).some(Number.isNaN)) throw new Error(`${name} has no weight or a number is missing`);
+    const there = items.get(name);
+    if (there) {
+      // Listed under two headings.
+      if (Bun.deepEquals([there.per.quantity, there.nutrients], [grams, nutrients])) continue;
+      throw new Error(`Two items are called ${name}: ${there.per.quantity} g, ${there.nutrients.k} kcal and ${grams} g, ${nutrients.k} kcal`);
+    }
+    if (one.variants.length) ordered.set(name, one.variants);
+    items.set(name, {
+      code: codeOf(name), name, per: { quantity: grams, unit: "g" }, sizes: sizesOf(one.menu, name, grams), nutrients,
+      ...(ingredients && { ingredients }), ...(TOPPINGS.includes(one.menu) && { topping: true }),
+    });
+  }
+}));
+
+const problems: string[] = [];
+/** Whether the item at this weight is what the published numbers say it added, give or take the rounding of all three. */
+const agrees = (name: string, { grams, nutrients }: Numbers) => {
+  const { per, nutrients: whole } = items.get(name)!;
+  return Object.entries({ k: 15, f: 1.5, c: 1.5, p: 1.5 }).every(([id, most]) => Math.abs(whole[id]! * grams / per.quantity - nutrients[id]!) <= most);
+};
+const minus = (a: Numbers, b: Numbers): Numbers => ({
+  grams: a.grams - b.grams, nutrients: Object.fromEntries(Object.entries(a.nutrients).map(([id, value]) => [id, Math.max(0, Math.round((value - b.nutrients[id]!) * 10) / 10)])),
+});
+
+/** The item, or one of its own where the published numbers say it is another here than by itself. */
+function ownOr(name: string, on: string, numbers: Numbers) {
+  if (agrees(name, numbers)) return { name, grams: numbers.grams };
+  const own = `${name.replace(/, \d+ ct$/, "")} (${on})`;
+  console.log(`${own} has its own numbers: ${numbers.nutrients.k} kcal and ${numbers.nutrients.p} g of protein in ${numbers.grams} g`);
+  items.set(own, {
+    code: codeOf(own), name: own, per: { quantity: numbers.grams, unit: "g" }, sizes: CHEESES.includes(name) ? sizesOf("Sandwich Toppings", name, numbers.grams) : [],
+    nutrients: numbers.nutrients, within: true,
+  });
+  return { name: own, grams: numbers.grams };
+}
+
+/** What each published "w/ …" of an item adds to it without any, by the item it is. */
+function proteinsOf(item: string): Map<string, Numbers> {
+  const variants = ordered.get(item)!.map((one) => ({ title: clean(one.title), ...row(one) })).filter(({ title }) => !/no hash brown/.test(title));
+  const none = variants.find(({ title }) => /w\/ No /.test(title))!;
+  const adds = new Map<string, Numbers>();
+  for (const variant of variants) {
+    const word = variant.title.split("w/ ")[1]!;
+    // Warm and cold weigh a gram apart.
+    if (variant === none || word === "Grilled Filet (Cold)") continue;
+    adds.set(item.includes("Scramble") && word === "Grilled Filet" ? "Grilled Breakfast Filet" : PROTEINS[word]!, minus(variant, none));
+  }
+  return adds;
+}
+// The one filet Chick-fil-A prints only as part of a salad.
+items.set(SPICY_GRILLED, (({ grams, nutrients }) => ({
+  code: codeOf(SPICY_GRILLED), name: SPICY_GRILLED, per: { quantity: grams, unit: "g" as const }, sizes: sizesOf("Proteins", SPICY_GRILLED, grams), nutrients, topping: true as const,
+}))(proteinsOf("Market Salad").get(SPICY_GRILLED)!));
+
+for (const [name, build] of Object.entries(BUILDS)) {
+  const item = items.get(name);
+  if (!item) { problems.push(`${name} is not on the menu any more`); continue; }
+  const lines: { name: string; grams: number; optional: MenuPart["optional"]; instead?: string }[] = [];
+  const add = (all: { name: string; grams: number }[], optional: MenuPart["optional"]) => {
+    for (const [at, one] of all.entries()) lines.push({ ...one, optional: at ? "extra" : optional, ...(at && { instead: all[0]!.name }) });
+  };
+  const usual = (one: string) => ({ name: one, grams: items.get(one)?.per.quantity ?? (problems.push(`${name} is made with ${one}, which is not on the menu`), 1) });
+
+  if (build.protein) {
+    const adds = proteinsOf(name);
+    const all = [...adds].map(([one, numbers]) => ownOr(one, name, numbers));
+    // The salads can have these too, by the site's own list, and are not printed with them.
+    if (name.endsWith("Salad")) all.push(...CHICKEN.filter((one) => !adds.has(one)).map(usual));
+    const first = [...adds.keys()].indexOf(build.protein);
+    add([all[first]!, ...all.toSpliced(first, 1)], "included");
+  }
+  for (const all of build.with ?? []) {
+    // A scramble has less than a small order of hash browns.
+    const scramble = all[0]!.startsWith("Hash Browns") && ordered.get(name)!.map((one) => ({ title: clean(one.title), ...row(one) }));
+    if (scramble) {
+      const [plain, without] = [false, true].map((no) => scramble.find(({ title }) => /w\/ No Meat/.test(title) && /no hash/.test(title) === no)!);
+      const numbers = minus(plain!, without!);
+      if (!agrees(all[0]!, numbers)) problems.push(`${name}'s hash browns are not ${all[0]}`);
+      add([{ name: all[0]!, grams: numbers.grams }], "included");
+    } else if (CHEESES.includes(all[0]!) && ordered.has(name)) {
+      const variants = ordered.get(name)!.map((one) => ({ title: clean(one.title), ...row(one) }));
+      const none = variants.find(({ title }) => title.endsWith("w/ No Cheese"))!;
+      add(all.map((one) => ownOr(one, name, minus(variants.find(({ title }) => title.endsWith(`w/ ${one.replace(" Cheese", "")}`))!, none))), "included");
+    } else add(all.map(usual), "included");
+  }
+  for (const all of build.extra ?? []) add(all.map(usual), "extra");
+
+  for (const id of ["k", "f", "c", "p"]) {
+    const held = lines.filter((line) => line.optional === "included").reduce((sum, line) => sum + items.get(line.name)!.nutrients[id]! * line.grams / items.get(line.name)!.per.quantity, 0);
+    if (held > item.nutrients[id]! + 3) problems.push(`${name}'s parts hold ${held} of ${id}, and it has ${item.nutrients[id]}`);
+  }
+  const idOf = (part: string) => codeOf(part.replace(` (${name})`, ""));
+  item.parts = lines.map(({ name: part, instead, ...line }) => ({ id: idOf(part), code: codeOf(part), ...line, ...(instead && { instead: idOf(instead) }) }));
+}
+if (problems.length) throw new Error(problems.join("\n"));
+
+/** What a part is called on a sandwich's row and in "no pepper jack": the app's own two words make both Jacks "Jack Cheese". */
+const shortOf = (name: string) =>
+  name.replace(/, (?:\d+ ct|Small)$| \(.*\)$| Dressing$/g, "").replace(/^(\S+ \S+) Cheese$/, "$1").replace(/^Chick-fil-A (?!Sauce)/, "");
+const used = new Set([...items.values()].flatMap((item) => (item.parts ?? []).map(({ code }) => code)));
+for (const item of items.values()) if (used.has(item.code)) item.shortName = shortOf(item.name);
+
+// The sizes of a tray are the same piece.
+for (const [name, item] of items) {
+  const [, tray] = /^(?:Small|Medium|Large) (.+ Tray)$/.exec(name) ?? [];
+  const same = tray && [...items.values()].filter((one) => one.name.endsWith(` ${tray}`) && Bun.deepEquals([one.per, one.nutrients], [item.per, item.nutrients]));
+  if (!same || same.length < 2) continue;
+  for (const one of same) items.delete(one.name);
+  items.set(tray, { ...item, code: codeOf(tray), name: tray });
+}
+
+const all = [...items.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+if (new Set(all.map(({ code }) => code)).size < all.length) throw new Error("Two items share a code");
+await Bun.write(OUT, `[\n${all.map((item) => JSON.stringify(item)).join(",\n")}\n]\n`);
+console.log(`Wrote ${all.length} items, ${all.filter((item) => item.parts).length} with parts and ${all.filter((item) => !item.ingredients).length} without ingredients`);

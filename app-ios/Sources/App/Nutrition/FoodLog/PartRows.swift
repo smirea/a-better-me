@@ -14,7 +14,8 @@ struct PartRows: View {
             ForEach(parts) { part in
                 PartRow(
                     part: part,
-                    set: { share in helping.with(share, of: part).map(change) }, reset: { helping.resetting(part).map(change) }, type: { typing = part }
+                    set: { share in helping.with(share, of: part).map(change) }, choose: { helping.choosing($0, for: part).map(change) },
+                    reset: { helping.resetting(part).map(change) }, type: { typing = part }
                 )
             }
         }
@@ -28,6 +29,8 @@ struct PartRows: View {
 private struct PartRow: View {
     let part: FoodPart
     let set: (Double) -> Void
+    /// Another of its `choices` in its place, by its id.
+    let choose: (String) -> Void
     let reset: () -> Void
     let type: () -> Void
 
@@ -53,11 +56,7 @@ private struct PartRow: View {
             FoodIcon(food: part.helping.food).opacity(isOut ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(part.helping.food.shortLabel)
-                        .font(AppFont.rowTitle)
-                        .foregroundStyle(isOut ? Theme.textSecondary : Theme.textPrimary)
-                        .lineLimit(2)
-                        .accessibilityLabel(part.helping.fullName)
+                    if part.choices.isEmpty { name } else { choices }
                     if part.isSwapped {
                         Button("Reset", systemImage: "arrow.uturn.backward", action: reset)
                             .labelStyle(.iconOnly)
@@ -87,6 +86,35 @@ private struct PartRow: View {
                 .fixedSize(horizontal: whole, vertical: false)
             }
         }
+    }
+
+    private var name: some View {
+        Text(part.helping.food.shortLabel)
+            .font(AppFont.rowTitle)
+            .foregroundStyle(part.eaten == nil ? Theme.textSecondary : Theme.textPrimary)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .accessibilityLabel(part.helping.fullName)
+    }
+
+    /// The name is what is picked when something else can be had instead: the cheese, the bun, the dressing.
+    private var choices: some View {
+        Menu {
+            // A picker's rows can't have the calories as a second line.
+            ForEach(part.choices) { choice in
+                Toggle(isOn: Binding { choice.id == part.id && !part.isSwapped && part.eaten != nil } set: { _ in choose(choice.id) }) {
+                    Text(choice.helping.food.shortName ?? choice.helping.food.name)
+                    Text("\((choice.helping.amounts[.energy] ?? 0).wholeText) cal")
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                name
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Theme.textPrimary)
+            }
+            .contentShape(.rect)
+        }
+        .accessibilityHint("Picks another in its place")
     }
 
     private var control: some View {

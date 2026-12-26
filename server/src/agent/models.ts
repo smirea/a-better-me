@@ -773,6 +773,10 @@ const sectionRefs = {
 const optional = z.enum(["included", "extra"]).optional().meta({
   description: "Can be switched off or on: `included` is in the food's numbers (a salad's dressing), `extra` is not (added chicken).",
 });
+const instead = z.string().min(1).optional().meta({
+  description:
+    "The id of the component this `extra` is eaten in place of: American cheese for the Pepper Jack. To log it, send both: `{ id: <that one>, part: 0 }` and `{ id: <this one>, part: 1 }`.",
+});
 const guessed = z.literal(true).optional().meta({ description: "`amount` is a guess. Leave it out once somebody gave the amount." });
 const FoodComponentInput = z
   .strictObject({
@@ -783,6 +787,7 @@ const FoodComponentInput = z
     amount: FoodAmount,
     changes: z.array(Part).min(1).optional(),
     optional,
+    instead,
     estimated: guessed,
     ...sectionRefs,
   })
@@ -887,6 +892,7 @@ export const FoodComponent = z
     amount: FoodAmount,
     changes: z.array(Part).optional(),
     optional,
+    instead,
     estimated: guessed,
     ...sectionRefs,
     grams: z.number().optional(),

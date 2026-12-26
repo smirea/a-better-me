@@ -67,8 +67,8 @@ export function foodKeeper(driver: () => SqlDriver, report: Report, clock: () =>
       // stays, and goes back to that phone. Its own edit of a row keeps when the row was made.
       if (write.op === "put" && KEPT[write.table] && before && !author && Date.parse(String(write.values.created_at)) !== Date.parse(String(before.created_at))) {
         const { id: _, ...stored } = before;
-        // Making a food that was deleted brings it back.
-        return { ...admitted, op: write.op, values: { ...stored, ...(stored.archived && !stored.merged_into && { archived: 0 }) } as Values };
+        // Making a food that was deleted brings it back, but not one that only comes along as a part of another.
+        return { ...admitted, op: write.op, values: { ...stored, ...(stored.archived && !write.values.archived && !stored.merged_into && { archived: 0 }) } as Values };
       }
       // A phone that never saw the merge edits the food. It stays merged, and its sizes are what the versions that still
       // arrive for it were made with. Only an agent's undo brings it back.

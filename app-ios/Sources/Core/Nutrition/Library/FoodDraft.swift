@@ -407,7 +407,7 @@ extension FoodDraft.Valid {
         // The rest of what a dish is made of stays around its parts.
         let kept = Dictionary(parts.map { ($0.id, $0.component) }, uniquingKeysWith: { first, _ in first })
         let was = Set(before.components.map(\.id))
-        version.contents.components = before.components.compactMap { $0.optional == nil ? $0 : kept[$0.id] } + parts.map(\.component).filter { !was.contains($0.id) }
+        version.contents.components = (before.components.compactMap { $0.optional == nil ? $0 : kept[$0.id] } + parts.map(\.component).filter { !was.contains($0.id) }).regrouped
         version.contents.nutrients = nutrients.isEmpty && !version.contents.components.isEmpty ? nil
             : Dictionary(uniqueKeysWithValues: nutrients.map { ($0.key, $0.value.unless(typedAs: before.nutrients?[$0.key])) })
         version.contents.estimated = before.estimated.filter { version.contents.nutrients?[$0] == before.nutrients?[$0] }
@@ -460,7 +460,7 @@ extension Helping {
     /// What it is made of that can be left out or added, as an editor lists it.
     var parts: [RecipeDraft.Ingredient] {
         version.contents.components.filter { $0.optional != nil }.compactMap { part in
-            (try? book.helping(part.portion)).map { RecipeDraft.Ingredient($0, id: part.id, optional: part.optional, isEstimated: part.isEstimated, section: part.section, group: part.group) }
+            (try? book.helping(part.portion)).map { RecipeDraft.Ingredient($0, as: part) }
         }
     }
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
  * Regenerates the Starbucks US menu the food database searches, `server/src/food/starbucks-menu.json`:
- * `scripts/starbucks-menu.ts`. Each item and size becomes one dish (`starbucks.ts` serves them beside our own food database). It reads the menu and each item's nutrition from starbucks.com's ordering API, one item every ten seconds
+ * `scripts/starbucks-menu.ts`. Each item and size becomes one dish (`server/src/food/menus.ts` serves them beside our own food database). It reads the menu and each item's nutrition from starbucks.com's ordering API, one item every ten seconds
  * because the site blocks an address that asks faster, caching each under `.cache/starbucks/` so a rerun reads only
  * new items; delete the folder to read them all again. A full first read takes about 45 minutes.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { MenuItem } from "../server/src/food/starbucks";
+import type { MenuItem } from "../server/src/food/menus";
 import { volume } from "../shared/food/food";
 
 const SITE = "https://www.starbucks.com/apiproxy/v1/ordering";

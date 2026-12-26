@@ -6,7 +6,9 @@ import plainFoods from "../../../shared/food/plain-foods.json";
 import type { Db, RowOf } from "../agent/db";
 import type * as M from "../agent/models";
 import { ApiError } from "../http";
+import { saveFound } from "./found";
 import type { FoodNames } from "./lookup";
+import { menuItem } from "./menus";
 import { foodReader, versionsOf, weighs, type FoodReader } from "./reader";
 import { sizesIn, weight } from "./sizes";
 import { freeSlug, slug, stems, words } from "./words";
@@ -88,10 +90,13 @@ export function plainRows(id: string, now: string): { food: Food; version: RowOf
   };
 }
 
-/** The food with this id. A plain food nothing used yet is saved by naming it. */
+/** The food with this id. A plain food nothing used yet, or a chain's menu item, is saved by naming it. */
 export function foodRow(db: Db, id: string, now: string): Food {
-  const rows = db.get("foods", id) ? undefined : plainRows(id, now);
+  const isThere = db.get("foods", id);
+  const rows = isThere ? undefined : plainRows(id, now);
   if (rows) db.commit(db.put("foods", rows.food), db.put("food_versions", rows.version));
+  const item = isThere || rows ? undefined : menuItem(db, id, now);
+  if (item) saveFound(db, item);
   return db.find("foods", id, "food");
 }
 
@@ -99,6 +104,21 @@ export function foodRow(db: Db, id: string, now: string): Food {
 export function live(db: Db, id: string, seen: string[] = []): Food {
   const food = db.find("foods", id, "food");
   return food.mergedInto && !seen.includes(id) ? live(db, food.mergedInto, [...seen, id]) : food;
+}
+
+/** The same for many, by the id asked for, read together. One that isn't there is left out. */
+export function lives(db: Db, ids: string[]): Map<string, Food> {
+  const rows = new Map<string, Food>();
+  for (let next = ids; next.length; ) {
+    const read = db.byIds("foods", next);
+    for (const food of read) rows.set(food.id, food);
+    next = read.flatMap(({ mergedInto }) => (mergedInto && !rows.has(mergedInto) ? mergedInto : []));
+  }
+  const last = (food: Food, seen: string[] = []): Food => {
+    const into = food.mergedInto && !seen.includes(food.id) ? rows.get(food.mergedInto) : undefined;
+    return into ? last(into, [...seen, food.id]) : food;
+  };
+  return new Map(ids.flatMap((id) => (rows.has(id) ? [[id, last(rows.get(id)!)]] : [])));
 }
 
 /** A food to change, which a merged one no longer is. */

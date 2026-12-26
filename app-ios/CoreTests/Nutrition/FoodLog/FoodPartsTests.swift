@@ -67,6 +67,73 @@ struct FoodPartsTests {
         #expect(opened.with(0, of: FoodParts(opened).rows(of: opened)[0])?.portion.changes == [])
     }
 
+    /// The dressing's place can have milk or beef in it.
+    @Test func whatIsEatenInsteadOfAPartTakesItsPlaceInItsRow() throws {
+        var chili = chili
+        chili.version.contents.components += [
+            FoodComponent(id: "milk", milk.portion(30, "g"), optional: .extra, instead: "line-2"),
+            FoodComponent(id: "beef", beef.portion(30, "g"), optional: .extra, instead: "line-2"),
+        ]
+        let opened = try book([beans, beef, sauce, milk, chili]).helping(chili.portion())
+        let parts = FoodParts(opened)
+        func row(_ helping: Helping) throws -> FoodPart {
+            let rows = parts.rows(of: helping)
+            #expect(rows.count == 1)
+            return try #require(rows.first)
+        }
+        #expect(try row(opened).id == "line-2")
+        #expect(try row(opened).choices.map(\.id) == ["line-2", "milk", "beef"])
+        let half = try #require(opened.with(0.5, of: row(opened)))
+        let milky = try #require(half.choosing("milk", for: row(half)))
+        #expect(milky.portion.changes == [.part(id: "line-2", 0), .part(id: "milk", 0.5)])
+        #expect(try row(milky).id == "milk")
+        let beefy = try #require(milky.choosing("beef", for: row(milky)))
+        #expect(beefy.portion.changes.count == 2)
+        #expect(calories(beefy) == calories(opened).map { $0 - 120 + 30 })
+        #expect(try beefy.choosing("line-2", for: row(beefy))?.with(1, of: "line-2")?.portion.changes == [])
+        let none = try #require(beefy.with(0, of: row(beefy)))
+        #expect(try row(none).share == 0)
+        #expect(calories(none.with(1, of: try row(none))) == calories(opened))
+        // Another food in the dressing's place is no choice, so picking the dressing puts it back.
+        let swapped = try opened.book.helping(FoodPortion(
+            version: chili.version.id, amount: opened.amount, changes: [.amount(id: "line-2", FoodAmount(30, .g), version: beans.version.id)]
+        ))
+        #expect(try swapped.choosing("line-2", for: row(swapped))?.portion.changes == [])
+        // An extra's own is none of it, so picking it is all of it, whether something else was there or nothing.
+        let other = try opened.book.helping(FoodPortion(
+            version: chili.version.id, amount: opened.amount, changes: [.part(id: "line-2", 0), .amount(id: "milk", FoodAmount(30, .g), version: beans.version.id)]
+        ))
+        #expect(try other.choosing("milk", for: row(other))?.portion.changes == [.part(id: "line-2", 0), .part(id: "milk", 1)])
+        #expect(try none.choosing("line-2", for: row(none))?.portion.changes == [])
+    }
+
+    @Test func resettingOneOfTwoThatAreEatenTogetherInAlterKeepsTheOther() throws {
+        var chili = chili
+        chili.version.contents.components.append(FoodComponent(id: "milk", milk.portion(30, "g"), optional: .extra, instead: "line-2"))
+        let both = FoodPortion(version: chili.version.id, amount: FoodAmount(servings: 1), changes: [.amount(id: "line-2", FoodAmount(10, .g)), .part(id: "milk", 1)])
+        var draft = AlterDraft(try book([beans, beef, sauce, milk, chili]).helping(both))
+        draft.restore("line-2")
+        #expect(draft.changes == [.part(id: "milk", 1)])
+        draft.remove("milk")
+        draft.restore("milk")
+        #expect(draft.changes == [.part(id: "line-2", 0), .part(id: "milk", 1)])
+    }
+
+    @Test func whatIsAlwaysInAFoodHasARowOnceSomethingCanTakeItsPlace() throws {
+        var chili = chili
+        chili.version.contents.components.append(FoodComponent(id: "turkey", turkey.portion(160, "g"), optional: .extra, instead: "line-1"))
+        let opened = try book([beans, beef, turkey, sauce, chili]).helping(chili.portion())
+        #expect(FoodParts(opened).rows(of: opened).map(\.id) == ["line-1", "line-2"])
+        let swapped = try #require(opened.choosing("turkey", for: FoodParts(opened).rows(of: opened)[0]))
+        #expect(FoodParts(opened).rows(of: swapped).map(\.id) == ["line-2", "turkey"])
+    }
+
+    @Test func whatIsLeftOnceAPartWasRemovedFromAFoodStandsInForTheFirstOfThem() {
+        let extra = { (id: String, food: FoundFood, instead: String?) in FoodComponent(id: id, food.portion(30, "g"), optional: .extra, instead: instead) }
+        let left = [extra("milk", milk, "gone"), extra("beef", beef, "gone"), extra("beans", beans, "milk")].regrouped
+        #expect(left.map(\.instead) == [nil, "milk", "milk"])
+    }
+
     /// None would be a lie, and tapping it would do nothing.
     @Test func aTraceOfAPartIsNotNone() throws {
         let opened = try helping(FoodAmount(servings: 1), [.amount(id: "line-2", FoodAmount(0.1, .g))])

@@ -134,6 +134,43 @@ struct RambleResolverTests {
         #expect(heard("eggs", 2, "eggs", [FoodSize("large", grams: 50), FoodSize("cup (4.86 large eggs)", grams: 243)]) == "2 large (100 g)")
     }
 
+    @Test func aPartNamedForWhatItCanBeIsTheOneEatenAndItsFullNameTakesItsPlace() throws {
+        let pepperJack = food("Pepper Jack Cheese", [.energy: 300]), american = food("American Cheese", [.energy: 300]), bun = food("Bun", [.energy: 300])
+        var burger = recipe("Burger", [pepperJack.portion(20, "g"), bun.portion(60, "g")])
+        burger.version.contents.components[0].optional = .included
+        burger.version.contents.components.append(FoodComponent(id: "american", american.portion(10, "g"), optional: .extra, instead: "line-0"))
+        let whole = try book([pepperJack, american, bun, burger]).helping(burger.portion())
+        func changes(_ name: String, _ part: Double) -> [FoodChange] {
+            RambleAmount.heard(RambleItem(name: "burger", changes: [RambleItem.Change(name: name, part: part)]), in: whole).portion.changes
+        }
+        #expect(changes("cheese", 0) == [.part(id: "line-0", 0)])
+        #expect(changes("cheese", 1) == [])
+        #expect(changes("american cheese", 1) == [.part(id: "line-0", 0), .part(id: "american", 1)])
+    }
+
+    @Test func aPartsExactNameIsThatPartWhateverIsEatenInItsPlace() throws {
+        let spicy = food("Spicy Grilled Filet", kind: .dish, brand: "Grill", [.energy: 100]), plain = food("Grilled Filet", kind: .dish, brand: "Grill", [.energy: 100])
+        var salad = recipe("Salad", [spicy.portion(80, "g")])
+        salad.version.contents.components[0].optional = .included
+        salad.version.contents.components.append(FoodComponent(id: UUID().uuidString.lowercased(), plain.portion(80, "g"), optional: .extra, instead: "line-0"))
+        let whole = try book([spicy, plain, salad]).helping(salad.portion())
+        let heard = RambleAmount.heard(RambleItem(name: "salad", changes: [RambleItem.Change(name: "grilled filet", part: 1)]), in: whole)
+        #expect(heard.lines.filter { $0.eaten != nil }.map(\.helping.food.name) == ["Grilled Filet"])
+    }
+
+    @Test func aPartLeftOutThatIsMixedInIsSaidToBeMissingThoughMoreOfItCouldBeAdded() throws {
+        let blue = food("Blue Cheese", [.energy: 300]), greens = food("Greens", [.energy: 20])
+        var salad = recipe("Salad", [greens.portion(80, "g")])
+        salad.version.contents.components.append(FoodComponent(id: "blue", blue.portion(10, "g"), optional: .extra))
+        func missing(_ ingredients: String) throws -> [String] {
+            var salad = salad
+            salad.version.ingredients = ingredients
+            return RambleAmount.missing(RambleItem(name: "salad", changes: [RambleItem.Change(name: "cheese", part: 0)]), in: try book([blue, greens, salad]).helping(salad.portion()))
+        }
+        #expect(try missing("Lettuce, cheddar cheese (milk, salt)") == ["cheese"])
+        #expect(try missing("Lettuce") == [])
+    }
+
     @Test func aCountedContainerIsThePackage() throws {
         var tomatoes = food("Tomatoes", kind: .product, [.energy: 22])
         let can = RambleItem(name: "San Marzano tomatoes", amount: 1, unit: "can")

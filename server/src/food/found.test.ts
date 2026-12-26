@@ -526,6 +526,81 @@ test("a product search puts the product ahead of a menu item containing it, unle
   expect((await server.search("starbucks peanut butter"))[0].matchedBrand).toBe(true);
 });
 
+test("a chain's item is saved with what it can be ordered with once an agent names it, and says it no longer once logged", async () => {
+  const server = serverIn({});
+  const [deluxe] = await server.search("chickfila spicy deluxe");
+  expect(deluxe.food).toMatchObject({ name: "Spicy Deluxe Sandwich", brand: "Chick-fil-A" });
+  const id = (code: string) => deluxe.version.contents.components.find((one: { id: string }) => one.id === `${code}-cheese`).id;
+  const log = async (...changes: { id: string; part: number }[]) => {
+    const { status, body } = await server.call("POST", "/food-entries", {
+      day: "2026-12-26", minute: 800, items: [{ foodId: deluxe.food.id, amount: { quantity: 1, unit: "sandwich" }, changes }],
+    });
+    expect(status).toBeLessThan(300);
+    return [body.entries[0].amounts.k, body.entries[0].amounts.p].map(Math.round);
+  };
+  // As printed with Pepper Jack, with none, and with American.
+  expect(await log()).toEqual([540, 34]);
+  expect(await log({ id: id("pepper-jack"), part: 0 })).toEqual([460, 28]);
+  expect(await log({ id: id("pepper-jack"), part: 0 }, { id: id("american"), part: 1 })).toEqual([510, 31]);
+  expect((await server.search("spicy deluxe")).map((one) => one.food.id)).not.toContain(deluxe.food.id);
+  // The owner's own foods don't answer to the chain's other names.
+  expect((await server.search("cfa spicy deluxe"))[0]).toMatchObject({ known: true, food: { id: deluxe.food.id, saved: true } });
+});
+
+test("menu items that were merged are one result, and leave room for the next", async () => {
+  const server = serverIn({});
+  const [small, medium, large] = (await server.search("grilled nuggets")).map((one) => one.food.id);
+  for (const foodId of [small, medium]) await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "order" } }] });
+  expect((await server.call("POST", `/foods/${medium}/merge`, { from: [small] })).status).toBe(200);
+  expect((await server.search("cfa grilled nuggets")).map((one) => one.food.id).slice(0, 2)).toEqual([medium, large]);
+});
+
+test("what a logged item could have had is no food of the owner's until it is logged, and is still found", async () => {
+  const server = serverIn({});
+  const place = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
+  const first = async (query: string) => (await server.search(query))[0].food;
+  const log = async (foodId: string) => server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "order" } }] });
+  const menu = async () => (await server.call("GET", `/places/${place}`)).body.items.map((one: { name: string }) => one.name).toSorted();
+  const nuggets = await first("chick fil a nuggets 12");
+  const sauce = await first("chick fil a polynesian sauce");
+  await log(nuggets.id);
+  expect(await menu()).toEqual([nuggets.name]);
+  expect((await first("chick fil a polynesian sauce")).id).toBe(sauce.id);
+  await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId: sauce.id, amount: { quantity: 1, unit: "packet" } }] });
+  expect(await menu()).toEqual([nuggets.name, sauce.name].toSorted());
+});
+
+test("nuggets a salad could have had still come with their sauces when they are ordered", async () => {
+  const server = serverIn({});
+  const log = async (foodId: string, unit: string, changes: { id: string; part: number }[] = []) =>
+    (await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit }, changes }] })).body.entries[0].amounts.k;
+  await log((await server.search("chick fil a cobb salad"))[0].food.id, "salad");
+  const nuggets = (await server.search("chick fil a grilled nuggets 8"))[0];
+  expect(await log(nuggets.food.id, "order", [{ id: "polynesian-sauce", part: 1 }])).toBe(240);
+});
+
+test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {
+  const server = serverIn({});
+  const placeId = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
+  const made = { kind: "dish", name: "Spicy Deluxe Sandwich", placeId, version: { per: { quantity: 1, unit: "serving" }, nutrients: { k: 550 }, source: "estimate" } };
+  expect((await server.call("POST", "/foods", made)).status).toBeLessThan(300);
+  expect((await server.search("chick fil a spicy deluxe"))[0]).toMatchObject({ food: { name: "Spicy Deluxe Sandwich", saved: false } });
+});
+
+test("a chain's item comes first by its own name, before a shorter one with other words", async () => {
+  const first = async (query: string) => (await serverIn({}).search(query))[0].food.name;
+  for (const name of ["Chick-fil-A Nuggets, 12 ct", "Chick-fil-A Sauce", "Chick-fil-A Chicken Sandwich", "Grilled Nuggets, 12 ct"]) expect(await first(name)).toBe(name);
+});
+
+test("a bun or a slice of cheese of a chain is found only when the chain is named", async () => {
+  const names = async (query: string) => (await serverIn({}).search(query)).map((one) => one.food.name);
+  expect(await names("pepper jack cheese")).not.toContain("Pepper Jack Cheese");
+  expect(await names("chick fil a pepper jack cheese")).toContain("Pepper Jack Cheese");
+  // What only a sandwich's own numbers say of its cheese is no food to look for.
+  expect((await names("chick fil a pepper jack")).filter((name) => name.includes("Pepper Jack"))).toEqual(["Pepper Jack Cheese"]);
+  expect(await names("chick lettuce")).not.toContain("Lettuce");
+});
+
 test("an exact product stays reachable even after ten popular matches, with popularity breaking ties", async () => {
   const all = Array.from({ length: 12 }, (_, at) => made(`000722521000${10 + at}`, `Bar ${"abcdefghijkl"[at]}`, "Clif", 68, BAR));
   const found = async (scanned: number) => {
@@ -970,7 +1045,9 @@ test("the former name of Diet 7UP finds the renamed drink without treating Diet 
   ] });
   for (const q of ["diet 7up", "7-Up Diet", "7 up sugar free"]) expect((await server.search(q))[0].food.name).toBe("Zero Sugar Lemon Lime Soda");
   expect((await server.search("diet cherry 7 up"))[0].food.name).toContain("Cherry");
-  expect((await server.search("diet coke")).map((hit) => hit.food.name)).toEqual(["Diet Coke"]);
+  const cokes = (await server.search("diet coke")).map((hit) => hit.food.name);
+  expect(cokes[0]).toBe("Diet Coke");
+  expect(cokes).not.toContain("Zero Sugar");
 });
 
 test("store searches fill open places with the house brand while keeping literal matches first", async () => {

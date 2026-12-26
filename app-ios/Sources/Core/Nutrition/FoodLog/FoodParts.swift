@@ -2,6 +2,13 @@ import Foundation
 
 /// One None, Half, All row: a part of the food that can be left out, or anything this portion changes.
 struct FoodPart: Identifiable, Hashable, Sendable {
+    /// One of the foods the row can be: the cheese it comes with, or one that can take its place.
+    struct Choice: Identifiable, Hashable, Sendable {
+        /// The component's id.
+        let id: String
+        let helping: Helping
+    }
+
     /// The component's id, or the change's for something added.
     let id: String
     /// What All is: what the food holds of it, or an added food as it was added.
@@ -13,6 +20,8 @@ struct FoodPart: Identifiable, Hashable, Sendable {
     let isAdded: Bool
     /// The food only guesses how much of it there is, or its main numbers.
     var isGuess = false
+    /// What it can be, itself too, in the food's order. Empty when nothing can take its place.
+    var choices: [Choice] = []
 
     var helping: Helping { eaten ?? whole }
 
@@ -52,11 +61,16 @@ struct FoodParts: Equatable, Sendable {
 
     func rows(of helping: Helping) -> [FoodPart] {
         let lines = helping.lines
+        // What can be eaten in place of each other is one row, about the one eaten.
+        let choices = Dictionary(grouping: lines.filter { $0.component != nil }) { $0.component!.choice }
         let rows = lines.compactMap { line -> FoodPart? in
-            guard line.isPart || shown.contains(line.id) else { return nil }
+            let others = line.component.flatMap { choices[$0.choice] } ?? []
+            guard line.isPart || shown.contains(line.id) || others.count > 1 else { return nil }
+            let eaten = others.count { $0.eaten != nil }
+            if line.eaten == nil, eaten > 0 || line.id != others.first?.id && !others.isEmpty { return nil }
             let isOther = line.isAdded || line.isSwapped || line.eaten == nil && first[line.id] != nil
             guard let whole = isOther ? whole(line.id, in: helping) ?? line.eaten : line.usual else { return nil }
-            return FoodPart(id: line.id, whole: whole, eaten: line.eaten, isSwapped: isOther && !line.isAdded, isAdded: line.isAdded, isGuess: !isOther && line.isGuess)
+            return FoodPart(id: line.id, whole: whole, eaten: line.eaten, isSwapped: isOther && !line.isAdded, isAdded: line.isAdded, isGuess: !isOther && line.isGuess, choices: others.count > 1 && eaten < 2 ? others.compactMap { other in other.usual.map { FoodPart.Choice(id: other.id, helping: $0) } } : [])
         }
         let ids = Set(lines.map(\.id))
         return rows + shown.filter { !ids.contains($0) }.compactMap { id in
@@ -98,6 +112,12 @@ extension Helping {
         let isOther = part.isAdded || part.isSwapped
         let food = part.whole.portion
         return changing(part.id, to: .amount(id: part.id, amount, version: isOther ? food.version : nil, product: isOther ? food.product : nil))
+    }
+
+    /// Another of the foods the part can be, as much of it as there was of this one, or all of it when that was none.
+    func choosing(_ choice: String, for part: FoodPart) -> Helping? {
+        if choice == part.id, part.eaten != nil, !part.isSwapped { return self }
+        return with(part.share.flatMap { $0 > 0 ? $0 : nil } ?? 1, of: choice)
     }
 
     /// The food's own again, in place of the one it was swapped for.

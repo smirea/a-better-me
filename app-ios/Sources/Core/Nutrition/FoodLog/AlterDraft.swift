@@ -11,6 +11,8 @@ struct AlterDraft: Equatable {
         var isRemoved = false
         /// An extra's usual amount is none, so having it at all is a change.
         var isExtra = false
+        /// What it shares with the ones that are eaten in place of each other (`FoodComponent.choice`).
+        fileprivate var choice: String?
         /// What the entry said of it, which stands until the owner changes the row: a share stays a share.
         fileprivate var said: Said?
 
@@ -31,6 +33,7 @@ struct AlterDraft: Equatable {
             usual = line.usual
             isRemoved = line.eaten == nil
             isExtra = line.component?.optional == .extra
+            choice = line.component?.choice
             said = Said(change: change, portion: line.helping.portion, isRemoved: isRemoved)
         }
 
@@ -105,13 +108,17 @@ struct AlterDraft: Equatable {
         rows[index].ingredient.replace(with: picked.unchanged)
     }
 
-    /// Back to what the food holds, or an extra switched on.
+    /// Back to what the food holds, or an extra switched on, in place of what it is eaten instead of.
     mutating func restore(_ id: String) {
         guard let index = rows.firstIndex(where: { $0.id == id }), let usual = rows[index].usual else { return }
         // Nobody left out a share the plate only has no room for, so it comes back by itself, as it was.
         if case let .part(_, share)? = rows[index].change, share > 0 { return }
-        rows[index].ingredient = RecipeDraft.Ingredient(usual, id: id)
-        rows[index].isRemoved = false
+        var next = rows
+        // One that is eaten beside another only goes back to its own amount.
+        for other in next.indices where next[index].isRemoved && other != index && next[index].choice != nil && next[other].choice == next[index].choice { next[other].isRemoved = true }
+        next[index].ingredient = RecipeDraft.Ingredient(usual, id: id)
+        next[index].isRemoved = false
+        rows = next
     }
 }
 

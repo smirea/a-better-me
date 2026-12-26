@@ -4,7 +4,7 @@ import { scaled, total, type Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import * as M from "../agent/models";
 import { ApiError } from "../http";
-import { inStore, itemCode, live, newFood, packageId, plainRows, sameName } from "./find";
+import { inStore, itemCode, live, lives, newFood, packageId, plainRows, sameName } from "./find";
 import { marketName, type FoodDatabase, type Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, fits, isCalled, MACROS, pers, printsSame, proves, share, type Label } from "./label";
@@ -36,21 +36,28 @@ type Part = { id: string; food: Saved<Food>; version: Saved<Version> };
 const is = <Row extends object>(row: Row, saved: boolean): Saved<Row> => ({ ...row, saved });
 
 /** A food that is there, with its current version, that version's parts, and the package it was found by. */
-function known(db: Db, food: Food, scanned?: Saved<Package>): FoundFood {
-  const versionOf = (one: Food) => (one.versionId ? db.get("food_versions", one.versionId) : undefined);
-  const version = versionOf(food);
-  const lines = (version?.contents.components ?? []).filter((line) => line.optional);
-  const versions = new Map(db.byIds("food_versions", lines.map((line) => line.version)).map((one) => [one.id, one]));
-  return {
+export const known = (db: Db, food: Food, scanned?: Saved<Package>): FoundFood => ({ ...knownAll(db, [food])[0]!, ...(scanned && { product: scanned }) });
+
+/** The same for many, whose versions and parts are read together. */
+export function knownAll(db: Db, foods: Food[]): FoundFood[] {
+  const versionsOf = (ids: string[]) => new Map(db.byIds("food_versions", ids).map((one) => [one.id, one]));
+  const current = versionsOf(foods.flatMap(({ versionId }) => versionId ?? []));
+  const all = foods.map((food) => {
+    const version = food.versionId ? current.get(food.versionId) : undefined;
+    return { food, version, lines: (version?.contents.components ?? []).filter((line) => line.optional) };
+  });
+  const versions = versionsOf(all.flatMap(({ lines }) => lines.map((line) => line.version)));
+  const parts = lives(db, [...versions.values()].map(({ foodId }) => foodId));
+  return all.map(({ food, version, lines }) => ({
     known: true,
     food: is(food, true),
     ...(version && { version: is(version, true) }),
-    ...(scanned && { product: scanned }),
     parts: lines.flatMap(({ id, version }) => {
       const its = versions.get(version);
-      return its ? [{ id, food: is(live(db, its.foodId), true), version: is(its, true) }] : [];
+      const part = its && parts.get(its.foodId);
+      return part ? [{ id, food: is(part, true), version: is(its, true) }] : [];
     }),
-  };
+  }));
 }
 
 /** The food of a package that is there. */

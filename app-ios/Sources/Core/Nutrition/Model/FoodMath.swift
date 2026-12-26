@@ -90,13 +90,25 @@ extension FoodBook {
     }
 
     /// The portion with a component at `part` of what the food is made with: 0 leaves it out, 0.5 is half, 1 of an extra
-    /// adds it. The amount stays as it was typed.
+    /// adds it, in place of what it is eaten `instead` of. The amount stays as it was typed.
     func portion(_ portion: FoodPortion, with part: Double, of id: String) throws -> FoodPortion {
         let rows = try rows(portion.version, portion.product)
         guard let line = rows.version.contents.components.first(where: { $0.id == id }) else { throw FoodError("\(rows.food.id) has no component \(id)") }
         var next = portion
-        next.changes.removeAll { $0.id == id }
-        if part != line.usual { next.changes.append(.part(id: id, part)) }
+        func set(_ line: FoodComponent, _ part: Double) {
+            next.changes.removeAll { $0.id == line.id }
+            if part != line.usual { next.changes.append(.part(id: line.id, part)) }
+        }
+        // One that was eaten beside another already only changes its own share.
+        let isEaten = switch portion.changes.first(where: { $0.id == id }) {
+        case nil: line.usual > 0
+        case let .part(_, share)?: share > 0
+        case let .amount(_, amount, _, _)?: amount.quantity > 0
+        }
+        if part > 0, !isEaten {
+            for other in rows.version.contents.components where other.id != id && other.choice == line.choice { set(other, 0) }
+        }
+        set(line, part)
         return next
     }
 

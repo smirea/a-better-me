@@ -16,11 +16,14 @@ extension Helping {
     /// then what there was another amount of. Two at most, and how many more there are.
     static func differences(_ lines: [HelpingLine]) -> String? {
         let own = Set(lines.filter { $0.component != nil && $0.eaten != nil }.map(\.helping.food.id))
+        // "With American cheese" says there was no Pepper Jack.
+        let replaced = Set(lines.compactMap { $0.eaten == nil ? nil : $0.component?.instead })
         var left: [String] = [], added: [String] = [], amounts: [String] = []
         for line in lines {
             let name = inline(line.helping.food)
             switch line.change {
             case .kept, .off: continue
+            case .removed where replaced.contains(line.id): continue
             case .removed: left.append("no \(name)")
             // More of what is in it already is extra of it.
             case .added where line.isAdded && own.contains(line.helping.food.id): added.append("extra \(name)")

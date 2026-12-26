@@ -41,6 +41,14 @@
     { "id": "chicken-1", "foodId": "part", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 165, "p": 31 } },
     { "id": "carrot-1", "foodId": "part", "per": { "quantity": 100, "unit": "g" }, "nutrients": { "k": 40, "c": 9 } },
     {
+      "id": "choice-1", "foodId": "salad", "per": { "quantity": 340, "unit": "g" }, "nutrients": { "k": 450 },
+      "components": [
+        { "id": "dressing", "version": "dressing-1", "amount": { "quantity": 57, "unit": "g" }, "optional": "included" },
+        { "id": "oil", "version": "oil-1", "amount": { "quantity": 14, "unit": "g" }, "optional": "extra", "instead": "dressing" },
+        { "id": "chicken", "version": "chicken-1", "amount": { "quantity": 100, "unit": "g" }, "optional": "extra" }
+      ]
+    },
+    {
       "id": "salad-1", "foodId": "salad", "per": { "quantity": 340, "unit": "g" }, "nutrients": { "k": 450, "p": 8, "f": 40, "307": 400 },
       "components": [
         { "id": "dressing", "version": "dressing-1", "amount": { "quantity": 57, "unit": "g" }, "optional": "included" },
@@ -211,6 +219,9 @@
     { "name": "half, next to something else", "portion": { "version": "salad-1", "amount": { "quantity": 350, "unit": "g" }, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }] }, "id": "dressing", "part": 0.5, "changes": [{ "id": "mine", "version": "oil-1", "amount": { "quantity": 10, "unit": "g" } }, { "id": "dressing", "part": 0.5 }] },
     { "name": "an extra on", "portion": { "version": "salad-1", "amount": { "quantity": 2, "unit": "container" } }, "id": "chicken", "part": 1, "changes": [{ "id": "chicken", "part": 1 }] },
     { "name": "an extra off", "portion": { "version": "salad-1", "amount": { "quantity": 2, "unit": "container" }, "changes": [{ "id": "chicken", "part": 1 }] }, "id": "chicken", "part": 0, "changes": null },
+    { "name": "what can be had instead takes its place", "portion": { "version": "choice-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "chicken", "part": 1 }] }, "id": "oil", "part": 0.5, "changes": [{ "id": "chicken", "part": 1 }, { "id": "dressing", "part": 0 }, { "id": "oil", "part": 0.5 }] },
+    { "name": "the usual one back in its place", "portion": { "version": "choice-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "dressing", "part": 0 }, { "id": "oil", "part": 1 }] }, "id": "dressing", "part": 1, "changes": null },
+    { "name": "more of one that is eaten beside the other", "portion": { "version": "choice-1", "amount": { "quantity": 1, "unit": "container" }, "changes": [{ "id": "oil", "part": 0.5 }] }, "id": "oil", "part": 1, "changes": [{ "id": "oil", "part": 1 }] },
     { "name": "a part it doesn't have", "portion": { "version": "salad-1", "amount": { "quantity": 1, "unit": "container" } }, "id": "croutons", "part": 0, "error": true }
   ]
 }

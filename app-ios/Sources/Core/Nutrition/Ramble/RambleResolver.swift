@@ -473,28 +473,40 @@ enum RambleAmount {
         }
     }
 
-    /// The parts the item says were left out that the food doesn't have. Any other was eaten, and is a row of its own.
+    /// The parts the item says were left out that the food doesn't have. Any other was eaten, and is a row of its own. A
+    /// salad whose ingredients have cheese in them and that can only have more of it on top still has it.
     static func missing(_ item: RambleItem, in helping: Helping) -> [String] {
-        item.changes.filter { $0.part == 0 && !has($0, helping) }.map(\.name)
+        let components = helping.version.contents.components
+        return item.changes.filter { change in
+            guard change.part == 0 else { return false }
+            guard let id = part(change.name, of: helping), let named = components.first(where: { $0.id == id }) else { return true }
+            guard !components.contains(where: { $0.choice == named.choice && $0.usual > 0 }) else { return false }
+            return RambleResolver.words(change.name).isSubset(of: RambleResolver.words(helping.version.ingredients ?? ""))
+        }.map(\.name)
     }
 
     static func has(_ change: RambleItem.Change, _ helping: Helping) -> Bool { part(change.name, of: helping) != nil }
 
     /// The component a spoken name means, by what it is or by its id ("dressing", which may be a sesame oil). One name has
     /// to hold every word of the other, so "hot sauce" never leaves out the soy sauce, and the closest one wins: "rice"
-    /// is the rice before the rice vinegar.
+    /// is the rice before the rice vinegar. Of what can be eaten in place of each other, a name that is none of theirs is
+    /// the one eaten when it fits: "no cheese" is the burger's Pepper Jack, not the American it could have had.
     private static func part(_ spoken: String, of helping: Helping) -> String? {
         let said = RambleResolver.words(spoken)
-        let named = helping.version.contents.components.compactMap { part -> (id: String, apart: Int)? in
-            let names = [helping.book.food(ofVersion: part.portion.version)?.displayName, UUID(uuidString: part.id) == nil ? part.id : nil]
+        func food(_ part: FoodComponent) -> Food? { helping.book.food(ofVersion: part.portion.version) }
+        let named = helping.version.contents.components.compactMap { part -> (part: FoodComponent, apart: Int)? in
+            let names = [food(part)?.displayName, food(part)?.name, food(part)?.shortName, UUID(uuidString: part.id) == nil ? part.id : nil]
             let apart = names.compactMap { name -> Int? in
                 let words = RambleResolver.words(name ?? "")
                 guard !words.isEmpty, !said.isEmpty, words.isSubset(of: said) || said.isSubset(of: words) else { return nil }
                 return words.symmetricDifference(said).count
             }.min()
-            return apart.map { (part.id, $0) }
+            return apart.map { (part, $0) }
         }
-        return named.min { $0.apart < $1.apart }?.id
+        guard let (closest, apart) = named.min(by: { $0.apart < $1.apart }) else { return nil }
+        if apart == 0 { return closest.id }
+        let eaten = Set(helping.lines.filter { $0.eaten != nil }.map(\.id))
+        return (named.map(\.part).first { $0.choice == closest.choice && eaten.contains($0.id) && said.isSubset(of: RambleResolver.words(food($0)?.name ?? "")) } ?? closest).id
     }
 
     private static func measured(_ item: RambleItem, in current: Helping) -> Helping {
