@@ -322,6 +322,10 @@ function containersOf({ containers, barcodes: [barcode], serving }: InternalProd
   return containers ?? (count?.unit === "container" ? { [barcode!]: { [serving!.unit === "mL" ? "milliliters" : "grams"]: tidy(serving!.quantity / count.quantity) } } : {});
 }
 
+// A per-100 entry is often just the basis for comparison. A count such as "1 pouch (100 g)"
+// is evidence that it really is the portion on that package.
+const referenceAmount = (serving: ServingSpec) => serving.quantity === 100 && !parseServingCount(serving.text);
+
 /** Each package's own serving, by barcode. */
 function servingsOf({ servings, barcodes: [barcode], serving }: InternalProduct): Record<string, ServingSpec> {
   return servings ?? (serving ? { [barcode!]: serving } : {});
@@ -357,7 +361,8 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
   const nutrients100: Nutrients = { ...nWin.nutrients100 };
   const labels = list.flatMap((x) => x.labels ?? [x]);
   // The serving of the one scanned most, unless a label no longer counts the same in as much.
-  const usual = list.find((x) => x.serving && x.serving.unit === nWin.perUnit)?.serving ?? list.find((x) => x.serving)?.serving ?? null;
+  const matching = list.filter(({ serving }) => serving?.unit === nWin.perUnit);
+  const usual = matching.find((x) => !referenceAmount(x.serving!))?.serving ?? matching[0]?.serving ?? list.find((x) => x.serving)?.serving ?? null;
   const serv = labels.every((one) => canCollapse({ ...nWin, serving: usual }, one, true)) ? usual : (nWin.serving ?? usual);
   const containers: InternalProduct["packages"] = {};
   const servings: Record<string, ServingSpec> = {};
@@ -533,6 +538,16 @@ function isStrictlyMoreSpecific(current: string, proposed: string, seenName: str
   return novel.length >= 1;
 }
 
+/** An Open Food Facts import of the same USDA label can have fewer fields and extra decimal places. */
+function repeatedPanel(a: BySource, b: BySource) {
+  if (a.perUnit !== b.perUnit || !sameAmount(a.serving?.quantity ?? 0, b.serving?.quantity ?? 0)) return false;
+  if (a.nutrients100.k === undefined || b.nutrients100.k === undefined) return false;
+  return Object.entries(a.nutrients100).every(([id, value]) => {
+    const other = b.nutrients100[id];
+    return other === undefined || sameAmount(value, other);
+  });
+}
+
 /** A package by the source that wasn't taken, or without numbers when there is none. */
 const byOther = ({ other }: InternalProduct) => ({ ...(other ?? { nutrients100: {} }), other: undefined });
 
@@ -590,7 +605,9 @@ export function applyCuration(
         const scaled = rescaleAllByServing(rec.nutrients100, serv);
         if (!checkLabelContradiction(scaled, rec.perUnit, serv, rec.name)) { rec.nutrients100 = scaled; rec.macrosRescaled = true; inc("numbers:serving"); continue; }
       }
+      if (rec.other && repeatedPanel(rec, rec.other)) delete rec.other;
       inc(rec.other ? "numbers:other_source" : "numbers:removed");
+      if (!rec.other) rec.serving = null;
       Object.assign(rec, byOther(rec));
     }
   }
@@ -642,7 +659,15 @@ export function applyCuration(
   for (const rec of records) for (const bc of rec.barcodes) byBc.set(bc, rec);
   // Those that are the target whatever they say are one package with it from here on, and it speaks for them.
   const forced = linksOf(true);
-  for (const [target, members] of groupsOf(forced).groups) delete merge([target, ...members], target).labels;
+  for (const [target, members] of groupsOf(forced).groups) {
+    // A forced link settles the identity despite a bad panel. Even a seemingly plausible "1 can"
+    // from that panel can be the weight of an entire multipack.
+    if (tellsCalories(target)) for (const one of members) {
+      if (canCollapse(target, one, true)) continue;
+      Object.assign(one, { nutrients100: {}, serving: null, servings: {}, containers: {}, ingredients: undefined });
+    }
+    delete merge([target, ...members], target).labels;
+  }
   if (forced.size) counts.applied["same:force"] = forced.size;
   // The others have to count the same as the target, and as what those whose numbers the product takes tell together. One
   // that doesn't leaves with what was linked to it, which can change whose numbers those are, so then all is looked at again.
@@ -818,7 +843,7 @@ export function buildProducts(
       const ownServings = servingsOf(p);
       for (const bc of p.barcodes) {
         const raw = ownServings[bc];
-        if (!raw || raw.unit !== per.unit) continue;
+        if (!raw || raw.unit !== per.unit || referenceAmount(raw)) continue;
         const own: ServingSpec = raw.text ? raw : { quantity: raw.quantity, unit: raw.unit };
         const ownSize = parseServingCount(own.text);
         const differs = !serving || own.unit !== serving.unit || !sameAmount(own.quantity, serving.quantity) || (ownSize !== undefined && !sameServingSize(ownSize, size));

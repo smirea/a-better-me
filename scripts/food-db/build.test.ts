@@ -379,3 +379,47 @@ test("the volume unit in an Open Food Facts panel survives a missing household m
   const unit = resolveUnit({ source: "off", rawUnit: "mL", serv: 30, servText: "", name: "Maple", brand: "", cats: "", nutrients: { k: 180 } });
   expect(unit).toBe("mL");
 });
+
+test("a rejected label cannot lend a serving, container or extra nutrients to its replacement", () => {
+  const barcode = "00011110000351";
+  const good = () => pkg(barcode, { serving: { quantity: 28, unit: "g", text: "1 bar" } });
+  for (const decision of [{ same: "!" + barcode }, { numbers: "wrong", same: "^" + barcode }]) {
+    const bad = pkg("00011110000352", {
+      serving: { quantity: 340, unit: "g", text: "1 container" },
+      nutrients100: { k: 50, p: 1, f: 1, c: 9, "307": 231 },
+      packages: { "00011110000352": { grams: 680 } },
+    });
+    const { finalRecords } = buildProducts([good(), bad], curate(["00011110000352", decision]));
+    expect(finalRecords).toHaveLength(1);
+    expect(finalRecords[0]?.serving?.quantity).toBe(28);
+    expect(finalRecords[0]?.packages).toEqual({ "00011110000352": { grams: 680 } });
+    expect(finalRecords[0]?.nutrients?.["307"]).toBeUndefined();
+  }
+});
+
+test("a bare per-100 reference amount does not override another package's printed serving", () => {
+  const [granola] = buildProducts([
+    pkg("00011110000361", { scans: 100, serving: { quantity: 100, unit: "g", text: "1 serving (100 g)" } }),
+    pkg("00011110000362", { scans: 5, serving: { quantity: 40, unit: "g", text: "1/3 cup" } }),
+    pkg("00011110000363", { serving: { quantity: 100, unit: "g", text: "1 pouch (100 g)" } }),
+  ], curate()).finalRecords;
+  expect(granola?.serving?.quantity).toBe(40);
+  expect(granola?.packages).toEqual({
+    "00011110000363": { serving: { quantity: 100, unit: "g", text: "1 pouch (100 g)" }, size: { quantity: 1, unit: "pouch" } },
+  });
+});
+
+test("a copy of a rejected panel is not an independent replacement", () => {
+  const id = "00683639921610";
+  const biscotti = (k: number) => pkg(id, {
+    name: "Classic Biscotti", serving: { quantity: 28, unit: "g" },
+    nutrients100: { k: 143, p: 14.29, f: 0, c: 82.14, "269": 25, "307": 36 },
+    other: {
+      source: "open_food_facts", perUnit: "g", macrosRescaled: false, serving: { quantity: 28, unit: "g" }, packages: {},
+      nutrients100: { k, p: 14.286, f: 0, c: 82.143 },
+    },
+  });
+  const decide = (k: number) => buildProducts([biscotti(k)], curate([id, { numbers: "wrong", seenMacros: "143/14.29/0/82.14/25/36" }])).finalRecords[0];
+  expect(decide(142.857)?.nutrients).toBeUndefined();
+  expect(decide(386)?.nutrients?.k).toBe(108);
+});
