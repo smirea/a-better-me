@@ -121,7 +121,7 @@ export function settle(db: Db, printed: Printed, identity: Identity, now: string
     const scanned = packaged(found.food, same || !own ? null : own);
     const joined = { ...found, ...(scanned && { product: scanned }) };
     // A photo of another package shows the food too. Another package's page only says that it is one.
-    return found.food.kind === "product" && printed.source === "label" ? completed(db, joined, printed, identity, { label, sizes, weight: seen }, now) : joined;
+    return found.food.kind === "product" && printed.source === "label" && !identity.first ? completed(db, joined, printed, identity, { label, sizes, weight: seen }, now) : joined;
   };
 
   if (identity.is) return join(plainFood(db, identity.is, now));
@@ -226,9 +226,11 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
   const suffix = product.market ? ` (${marketName(product.market)})` : "";
   const name = product.name + suffix, shortName = product.shortName ? product.shortName + suffix : null;
   const isTaken = Boolean(db.get("food_products", barcode));
-  const { serving: own, size: count, ...whole } = packages?.[barcode] ?? {};
+  const { serving: own, size: count, panel, ...whole } = packages?.[barcode] ?? {};
   let label = nutrients && { per, nutrients };
-  if (own && nutrients && own.quantity !== per.quantity) {
+  if (own && panel) {
+    label = { per: { quantity: own.quantity, unit: own.unit }, nutrients: panel.nutrients };
+  } else if (own && nutrients && own.quantity !== per.quantity) {
     const { quantity, unit } = own;
     const amounts = Object.fromEntries(Object.entries(nutrients).map(([id, value]) => [id, value * quantity / per.quantity]));
     const printed = { per: { quantity, unit }, nutrients: amounts };
@@ -243,9 +245,9 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
   return settle(
     db,
     {
-      barcode: isTaken ? undefined : barcode, name, brand, store: storeOf(barcode, brand), serving: own ?? serving, whole, ingredients, source,
-      label,
-      sourceUrl: source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined,
+      barcode: isTaken ? undefined : barcode, name, brand, store: storeOf(barcode, brand), serving: own ?? serving, whole, ingredients,
+      label, source: panel ? "label" : source,
+      sourceUrl: panel?.sourceUrl ?? product.sourceUrl ?? (source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined),
     },
     { is: another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: own ? count : size, parts: portions },
     now,

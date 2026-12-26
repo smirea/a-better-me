@@ -14,6 +14,7 @@ const positive = z.number().positive();
 const text = z.string().min(1);
 const measured = z.strictObject({ quantity: positive, unit: z.enum(["g", "mL"]) });
 const serving = measured.extend({ text: text.optional() });
+export const PackagePanel = z.strictObject({ nutrients: nutrientAmounts, sourceUrl: z.url() });
 const size = z.strictObject({ quantity: positive, unit: text });
 /** One product, as a line of a release holds it. The release step refuses any other. */
 export const Product = z.strictObject({
@@ -32,7 +33,7 @@ export const Product = z.strictObject({
   size: size.optional(),
   /** Per-package weight and, when it differs from the product's, its own printed serving and count. */
   packages: z
-    .record(z.string(), z.strictObject({ grams: positive.optional(), milliliters: positive.optional(), serving: serving.optional(), size: size.optional() }))
+    .record(z.string(), z.strictObject({ grams: positive.optional(), milliliters: positive.optional(), serving: serving.optional(), size: size.optional(), panel: PackagePanel.optional() }))
     .optional(),
   ingredients: text.optional(),
   /** The plain food it is, by its name and its numbers. */
@@ -40,7 +41,8 @@ export const Product = z.strictObject({
   /** The plain food it is by its name alone. A search lists those that count the same once. */
   like: text.optional(),
   parts: z.array(z.strictObject({ name: text, closest: text.optional(), grams: positive, counted: z.boolean() })).optional(),
-  source: z.enum(["open_food_facts", "usda"]),
+  source: z.enum(["open_food_facts", "usda", "label"]),
+  sourceUrl: z.url().optional(),
   scans: z.int().positive().optional(),
 });
 export type Product = z.output<typeof Product>;

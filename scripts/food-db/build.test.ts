@@ -444,3 +444,17 @@ test("a checked portion and pack total belong to that barcode, and expire with a
   const previous = CURATION_HEADER.split("\t").slice(0, 11).join("\t");
   expect(parseCuration([previous, can + "\t".repeat(10)].join("\n"))).toEqual([{ barcode: can }]);
 });
+
+test("two packages can share a product and retain exactly what each serving prints", () => {
+  const bottle = "00011110000381", can = "00011110000382";
+  const soda = (id: string, scans: number) => pkg(id, {
+    name: "Lemon Lime Soda", brand: "Soda", perUnit: "mL", serving: { quantity: 360, unit: "mL" }, scans,
+    nutrients100: { k: 42, c: 10.83, f: 0, p: 0 },
+  });
+  const panel = { nutrients: { k: 150, c: 39, p: 0, f: 0, "307": 35 }, sourceUrl: "https://example.org/can" };
+  const portion = JSON.stringify({ quantity: 355, unit: "mL", text: "1 can", ...panel });
+  const [joined] = buildProducts([soda(bottle, 5), soda(can, 1)], curate([can, { same: "^" + bottle, portion }])).finalRecords;
+  expect(joined?.barcodes).toEqual([bottle, can]);
+  expect(joined?.packages?.[can]?.panel).toEqual(panel);
+  expect(() => curate([can, { portion: portion.replace('"c":39', '"c":990') }])).toThrow("portion");
+});

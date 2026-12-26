@@ -60,7 +60,7 @@ function sameBrandedAt(amt: number, a: Product, b: Product): boolean {
 }
 
 /** What is wrong with a record that its shape doesn't say. */
-export function problem({ barcodes, per, nutrients, packages = {}, plain, like, parts = [] }: Product): string | undefined {
+export function problem({ barcodes, per, nutrients, packages = {}, plain, like, parts = [], source, sourceUrl }: Product): string | undefined {
   const foreign = [plain, like, ...parts.map((part) => part.closest)].find((id) => id && !PLAIN.has(id));
   if (foreign) return `${foreign} is not a plain food`;
   if (plain && like) return "it has both `plain` and `like`";
@@ -71,6 +71,10 @@ export function problem({ barcodes, per, nutrients, packages = {}, plain, like, 
   if (other) return `its package ${other[0]} is none of its barcodes, or has no weight or serving`;
   const badServing = Object.entries(packages).find(([, { serving, size }]) => (size && !serving) || (serving && serving.unit !== per.unit));
   if (badServing) return `its package ${badServing[0]} has a serving that doesn't match the product`;
+  if (source === "label" && !sourceUrl) return "the verified label has no source";
+  for (const [id, { serving, panel }] of Object.entries(packages)) {
+    if (panel && (!serving || panel.nutrients.k === undefined || contradiction({ per: serving, nutrients: panel.nutrients }))) return `invalid panel for package ${id}`;
+  }
   if (nutrients && !Object.keys(nutrients).length) return "its numbers are empty";
   return nutrients && contradiction({ per, nutrients });
 }

@@ -4,9 +4,9 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { density } from "../../shared/food/food";
-import type { Nutrients } from "../../shared/food/nutrients";
+import { scaled, type Nutrients } from "../../shared/food/nutrients";
 import { z } from "zod";
-import { Product } from "../../server/src/food/database";
+import { PackagePanel, Product } from "../../server/src/food/database";
 import { PLAIN, packageId, type PlainFood } from "../../server/src/food/find";
 import { comparedAt, contradiction, countsTheSame, type Label } from "../../server/src/food/label";
 import { stems } from "../../server/src/food/words";
@@ -78,7 +78,7 @@ export type InternalProduct = {
   /** Of joined packages, each package's own serving by barcode. */
   servings?: Record<string, ServingSpec>;
   ingredients?: string; parts?: Product["parts"]; plainCand?: string;
-  source: "open_food_facts" | "usda"; scans: number; hasImage: boolean; date: string;
+  source: Product["source"]; sourceUrl?: string; scans: number; hasImage: boolean; date: string;
   market?: Product["market"];
   /** Still listed, but its numbers haven't been read recently enough for a search or a log. */
   nameOnly?: boolean;
@@ -106,7 +106,7 @@ const HARMLESS_WORDS = new Set([
 
 /** A product's emitted label (`per` + printed nutrients), used by `countsTheSame` and `contradiction`. */
 function productLabel(p: Pick<InternalProduct, "barcodes" | "source" | "perUnit" | "serving" | "nutrients100">): Label {
-  const perServing = Boolean(p.serving && p.serving.quantity > 0 && (p.source === "usda" || p.barcodes.some((b) => PRINTS_SERVINGS.test(b) || !/^\d+$/.test(b))));
+  const perServing = Boolean(p.serving && p.serving.quantity > 0 && (p.source !== "open_food_facts" || p.barcodes.some((b) => PRINTS_SERVINGS.test(b) || !/^\d+$/.test(b))));
   const per = perServing ? { quantity: p.serving!.quantity, unit: p.serving!.unit } : { quantity: 100, unit: p.perUnit };
   const nutrients = perServing
     ? Object.fromEntries(Object.entries(p.nutrients100).map(([id, v]) => [id, printedNum((v * per.quantity) / 100)]))
@@ -383,7 +383,7 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
     serving: serv, packages, containers, servings, labels,
     ingredients: list.find((x) => x.source === "usda" && x.ingredients)?.ingredients ?? p.ingredients ?? list.find((x) => x.ingredients)?.ingredients,
     parts: p.parts ?? list.find((x) => x.parts)?.parts, plainCand: plainHolder?.plainCand,
-    source: nWin.source, scans: list.reduce((s, x) => s + x.scans, 0),
+    source: nWin.source, sourceUrl: nWin.sourceUrl, scans: list.reduce((s, x) => s + x.scans, 0),
     hasImage: list.some((x) => x.hasImage), date: nWin.date,
   };
 }
@@ -392,7 +392,9 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
 
 const PREVIOUS_HEADER = "barcode\tdrop\tnumbers\tsame\tname\tshort\tbrand\tplain\tparts\tseen_name\tseen_macros";
 export const CURATION_HEADER = PREVIOUS_HEADER + "\tportion";
-const Portion = Product.shape.serving.unwrap().extend({ total: z.number().positive().optional(), sourceUrl: z.url().optional() });
+const Portion = Product.shape.serving.unwrap().extend({
+  total: z.number().positive().optional(), sourceUrl: z.url().optional(), nutrients: Product.shape.nutrients,
+});
 export type SeenMacros = { k?: number; p?: number; f?: number; c?: number; sug?: number; na?: number };
 export type CurationEntry = {
   barcode: string;
@@ -498,7 +500,10 @@ export function parseCuration(text: string, source = CURATION_FILE): CurationEnt
     }
     if (portion) {
       try {
-        entry.portion = Portion.parse(JSON.parse(portion));
+        const parsed = Portion.parse(JSON.parse(portion));
+        const { quantity, unit, nutrients, sourceUrl } = parsed;
+        if (nutrients && (!sourceUrl || nutrients.k === undefined || contradiction({ per: { quantity, unit }, nutrients }))) throw fail("invalid panel");
+        entry.portion = parsed;
       } catch {
         throw fail("invalid package portion");
       }
@@ -583,6 +588,7 @@ export function applyCuration(
     applied: {} as Record<string, number>,
   };
   const inc = (k: string) => (counts.applied[k] = (counts.applied[k] ?? 0) + 1);
+  const panels = new Map<string, z.output<typeof PackagePanel>>();
   const byBc = new Map<string, InternalProduct>();
   for (const r of records) for (const bc of r.barcodes) byBc.set(bc, r);
   const changed = new Set(all.flatMap((c) => { const rec = byBc.get(c.barcode); return rec && isAnother(rec, c) ? c.barcode : []; }));
@@ -631,8 +637,15 @@ export function applyCuration(
     if (c.portion) {
       // A verified serving can replace a multipack weight. It cannot convert a weight-based
       // panel to a volume-based one or vice versa.
-      const { quantity, unit, text, total } = c.portion;
-      if (rec.perUnit !== unit && Object.keys(rec.nutrients100).length) continue;
+      const { quantity, unit, text, total, nutrients, sourceUrl } = c.portion;
+      if (nutrients && sourceUrl) {
+        // The per-100 form is for comparisons. A scan should still see the exact rounded amounts.
+        panels.set(c.barcode, { nutrients, sourceUrl });
+        rec.nutrients100 = scaled(nutrients, 100 / quantity);
+        rec.source = "label";
+        rec.sourceUrl = sourceUrl;
+        rec.nameOnly = false;
+      } else if (rec.perUnit !== unit && Object.keys(rec.nutrients100).length) continue;
       rec.perUnit = unit;
       rec.serving = { quantity, unit, ...(text && { text }) };
       rec.packages = total ? { [c.barcode]: unit === "g" ? { grams: total } : { milliliters: total } } : {};
@@ -743,7 +756,7 @@ export function applyCuration(
     const dk = decisionKey(r.name, r.brand);
     if (r.plainCand !== "none" || !nameDecisions.has(dk)) nameDecisions.set(dk, r.plainCand);
   }
-  return { records: liveRecords, nameDecisions, counts };
+  return { records: liveRecords, nameDecisions, panels, counts };
 }
 
 /** Runs curation, brand+name collapsing, plain matching, and `checkRecord` validation on prepared single-barcode records. */
@@ -761,7 +774,7 @@ export function buildProducts(
     if (p.other && isEmpty({ ...p, ...byOther(p) }, p)) delete p.other;
     if (isEmpty(p)) Object.assign(p, byOther(p));
   }
-  const { records: readProducts, nameDecisions, counts: curationCounts } = applyCuration(singleProducts, curation, droppedBarcodes, drop);
+  const { records: readProducts, nameDecisions, panels, counts: curationCounts } = applyCuration(singleProducts, curation, droppedBarcodes, drop);
 
   // Collapse branded duplicates: compare brands without spaces/punctuation/accents; a curated spelling wins, then the most common
   const unbranded: InternalProduct[] = [], byBrand = new Map<string, InternalProduct[]>();
@@ -871,18 +884,19 @@ export function buildProducts(
       const ownServings = servingsOf(p);
       for (const bc of p.barcodes) {
         const raw = ownServings[bc];
-        if (!raw || raw.unit !== per.unit || referenceAmount(raw)) continue;
+        const panel = panels.get(bc);
+        if (!raw || raw.unit !== per.unit || (!panel && referenceAmount(raw))) continue;
         const own: ServingSpec = raw.text ? raw : { quantity: raw.quantity, unit: raw.unit };
         const ownSize = parseServingCount(own.text);
         const differs = !serving || own.unit !== serving.unit || !sameAmount(own.quantity, serving.quantity) || (ownSize !== undefined && !sameServingSize(ownSize, size));
-        if (!differs) continue;
+        if (!differs && !panel) continue;
         // A multipack whose own serving counts containers keeps its pack weight beside `size: 1 container`, so a scan gets both.
         let weight = packages[bc];
         if (mixedContainers && ownSize?.unit === "container") {
           const pack = p.packages[bc], unit = own.unit === "mL" ? "milliliters" : "grams";
           if ((pack?.[unit] ?? 0) > (own.quantity / ownSize.quantity) * 1.02) weight = { ...pack };
         }
-        packages[bc] = { ...weight, serving: own, ...(ownSize && { size: ownSize }) };
+        packages[bc] = { ...weight, serving: own, ...(ownSize && { size: ownSize }), ...(panel && { panel }) };
       }
     }
     const rec: Product = {
@@ -895,7 +909,7 @@ export function buildProducts(
       ...(p.ingredients && { ingredients: p.ingredients }),
       ...(plain && { plain }), ...(like && { like }),
       ...(p.parts?.length && { parts: p.parts }),
-      source: p.source, ...(p.scans > 0 && { scans: p.scans }),
+      source: p.source, ...(p.sourceUrl && { sourceUrl: p.sourceUrl }), ...(p.scans > 0 && { scans: p.scans }),
     };
     const checked = checkRecord(rec);
     if (checked.error || !checked.product) throw new Error(`Invalid product ${rec.barcodes[0]} (${rec.name}): ${checked.error}`);

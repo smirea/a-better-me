@@ -800,3 +800,19 @@ test("an earlier weak match for the same food does not move a tied result up", a
     expect(result[1].food.id).toBe(rolled);
   }
 });
+
+test("a verified can uses the calories printed for that can even when a bottle's serving is slightly larger", async () => {
+  const bottle = "00011110000381", can = "00011110000382";
+  const panel = { nutrients: { k: 150, c: 39, p: 0, f: 0, "307": 35 }, sourceUrl: "https://example.org/can" };
+  const serving = { quantity: 355, unit: "mL" as const, text: "1 can" };
+  const soda = made(bottle, "Lemon Lime Soda", "Soda", 360, { k: 150, c: 39, p: 0, f: 0 }, {
+    per: { quantity: 360, unit: "mL" }, serving: { quantity: 360, unit: "mL" },
+    barcodes: [bottle, can], packages: { [can]: { serving, size: { quantity: 1, unit: "can" }, panel } },
+  });
+  const server = serverIn({ products: [soda] });
+  const hit = (await server.look(can)).body;
+  expect(hit.version).toMatchObject({ contents: { per: { quantity: 355, unit: "mL" }, nutrients: panel.nutrients }, source: "label", sourceUrl: panel.sourceUrl });
+  expect((await server.look(bottle)).body.version.contents.per.quantity).toBe(360);
+  const saved = (await server.add(bottle)).body;
+  expect((await server.look(can)).body.food).toMatchObject({ id: saved.food.id, saved: true, versionId: saved.food.versionId });
+});
