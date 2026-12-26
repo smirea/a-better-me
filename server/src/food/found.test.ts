@@ -862,6 +862,19 @@ test("a match in both the name and brand outranks a popular collaboration", asyn
   expect((await server.search("coca"))[0].food.brand).toBe("Coca-Cola");
 });
 
+test("a named cereal or beer beats a flavor unless the query specifies the variant", async () => {
+  const server = serverIn({ products: [
+    made("00072252100202", "Raisin Bran Cereal", "Kellogg's", 59, { k: 190 }, { scans: 60 }),
+    made("00072252100201", "Raisin Bran with Cranberries", "Kellogg's", 55, { k: 180 }, { scans: 3 }),
+    made("00072252100203", "Super Dry 0.0", "Asahi", 350, { k: 0 }, { scans: 3 }),
+    made("00072252100204", "Super Dry Beer", "Asahi", 355, { k: 148 }, { scans: 1 }),
+  ] });
+  expect((await server.search("Kellogg's Raisin Bran"))[0].food.name).toBe("Raisin Bran Cereal");
+  expect((await server.search("Kelloggs raisin bran cran"))[0].food.name).toContain("Cranberries");
+  expect((await server.search("asahi super dry"))[0].food.name).toBe("Super Dry Beer");
+  expect((await server.search("asahi super dry 0.0"))[0].food.name).toBe("Super Dry 0.0");
+});
+
 test("an earlier weak match for the same food does not move a tied result up", async () => {
   const rolled = plain("Rolled oats, dry");
   const popular = made("00072252100211", "Cereal with Oats", "Quaker", 40, OATS, { scans: 60, plain: rolled });

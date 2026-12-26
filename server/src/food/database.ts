@@ -123,6 +123,7 @@ function rank(terms: string[], name: string[], brand: string[], market: string, 
   // whereas strawberry cheesecake and strawberry banana both need one more word.
   const implied = (word: string) => {
     if (["original", "taste", "classic", "can", "bottle", "pack"].includes(word)) return true;
+    if (rest.length > 1 && (word === "cereal" || word === "beer")) return true;
     if (word === "sugar" && rest.includes("zero")) return true;
     if (!brandNamed) return false;
     if (rest.length && (title.includes("yogurt") || title.includes("skyr"))) return word === "greek" || word === "yogurt" || word === "skyr";
