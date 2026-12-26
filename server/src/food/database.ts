@@ -1,6 +1,6 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { z } from "zod";
-import stores from "../../../app-ios/Sources/CoreResources/Nutrition/house-brands.json";
+import stores from "./house-brands.json";
 import { nutrientAmounts } from "../../../shared/db/schema";
 import { gtinCheckDigit, PLAIN } from "./find";
 import { packageAmount, sizeInQuery } from "./package-size";
@@ -94,7 +94,6 @@ function spaced(terms: string[], brands: SearchIndex["brands"]) {
 }
 
 // Search the store's own label without claiming a store stocks any particular food.
-// The phone also recognizes these pairs when showing which package matched a plain food.
 const houseBrands = Object.entries(stores).map(([store, names]) => ({
   store: searchWords(store), brands: new Set(names.map((name) => searchWords(name).join(" "))),
 }));
@@ -169,15 +168,15 @@ export function scoreRow(line: string, terms: string[], partial: boolean, house?
   const brandMatch = !!house || brand.length > 0 && (brand.every((word) => terms.includes(word)) ||
     (brand[1] === "by" && terms.includes(brand[0]!)) ||
     (brand.length > 2 && terms.length > 1 && brand.filter((word) => terms.includes(word) && !name.includes(word)).length >= 2));
-  const keepPackage = brandMatch || (terms.length > 1 && terms[0] === brand[0] && !name.includes(terms[0]!));
+  const matchedBrand = brandMatch || (terms.length > 1 && terms[0] === brand[0] && !name.includes(terms[0]!));
   const hiddenBrand = terms.length === 1 && same.startsWith("usda-") && brand[0]?.startsWith(terms[0]!);
   const score = rank(terms, name, brand, country.trim(), Number(scans), partial, same, brandMatch);
   // House brands fill spare places below every literal match, even one without any scans.
-  return { ids, same, amounts, keepPackage, score: score - (hiddenBrand ? 6 : 0) - (house ? 200 : 0) };
+  return { ids, same, amounts, matchedBrand, score: score - (hiddenBrand ? 6 : 0) - (house ? 200 : 0) };
 }
 
 type Match = { barcode: string; product: Product };
-type Hit = { barcode: string; score: number; labels: string };
+type Hit = { barcode: string; score: number; labels: string; matchedBrand: boolean };
 
 // A short or mistyped code can still find a product. Prefer a complete retail GTIN when
 // choosing between otherwise interchangeable packages for a name search.
@@ -241,12 +240,12 @@ export function foodDatabase(bucket: R2Bucket) {
     const homes = new Map<string, string>();
     const sorted = () => [...found].sort((a, b) => b[1].score - a[1].score).slice(0, limit);
     let floor = -Infinity;
-    const offer = (id: string, barcode: string, score: number, labels: string) => {
+    const offer = (id: string, barcode: string, { score, matchedBrand }: Pick<Hit, "score" | "matchedBrand">, labels: string) => {
       if (score <= floor || (found.get(id)?.score ?? -Infinity) >= score) return;
       // Ties follow the order of the best matching labels, even when a weaker match for the same
       // food came earlier in the full file but was omitted from the short list.
       found.delete(id);
-      found.set(id, { barcode, score, labels });
+      found.set(id, { barcode, score, labels, matchedBrand });
       // "ch" alone matches over 100,000 rows. Keep only contenders in the Worker's memory.
       if (found.size >= limit * 2) {
         const best = sorted();
@@ -276,7 +275,7 @@ export function foodDatabase(bucket: R2Bucket) {
       for (const line of linesWith(rows, " " + longest)) {
         const scored = scoreRow(line, terms, typing, house);
         if (!scored) continue;
-        const { ids, same, score, amounts, keepPackage } = scored;
+        const { ids, same, amounts, matchedBrand } = scored;
         let codes = ids.split(",");
         const first = codes[0]!;
         if (size) {
@@ -289,12 +288,12 @@ export function foodDatabase(bucket: R2Bucket) {
           const food = saved(barcode);
           if (food) {
             if (!homes.has(first)) homes.set(first, food);
-            offer(food, barcode, score, labels);
+            offer(food, barcode, scored, labels);
           } else if (food !== null) free ??= barcode;
         }
         if (homes.has(first)) continue;
-        const generic = !size && !keepPackage && same.startsWith("usda-");
-        offer(homes.get(same) ?? (same || first), generic ? same : free ?? codes[0]!, score, labels);
+        const generic = !size && !matchedBrand && same.startsWith("usda-");
+        offer(homes.get(same) ?? (same || first), generic ? same : free ?? codes[0]!, scored, labels);
       }
       // A user can have merged several of the leading packages into a single saved food.
       if (quick && found.size < limit) await match(terms, true);
@@ -335,8 +334,8 @@ export function foodDatabase(bucket: R2Bucket) {
       }
       return (await product(barcode))?.product;
     };
-    return Promise.all(sorted().map(async ([, { barcode, labels }]) => {
-      if (barcode.startsWith("usda-") || saved(barcode)) return barcode;
+    return Promise.all(sorted().map(async ([, { barcode, labels, matchedBrand }]) => {
+      if (barcode.startsWith("usda-") || saved(barcode)) return { barcode, matchedBrand, product: undefined };
       const details = await detailsFor(barcode, labels);
       if (!details) return;
       // Prefer a printed panel for the requested size (otherwise the usual serving) over
@@ -349,7 +348,7 @@ export function foodDatabase(bucket: R2Bucket) {
         });
         barcode = available.find((id) => details.packages?.[id]?.panel?.source === "label") ?? available.find(retailCode) ?? available[0] ?? barcode;
       }
-      return { barcode, product: details };
+      return { barcode, matchedBrand, product: details };
     }));
   }
   return { product, search };

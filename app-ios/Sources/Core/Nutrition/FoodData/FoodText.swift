@@ -47,19 +47,19 @@ struct FoodText: Sendable {
     /// Keep initials and apostrophes together, both for matching and for highlighting: "M&M" must not match "milk"
     /// twice, "H-E-B" is "heb", and "Reese's" is one word like "reeses".
     private static func words(_ text: String) -> [Substring] {
-        if text.contains(where: { $0 == "&" || $0 == "'" || $0 == "’" })
-            || text.range(of: "h-e-b", options: .caseInsensitive) != nil
-            || text.range(of: "h e b", options: .caseInsensitive) != nil {
-            return text.matches(of: /(?i:\bm\s*&\s*m(?:['’]?s)?\b|\ba\s*&\s*w\b|\bh[ -]e[ -]b(?:['’]?s)?\b)|[\p{L}\p{N}%]+(?:['’][\p{L}\p{N}%]+)*/).map(\.output)
+        if !text.contains(where: { $0 == "&" || $0 == "'" || $0 == "’" || $0 == "-" }) {
+            let parts = text.split { !$0.isLetter && !$0.isNumber && $0 != "%" }
+            // Most of the offline catalog has no initials. Avoid matching a regex on every name at startup.
+            if parts.count < 3 || parts.count(where: { $0.utf8.count == 1 }) < 3 { return parts }
         }
-        return text.split { !$0.isLetter && !$0.isNumber && $0 != "%" }
+        return text.matches(of: /\b\p{L}\s*&\s*\p{L}(?:['’]?[sS])?\b|\b\p{L}(?:[ -]\p{L}){2,}(?:['’][sS])?\b|[\p{L}\p{N}%]+(?:['’][\p{L}\p{N}%]+)*/).map(\.output)
     }
 
     /// Plural and "-ie" endings, so both sides of a match reduce to one form; a query word also matches any word it
     /// starts, which covers the rest of what the user has not typed yet. The "e" of an "-es" goes from the singular too, so
     /// "quiches" is "quiche" and "peaches" is "peach" without a list of which is which.
     static func stem(_ word: String) -> String {
-        if word.contains("&") { return word.first == "m" ? "mms" : "aw" }
+        if word.contains("&") { return String(word.filter(\.isLetter).prefix(2)) }
         var word = word.contains(where: { $0 == "'" || $0 == "’" || $0 == "-" || $0 == " " })
             ? String(word.filter { $0 != "'" && $0 != "’" && $0 != "-" && $0 != " " })
             : word

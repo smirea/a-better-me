@@ -17,40 +17,17 @@ struct FoodSearchResult: Identifiable, Hashable, Sendable {
     /// A food from the USDA or the server that is not stored yet, which logging it stores (`LocalStore.keep`), so it
     /// joins the history and shows offline.
     var found: FoundFood?
+    var matchedBrand = false
 
     /// One food appears once across groups.
     var key: String { helping.food.id }
     var id: String { "\(group.rawValue)/\(key)" }
-}
 
-// The server can return a plain food sold under any of the store's own brands.
-private let houseBrands: [(store: [String], brands: [String])] = {
-    let stores: [String: [String]] = Bundle.core.decodedJSON("house-brands")
-    return stores.map { (FoodText.terms($0.key), $0.value.flatMap(FoodText.terms)) }
-}()
-
-private func brandQueryTerms(_ terms: [String]) -> [String] {
-    var query = terms.flatMap { term -> [String] in
-        switch term {
-        case "coke", "cocacola": ["coca", "cola"]
-        case "tjs": ["trader", "joe"]
-        case "philly" where terms.contains("cream") && terms.contains(where: { $0.count >= 3 && "cheese".hasPrefix($0) }):
-            [term, "philadelphia"]
-        default: [term]
+    /// Show the package that matched the search without renaming its plain food.
+    var name: String {
+        guard matchedBrand, helping.food.kind == .plain, let product = helping.product, let brand = product.brand else {
+            return helping.name
         }
-    }
-    for (store, brands) in houseBrands where store.allSatisfy(terms.contains) {
-        query += brands
-    }
-    return query
-}
-
-extension Helping {
-    /// A search for Jif can match the same plain peanut butter as another brand. Show which package matched.
-    func name(matching terms: [String]) -> String {
-        guard !terms.isEmpty, food.kind == .plain, let product, let brand = product.brand else { return name }
-        let query = brandQueryTerms(terms)
-        guard FoodText.terms(brand).contains(where: query.contains) else { return name }
         return Food.displayName(product.name, brand: brand)
     }
 }
@@ -270,18 +247,19 @@ final class FoodSearch {
             results.append(result)
             room -= 1
         }
-        // The bundled USDA catalog also has legacy branded products. Show current packages above those
-        // for a named brand, keeping the owner's foods first and generic requests like "greek yogurt" intact.
-        if let common = results.firstIndex(where: { $0.group == .common }),
-           let branded = results.firstIndex(where: { $0.group == .branded }) {
-            let terms = brandQueryTerms(FoodText.terms(trimmed))
-            let namesBrand = results[branded...].contains { result in
-                let brand = FoodText.terms(result.helping.food.shownBrand ?? result.helping.product?.brand ?? "")
-                return !brand.isEmpty && brand.allSatisfy(terms.contains)
-            }
-            if namesBrand && !catalog.opens(results[common].key, with: terms) {
-                return Array(results[..<common] + results[branded...] + results[common..<branded])
-            }
+        // A hit can already be in the local list. Apply the server's match to the row we actually show.
+        let brands = Set(remote.filter(\.matchedBrand).map(\.food.id))
+        guard !brands.isEmpty else { return results }
+        for index in results.indices where results[index].group == .branded && brands.contains(results[index].key) {
+            results[index].matchedBrand = true
+        }
+        // A common name like "peanut butter" can lead. An alias ("coke" for "cola") shouldn't hide a brand.
+        if remote.first?.matchedBrand == true,
+           let common = results.firstIndex(where: { $0.group == .common }),
+           let branded = results.firstIndex(where: { $0.group == .branded }),
+           results[branded].matchedBrand,
+           !FoodText(results[common].helping.food.name).opens(with: FoodText.terms(trimmed)) {
+            return Array(results[..<common] + results[branded...] + results[common..<branded])
         }
         return results
     }

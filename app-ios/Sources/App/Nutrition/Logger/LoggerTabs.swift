@@ -71,7 +71,7 @@ struct SearchTab: View {
                     focused = false
                     open(LoggerPick(result))
                 } label: {
-                    FoodRow(helping: result.helping, matching: terms)
+                    FoodRow(result, matching: terms)
                 }
                 .buttonStyle(.plain)
                 AddFoodButton(food: result.helping.food) { session.add(LoggerPick(result)) }

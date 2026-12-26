@@ -21,6 +21,8 @@ type Saved<Row> = Row & { saved: boolean };
 export type FoundFood = {
   /** The food is there already, and nothing about it changes. A row of it that isn't `saved` only has more. */
   known?: true;
+  /** A name search matched the brand of this particular package, including a store’s own label. */
+  matchedBrand?: true;
   food: Saved<Food>;
   /** Missing when its numbers aren't known, for `problem`. */
   version?: Saved<Version>;
@@ -302,8 +304,12 @@ export async function searchBranded(db: Db, query: string, limit: number, databa
   const hits = await database.search(query, limit, saved);
   const found = new Map<string, FoundFood>();
   for (const hit of hits) {
-    const one = typeof hit === "string" ? (knownPackage(db, hit) ?? plainFood(db, hit, now)) : hit && fromDatabase(db, hit, now);
-    if (one?.version && !found.has(one.food.id)) found.set(one.food.id, one);
+    if (!hit) continue;
+    const { barcode, product, matchedBrand } = hit;
+    const one = product ? fromDatabase(db, { barcode, product }, now) : knownPackage(db, barcode) ?? plainFood(db, barcode, now);
+    if (!one.version || found.has(one.food.id)) continue;
+    if (matchedBrand) one.matchedBrand = true;
+    found.set(one.food.id, one);
   }
   return [...found.values()];
 }

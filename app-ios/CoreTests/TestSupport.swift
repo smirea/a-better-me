@@ -115,6 +115,7 @@ func fixtureCatalog(_ rows: [(id: Int, name: String, prior: Double, nutrients: N
 struct StubBranded: BrandedFoodSource {
     var products: [String: FoodAnswer] = [:]
     var hits: [FoundFood] = []
+    var brandMatch: [String: String] = [:]
     var offline = false
 
     func food(barcode: String) async throws -> FoodAnswer? {
@@ -124,7 +125,11 @@ struct StubBranded: BrandedFoodSource {
 
     func search(_ query: String, limit: Int) async throws -> [FoodAnswer] {
         if offline { throw URLError(.notConnectedToInternet) }
-        return hits.map(FoodAnswer.init)
+        return hits.map {
+            var answer = FoodAnswer($0)
+            answer.matchedBrand = brandMatch[query] == $0.food.id
+            return answer
+        }
     }
 }
 

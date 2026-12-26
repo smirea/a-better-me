@@ -76,7 +76,7 @@ struct IngredientSwap: View {
                 pick(result.helping)
                 dismiss()
             } label: {
-                FoodRow(helping: result.helping, matching: terms)
+                FoodRow(result, matching: terms)
             }
             .buttonStyle(.plain)
         }

@@ -50,6 +50,7 @@ export const foodRoutes = (host: FoodHost): Route[] => [
       }
       const menu = searchStarbucks(db, query.q, query.limit, now);
       const chain = namesStarbucks(query.q);
+      if (chain) for (const item of menu) item.matchedBrand = true;
       if (chain && menu.length === query.limit) return menu;
       const products = await searchBranded(db, query.q, query.limit, host.foodDatabase, now);
       // A drink is a food per size, so a word like "chocolate" matches far more than the limit. Unless the query names

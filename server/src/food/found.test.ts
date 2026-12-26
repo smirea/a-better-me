@@ -425,8 +425,9 @@ test("a branded search lists each food once: packages of one plain food, and pro
   const found = async (query: string) => (await server.search(query)).filter((one) => one.food.kind !== "dish").map((one) => one.food.brand ?? one.food.name);
   expect(await found("oats")).toEqual(["Rolled oats, dry", "Clif", "Lara"]);
   expect((await server.search("oats"))[0].product).toBeUndefined();
+  expect((await server.search("oats"))[0].matchedBrand).toBeUndefined();
   expect((await server.search("365 oats"))[0]).toMatchObject({
-    food: { id: QUAKER.plain }, product: { id: oats.barcodes[0], brand: "365", name: "Rolled Oats" },
+    matchedBrand: true, food: { id: QUAKER.plain }, product: { id: oats.barcodes[0], brand: "365", name: "Rolled Oats" },
   });
   // One that names a brand is about that brand's own.
   expect(await found("kind oats")).toEqual(["Kind"]);
@@ -441,6 +442,8 @@ test("a package the owner split off is that food in a search, whatever our datab
   await server.add(store.barcodes[0]!);
   const own = (await server.call("POST", `/foods/${id}/split`, { name: "My Quaker", packages: [QUAKER.barcodes[0]] })).body.food;
   expect((await server.search("quaker oats")).map((one) => one.food.id)).toEqual([own.id]);
+  expect((await server.search("quaker oats"))[0].matchedBrand).toBe(true);
+  expect((await server.look(QUAKER.barcodes[0]!)).body.matchedBrand).toBeUndefined();
   expect((await server.search("365 oats")).map((one) => one.food.id)).toEqual([id]);
 });
 
@@ -501,6 +504,7 @@ test("a product search puts the product ahead of a menu item containing it, unle
   const server = serverIn({ products: [made("00072252100900", "Peanut Butter", "Maker", 68, BAR)] });
   expect((await server.search("peanut butter"))[0].food.kind).toBe("product");
   expect((await server.search("starbucks peanut butter"))[0].food.kind).toBe("dish");
+  expect((await server.search("starbucks peanut butter"))[0].matchedBrand).toBe(true);
 });
 
 test("an exact product stays reachable even after ten popular matches, with popularity breaking ties", async () => {
@@ -879,6 +883,7 @@ test("a common brand prefix finds recognizable products while a more specific qu
   ] });
   for (const q of ["ch", "cho", "chobani", "chobnai"]) expect((await server.search(q))[0].food.brand).toBe("Chobani");
   expect((await server.search("chobani plain"))[0].food.id).toBe(yogurt);
+  expect((await server.search("chobnai"))[0].matchedBrand).toBe(true);
   expect((await server.search("c&h"))[0].food.brand).toBe("C&H");
 });
 
@@ -917,6 +922,7 @@ test("store searches fill open places with the house brand while keeping literal
   ] });
   const brands = async (query: string) => (await server.search(query)).map((hit) => hit.product?.brand ?? hit.food.brand);
   expect(await brands("maple syrup costco")).toEqual(["Costco", "Kirkland Signature"]);
+  expect((await server.search("Sam's Club oats"))[0]).toMatchObject({ matchedBrand: true, product: { brand: "Member's Mark" } });
   expect(await brands("Costco Kirkland maple syrup")).toEqual(["Kirkland Signature"]);
   expect(await brands("Costco")).toEqual(["Costco"]);
   expect(await brands("Sam's Club oats")).toEqual(["Member's Mark"]);

@@ -15,7 +15,7 @@ struct FoodRow: View {
     /// A changed ingredient's amount, which draws yellow as the Food Log's tile draws it.
     var amountColor = Theme.textSecondary
     /// The search's terms (`FoodText.terms`), whose matches draw bold.
-    var matching: [String] = []
+    var matching: (name: String, terms: [String])?
     @Environment(\.summaryNutrients) private var columns
 
     var body: some View {
@@ -67,8 +67,8 @@ struct FoodRow: View {
     }
 
     private var title: Text {
-        let name = helping.name(matching: matching)
-        let ranges = FoodText.matches(in: name, terms: matching)
+        guard let (name, terms) = matching else { return Text(helping.name) }
+        let ranges = FoodText.matches(in: name, terms: terms)
         guard !ranges.isEmpty else { return Text(name) }
         var title = AttributedString(name)
         for range in ranges {
@@ -77,6 +77,12 @@ struct FoodRow: View {
             title[lower..<upper].font = AppFont.title(15)
         }
         return Text(title)
+    }
+}
+
+extension FoodRow {
+    init(_ result: FoodSearchResult, matching terms: [String]) {
+        self.init(helping: result.helping, matching: (result.name, terms))
     }
 }
 
