@@ -150,6 +150,15 @@ export function scoreRow(line: string, terms: string[], partial: boolean) {
 type Match = { barcode: string; product: Product };
 type Hit = { barcode: string; score: number; labels: string };
 
+// A short or mistyped code can still find a product. Prefer a complete retail GTIN when
+// choosing between otherwise interchangeable packages for a name search.
+function retailCode(id: string) {
+  if (!/^\d{14}$/.test(id) || id.startsWith("000000")) return false;
+  let sum = 0;
+  for (let i = 0; i < id.length; i++) sum += Number(id[i]) * (i % 2 ? 1 : 3);
+  return sum % 10 === 0;
+}
+
 export type FoodDatabase = ReturnType<typeof foodDatabase>;
 export function foodDatabase(bucket: R2Bucket) {
   async function read(key: string) {
@@ -291,13 +300,13 @@ export function foodDatabase(bucket: R2Bucket) {
       if (!details) return;
       // Prefer a printed panel for the requested size (otherwise the usual serving) over
       // estimating the nutrition by scaling another package.
-      if (details.packages) {
-        const available = details.barcodes.filter((id) => saved(id) === undefined);
-        const usual = (id: string) => details.packages?.[id]?.serving?.quantity === details.serving?.quantity;
-        const printed = available.find((id) => details.packages?.[id]?.panel && (size ? size.matches(packageAmount(details, id)) : usual(id)));
-        if (printed) barcode = printed;
-        else if (!size && details.packages[barcode]?.serving)
-          barcode = available.find((id) => !details.packages?.[id]?.serving) ?? available.find(usual) ?? barcode;
+      if (details.barcodes.length > 1) {
+        const available = details.barcodes.filter((id) => {
+          if (saved(id) !== undefined) return false;
+          const own = details.packages?.[id]?.serving;
+          return size ? size.matches(packageAmount(details, id)) : !own || own.quantity === details.serving?.quantity;
+        });
+        barcode = available.find((id) => details.packages?.[id]?.panel) ?? available.find(retailCode) ?? available[0] ?? barcode;
       }
       return { barcode, product: details };
     }));

@@ -884,3 +884,13 @@ test("a verified can uses the calories printed for that can even when a bottle's
   const saved = (await server.add(bottle)).body;
   expect((await server.look(can)).body.food).toMatchObject({ id: saved.food.id, saved: true, versionId: saved.food.versionId });
 });
+
+test("a name search prefers a retail code with a valid check digit without losing a short code on lookup", async () => {
+  const short = "00000001017920", mistyped = "00811620022186", retail = "00811620022187";
+  for (const codes of [[short, mistyped, retail], [mistyped, retail]]) {
+    const oats = made(codes[0]!, "Oat Cereal", "Hearth", 40, OATS, { barcodes: codes });
+    const server = serverIn({ products: [oats] });
+    expect((await server.search("hearth"))[0]).toMatchObject({ product: { id: retail }, food: { id: `gtin-${codes[0]}` } });
+    expect((await server.look(codes[0]!)).body.product.id).toBe(codes[0]);
+  }
+});
