@@ -15,7 +15,7 @@ const positive = z.number().positive();
 const text = z.string().min(1);
 const measured = z.strictObject({ quantity: positive, unit: z.enum(["g", "mL"]) });
 const serving = measured.extend({ text: text.optional() });
-export const PackagePanel = z.strictObject({ nutrients: nutrientAmounts, sourceUrl: z.url() });
+export const PackagePanel = z.strictObject({ nutrients: nutrientAmounts, sourceUrl: z.url(), ingredients: text.optional() });
 const size = z.strictObject({ quantity: positive, unit: text });
 /** One product, as a line of a release holds it. The release step refuses any other. */
 export const Product = z.strictObject({

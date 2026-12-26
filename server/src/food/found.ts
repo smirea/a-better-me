@@ -245,7 +245,8 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
   return settle(
     db,
     {
-      barcode: isTaken ? undefined : barcode, name, brand, store: storeOf(barcode, brand), serving: own ?? serving, whole, ingredients,
+      barcode: isTaken ? undefined : barcode, name, brand, store: storeOf(barcode, brand), serving: own ?? serving, whole,
+      ingredients: panel?.ingredients ?? ingredients,
       label, source: panel ? "label" : source,
       sourceUrl: panel?.sourceUrl ?? product.sourceUrl ?? (source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined),
     },

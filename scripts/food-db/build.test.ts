@@ -451,10 +451,27 @@ test("two packages can share a product and retain exactly what each serving prin
     name: "Lemon Lime Soda", brand: "Soda", perUnit: "mL", serving: { quantity: 360, unit: "mL" }, scans,
     nutrients100: { k: 42, c: 10.83, f: 0, p: 0 },
   });
-  const panel = { nutrients: { k: 150, c: 39, p: 0, f: 0, "307": 35 }, sourceUrl: "https://example.org/can" };
+  const panel = { nutrients: { k: 150, c: 39, p: 0, f: 0, "307": 35 }, sourceUrl: "https://example.org/can", ingredients: "Water, cane sugar, lemon juice" };
   const portion = JSON.stringify({ quantity: 355, unit: "mL", text: "1 can", ...panel });
   const [joined] = buildProducts([soda(bottle, 5), soda(can, 1)], curate([can, { same: "^" + bottle, portion }])).finalRecords;
   expect(joined?.barcodes).toEqual([bottle, can]);
   expect(joined?.packages?.[can]?.panel).toEqual(panel);
+  const [single] = buildProducts([soda(can, 1)], curate([can, { portion }])).finalRecords;
+  expect(single).toMatchObject(panel);
   expect(() => curate([can, { portion: portion.replace('"c":39', '"c":990') }])).toThrow("portion");
+});
+
+test("a tub of yogurt missing nutrition cannot inherit a yogurt drink's panel", () => {
+  const tub = pkg("00840290700132", {
+    name: "Whole Milk Vanilla Yogurt", nutrients100: {}, serving: { quantity: 170, unit: "g" },
+    packages: { "00840290700132": { grams: 680 } }, scans: 4,
+  });
+  const drink = pkg("00898248001695", {
+    name: "Vanilla Whole Milk Yogurt Drink", nutrients100: { k: 62.5, p: 3.75, f: 1.67, c: 8.75 },
+    perUnit: "mL", serving: { quantity: 240, unit: "mL" }, scans: 5,
+  });
+  const { finalRecords } = buildProducts([tub, drink], curate());
+  expect(finalRecords.map((p) => [p.barcodes, p.per.unit, p.nutrients?.k])).toEqual([
+    [drink.barcodes, "mL", 150], [tub.barcodes, "g", undefined],
+  ]);
 });

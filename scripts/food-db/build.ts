@@ -392,9 +392,7 @@ function mergeGroup(list: InternalProduct[], canonicalBrand?: string | null, pre
 
 const PREVIOUS_HEADER = "barcode\tdrop\tnumbers\tsame\tname\tshort\tbrand\tplain\tparts\tseen_name\tseen_macros";
 export const CURATION_HEADER = PREVIOUS_HEADER + "\tportion";
-const Portion = Product.shape.serving.unwrap().extend({
-  total: z.number().positive().optional(), sourceUrl: z.url().optional(), nutrients: Product.shape.nutrients,
-});
+const Portion = Product.shape.serving.unwrap().extend({ total: z.number().positive().optional(), ...PackagePanel.partial().shape });
 export type SeenMacros = { k?: number; p?: number; f?: number; c?: number; sug?: number; na?: number };
 export type CurationEntry = {
   barcode: string;
@@ -501,7 +499,8 @@ export function parseCuration(text: string, source = CURATION_FILE): CurationEnt
     if (portion) {
       try {
         const parsed = Portion.parse(JSON.parse(portion));
-        const { quantity, unit, nutrients, sourceUrl } = parsed;
+        const { quantity, unit, nutrients, sourceUrl, ingredients } = parsed;
+        if (ingredients && !nutrients) throw fail("ingredients without a panel");
         if (nutrients && (!sourceUrl || nutrients.k === undefined || contradiction({ per: { quantity, unit }, nutrients }))) throw fail("invalid panel");
         entry.portion = parsed;
       } catch {
@@ -637,10 +636,10 @@ export function applyCuration(
     if (c.portion) {
       // A verified serving can replace a multipack weight. It cannot convert a weight-based
       // panel to a volume-based one or vice versa.
-      const { quantity, unit, text, total, nutrients, sourceUrl } = c.portion;
+      const { quantity, unit, text, total, nutrients, sourceUrl, ingredients } = c.portion;
       if (nutrients && sourceUrl) {
         // The per-100 form is for comparisons. A scan should still see the exact rounded amounts.
-        panels.set(c.barcode, { nutrients, sourceUrl });
+        panels.set(c.barcode, { nutrients, sourceUrl, ...(ingredients && { ingredients }) });
         rec.nutrients100 = scaled(nutrients, 100 / quantity);
         rec.source = "label";
         rec.sourceUrl = sourceUrl;
@@ -790,7 +789,9 @@ export function buildProducts(
     const canonicalBrand = [...spellCounts.entries()].sort((a, b) => b[1].read - a[1].read || b[1].n - a[1].n || b[1].scans - a[1].scans || a[0].localeCompare(b[0]))[0]?.[0] ?? items[0]!.brand;
     const byKey = new Map<string, { item: InternalProduct; forms: Set<string> }[]>();
     for (const p of items) {
-      const k = (p.market ?? "US") + "|" + nameGroupStems(p.name, canonicalBrand, p.brand).join(" ");
+      // The name alone cannot tell a spoonable yogurt from a yogurt drink. An explicit
+      // package link can resolve conflicting units, an automatic match cannot.
+      const k = (p.market ?? "US") + "|" + p.perUnit + "|" + nameGroupStems(p.name, canonicalBrand, p.brand).join(" ");
       (byKey.get(k) ?? byKey.set(k, []).get(k)!).push({ item: p, forms: formWordsOf(p.name, canonicalBrand, p.brand) });
     }
     for (const group of byKey.values()) {
@@ -824,7 +825,8 @@ export function buildProducts(
     }
     const hasN = Object.keys(p.nutrients100).length > 0;
     const lbl = hasN ? productLabel(p) : { per: { quantity: 100, unit: p.serving?.unit ?? p.perUnit }, nutrients: undefined as Nutrients | undefined };
-    let nutrients = lbl.nutrients;
+    const exact = p.barcodes.length === 1 && panels.get(p.barcodes[0]!);
+    let nutrients = exact ? exact.nutrients : lbl.nutrients;
     let per = lbl.per as { quantity: number; unit: "g" | "mL" };
     if (nutrients) {
       // A secondary panel or another package can supply a component missing on the winning label.
@@ -899,6 +901,7 @@ export function buildProducts(
         packages[bc] = { ...weight, serving: own, ...(ownSize && { size: ownSize }), ...(panel && { panel }) };
       }
     }
+    const ingredients = (exact && exact.ingredients) || p.ingredients;
     const rec: Product = {
       barcodes: p.barcodes, name: p.name, ...(p.market && { market: p.market }),
       ...(p.shortName && p.shortName !== p.name && { shortName: p.shortName }),
@@ -906,7 +909,7 @@ export function buildProducts(
       per, ...(nutrients && Object.keys(nutrients).length > 0 && { nutrients }),
       ...(serving && { serving }), ...(size && { size }),
       ...(Object.keys(packages).length > 0 && { packages }),
-      ...(p.ingredients && { ingredients: p.ingredients }),
+      ...(ingredients && { ingredients }),
       ...(plain && { plain }), ...(like && { like }),
       ...(p.parts?.length && { parts: p.parts }),
       source: p.source, ...(p.sourceUrl && { sourceUrl: p.sourceUrl }), ...(p.scans > 0 && { scans: p.scans }),
