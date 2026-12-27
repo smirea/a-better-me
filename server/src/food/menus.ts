@@ -176,13 +176,8 @@ export function menuItem(db: Db, id: string, now: string): FoundFood | undefined
   return entry && found(db, [entry], now)[0];
 }
 
-/** The item a barcode is of: H-E-B's codes are those on its packages. */
-const packaged = (barcode: string) => byCode.get(`h-e-b/${barcode}`);
-export const isMenuPackage = (barcode: string) => packaged(barcode) !== undefined;
-export function menuPackage(db: Db, barcode: string, now: string): FoundFood | undefined {
-  const entry = packaged(barcode);
-  return entry && listed(db, [entry], [entry], 1, now)[0];
-}
+/** The food id of the menu item a product is, by its packages: H-E-B's codes are their barcodes. */
+export const menuIdOf = (barcodes: string[]) => barcodes.map((barcode) => byCode.get(`h-e-b/${barcode}`)?.id).find(Boolean);
 
 type Entry = (typeof indexed)[number];
 /** Menu items as the dishes they are saved as, with what each can be ordered with, as that is saved already, corrections and all. */

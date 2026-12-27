@@ -9,7 +9,7 @@ import { marketName, type FoodDatabase, type Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, fits, isCalled, MACROS, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames, homeOf, lookup } from "./lookup";
-import { isMenuPackage, menuPackage } from "./menus";
+import { menuIdOf, menuItem } from "./menus";
 import { foodReader, weighs, type FoodReader } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
@@ -267,7 +267,7 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
       ingredients: ingredients ?? product.ingredients, label, source,
       sourceUrl: sourceUrl ?? (source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined),
     },
-    { is: another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: own ? count : size, parts: portions },
+    { is: menuIdOf(barcodes) ?? another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: own ? count : size, parts: portions },
     now,
   );
 }
@@ -283,12 +283,12 @@ function storeOf(id: string, brand = ""): string | undefined {
 
 /** A scan and a barcode pasted into search look up the same package, including the owner's corrections. */
 export async function byBarcode(db: Db, barcode: string, database: FoodDatabase, now: string): Promise<FoundFood | undefined> {
-  const there = knownPackage(db, barcode) ?? menuPackage(db, barcode, now);
+  const there = knownPackage(db, barcode);
   if (there) return there;
   // A store's own code without the store is the one product with that code, whosever it is.
   const item = itemCode(barcode);
   const found = await database.product(item === undefined ? barcode : `-${item}`);
-  if (found) return knownPackage(db, found.barcode) ?? menuPackage(db, found.barcode, now) ?? fromDatabase(db, found, now);
+  if (found) return knownPackage(db, found.barcode) ?? fromDatabase(db, found, now);
 }
 
 export async function scan(db: Db, text: string, database: FoodDatabase, now: string): Promise<FoundFood> {
@@ -314,8 +314,7 @@ export async function searchBranded(db: Db, query: string, limit: number, databa
   const hits = await database.search(query, limit, saved);
   const found = new Map<string, FoundFood>();
   for (const hit of hits) {
-    // `searchMenus` finds what is on a menu.
-    if (!hit || isMenuPackage(hit.barcode)) continue;
+    if (!hit) continue;
     const { barcode, product, matchedBrand } = hit;
     const one = product ? fromDatabase(db, { barcode, product }, now) : knownPackage(db, barcode) ?? plainFood(db, barcode, now);
     if (!one.version || found.has(one.food.id)) continue;
@@ -347,11 +346,12 @@ const versionOf = (
   source, sourceUrl: sourceUrl ?? null, sourceNote: null, createdAt: now, updatedAt: now,
 });
 
-/** A food as it is, or a plain one as its first package would save it. */
+/** A food as it is, or a plain one or a menu's item as its first package would save it. */
 function plainFood(db: Db, id: string, now: string): FoundFood {
   if (db.get("foods", id)) return known(db, live(db, id));
-  const { food, version } = plainRows(id, now)!;
-  return { food: is(food, false), version: is(version, false), parts: [] };
+  const rows = plainRows(id, now);
+  if (!rows) return menuItem(db, id, now)!;
+  return { food: is(rows.food, false), version: is(rows.version, false), parts: [] };
 }
 
 /**

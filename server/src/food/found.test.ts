@@ -600,12 +600,20 @@ test("a phone that saves a chain it doesn't have yet adds what was typed there t
 });
 
 test("a package that is on a grocer's menu is that item, scanned or searched, and only once", async () => {
-  // H-E-B's own code for it, which the food database has as a product of the brand.
-  const server = serverIn({ products: [made("00041220719501", "Chicken Fettuccine Alfredo Bowl", "Meal Simple", 340, { k: 700 }, { scans: 9 })] });
+  // The food database has it as a product of the brand, in two packages.
+  const bowl = made("00041220719501", "Chicken Fettuccine Alfredo Bowl", "Meal Simple", 340, { k: 700 }, { scans: 9 });
+  bowl.barcodes.push("00072252100306");
+  const server = serverIn({ products: [bowl] });
   const hits = (await server.search("chicken fettuccine alfredo bowl")).filter(({ food }) => food.name.toLowerCase() === "chicken fettuccine alfredo bowl");
   expect(hits).toMatchObject([{ food: { kind: "dish", brand: "H-E-B" }, place: { name: "H-E-B Prepared Meals" } }]);
-  const scanned = (await server.call("GET", "/food-database/barcode/041220719501")).body;
-  expect(scanned).toMatchObject({ food: { id: hits[0]!.food.id }, version: { source: "open_food_facts" } });
+  const { id } = hits[0]!.food;
+  expect((await server.search("meal simple chicken fettuccine alfredo")).map(({ food }) => food.id)).toEqual([id]);
+  for (const barcode of ["00041220719501", "00072252100306"]) {
+    const scanned = (await server.call("GET", `/food-database/barcode/${barcode}`)).body;
+    expect(scanned).toMatchObject({ food: { id }, version: { source: "open_food_facts" }, product: { id: barcode, foodId: id } });
+  }
+  await server.call("POST", "/foods", { package: { barcode: "00041220719501" } });
+  expect((await server.call("GET", "/food-packages/00041220719501")).body.package).toMatchObject({ foodId: id });
 });
 
 test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {
