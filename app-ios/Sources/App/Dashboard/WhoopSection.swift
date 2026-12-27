@@ -18,21 +18,30 @@ struct WhoopSection: View {
                         if let day = whoop?.latest.dayLabel(today: localToday) {
                             Text(day).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
                         }
-                        if let battery = StrapBattery.shared.reading { WhoopBatteryLabel(battery: battery) }
+                        if let battery = WhoopStrap.shared.battery { WhoopBatteryLabel(battery: battery) }
                     }
                     .underline(false)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.columnWidth), spacing: 24, alignment: .top)], spacing: 28) {
                     if let whoop {
-                        NavigationLink(value: DashboardRoute.strain(shown)) {
-                            WhoopRingsRow(whoop: whoop.latest, ringSize: 92).contentShape(.rect)
+                        HStack(spacing: 16) {
+                            ForEach(WhoopScore.allCases, id: \.self) { score in
+                                NavigationLink(value: DashboardRoute.whoop(score.metric)) {
+                                    WhoopScoreRing(score: score, whoop: whoop.latest, size: 92).contentShape(.rect)
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
                     }
                     StrainDashboardCard(day: shown).id(shown)
                     if let whoop {
                         if !whoop.keyStats.isEmpty { WhoopKeyStats(stats: whoop.keyStats) }
-                        if whoop.week.count > 1 { WhoopWeekChart(week: whoop.week, end: shown) }
+                        if whoop.week.count > 1 {
+                            NavigationLink(value: DashboardRoute.whoop(.strain)) {
+                                WhoopWeekChart(week: whoop.week, end: shown).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
             }
@@ -53,7 +62,10 @@ private struct WhoopKeyStats: View {
             }
             ForEach(stats) { stat in
                 if stat != stats.first { Divider().overlay(Theme.separator) }
-                WhoopKeyStatRow(stat: stat)
+                NavigationLink(value: DashboardRoute.whoop(stat.metric)) {
+                    WhoopKeyStatRow(stat: stat).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
             }
         }
         .feedback(self)
@@ -70,7 +82,7 @@ private struct WhoopKeyStatRow: View {
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 24)
                 .accessibilityHidden(true)
-            Text(title).font(AppFont.rowTitle).lineLimit(1)
+            Text(stat.displayTitle).font(AppFont.rowTitle).lineLimit(1)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 0) {
                 Text(stat.value).font(AppFont.number(17))
@@ -79,10 +91,11 @@ private struct WhoopKeyStatRow: View {
                 }
             }
             trend.frame(width: 12)
+            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textTertiary)
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title) \(stat.value), 30-day average \(stat.baseline ?? "unknown")")
+        .accessibilityLabel("\(stat.displayTitle) \(stat.value), 30-day average \(stat.baseline ?? "unknown")")
     }
 
     @ViewBuilder
@@ -100,17 +113,6 @@ private struct WhoopKeyStatRow: View {
         case .good: Theme.green
         case .bad: Theme.amber
         case .neutral: Theme.textSecondary
-        }
-    }
-
-    /// WHOOP writes its titles in capitals and lets the owner pick the statistics, so one not named here is only recased.
-    private var title: String {
-        switch stat.key {
-        case "RESTORATIVE_SLEEP_PERCENT": "Restorative Sleep"
-        case "REM_SLEEP_DURATION": "Restorative Sleep (hrs)"
-        case "VO2_MAX": "VO₂ Max"
-        case "STEPS": "Steps"
-        default: stat.title.capitalized
         }
     }
 
@@ -137,7 +139,11 @@ private struct WhoopWeekChart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Strain & Recovery").font(AppFont.headline(16))
+            HStack {
+                Text("Strain & Recovery").font(AppFont.headline(16))
+                Spacer()
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textTertiary)
+            }
             Chart {
                 RectangleMark(x: .value("Day", end.description), width: .ratio(0.8))
                     .foregroundStyle(Theme.surfaceRaised)

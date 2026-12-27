@@ -27,6 +27,8 @@ final class WatchBridge: NSObject {
     @ObservationIgnored private var heardOrder: [UUID] = []
     @ObservationIgnored private var heard: Set<UUID> = []
 
+    @ObservationIgnored private var lastHeartRateSent = Date.distantPast
+
     private var session: WCSession? { WCSession.isSupported() ? .default : nil }
 
     /// Returns once WatchConnectivity knows whether the watch app is installed. Until then `isWatchAppInstalled` is
@@ -154,6 +156,13 @@ final class WatchBridge: NSObject {
         send(.workout(workout, acknowledged: acknowledged))
     }
 
+    /// WHOOP's heart rate for the watch's stats page, which falls back to the watch's own sensor once these stop.
+    func sendHeartRate(_ bpm: Double) {
+        guard Date.now.timeIntervalSince(lastHeartRateSent) >= 3 else { return }
+        lastHeartRateSent = .now
+        send(.heartRate(bpm))
+    }
+
     /// Dropped while the watch is unreachable; it asks again with `hello` and reads the application context.
     private func send(_ message: WatchMessage) {
         guard let session, session.activationState == .activated, session.isReachable, let data = try? message.encoded() else { return }
@@ -207,7 +216,7 @@ final class WatchBridge: NSObject {
         case .recordingStarted: WorkoutHealth.shared.watchStartedRecording()
         case .stats(let stats): WorkoutHealth.shared.receiveWatchStats(stats)
         case .motionWanted(let ids): WatchMotionSender.shared.want(ids)
-        case .workout, .home, .discardRecording, .motionPart: break
+        case .workout, .home, .discardRecording, .motionPart, .heartRate: break
         }
     }
 }

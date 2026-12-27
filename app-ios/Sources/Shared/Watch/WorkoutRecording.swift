@@ -188,6 +188,7 @@ extension WorkoutRecording: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelega
         let heartRate = workoutBuilder.statistics(for: Self.heartRate)
         let stats = Stats(
             heartRate: heartRate?.mostRecentQuantity()?.doubleValue(for: Self.beatsPerMinute),
+            heartRateAt: heartRate?.mostRecentQuantityDateInterval()?.end,
             averageHeartRate: heartRate?.averageQuantity()?.doubleValue(for: Self.beatsPerMinute),
             maxHeartRate: heartRate?.maximumQuantity()?.doubleValue(for: Self.beatsPerMinute),
             activeEnergyKcal: workoutBuilder.statistics(for: Self.activeEnergy)?.sumQuantity()?.doubleValue(for: .kilocalorie()),

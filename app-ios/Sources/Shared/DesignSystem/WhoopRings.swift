@@ -16,47 +16,56 @@ enum WhoopColor {
     }
 }
 
+enum WhoopScore: String, CaseIterable {
+    case sleep = "Sleep", recovery = "Recovery", strain = "Strain"
+}
+
 /// Sleep, recovery, and strain side by side, as WHOOP's home screen and widget open with them.
 struct WhoopRingsRow: View {
     let whoop: WhoopSnapshot
-    /// Caps each ring where the row's height doesn't.
-    var ringSize: CGFloat = .infinity
 
     var body: some View {
         HStack(spacing: 16) {
-            score("Sleep", whoop.sleepScore, whoop.sleepScore.map { _ in WhoopColor.sleep })
-            score("Recovery", whoop.recoveryScore, whoop.recoveryScore.map(WhoopColor.recovery))
-            ring("Strain") {
-                WhoopStrainRing(whoop: whoop, lineWidth: 6) { value(whoop.strainText) }
-            }
+            ForEach(WhoopScore.allCases, id: \.self) { WhoopScoreRing(score: $0, whoop: whoop) }
         }
     }
+}
 
-    private func score(_ title: String, _ percent: Int?, _ color: Color?) -> some View {
-        ring(title) {
-            ProgressRing(fraction: Double(percent ?? 0) / 100, color: color ?? .clear, track: WhoopColor.track, lineWidth: 6) {
-                value(percent.map(String.init), unit: "%")
-            }
-        }
-    }
+/// One of WHOOP's three scores as a ring over its name.
+struct WhoopScoreRing: View {
+    let score: WhoopScore
+    let whoop: WhoopSnapshot
+    /// Caps the ring where the row's height doesn't.
+    var size: CGFloat = .infinity
 
-    private func value(_ text: String?, unit: String = "") -> some View {
-        WhoopValue(text: text, unit: unit, size: 24)
-            .foregroundStyle(Theme.textPrimary)
-    }
-
-    private func ring(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+    var body: some View {
         VStack(spacing: 6) {
-            content()
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: ringSize, maxHeight: ringSize)
-            Text(title)
+            Group {
+                switch score {
+                case .sleep: percent(whoop.sleepScore, WhoopColor.sleep)
+                case .recovery: percent(whoop.recoveryScore, WhoopColor.recovery(whoop.recoveryScore ?? 0))
+                case .strain: WhoopStrainRing(whoop: whoop, lineWidth: 6) { value(whoop.strainText) }
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: size, maxHeight: size)
+            Text(score.rawValue)
                 .font(AppFont.medium(13))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    private func percent(_ percent: Int?, _ color: Color) -> some View {
+        ProgressRing(fraction: Double(percent ?? 0) / 100, color: percent == nil ? .clear : color, track: WhoopColor.track, lineWidth: 6) {
+            value(percent.map(String.init), unit: "%")
+        }
+    }
+
+    private func value(_ text: String?, unit: String = "") -> some View {
+        WhoopValue(text: text, unit: unit, size: 24).foregroundStyle(Theme.textPrimary)
     }
 }
 

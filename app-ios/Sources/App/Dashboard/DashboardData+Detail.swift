@@ -9,6 +9,11 @@ enum DashboardRoute: Hashable {
     case expenditure, energyBalance, goalProgress, foodLogging, nutritionData
     case nutrient(NutrientID), macros, allNutrition
     case bodyMetric(BodyMetricCard), allBodyMetrics
+    case whoop(WhoopMetric)
+
+    var usesWhoop: Bool {
+        if case .whoop = self { true } else { false }
+    }
 
     var usesHealth: Bool {
         switch self {
@@ -35,6 +40,8 @@ enum MetricUnit: Equatable {
     case trace(String)
     /// Two decimals, the body ratios.
     case ratio
+    /// Hours, read as "7h 45m".
+    case duration
 
     init(_ unit: NutrientUnit) {
         switch unit {
@@ -48,6 +55,7 @@ enum MetricUnit: Equatable {
         switch self {
         case let .whole(label), let .decimal(label), let .trace(label): label
         case .ratio: "ratio"
+        case .duration: ""
         }
     }
 
@@ -57,6 +65,8 @@ enum MetricUnit: Equatable {
         case .decimal: value.dashboardText
         case .trace: value.niceText
         case .ratio: value.formatted(.number.precision(.fractionLength(2)))
+        case .duration:
+            Duration.seconds((value * 60).rounded() * 60).formatted(.units(allowed: [.hours, .minutes], width: .narrow))
         }
     }
 }
@@ -211,6 +221,8 @@ extension DashboardData {
             return macrosDetail
         case let .bodyMetric(card):
             return bodyMetricDetail(card)
+        case let .whoop(metric):
+            return whoopDetail(metric)
         case .allMuscles, .allExercises, .settings, .strain, .glucose, .ping, .goalProgress, .foodLogging, .nutritionData, .allNutrition, .allBodyMetrics, .levels, .muscleLevels:
             preconditionFailure("\(route) is not a metric detail")
         }
@@ -225,6 +237,7 @@ struct DashboardValues: DynamicProperty {
     @Environment(ExerciseCatalog.self) private var catalog
     @Environment(HealthData.self) private var health
     @Environment(NutritionData.self) private var nutrition
+    @Environment(WhoopData.self) private var whoop
     @Environment(\.dashboardContext) var context
 
     private enum Name: Hashable {
@@ -245,18 +258,19 @@ struct DashboardValues: DynamicProperty {
         var today: Date
         var healthRevision: Int?
         var nutritionRevision: Int?
+        var whoopRevision: Int?
     }
 
     /// Without `usesHealth`, `compute` sees no weigh-ins or steps, so a value that reads them without keying on Health
     /// shows up empty instead of silently stale. `usesNutrition` adds the food log, plans, nutrition settings, and
     /// the expenditure, and implies Health, because the expenditure reads the weigh-ins and steps.
-    private func memo<Value>(_ name: Name, usesHealth: Bool = false, usesNutrition: Bool = false, _ compute: (DashboardData) -> Value) -> Value {
+    private func memo<Value>(_ name: Name, usesHealth: Bool = false, usesNutrition: Bool = false, usesWhoop: Bool = false, _ compute: (DashboardData) -> Value) -> Value {
         let today = context.calendar.startOfDay(for: .now)
         let readsHealth = usesHealth || usesNutrition
         let expenditure = usesNutrition && name != .expenditureDays ? expenditureDays : []
         let key = Key(
             name: name, context: context, today: today, healthRevision: readsHealth ? health.revision : nil,
-            nutritionRevision: usesNutrition ? nutrition.revision : nil
+            nutritionRevision: usesNutrition ? nutrition.revision : nil, whoopRevision: usesWhoop ? whoop.revision : nil
         )
         return history.memo(key) { sessions in
             var data = DashboardData(
@@ -267,6 +281,7 @@ struct DashboardValues: DynamicProperty {
                 data.flights = health.flights
                 data.meters = health.distance
             }
+            if usesWhoop { data.whoop = whoop.days }
             if usesNutrition {
                 data.log = nutrition.log
                 data.plans = nutrition.plans
@@ -315,11 +330,11 @@ struct DashboardValues: DynamicProperty {
     var trainedExercises: [ExerciseID] { memo(.trained) { $0.trainedExercises } }
 
     func detail(_ route: DashboardRoute) -> MetricDetail {
-        memo(.detail(route), usesHealth: route.usesHealth, usesNutrition: route.usesNutrition) { $0.detail(route) }
+        memo(.detail(route), usesHealth: route.usesHealth, usesNutrition: route.usesNutrition, usesWhoop: route.usesWhoop) { $0.detail(route) }
     }
 
     func plot(_ route: DashboardRoute, tab: MetricTab.ID?, range: ChartRange, averaging: Averaging) -> MetricPlot {
-        memo(.plot(route, tab, range, averaging), usesHealth: route.usesHealth, usesNutrition: route.usesNutrition) { data in
+        memo(.plot(route, tab, range, averaging), usesHealth: route.usesHealth, usesNutrition: route.usesNutrition, usesWhoop: route.usesWhoop) { data in
             let detail = detail(route)
             return MetricPlot(
                 tab: detail.tab(tab), footer: detail.footer, range: range, averaging: averaging,

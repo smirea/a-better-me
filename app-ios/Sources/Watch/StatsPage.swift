@@ -7,13 +7,14 @@ struct StatsPage: View {
 
     var body: some View {
         let metrics = model.stats
-        let zone = metrics?.heartRate.map { HeartRateZone(heartRate: $0, max: model.maxHeartRate) }
+        let heartRate = model.heartRate
+        let zone = heartRate.map { HeartRateZone(heartRate: $0, max: model.maxHeartRate) }
         NavigationStack {
             VStack(alignment: .leading, spacing: 4) {
                 WorkoutClock(workout: workout, size: 30).foregroundStyle(Theme.amber)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(metrics?.heartRate.map { "\(Int($0.rounded()))" } ?? "–").font(AppFont.number(28)).foregroundStyle(metrics?.heartRate == nil ? Theme.textTertiary : Theme.textPrimary)
-                    Image(systemName: "heart.fill").foregroundStyle(zone?.color ?? Theme.destructive).symbolEffect(.pulse, isActive: metrics?.heartRate != nil)
+                    Text(heartRate.map { "\(Int($0.rounded()))" } ?? "–").font(AppFont.number(28)).foregroundStyle(heartRate == nil ? Theme.textTertiary : Theme.textPrimary)
+                    Image(systemName: "heart.fill").foregroundStyle(zone?.color ?? Theme.destructive).symbolEffect(.pulse, isActive: heartRate != nil)
                     Text(zone.map { "ZONE \($0.rawValue)" } ?? "BPM").font(AppFont.headline(10)).foregroundStyle(zone?.color ?? Theme.textSecondary)
                 }
                 .accessibilityElement(children: .combine)

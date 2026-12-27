@@ -34,6 +34,7 @@ struct BetterMeApp: App {
         WorkoutActivityController.shared.start(store: store, catalog: catalog)
         WatchBridge.shared.start(store: store, history: history, catalog: catalog)
         WorkoutHealth.shared.start(store: store, catalog: catalog)
+        WhoopStrap.shared.followWorkouts()
         NutritionHealth.shared.start(store: store)
         SupplementNotifications.shared.start(store: store)
         FoodIconInference.shared.start(store: store)

@@ -238,9 +238,12 @@ struct SessionEditor: View {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text(Duration.seconds((live ?? session).elapsed(at: context.date, pausedAt: nil)).formatted(.time(pattern: .hourMinuteSecond)))
                             .font(AppFont.number(17))
+                            .fixedSize()
                     }
                 }
-                Spacer()
+                LiveHeartRateLabel()
+                // Gives way first, then the rest timer's bar, so a 375-point phone still fits the clock and heart rate.
+                Spacer(minLength: 0).layoutPriority(-1)
                 RestTimerPill { sheet = .restTimer }
             case .editPast:
                 Button(role: .close) {

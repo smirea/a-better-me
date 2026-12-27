@@ -6,7 +6,7 @@ nonisolated(unsafe) private var healthSettled = false
 
 /// Answers the watch's Health sheet, so a fresh watch simulator starts with Health granted (`scripts/run` runs it
 /// whenever the watch app hasn't recorded settled access). Carousel draws the sheet: Review, then every type to write,
-/// Next, every type to read, Continue, and Full History, Done.
+/// Next, every type to read, Continue, and all recorded data ("Full History" before watchOS 27.2), Done.
 @MainActor
 final class WatchPermissionsGrant: XCTestCase {
     private let app = XCUIApplication()
@@ -35,7 +35,7 @@ final class WatchPermissionsGrant: XCTestCase {
         if tapIfVisible(sheet.buttons["\(id)ReviewButton"].read()) { return }
         if let all = sheet.cells["\(id)SwitchCellALL_REQUESTED_DATA"].read(),
            all.all.first(where: { $0.elementType == .switch })?.value as? String == "0", tapIfVisible(all) { return }
-        if let history = sheet.cells["Full History"].read() {
+        if let history = sheet.cells["All Recorded Data and Future Data"].read() {
             if !pickedHistory, tapIfVisible(history) {
                 pickedHistory = true
                 return

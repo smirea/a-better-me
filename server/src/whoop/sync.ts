@@ -4,6 +4,8 @@ import {
   decodeHr6sRuns,
   encodeHr6sRuns,
   hrSamplesToSeries,
+  unheldSeries,
+  utcDaysCovering,
   type Hr6sRun,
   type HrSampleMs,
 } from "./hr6s";
@@ -35,6 +37,12 @@ const MAX_RATE_LIMIT_BACKOFF_MS = 24 * 60 * 60_000;
 const AUTH_BACKOFF_MS = 6 * 60 * 60_000;
 const MAX_UNCACHED_DAYS_PER_RUN = 14;
 const DEFAULT_INITIAL_DAYS = 14;
+/**
+ * Older days sync without their heart rate series, three quarters of a row, once `_whoop_hr_6s` holds it in finer
+ * detail. A restored backup lacks that table, so there the series stays until WHOOP is asked again. Three years of whole rows were 38 MB, and a device that catches up on them all at once and the daily backup
+ * each hold that several times over in an object with 128 MB of memory.
+ */
+const SYNCED_HR_DAYS = 60;
 const DEFAULT_TIME_ZONE = "America/Chicago";
 const KCAL_PER_KJ = 1 / 4.184;
 // oxlint-disable-next-line no-control-regex
@@ -330,16 +338,6 @@ function enumerateDays(fromDay: string, toDay: string): string[] {
     if (days.length >= 120) break;
   }
   return days;
-}
-
-export function utcDaysCovering(startMs: number, endMs: number): { day: string; startMs: number; endMs: number }[] {
-  const DAY_MS = 86_400_000;
-  const out: { day: string; startMs: number; endMs: number }[] = [];
-  const first = Math.floor(startMs / DAY_MS) * DAY_MS;
-  for (let t = first; t < endMs; t += DAY_MS) {
-    out.push({ day: new Date(t).toISOString().slice(0, 10), startMs: t, endMs: t + DAY_MS });
-  }
-  return out;
 }
 
 function reading(value: number | null | undefined): number | null {
@@ -1051,13 +1049,16 @@ export class WhoopSyncer {
             }
           }
           if (daySamples.length > 0) {
-            const runs = encodeHr6sRuns(daySamples);
+            // WHOOP repeats a reading's exact time when asked again, so a sparser answer adds to the day and never thins it.
+            const byTime = new Map([...cachedSamples, ...daySamples].map((sample) => [sample.time, sample]));
+            const merged = [...byTime.values()];
+            const runs = encodeHr6sRuns(merged);
             const settled = now >= chunk.endMs + SETTLE_DAYS_MS ? 1 : 0;
             this.driver.exec(
               "INSERT OR REPLACE INTO _whoop_hr_6s (day, runs, sample_count, settled, updated_at) VALUES (?, ?, ?, ?, ?)",
-              [chunk.day, JSON.stringify(runs), daySamples.length, settled, new Date(now).toISOString()],
+              [chunk.day, JSON.stringify(runs), merged.length, settled, new Date(now).toISOString()],
             );
-            hrSamplesAll.push(...daySamples);
+            hrSamplesAll.push(...merged);
           } else {
             // Transient empty/404 response: preserve any previously cached 6s HR runs and keep overlapping days unsettled.
             hrEmptyUtcDays.add(chunk.day);
@@ -1250,8 +1251,34 @@ export class WhoopSyncer {
       const prunedActivityIds = [...new Set(staleActivityIds)].filter(
         (id) => !freshActivityIds.has(id),
       );
+      // Days that aged out since the last sync go through this too. Two weeks back covers missed runs.
+      const oldestSyncedHr = addDaysUtc(today, -SYNCED_HR_DAYS);
+      const agedOut = [addDaysUtc(oldestSyncedHr, -14), addDaysUtc(oldestSyncedHr, -1)];
+      const freshDays = new Set(dayRows.map((row) => row.id));
+      const drops = (row: Parameters<typeof unheldSeries>[2] & { heartRateSeries: unknown }, step: 6 | 60) =>
+        Array.isArray(row.heartRateSeries) &&
+        row.heartRateSeries.length > 0 &&
+        unheldSeries(db, row.heartRateSeries, row, step).length === 0;
+      const agedDays = db
+        .all("whoop_days", "id >= ? AND id <= ?", agedOut)
+        .filter((row) => !freshDays.has(row.id) && drops(row, 60));
+      const agedActivities = db
+        .all("whoop_activities", "day >= ? AND day <= ?", agedOut)
+        .filter((row) => !freshDays.has(row.day) && drops(row, 6));
+      // An old day that was refreshed is judged by the series it had, since the answer may hold less than that.
+      for (const row of dayRows) {
+        if (row.id >= oldestSyncedHr) continue;
+        row.heartRateSeries = unheldSeries(db, existingRows.get(row.id)?.heartRateSeries, row, 60);
+      }
+      for (const row of activityRows) {
+        if (row.day >= oldestSyncedHr) continue;
+        const had = db.get("whoop_activities", row.id)?.heartRateSeries;
+        row.heartRateSeries = unheldSeries(db, had, row, 6);
+      }
       const before = this.space.head();
       db.commit(
+        ...agedDays.map((row) => db.put("whoop_days", { ...row, heartRateSeries: [] })),
+        ...agedActivities.map((row) => db.put("whoop_activities", { ...row, heartRateSeries: [] })),
         ...dayRows.map((row) => db.put("whoop_days", row)),
         ...activityRows.map((row) => db.put("whoop_activities", row)),
         ...prunedActivityIds.map((id) => db.delete("whoop_activities", id)),

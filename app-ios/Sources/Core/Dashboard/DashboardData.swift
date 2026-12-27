@@ -29,6 +29,7 @@ struct DashboardData {
     var profile = ProfileSettings()
     var flights: [DatedValue] = []
     var meters: [DatedValue] = []
+    var whoop: [WhoopHistoryDay] = []
 
     var trend: [DatedValue] {
         NutritionEngine.TrendWeight.daily(weighIns: weighIns.points, through: now, calendar: calendar)

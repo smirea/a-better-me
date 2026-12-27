@@ -203,6 +203,7 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
   it("rotates expiring refresh tokens before use, stores negative cycle IDs, skips settled days, and serves cached strain graph", async () => {
     let now = Date.parse("2026-12-21T17:00:00Z");
     let homeDown = false;
+    let hrSparse = false;
     let cognitoCalls = 0;
     const requestedPaths: string[] = [];
 
@@ -302,6 +303,7 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
       }
       if (url.pathname.startsWith("/metrics-service/v1/metrics/user/")) {
         const start = Date.parse(url.searchParams.get("start")!);
+        if (hrSparse) return Response.json({ values: [{ time: start + 3600_000, data: 60 }] });
         return Response.json({
           values: [
             { time: start + 7 * 3600_000, data: 68 },
@@ -409,6 +411,47 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
     expect(cognitoCalls).toBe(1);
     // One detail endpoint failing still stores the rest of the day, and says so.
     expect(syncer.status().lastError).toContain("503");
+
+    // Two months on, a day and its workouts drop their heart rate series, but only once the server's own table, which a
+    // restored backup lacks, has every reading in them. Until then nothing is written.
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
+    now += 65 * 86_400_000;
+    driver.exec("ALTER TABLE _whoop_hr_6s RENAME TO kept");
+    driver.exec("CREATE TABLE _whoop_hr_6s AS SELECT * FROM kept WHERE 0");
+    const hold = (...runs: [time: string, bpm: number][]) =>
+      driver.exec("INSERT OR REPLACE INTO _whoop_hr_6s VALUES ('2026-12-17', ?, 1, 1, '')", [
+        JSON.stringify(runs.map(([time, bpm]) => [Date.parse(time), bpm])),
+      ]);
+    driver.exec("CREATE UNIQUE INDEX held_day ON _whoop_hr_6s (day)");
+    const head = space.head();
+    const series = db.get("whoop_days", "2026-12-17")?.heartRateSeries;
+    const workoutSeries = db.get("whoop_activities", "w-1")?.heartRateSeries;
+    // A reading that day, but outside the cycle.
+    hold(["2026-12-17T01:00:00Z", 60]);
+    await syncer.sync({ force: true });
+    expect(space.head()).toBe(head);
+    // The day itself refreshed, and WHOOP answers with less than the series has.
+    hrSparse = true;
+    await syncer.sync({ from: "2026-12-17", to: "2026-12-17", refresh: true, force: true });
+    hrSparse = false;
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual(series);
+    expect(db.get("whoop_activities", "w-1")?.heartRateSeries).toEqual(workoutSeries);
+    // A reading in every minute, but one short, so a minute averages differently.
+    hold(["2026-12-17T07:00:00Z", 68], ["2026-12-17T16:01:00Z", 115]);
+    await syncer.sync({ force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual(series);
+    driver.exec("DROP TABLE _whoop_hr_6s");
+    driver.exec("ALTER TABLE kept RENAME TO _whoop_hr_6s");
+    await syncer.sync({ force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual([]);
+    expect(db.get("whoop_activities", "w-1")?.heartRateSeries).toEqual([]);
+    // A refresh that WHOOP answers with less keeps the readings the server has.
+    hrSparse = true;
+    await syncer.sync({ from: "2026-12-17", to: "2026-12-17", refresh: true, force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual([]);
+    const later = buildStrainGraph(db, { from: "2026-12-17", to: "2026-12-17", stepSeconds: 6, nowMs: now });
+    const times = later.days[0]!.heartRate.map((sample) => sample.time);
+    expect(times).toEqual(expect.arrayContaining(graph.days[0]!.heartRate.map((sample) => sample.time)));
   });
 
   it("trips exponential backoff on 429 and pauses further requests until backoff expires", async () => {

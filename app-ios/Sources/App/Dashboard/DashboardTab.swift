@@ -7,11 +7,13 @@ struct DashboardTab: View {
     @Environment(\.dayReset) private var dayReset
     @Environment(ExerciseCatalog.self) private var catalog
     @State private var nutrition = NutritionData()
+    @State private var whoop = WhoopData()
     @Observe(AppSettings.current) private var settings
     @Observe(NutritionLogDay.all, async: true) private var foodLog
     @Observe(NutritionPlan.all) private var plans
     @Observe(NutrientGoal.all) private var goals
     @Observe(BodyMetric.measurements, async: true) private var bodyMetrics
+    @Observe(WhoopHistoryDay.all, async: true) private var whoopDays
 
     var body: some View {
         // A return can change the time zone without changing the local date.
@@ -28,6 +30,7 @@ struct DashboardTab: View {
                     case .allExercises: AllExercisesView()
                     case let .muscle(_, metric): MetricDetailView(route: route, initialTab: metric.title)
                     case let .exercise(_, metric): MetricDetailView(route: route, initialTab: metric.title)
+                    case let .whoop(metric): MetricDetailView(route: route, initialTab: metric.title)
                     case .goalProgress: GoalProgressView()
                     case .foodLogging: FoodLoggingHabitView()
                     case .nutritionData: NutritionDataManagerView()
@@ -42,6 +45,7 @@ struct DashboardTab: View {
         }
         .onTabReselect(atRoot: path.isEmpty) { path = NavigationPath() }
         .environment(nutrition)
+        .environment(whoop)
         .environment(\.dashboardContext, DashboardContext(
             unit: settings.weightUnit, today: localToday.date(in: .current), calendar: .current, custom: catalog.custom
         ))
@@ -51,6 +55,7 @@ struct DashboardTab: View {
         ), initial: true) { _, inputs in
             nutrition.update(inputs)
         }
+        .onChange(of: whoopDays, initial: true) { _, days in whoop.update(days) }
         .onChange(of: settings.nutrition, initial: true) { _, settings in
             nutrition.settings = settings
         }

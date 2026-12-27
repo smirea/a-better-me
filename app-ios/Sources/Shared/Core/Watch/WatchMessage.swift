@@ -14,6 +14,9 @@ enum WatchMessage: Codable, Sendable {
     /// One piece of a rep the watch asked for with `motionWanted`, `index` of `count`.
     case motionPart(MotionStrip, index: Int, count: Int, Data)
 
+    /// The WHOOP strap's heart rate, every few seconds while it streams. The strap is connected to the phone.
+    case heartRate(Double)
+
     // Watch to phone.
     /// The watch's outbox, oldest first, resent until the phone acknowledges each event.
     case events([WatchEvent])

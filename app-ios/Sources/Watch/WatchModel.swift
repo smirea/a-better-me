@@ -23,6 +23,10 @@ final class WatchModel: NSObject {
     private(set) var stats: WorkoutRecording.Stats?
     /// 220 minus the owner's age from Health, else a 30-year-old's.
     private(set) var maxHeartRate = 190.0
+    @ObservationIgnored private let whoopHeartRate = LiveHeartRate.whoop()
+    @ObservationIgnored private let recordedHeartRate = LiveHeartRate.recorded()
+    /// WHOOP's heart rate while the phone passes it on, else this watch's own.
+    var heartRate: Double? { whoopHeartRate.bpm ?? recordedHeartRate.bpm }
     /// Rows logged or skipped on this watch in the current workout, newest last, so Undo reverses a skip as well.
     private(set) var actedRows: [UUID] = []
 
@@ -118,7 +122,7 @@ final class WatchModel: NSObject {
         case .discard:
             recording?.discard()
             recording = nil
-            stats = nil
+            clearStats()
             close()
         default: break
         }
@@ -255,19 +259,30 @@ final class WatchModel: NSObject {
     private func adopt(_ recording: WorkoutRecording) {
         self.recording = recording
         sendOverConnectivity(.recordingStarted, queued: true)
-        recording.onStats = { [weak self] in self?.receive($0) }
+        recording.onStats = { [weak self, weak recording] stats in
+            guard let self, recording != nil, self.recording === recording else { return }
+            receive(stats)
+        }
         recording.onEnd = { [weak self, weak recording] in
             guard let self, recording != nil, self.recording === recording else { return }
             self.recording = nil
-            stats = nil
+            clearStats()
         }
         if let workout { recording.session.follow(paused: workout.pausedAt != nil) }
+    }
+
+    /// The next workout starts without the last one's numbers.
+    private func clearStats() {
+        stats = nil
+        recordedHeartRate.clear()
+        whoopHeartRate.clear()
     }
 
     /// The phone shows heart rate too. A phone without the mirror only hears it from here, every few seconds; one with
     /// the mirror reads its own copy and ignores these.
     private func receive(_ stats: WorkoutRecording.Stats) {
         self.stats = stats
+        recordedHeartRate.receive(stats)
         guard Date.now.timeIntervalSince(lastStatsSent) >= 5 else { return }
         lastStatsSent = .now
         sendOverConnectivity(.stats(stats), queued: false)
@@ -278,6 +293,7 @@ final class WatchModel: NSObject {
         guard let recording, !recording.isMirror, let endedAt = workout.endedAt, savedRecording != workout.sessionID else { return }
         savedRecording = workout.sessionID
         self.recording = nil
+        clearStats()
         let plan = HealthRecordingPlan.plan(
             sessionID: workout.sessionID, name: workout.name, startedAt: workout.startedAt, endedAt: endedAt,
             blocks: workout.blocks, exerciseName: { workout.exercise($0).name }
@@ -295,7 +311,6 @@ final class WatchModel: NSObject {
             } catch {
                 WorkoutRecording.log.error("Saving the workout to Health failed: \(String(describing: error))")
             }
-            stats = nil
         }
     }
 
@@ -375,7 +390,8 @@ final class WatchModel: NSObject {
             standDown.insert(sessionID)
             recording?.discard()
             recording = nil
-            stats = nil
+            clearStats()
+        case .heartRate(let bpm): whoopHeartRate.receive(bpm)
         case .motionPart(let strip, let index, let count, let data):
             WatchMotion.shared.receive(strip, part: index, of: count, data)
         case .events, .recorded, .hello, .recordingStarted, .stats, .motionWanted:

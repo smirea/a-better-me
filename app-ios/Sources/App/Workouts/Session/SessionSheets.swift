@@ -16,9 +16,10 @@ struct RestTimerPill: View {
                     Text(remaining.countdown).font(AppFont.number(17)).fixedSize()
                     Capsule()
                         .fill(Theme.surfaceRaised)
-                        .frame(width: 64, height: 12)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(Theme.textPrimary).frame(width: 64 * fraction)
+                        .frame(minWidth: 24, maxWidth: 64)
+                        .frame(height: 12)
+                        .overlay {
+                            GeometryReader { bar in Capsule().fill(Theme.textPrimary).frame(width: bar.size.width * fraction) }
                         }
                 }
             }
