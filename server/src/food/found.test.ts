@@ -603,6 +603,7 @@ test("a package that is on a grocer's menu is that item, scanned or searched, an
   // The food database has it as a product of the brand, in two packages.
   const bowl = made("00041220719501", "Chicken Fettuccine Alfredo Bowl", "Meal Simple", 340, { k: 700 }, { scans: 9 });
   bowl.barcodes.push("00072252100306");
+  bowl.packages = { "00072252100306": { grams: 170 } };
   const server = serverIn({ products: [bowl] });
   const hits = (await server.search("chicken fettuccine alfredo bowl")).filter(({ food }) => food.name.toLowerCase() === "chicken fettuccine alfredo bowl");
   expect(hits).toMatchObject([{ food: { kind: "dish", brand: "H-E-B" }, place: { name: "H-E-B Prepared Meals" } }]);
@@ -614,6 +615,9 @@ test("a package that is on a grocer's menu is that item, scanned or searched, an
   }
   await server.call("POST", "/foods", { package: { barcode: "00041220719501" } });
   expect((await server.call("GET", "/food-packages/00041220719501")).body.package).toMatchObject({ foodId: id });
+  // Saved, the size that was asked for is still the one that is found.
+  await server.call("POST", "/foods", { package: { barcode: "00072252100306" } });
+  expect((await server.search("meal simple chicken fettuccine alfredo 170g"))[0]).toMatchObject({ food: { id }, product: { id: "00072252100306", grams: 170 } });
 });
 
 test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {

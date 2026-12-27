@@ -176,6 +176,7 @@ export function menuItem(db: Db, id: string, now: string): FoundFood | undefined
   return entry && found(db, [entry], now)[0];
 }
 
+export const isMenuItem = (id: string) => byId.has(id);
 /** The food id of the menu item a product is, by its packages: H-E-B's codes are their barcodes. */
 export const menuIdOf = (barcodes: string[]) => barcodes.map((barcode) => byCode.get(`h-e-b/${barcode}`)?.id).find(Boolean);
 

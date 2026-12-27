@@ -9,7 +9,7 @@ import { marketName, type FoodDatabase, type Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, fits, isCalled, MACROS, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames, homeOf, lookup } from "./lookup";
-import { menuIdOf, menuItem } from "./menus";
+import { isMenuItem, menuIdOf, menuItem } from "./menus";
 import { foodReader, weighs, type FoodReader } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
@@ -309,7 +309,8 @@ export async function searchBranded(db: Db, query: string, limit: number, databa
   const [packages, foods] = [lookup(db, "packages"), lookup(db, "foods")];
   const saved = (barcode: string) => {
     const food = packages[barcode] && homeOf(foods, packages[barcode].foodId);
-    return food && foods[food]?.kind === "dish" ? null : food;
+    // A menu's item is every package of its product, and any other dish only the one it was saved from.
+    return food && foods[food]?.kind === "dish" && !isMenuItem(food) ? null : food;
   };
   const hits = await database.search(query, limit, saved);
   const found = new Map<string, FoundFood>();
