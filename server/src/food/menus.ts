@@ -161,10 +161,10 @@ export function menuItem(db: Db, id: string, now: string): FoundFood | undefined
 type Entry = (typeof indexed)[number];
 /** Menu items as the dishes they are saved as, with what each can be ordered with, as that is saved already, corrections and all. */
 function found(db: Db, items: Entry[], now: string): FoundFood[] {
-  const places = new Map([...new Set(items.map(({ menu }) => placeId(menu)))].map((id): [string, Saved<RowOf<"places">>] => {
-    const row = db.get("places", id);
-    return [id, row ? { ...row, saved: true } : { ...globalPlace(id, now)!, saved: false }];
-  }));
+  // As every chain starts, even when the owner wrote on it: a phone that lacks it saves this, and the server takes what
+  // is different for typed there (`admit` in keeper.ts).
+  const places = new Map([...new Set(items.map(({ menu }) => placeId(menu)))].map((id): [string, Saved<RowOf<"places">>] =>
+    [id, { ...globalPlace(id, now)!, saved: db.get("places", id) !== undefined }]));
   const lines = items.map(({ menu, food }) => (food.parts ?? []).map((line) => ({ line, part: byCode.get(`${menu.key}/${line.code}`)! })));
   // Read once for all of them: every sandwich has the same buns.
   const foods = lives(db, lines.flat().map(({ part }) => part.id));

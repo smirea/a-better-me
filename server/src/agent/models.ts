@@ -1080,7 +1080,7 @@ export const FoundFood = z
     version: FoodVersionRow.extend(saved).optional().meta({ description: "The food's current numbers. Missing when nobody has printed them, and `problem` says why." }),
     problem: z.string().optional(),
     product: FoodPackage.omit({ barcode: true }).extend({ id: z.string(), ...saved }).optional(),
-    place: Place.extend(saved).optional().meta({ description: "The chain whose menu item it is, which its `placeId` names." }),
+    place: Place.extend(saved).optional().meta({ description: "The chain whose menu item it is, which its `placeId` names. `GET /places/{id}` has what the owner wrote on it." }),
     parts: z.array(z.object({
       id: z.string(),
       food: FoodRow.extend(saved),

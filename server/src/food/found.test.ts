@@ -590,7 +590,10 @@ test("a phone that saves a chain it doesn't have yet adds what was typed there t
     seq, table: "places", id, op: "put",
     values: { name: "Chick-fil-A", kind: "fast_food", icon: null, image: null, maps_url: null, url: "https://www.chick-fil-a.com", notes: "", archived: 0, created_at: at, updated_at: at, ...values },
   }]);
-  await save(1, {});
+  // What a search answers is what the phone saves with the first item it logs, however old by then.
+  const { place } = (await server.search("chick fil a cobb salad"))[0];
+  expect(place).toMatchObject({ id, saved: true, notes: "" });
+  await save(1, { notes: place.notes });
   expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles", icon: null }]);
   await save(2, { icon: "🐄" });
   expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles", icon: "🐄" }]);
