@@ -1072,6 +1072,7 @@ export class WhoopSyncer {
       const dayRows: RowOf<"whoop_days">[] = [];
       const activityRows: RowOf<"whoop_activities">[] = [];
       const staleActivityIds: string[] = [];
+      let detailError: string | null = null;
 
       for (const { record, date, startMs, endMs } of selectedCycles) {
         const cycleEndMs = endMs ?? now;
@@ -1083,6 +1084,8 @@ export class WhoopSyncer {
             if (err instanceof WhoopHttpError && err.status === 429) throw err;
             if (err instanceof WhoopAuthError) throw err;
             detailFailed = true;
+            detailError = err instanceof Error ? err.message : String(err);
+            console.warn(detailError);
             return null;
           });
 
@@ -1266,7 +1269,7 @@ export class WhoopSyncer {
         backoffUntil: null,
         consecutiveRateLimits: 0,
         authError: null,
-        lastError: null,
+        lastError: detailError,
         lastSyncedDays: dayRows.map((r) => r.id),
       };
       this.writeState("meta", updatedMeta);

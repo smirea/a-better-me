@@ -202,6 +202,7 @@ describe("WHOOP 6s HR encoding and parsers", () => {
 describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
   it("rotates expiring refresh tokens before use, stores negative cycle IDs, skips settled days, and serves cached strain graph", async () => {
     let now = Date.parse("2026-12-21T17:00:00Z");
+    let homeDown = false;
     let cognitoCalls = 0;
     const requestedPaths: string[] = [];
 
@@ -342,6 +343,7 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
           },
         });
       }
+      if (url.pathname === "/home-service/v1/home" && homeDown) return new Response(null, { status: 503 });
       return new Response(null, { status: 404 });
     }) as unknown as typeof fetch;
 
@@ -401,9 +403,12 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
 
     // 16 minutes later: normal sync runs again, skips Cognito refresh (token valid 24h).
     now += FOREGROUND_THROTTLE_MS;
+    homeDown = true;
     const second = await syncer.sync({ timeZone: "America/Chicago" });
     expect(second.status).toBe("synced");
     expect(cognitoCalls).toBe(1);
+    // One detail endpoint failing still stores the rest of the day, and says so.
+    expect(syncer.status().lastError).toContain("503");
   });
 
   it("trips exponential backoff on 429 and pauses further requests until backoff expires", async () => {
