@@ -6,10 +6,26 @@ extension LocalStore {
     func savePlace(_ place: Place) {
         write { db in
             var saved = place
-            guard let existing = try Place.fetchOne(db, key: place.key) else { return try saved.insert(db) }
+            guard let existing = try Place.fetchOne(db, key: place.key) else {
+                // A chain comes without dates.
+                (saved.createdAt, saved.updatedAt) = (.now, .now)
+                return try saved.insert(db)
+            }
             saved.createdAt = existing.createdAt
             try saved.update(db, from: existing)
         }
+    }
+
+    func keep(_ place: Place) {
+        write { try Self.keep(place, in: $0) }
+    }
+
+    /// Stores a chain as the owner's, unless it is there already, as they have it.
+    nonisolated static func keep(_ place: Place, in db: Database, at date: Date = .now) throws {
+        guard try !Place.exists(db, key: place.key) else { return }
+        var place = place
+        (place.createdAt, place.updatedAt) = (date, date)
+        try place.insert(db)
     }
 
     /// Deletes a place: its menu items go back to the library and its entries keep their food but no place. Undo puts

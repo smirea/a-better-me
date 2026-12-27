@@ -9,7 +9,9 @@ struct FoodPage: View {
     @Environment(Toasts.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.summaryNutrients) private var columns
-    @Observe private var helping: Helping?
+    @Observe private var stored: Helping?
+    /// What a chain sells and is not stored yet, which favoriting or editing it stores.
+    private let found: FoundFood?
     @State private var sheet: LibraryEditorSheet?
     /// The favorite this page saved, which a second tap removes.
     @State private var favorite: UUID?
@@ -17,12 +19,15 @@ struct FoodPage: View {
     @AppStorage(RecipeNutrientsScope.storageKey) private var nutrientsScope = RecipeNutrientsScope.serving
     @State private var shopping = false
 
-    init(food: String) {
-        _helping = Observe(Food.one(food))
+    init(food: String, found: FoundFood? = nil) {
+        _stored = Observe(Food.one(food))
+        self.found = found
     }
 
+    private var isStored: Bool { stored.map { !$0.food.isArchived } ?? false }
+
     var body: some View {
-        if let helping, !helping.food.isArchived {
+        if let helping = isStored ? stored : found?.helping() {
             content(helping).feedback(self)
         } else {
             // Deleting from the editor sheet leaves this page behind; it pops once its food is gone.
@@ -97,7 +102,7 @@ struct FoodPage: View {
                     self.favorite = nil
                 } else {
                     let id = UUID()
-                    store.addFavorite(helping.portion, id: id)
+                    store.addFavorite(helping.portion, keeping: isStored ? nil : found, id: id)
                     favorite = id
                 }
             }
@@ -109,11 +114,11 @@ struct FoodPage: View {
                         Button("Add to Shopping List", systemImage: "cart.badge.plus") { shopping = true }
                     }
                 }
-                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping)) }
+                Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(helping, found: isStored ? nil : found)) }
                 if isRecipe {
                     Button("Duplicate", systemImage: "plus.square.on.square") { sheet = LibraryEditorSheet(LibraryEditorSheet.duplicate(helping)) }
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { delete(helping) }
+                if isStored { Button("Delete", systemImage: "trash", role: .destructive) { delete(helping) } }
             }
         }
     }

@@ -10,6 +10,16 @@ struct PlaceListing: Hashable, Identifiable, Sendable {
     let items: Int
 
     var id: UUID { place.id }
+
+    /// The owner's places that are not archived, then the chains that are not among them, by name. A chain counts all it sells.
+    static func all(_ stored: [PlaceListing], chains: [GlobalPlace]) -> [PlaceListing] {
+        let sizes = Dictionary(chains.map { ($0.place.id, $0.itemCount) }) { first, _ in first }
+        let ids = Set(stored.map(\.id))
+        return stored.filter { !$0.place.isArchived }.map {
+            PlaceListing(place: $0.place, visits: $0.visits, lastVisit: $0.lastVisit, items: max($0.items, sizes[$0.id] ?? 0))
+        }
+            + chains.filter { !ids.contains($0.place.id) }.sorted { $0.place.name < $1.place.name }.map { PlaceListing(place: $0.place, visits: 0, lastVisit: nil, items: $0.itemCount) }
+    }
 }
 
 /// One visit to a place: the entries eaten there in one meal section of a day.
@@ -41,6 +51,8 @@ struct PlaceVisit: Hashable, Identifiable, Sendable {
 struct PlaceMenuItem: Hashable, Identifiable, Sendable {
     let helping: Helping
     let timesLogged: Int
+    /// What a chain sells and the owner never had, which logging it stores.
+    var found: FoundFood?
 
     var id: String { helping.food.id }
 
@@ -56,6 +68,14 @@ struct PlacePage: Hashable, Sendable {
     let place: Place
     let menu: [PlaceMenuItem]
     let visits: [PlaceVisit]
+
+    /// The page of a chain, with everything it sells after what the owner has of it.
+    static func of(_ stored: PlacePage?, chain: GlobalMenu?) -> PlacePage? {
+        guard let chain else { return stored }
+        guard let stored else { return PlacePage(place: chain.place, menu: chain.items, visits: []) }
+        let ids = Set(stored.menu.map(\.id))
+        return PlacePage(place: stored.place, menu: stored.menu + chain.items.filter { !ids.contains($0.id) }, visits: stored.visits)
+    }
 }
 
 extension Place {
@@ -70,9 +90,9 @@ extension Place {
         try Place.fetchAll(db).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// The library's places, the most recently visited first and never-visited ones last by name.
+    /// The library's places, archived ones too, the most recently visited first and never-visited ones last by name.
     static let listings = DatabaseQuery([PlaceListing]()) { db in
-        let places = try Place.filter(Column("archived") == false).fetchAll(db)
+        let places = try Place.fetchAll(db)
         var visits: [String: (days: Int, last: String)] = [:]
         let visitRows = try Row.fetchAll(db, sql: """
             SELECT place_id, COUNT(DISTINCT day) AS days, MAX(day) AS last FROM food_entries
@@ -97,7 +117,6 @@ extension Place {
 
     static func page(_ id: UUID) -> DatabaseQuery<PlacePage?> {
         DatabaseQuery(nil) { db in
-            guard let place = try Place.fetchOne(db, key: Place.key(id)) else { return nil }
             let key = Place.key(id)
             let eaten = try FoodEntry.readable(db, FoodEntry.filter(Column("place_id") == key))
             let items = try Food.readable(db, Food.filter(Column("place_id") == key && Column("archived") == false))
@@ -107,13 +126,16 @@ extension Place {
             let book = try FoodBook.now(eaten.map(\.portion) + last + menu, in: db)
             let entries = book.logged(eaten)
             let again = Dictionary(last.compactMap { portion in book.food(ofVersion: portion.version).map { ($0.id, portion) } }) { first, _ in first }
+            let sections = try MealSection.current(db)
+            // Last, since the page watches what its first read touched, and a chain is stored while its page is open.
+            guard let place = try Place.fetchOne(db, key: key) else { return nil }
             return PlacePage(
                 place: place,
                 menu: PlaceMenuItem.menu(
                     items.compactMap { food in again[food.id].flatMap { book.now($0) } ?? (try? book.helping(of: food.id)) },
                     timesLogged: Dictionary(entries.map { ($0.food.id, 1) }, uniquingKeysWith: +)
                 ),
-                visits: PlaceVisit.visits(entries, sections: try MealSection.current(db))
+                visits: PlaceVisit.visits(entries, sections: sections)
             )
         }
     }

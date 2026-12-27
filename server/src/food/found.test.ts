@@ -562,22 +562,46 @@ test("menu items that were merged are one result, and leave room for the next", 
 
 test("what a logged item could have had is no food of the owner's until it is logged, and is still found", async () => {
   const server = serverIn({});
-  const place = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
   const first = async (query: string) => (await server.search(query))[0].food;
   const log = async (foodId: string) => server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "salad" } }] });
-  const menu = async () => (await server.call("GET", `/places/${place}`)).body.items.map((one: { name: string }) => one.name).toSorted();
+  const chain = async () => (await server.call("GET", "/places?q=chick")).body.items[0];
+  const menu = async () => (await server.call("GET", `/places/${(await chain()).id}`)).body.items.map((one: { name: string }) => one.name).toSorted();
   const salad = await first("chick fil a cobb salad");
   const dressing = await first("chick fil a creamy salsa dressing");
+  // The chain is a place before anyone has been there, and logging what it sells is a visit.
+  expect(await chain()).toMatchObject({ name: "Chick-fil-A", visitCount: 0 });
   await log(salad.id);
+  await server.call("PATCH", `/foods/${salad.id}`, { version: { nutrients: { k: 720 } }, apply: "fix" });
+  const everything = (await server.call("GET", `/food-database/places/${salad.placeId}`)).body.items;
+  expect(everything.find((one: { food: { id: string } }) => one.food.id === salad.id).version).toMatchObject({ saved: true, contents: { nutrients: { k: 720 } } });
+  expect(await chain()).toMatchObject({ id: salad.placeId, visitCount: 1 });
   expect(await menu()).toEqual([salad.name]);
   expect((await first("chick fil a creamy salsa dressing")).id).toBe(dressing.id);
   await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId: dressing.id, amount: { quantity: 1, unit: "packet" } }] });
   expect(await menu()).toEqual([salad.name, dressing.name].toSorted());
 });
 
+test("a phone that saves a chain it doesn't have yet adds what was typed there to what the owner wrote before", async () => {
+  const server = serverIn({});
+  const { id } = (await server.call("GET", "/places?q=chick")).body.items[0];
+  await server.call("PATCH", `/places/${id}`, { notes: "Ask for no pickles" });
+  const at = "2026-12-01T10:00:00.000Z";
+  const save = (seq: number, values: object) => server.phoneWrites([{
+    seq, table: "places", id, op: "put",
+    values: { name: "Chick-fil-A", kind: "fast_food", icon: null, image: null, maps_url: null, url: "https://www.chick-fil-a.com", notes: "", archived: 0, created_at: at, updated_at: at, ...values },
+  }]);
+  // What a search answers is what the phone saves with the first item it logs, however old by then.
+  const { place } = (await server.search("chick fil a cobb salad"))[0];
+  expect(place).toMatchObject({ id, saved: true, notes: "" });
+  await save(1, { notes: place.notes });
+  expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles", icon: null }]);
+  await save(2, { icon: "🐄" });
+  expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles", icon: "🐄" }]);
+});
+
 test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {
   const server = serverIn({});
-  const placeId = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
+  const placeId = (await server.call("GET", "/places?q=chick")).body.items[0].id;
   const made = { kind: "dish", name: "Spicy Deluxe Sandwich", placeId, version: { per: { quantity: 1, unit: "serving" }, nutrients: { k: 550 }, source: "estimate" } };
   expect((await server.call("POST", "/foods", made)).status).toBeLessThan(300);
   expect((await server.search("chick fil a spicy deluxe"))[0]).toMatchObject({ food: { name: "Spicy Deluxe Sandwich", saved: false } });

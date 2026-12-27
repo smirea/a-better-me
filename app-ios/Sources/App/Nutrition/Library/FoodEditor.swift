@@ -76,7 +76,8 @@ struct FoodEditor: View {
                 nutrients(.macros, blanks, issues: issues)
                 parts(issues)
                 ForEach(NutrientSection.allCases.filter { $0 != .macros }) { nutrients($0, blanks, issues: issues) }
-                if let editing, !editing.isPast {
+                // A food nobody has stored yet is not there to delete.
+                if let editing, !editing.isPast, found == nil {
                     ThemedSection {
                         Button("Delete Food", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)

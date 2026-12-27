@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { allShown } from "../../../shared/food/nutrients";
+import { placeRow } from "../food/find";
+import { globalPlace, globalPlaces, isChain, menuSizes } from "../food/menus";
+import { ApiError } from "../http";
 import type { Db, RowOf } from "./db";
 import * as M from "./models";
 import { foodSummaries } from "./foods";
@@ -34,7 +37,7 @@ function stats(db: Db) {
   return all;
 }
 
-/** The menu, most logged first, and the last visits, each the entries of one day and meal section. */
+/** What was used of the menu, most logged first, and the last visits, each the entries of one day and meal section. */
 function detail(db: Db, place: RowOf<"places">) {
   const entries = readEntries(db, db.all("food_entries", "place_id = ?", [place.id])).toSorted(
     (a, b) => b.day.localeCompare(a.day) || a.minute - b.minute || a.createdAt.localeCompare(b.createdAt),
@@ -49,7 +52,7 @@ function detail(db: Db, place: RowOf<"places">) {
   );
   return {
     ...place,
-    itemCount: items.length,
+    itemCount: menuSizes.get(place.id) ?? items.length,
     visitCount: new Set(entries.map((row) => row.day)).size,
     lastVisit: entries[0]?.day ?? null,
     items,
@@ -65,21 +68,23 @@ export const placeRoutes: Route[] = [
     method: "GET",
     path: "/places",
     tag: "Places",
-    summary: "List the places the owner eats at, most recently visited first",
+    summary: "List the places to eat at, most recently visited first",
+    description: "The owner's own, and the chains whose whole menu is known, been to or not.",
     query: z.object({
       q: z.string().optional().meta({ description: "Matches the name, case-insensitively." }),
       archived: flag.optional(),
       ...page,
     }),
     response: paged(M.PlaceSummary),
-    run({ db, query }) {
+    run({ db, query, now }) {
       const counts = stats(db);
       const q = query.q?.toLowerCase();
-      const rows = db
-        .all("places")
+      const own = db.all("places");
+      const rows = [...own, ...globalPlaces(now).filter((chain) => !own.some(({ id }) => id === chain.id))]
         .filter((row) => !q || row.name.toLowerCase().includes(q))
         .filter((row) => query.archived === undefined || row.archived === query.archived)
         .map((row) => ({ ...row, itemCount: 0, visitCount: 0, lastVisit: null, ...counts.get(row.id) }))
+        .map((row) => ({ ...row, itemCount: menuSizes.get(row.id) ?? row.itemCount }))
         .toSorted((a, b) => (b.lastVisit ?? "").localeCompare(a.lastVisit ?? "") || a.name.localeCompare(b.name));
       return { total: rows.length, items: rows.slice(query.offset, query.offset + query.limit) };
     },
@@ -90,7 +95,7 @@ export const placeRoutes: Route[] = [
     tag: "Places",
     summary: "Get a place with its menu and its last visits",
     response: M.PlaceDetail,
-    run: ({ db, params }) => detail(db, db.find("places", params.id!, "place")),
+    run: ({ db, params, now }) => detail(db, db.get("places", params.id!) ?? globalPlace(params.id!, now) ?? db.find("places", params.id!, "place")),
   }),
   route({
     method: "POST",
@@ -102,6 +107,7 @@ export const placeRoutes: Route[] = [
     body: M.PlaceCreate,
     response: M.Place,
     run({ db, body, now }) {
+      if (body.id && isChain(body.id)) throw new ApiError(422, `Ids that start like ${body.id} are of chains (GET /food-database/places). Leave \`id\` out for a new one`);
       const row: RowOf<"places"> = {
         ...body,
         image: null,
@@ -121,7 +127,8 @@ export const placeRoutes: Route[] = [
     body: M.PlacePatch,
     response: M.Place,
     run({ db, params, body, now }) {
-      const id = db.find("places", params.id!, "place").id;
+      placeRow(db, params.id!, now);
+      const { id } = db.find("places", params.id!, "place");
       db.commit(db.patch("places", id, { ...body, updatedAt: now }));
       return db.find("places", id, "place");
     },
@@ -135,6 +142,8 @@ export const placeRoutes: Route[] = [
       "Its menu items move to the library, and its entries keep their food but no longer name a place. Prefer archiving.",
     response: M.FoodDeleted,
     run({ db, params }) {
+      // Its items would name nowhere from then on, and it would still be listed.
+      if (isChain(params.id!)) throw new ApiError(409, "This chain is a place for everyone, so it can't be deleted. PATCH `archived: true` hides it");
       const id = db.find("places", params.id!, "place").id;
       db.commit(
         ...db.all("foods", "place_id = ?", [id]).map((row) => db.patch("foods", row.id, { placeId: null })),

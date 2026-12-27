@@ -42,6 +42,46 @@ struct PlaceStoreTests {
         #expect(page.menu.map(\.timesLogged) == [1])
     }
 
+    @Test func aChainsMenuComesAfterWhatWasOrderedAndLoggingFromItStoresTheChain() async throws {
+        let chain = Place(name: "Taco Chain")
+        func item(_ name: String) throws -> PlaceMenuItem {
+            var found = food(name, kind: .dish, per: FoodAmount(servings: 1), [.energy: 200])
+            found.food.placeID = chain.id
+            found.place = chain
+            return PlaceMenuItem(helping: try #require(found.helping()), timesLogged: 0, found: found)
+        }
+        let menu = GlobalMenu(place: chain, items: [try item("Burrito"), try item("Taco"), try item("Quesadilla")])
+        #expect(PlacePage.of(nil, chain: menu)?.menu.count == 3)
+
+        let taco = try #require(menu.items[1].found)
+        store.log([FoodEntry(menu.items[1].helping.portion, day: today, minute: 720)], keeping: [taco], placing: true)
+        try await store.settled()
+        let stored = try store.readBlocking(Place.page(chain.id).fetch)
+        #expect(stored?.visits.count == 1)
+        let page = try #require(PlacePage.of(stored, chain: menu))
+        #expect(page.menu.map(\.helping.food.name) == ["Taco", "Burrito", "Quesadilla"])
+        #expect(page.menu.map(\.timesLogged) == [1, 0, 0])
+        // What the menu offers is not the owner's food until they have it.
+        #expect(page.menu.map { $0.found == nil } == [true, false, false])
+
+        _ = store.deletePlace(chain.id)
+        store.log([FoodEntry(menu.items[1].helping.portion, day: today, minute: 780)], keeping: [taco], placing: true)
+        try await store.settled()
+        #expect(try store.readBlocking(Place.page(chain.id).fetch)?.menu.map(\.timesLogged) == [1])
+    }
+
+    @Test func aPartOfAnotherItemIsOnTheMenuOnceItIsLoggedByItself() async throws {
+        let chain = Place(name: "Burger Chain")
+        var bacon = food("Bacon", kind: .dish, per: FoodAmount(servings: 1), [.energy: 60])
+        // As the server has it once a sandwich made with it was logged, before this phone has synced that.
+        bacon.food.placeID = chain.id
+        bacon.food.isArchived = true
+        bacon.place = chain
+        store.log([FoodEntry(bacon.portion(1), day: today, minute: 720)], keeping: [bacon], placing: true)
+        try await store.settled()
+        #expect(try store.readBlocking(Place.page(chain.id).fetch)?.menu.map(\.timesLogged) == [1])
+    }
+
     @Test func aMenuItemIsOfferedAsSearchOffersItWhenTwoOfItWereSavedAtOnce() async throws {
         let place = Place(name: "Taquería")
         store.savePlace(place)

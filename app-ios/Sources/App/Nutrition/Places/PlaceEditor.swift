@@ -70,7 +70,7 @@ struct PlaceEditor: View {
                         .focused($focus, equals: .notes)
                         .accessibilityLabel("Notes")
                 }
-                if editing != nil {
+                if let editing, !editing.isChain {
                     ThemedSection {
                         Button("Delete Place", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)

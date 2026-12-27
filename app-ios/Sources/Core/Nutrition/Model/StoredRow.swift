@@ -123,13 +123,14 @@ extension FoundPart: Codable {
 }
 
 extension FoundFood: Codable {
-    private enum Key: String, CodingKey { case food, version, product, parts }
+    private enum Key: String, CodingKey { case food, version, product, parts, place }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         self.init(
             try container.decode(StoredRow<Food>.self, forKey: .food).record, try container.decode(StoredRow<FoodVersion>.self, forKey: .version).record,
-            product: try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record, parts: try container.decode([FoundPart].self, forKey: .parts)
+            product: try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record, parts: try container.decode([FoundPart].self, forKey: .parts),
+            place: try container.decodeIfPresent(StoredRow<Place>.self, forKey: .place)?.record
         )
     }
 
@@ -139,5 +140,6 @@ extension FoundFood: Codable {
         try container.encode(StoredRow(version), forKey: .version)
         try container.encodeIfPresent(product.map(StoredRow.init), forKey: .product)
         try container.encode(parts, forKey: .parts)
+        try container.encodeIfPresent(place.map(StoredRow.init), forKey: .place)
     }
 }

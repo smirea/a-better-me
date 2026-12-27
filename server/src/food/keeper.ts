@@ -5,6 +5,7 @@ import { brokenRule, columnNames, decode, encode, openTables, type RowOf } from 
 import type { Report } from "../api";
 import { followRows, forgetDays, keptDays } from "./lookup";
 import { entriesEating, holding, kitchen, madeWith, versionsOf } from "./reader";
+import { globalPlace } from "./menus";
 import { ownSizes } from "./sizes";
 
 /**
@@ -60,6 +61,18 @@ export function foodKeeper(driver: () => SqlDriver, report: Report, clock: () =>
       const broken = write.op === "delete" ? undefined : brokenRule(table, { ...decode(table, write.values), id: write.id });
       if (broken && author && !restoring) return broken;
       const checked: Admitted = broken && !author ? { ...write, [BROKEN]: broken } : write;
+      // A chain is the same place wherever it is saved first, so a phone that lacks it makes it again. Of what it sends,
+      // only what isn't as every chain starts was typed there, and the rest stays as it is here.
+      const chain = write.op === "put" && write.table === "places" && !author ? globalPlace(write.id, "") : undefined;
+      if (chain && write.op === "put") {
+        const stored = driver().exec(`SELECT ${columnNames("places").join(", ")} FROM places WHERE id = ?`, [write.id])[0];
+        if (stored && Date.parse(String(write.values.created_at)) !== Date.parse(String(stored.created_at))) {
+          const { id: _, ...values } = stored;
+          const start: Values = encode("places", chain);
+          const typed = Object.entries(write.values).filter(([name, value]) => name in start && !name.endsWith("_at") && value !== start[name]);
+          return { ...checked, op: write.op, values: { ...values, ...(typed.length && { ...Object.fromEntries(typed), updated_at: write.values.updated_at }) } as Values };
+        }
+      }
       if (!isFood(write.table)) return checked;
       const before = rowOf(write.table, write.id);
       const admitted: Admitted = { ...checked, [BEFORE]: before };

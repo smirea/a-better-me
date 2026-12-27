@@ -11,7 +11,10 @@ import { identify } from "./identify";
 import { MealPhoto, MealPhotoRequest, recognizeMeal } from "./mealPhoto";
 import { outlineRamble, RambleOutline, RambleRequest } from "./ramble";
 import { readSupplementLabel, SupplementLabel, SupplementLabelRequest } from "./supplementLabel";
-import { namedChain, searchMenus } from "./menus";
+import { globalPlace, globalPlaces, menuSizes, namedChain, placeMenu, searchMenus } from "./menus";
+
+/** The date of a chain's rows nobody has saved yet, so that a phone sees the same menu as the same. */
+const UNSAVED = new Date(0).toISOString();
 
 /** What the routes that look a food up need from their host. */
 export type FoodHost = GeminiHost & { foodDatabase: FoodDatabase };
@@ -60,6 +63,29 @@ export const foodRoutes = (host: FoodHost): Route[] => [
       if (chain) return [...menu, ...products].slice(0, query.limit);
       const shown = Math.max(Math.ceil(query.limit / 2), query.limit - menu.length);
       return [...products.slice(0, shown), ...menu].slice(0, query.limit);
+    },
+  }),
+  route({
+    method: "GET",
+    path: "/food-database/places",
+    tag: "Food database",
+    summary: "List the chains whose whole menu is known",
+    description: "They are places for everyone, and one is saved as the owner's by naming it: logging an item of its menu, or its id as a `placeId`.",
+    response: z.array(M.GlobalPlace),
+    run: () => globalPlaces(UNSAVED).map((place) => ({ ...place, itemCount: menuSizes.get(place.id)! })),
+  }),
+  route({
+    method: "GET",
+    path: "/food-database/places/{id}",
+    tag: "Food database",
+    summary: "Get a chain with everything on its menu",
+    description: "Hundreds of items, each as `GET /food-database/search` answers it, which finds one by its name. 404 for a place that is only the owner's.",
+    response: M.GlobalMenu,
+    run({ db, params }) {
+      const place = globalPlace(params.id!, UNSAVED);
+      if (!place) throw new ApiError(404, `No chain with id ${params.id}. The owner's own places are in GET /places`);
+      const items = placeMenu(db, place.id, UNSAVED);
+      return { place: { ...place, itemCount: items.length }, items };
     },
   }),
   route({

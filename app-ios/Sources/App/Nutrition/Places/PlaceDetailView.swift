@@ -2,19 +2,36 @@ import Feedback
 import SwiftUI
 
 struct PlaceDetailView: View {
+    private static let shownAtFirst = 6
+
     private let session: LoggerSession?
     private let open: ((LoggerPick) -> Void)?
+    @Environment(LocalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Observe private var page: PlacePage?
+    private let placeID: UUID
+    @Observe private var stored: PlacePage?
+    @State private var chain: GlobalMenu?
+    @State private var reading = Reading.now
+    @State private var attempt = 0
+    @State private var merged = ViewMemo<Sources, PlacePage?>()
+    @State private var showsAll = false
     @State private var editing = false
     @State private var sheet: LibraryEditorSheet?
-    @State private var openedFood: String?
+    @State private var openedFood: PlaceMenuItem?
     @FocusState private var searching: Bool
     @State private var searchVisible = true
     @State private var focusOnReturn = false
     @State private var query = ""
     @State private var visitStats = ViewMemo<[PlaceVisit], (days: Int, average: Double)>()
     @State private var filtered = ViewMemo<MenuFilter, [PlaceMenuItem]>()
+
+    /// What the chain's menu is up to. `failed` with nothing to show from before.
+    private enum Reading { case now, done, failed }
+
+    private struct Sources: Equatable {
+        let stored: PlacePage?
+        let chain: GlobalMenu?
+    }
 
     private struct MenuFilter: Equatable {
         let items: [PlaceMenuItem]
@@ -24,18 +41,39 @@ struct PlaceDetailView: View {
     init(placeID: UUID, session: LoggerSession? = nil, open: ((LoggerPick) -> Void)? = nil) {
         self.session = session
         self.open = open
-        _page = Observe(Place.page(placeID))
+        self.placeID = placeID
+        _stored = Observe(Place.page(placeID))
     }
 
     var body: some View {
-        if let page {
-            ScrollViewReader { proxy in
-                content(page, proxy: proxy)
+        Group {
+            if let page = merged(Sources(stored: stored, chain: chain), { PlacePage.of(stored, chain: chain) }) {
+                ScrollViewReader { proxy in
+                    content(page, proxy: proxy)
+                }
+                .feedback(self)
+            } else if reading == .now {
+                ProgressView()
+            } else {
+                ContentUnavailableView {
+                    Label("Couldn’t load this place", systemImage: "wifi.slash")
+                } actions: {
+                    Button("Try Again") { attempt += 1 }
+                }
             }
-            .feedback(self)
-        } else {
-            ContentUnavailableView("Place deleted", systemImage: "trash")
-                .onAppear { dismiss() }
+        }
+        .task(id: attempt) {
+            reading = .now
+            do {
+                if Place.isChain(placeID) { for try await menu in FoodDatabaseClient.live.menu(ofChain: placeID) { chain = menu } }
+                reading = .done
+            } catch {
+                if !Task.isCancelled { reading = .failed }
+            }
+        }
+        // The editor's Delete leaves this page behind.
+        .onChange(of: stored == nil) { _, isGone in
+            if isGone { dismiss() }
         }
     }
 
@@ -92,7 +130,7 @@ struct PlaceDetailView: View {
         }
         .sheet(isPresented: $editing) { PlaceEditor(place: place) }
         .sheet(item: $sheet) { $0.editor }
-        .navigationDestination(item: $openedFood) { FoodPage(food: $0) }
+        .navigationDestination(item: $openedFood) { FoodPage(food: $0.id, found: $0.found) }
     }
 
     @ViewBuilder private func links(_ place: Place) -> some View {
@@ -122,11 +160,15 @@ struct PlaceDetailView: View {
         let items = filtered(MenuFilter(items: page.menu, query: query)) {
             LibraryFilter.menu(page.menu, matching: query)
         }
+        // A chain sells hundreds, and the visits come after them.
+        let isCut = !showsAll && query.isEmpty && items.count > Self.shownAtFirst
         return ThemedSection("Menu") {
             if page.menu.isEmpty {
-                Text("Save what you order here as items, so the next visit is a tap.")
-                    .font(AppFont.rowDetail)
-                    .foregroundStyle(Theme.textSecondary)
+                if reading == .done {
+                    Text("Save what you order here as items, so the next visit is a tap.")
+                        .font(AppFont.rowDetail)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             } else {
                 GlassSearchField(text: $query, prompt: "Search menu", inList: true)
                     .focused($searching)
@@ -144,25 +186,32 @@ struct PlaceDetailView: View {
                 Text("No matching menu items").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
                     .listRowSeparator(.hidden)
             }
-            ForEach(items) { item in
+            ForEach(isCut ? Array(items.prefix(Self.shownAtFirst)) : items) { item in
                 menuRow(item, place: page.place)
                     .listRowSeparator(item.id == items.first?.id ? .hidden : .automatic, edges: .top)
             }
+            if isCut {
+                Button("Show all \(items.count)") { showsAll = true }.font(AppFont.rowTitle)
+            }
+            if reading == .failed {
+                LoadFailedRow("Couldn’t load the published menu") { attempt += 1 }
+            }
         } actions: {
             Menu("Add Item") {
-                Button("Create Food", systemImage: "carrot") { create(.newFood(foodDraft(page.place))) }
-                Button("Create Recipe", systemImage: "frying.pan") { create(.newRecipe(recipeDraft(page.place))) }
+                Button("Create Food", systemImage: "carrot") { create(.newFood(foodDraft(page.place)), at: page.place) }
+                Button("Create Recipe", systemImage: "frying.pan") { create(.newRecipe(recipeDraft(page.place)), at: page.place) }
             }
             .accessibilityLabel("Add Menu Item")
         }
     }
 
     private func menuRow(_ item: PlaceMenuItem, place: Place) -> some View {
-        let pick = LoggerPick(item.helping)
+        let pick = LoggerPick(item.helping, found: item.found, placeID: item.found == nil ? nil : place.id)
+        let food = item.helping.food
         return HStack(spacing: 8) {
             Button { tap(item, pick: pick) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    FoodRow(helping: item.helping)
+                    FoodRow(helping: item.helping, name: food.brand == place.name ? food.name : nil, wrapsName: true)
                     if item.timesLogged > 0 {
                         Text("Ordered \(item.timesLogged)×")
                             .font(AppFont.caption(11))
@@ -173,7 +222,7 @@ struct PlaceDetailView: View {
             }
             .buttonStyle(.plain)
             if let session {
-                AddFoodButton(food: item.helping.food) { session.add(pick) }
+                AddFoodButton(food: food) { session.add(pick) }
             }
         }
         .swipeActions(edge: .leading) {
@@ -182,18 +231,18 @@ struct PlaceDetailView: View {
             }
         }
         .swipeActions {
-            Button("Edit", systemImage: "pencil") { edit(item.helping) }.tint(Theme.surfaceRaised)
+            Button("Edit", systemImage: "pencil") { sheet = LibraryEditorSheet(.edit(item.helping.asMade, found: item.found)) }.tint(Theme.surfaceRaised)
         }
     }
 
     private func tap(_ item: PlaceMenuItem, pick: LoggerPick) {
         if let open { return open(pick) }
-        openedFood = item.helping.food.id
+        openedFood = item
     }
 
-    private func edit(_ food: Helping) { sheet = LibraryEditorSheet(.edit(food.asMade)) }
-
-    private func create(_ kind: LibraryEditorSheet.Kind) {
+    /// A chain is stored first, so what is saved names a place that is here.
+    private func create(_ kind: LibraryEditorSheet.Kind, at place: Place) {
+        store.keep(place)
         sheet = LibraryEditorSheet(kind, add: session.map { session in { session.add($0) } })
     }
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { nutrientID, SETTINGS_ID } from "../../../shared/db/schema";
 import { FoodError, type Portion } from "../../../shared/food/food";
 import { allShown, shown, total, type Nutrients } from "../../../shared/food/nutrients";
-import { checked, comesBack, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
+import { checked, checkPlace, comesBack, live, newFood, PLAIN, portionOf, withChanges } from "../food/find";
 import { keepDays, keptDays, type DaySum } from "../food/lookup";
 import { entriesEating, foodReader, holding, refs, versionsOf, type FoodReader } from "../food/reader";
 import { newVersion, repointed } from "../food/rows";
@@ -104,10 +104,6 @@ export const totals = (entries: EntryView[]): { totals: Nutrients; unresolved: U
   unresolved: entries.flatMap(({ id, day, error }) => (error === undefined ? [] : [{ entryId: id, day, error }])),
 });
 
-export function checkPlace(db: Db, id: string | null | undefined) {
-  if (id && !db.get("places", id)) throw new ApiError(422, `No place with id ${id}`);
-}
-
 type QuickAdd = z.output<typeof M.QuickAdd>;
 /** A quick add is a food of its own, with typed numbers for the one serving that was eaten. */
 function quickAdd(db: Db, { name, nutrients }: QuickAdd, now: string): { portion: Portion; changes: Change[] } {
@@ -161,7 +157,7 @@ function differing(db: Db, old: Entry, asked: Omit<Entry, "portion">, item: Item
 /** `POST /food-entries`: every item as an entry of one meal, all or none. */
 function log(db: Db, body: z.output<typeof M.FoodLogCreate>, now: string): Entry[] {
   const { day, minute, items } = body;
-  checkPlace(db, body.placeId);
+  checkPlace(db, body.placeId, now);
   const section = entrySection(db, minute, body.section);
   const changes: Change[] = [];
   const rows = items.map((item): Entry => {
@@ -412,7 +408,7 @@ export const nutritionRoutes: Route[] = [
     run({ db, params, body, now }) {
       const current = db.find("food_entries", params.id!, "food entry");
       const { day, minute, section, placeId } = body;
-      checkPlace(db, placeId);
+      checkPlace(db, placeId, now);
       const moved = section !== undefined || (minute !== undefined && minute !== current.minute);
       const { portion, changes } = editedPortion(db, current, body, now);
       db.commit(
