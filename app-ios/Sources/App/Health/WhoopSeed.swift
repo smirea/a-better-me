@@ -2,25 +2,36 @@
 import Foundation
 import GRDB
 
-/// Seeds 7 realistic days of WHOOP telemetry in Debug simulator builds when `whoop_days` is empty.
+/// Seeds invented WHOOP telemetry in Debug simulator builds when `whoop_days` is empty: 7 full days, and the scores and
+/// statistics of the 200 before them for the history charts.
 enum WhoopSeed {
-    private static let keyStats = [
-        WhoopKeyStat(key: "RESTORATIVE_SLEEP_PERCENT", title: "RESTORATIVE SLEEP (%)", value: "45%", baseline: "50%", trend: "LOWER_NEGATIVE"),
-        WhoopKeyStat(key: "VO2_MAX", title: "VO₂ MAX", value: "42", baseline: "42", trend: "EQUAL"),
-        WhoopKeyStat(key: "RHR", title: "RESTING HEART RATE", value: "58", baseline: "60", trend: "LOWER_POSITIVE"),
-        WhoopKeyStat(key: "HRV", title: "HEART RATE VARIABILITY", value: "44", baseline: "44", trend: "EQUAL"),
-        WhoopKeyStat(key: "STEPS", title: "STEPS (BETA)", value: "8,420", baseline: "8,000", trend: "HIGHER_POSITIVE"),
-        WhoopKeyStat(key: "SLEEP_NEED_FROM_SLEEP_DEBT_POST", title: "SLEEP DEBT", value: "0:50", baseline: "0:30", trend: "HIGHER_NEGATIVE"),
-        WhoopKeyStat(key: "BODY_COMPOSITION_LEAN", title: "LEAN BODY MASS", value: "80.0%", baseline: "80.0%", trend: "EQUAL"),
-        WhoopKeyStat(key: "WEIGHT", title: "WEIGHT", value: "180.0", baseline: "181.0", trend: "LOWER_NEUTRAL"),
-        WhoopKeyStat(key: "IN_SLEEP_EFFICIENCY", title: "SLEEP EFFICIENCY", value: "96%", baseline: "94%", trend: "HIGHER_POSITIVE"),
-        WhoopKeyStat(key: "SLEEP_CONSISTENCY", title: "SLEEP CONSISTENCY", value: "86%", baseline: "75%", trend: "HIGHER_POSITIVE"),
-        WhoopKeyStat(key: "REM_SLEEP_DURATION", title: "RESTORATIVE SLEEP (HRS)", value: "3:15", baseline: "3:30", trend: "LOWER_NEGATIVE"),
-    ]
+    /// The statistics `offset` days ago, wandering around the ones shown today.
+    private static func keyStats(_ offset: Int) -> [WhoopKeyStat] {
+        let wave = offset == 0 ? 0 : sin(Double(offset) * 0.9) * 0.6 + sin(Double(offset) * 0.07) * 0.8
+        func whole(_ base: Double, _ spread: Double) -> String { Int((base + wave * spread).rounded()).formatted(.number.locale(Locale(identifier: "en_US"))) }
+        func decimal(_ base: Double, _ spread: Double) -> String { String(format: "%.1f", base + wave * spread) }
+        func clock(_ minutes: Double, _ spread: Double) -> String {
+            let total = Int(max(minutes + wave * spread, 0))
+            return String(format: "%d:%02d", total / 60, total % 60)
+        }
+        return [
+            WhoopKeyStat(key: "RESTORATIVE_SLEEP_PERCENT", title: "RESTORATIVE SLEEP (%)", value: whole(45, 6) + "%", baseline: "50%", trend: "LOWER_NEGATIVE"),
+            WhoopKeyStat(key: "VO2_MAX", title: "VO₂ MAX", value: whole(42, 1), baseline: "42", trend: "EQUAL"),
+            WhoopKeyStat(key: "RHR", title: "RESTING HEART RATE", value: whole(58, 3), baseline: "60", trend: "LOWER_POSITIVE"),
+            WhoopKeyStat(key: "HRV", title: "HEART RATE VARIABILITY", value: whole(44, 8), baseline: "44", trend: "EQUAL"),
+            WhoopKeyStat(key: "STEPS", title: "STEPS (BETA)", value: whole(8420, 2600), baseline: "8,000", trend: "HIGHER_POSITIVE"),
+            WhoopKeyStat(key: "SLEEP_NEED_FROM_SLEEP_DEBT_POST", title: "SLEEP DEBT", value: clock(50, 25), baseline: "0:30", trend: "HIGHER_NEGATIVE"),
+            WhoopKeyStat(key: "BODY_COMPOSITION_LEAN", title: "LEAN BODY MASS", value: decimal(80, 0.8) + "%", baseline: "80.0%", trend: "EQUAL"),
+            WhoopKeyStat(key: "WEIGHT", title: "WEIGHT", value: decimal(180, 1.5), baseline: "181.0", trend: "LOWER_NEUTRAL"),
+            WhoopKeyStat(key: "IN_SLEEP_EFFICIENCY", title: "SLEEP EFFICIENCY", value: whole(94, 3) + "%", baseline: "94%", trend: "HIGHER_POSITIVE"),
+            WhoopKeyStat(key: "SLEEP_CONSISTENCY", title: "SLEEP CONSISTENCY", value: whole(80, 9) + "%", baseline: "75%", trend: "HIGHER_POSITIVE"),
+            WhoopKeyStat(key: "REM_SLEEP_DURATION", title: "RESTORATIVE SLEEP (HRS)", value: clock(195, 30), baseline: "3:30", trend: "LOWER_NEGATIVE"),
+        ]
+    }
 
     static func insert(in db: Database, now: Date = .now, calendar: Calendar = .current) throws {
         let today = CalendarDay(now, in: calendar)
-        for offset in 0..<7 {
+        for offset in 0..<207 {
             let day = today.adding(days: -offset)
             let dayStart = day.date(in: calendar)
             let sleepStart = dayStart.addingTimeInterval(20 * 60)
@@ -38,7 +49,7 @@ enum WhoopSeed {
 
             var t = dayStart
             var idx = 0
-            while t <= endTime {
+            while offset < 7, t <= endTime {
                 let sec = t.timeIntervalSince1970
                 let inSleep = t >= sleepStart && t <= sleepEnd
                 let inWalk = t >= walkStart && t <= walkEnd
@@ -97,7 +108,7 @@ enum WhoopSeed {
                 sleepEfficiency: 96.4,
                 sleepConsistency: 86,
                 steps: 8_420 + offset * 310,
-                keyStats: keyStats,
+                keyStats: keyStats(offset),
                 syncedAt: now,
                 settled: offset >= 2,
                 stressSeries: stressSeries,
@@ -105,7 +116,7 @@ enum WhoopSeed {
             )
             try whoopDay.save(db)
 
-            if walkEnd <= endTime {
+            if offset < 7, walkEnd <= endTime {
                 let act = WhoopActivity(
                     id: "seed-\(day.description)-walk",
                     cycleId: 2_000_000_000 - offset,

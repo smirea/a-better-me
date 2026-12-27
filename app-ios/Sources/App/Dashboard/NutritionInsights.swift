@@ -180,6 +180,8 @@ struct InsightTile {
     var value: String
     var unit: String? = nil
     var title: String
+    /// The metric's own chart, opened by a tap.
+    var route: DashboardRoute? = nil
 }
 
 struct InsightTiles: View {
@@ -193,7 +195,12 @@ struct InsightTiles: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .leading), count: columnCount)
         LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(tiles, id: \.title) { tile in
-                StatView(title: tile.title, value: tile.value, unit: tile.unit)
+                let stat = StatView(title: tile.title, value: tile.value, unit: tile.unit)
+                if let route = tile.route {
+                    NavigationLink(value: route) { stat.contentShape(.rect) }.buttonStyle(.plain)
+                } else {
+                    stat
+                }
             }
         }
         .padding(.vertical, 4)

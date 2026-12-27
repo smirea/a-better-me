@@ -23,8 +23,12 @@ struct StrainDetailView: View {
             },
             chartHeader: { snapshot in
                 HStack(alignment: .firstTextBaseline) {
-                    StatView(title: "Day Strain", value: snapshot.whoop?.strain.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "--")
-                        .fixedSize()
+                    NavigationLink(value: DashboardRoute.whoop(.strain)) {
+                        StatView(title: "Day Strain", value: snapshot.whoop?.strain.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "--")
+                            .fixedSize()
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                     if let target = snapshot.whoop?.strainTarget {
                         Text("target \(target.formatted(.number.precision(.fractionLength(1))))")
                             .font(AppFont.rowDetail)
@@ -64,12 +68,12 @@ struct StrainDetailView: View {
 
     private func biometricGrid(_ whoop: WhoopDay) -> some View {
         InsightTiles(tiles: [
-            InsightTile(value: whoop.recoveryScore.map { "\($0)" } ?? "--", unit: "%", title: "Recovery"),
-            InsightTile(value: whoop.restingHeartRate.map { "\($0)" } ?? "--", unit: "bpm", title: "Resting HR"),
-            InsightTile(value: whoop.hrvMs.map { "\(Int($0.rounded()))" } ?? "--", unit: "ms", title: "HRV"),
-            InsightTile(value: whoop.sleepSeconds.map { "\($0 / 3600)h \(($0 % 3600) / 60)m" } ?? "--", title: "Sleep"),
-            InsightTile(value: whoop.sleepScore.map { "\($0)" } ?? "--", unit: "%", title: "Sleep Perf"),
-            InsightTile(value: whoop.respiratoryRate.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "--", unit: "rpm", title: "Resp Rate"),
+            InsightTile(value: whoop.recoveryScore.map { "\($0)" } ?? "--", unit: "%", title: "Recovery", route: .whoop(.recovery)),
+            InsightTile(value: whoop.restingHeartRate.map { "\($0)" } ?? "--", unit: "bpm", title: "Resting HR", route: .whoop(.restingHeartRate)),
+            InsightTile(value: whoop.hrvMs.map { "\(Int($0.rounded()))" } ?? "--", unit: "ms", title: "HRV", route: .whoop(.heartRateVariability)),
+            InsightTile(value: whoop.sleepSeconds.map { "\($0 / 3600)h \(($0 % 3600) / 60)m" } ?? "--", title: "Sleep", route: .whoop(.sleepDuration)),
+            InsightTile(value: whoop.sleepScore.map { "\($0)" } ?? "--", unit: "%", title: "Sleep Perf", route: .whoop(.sleepPerformance)),
+            InsightTile(value: whoop.respiratoryRate.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "--", unit: "rpm", title: "Resp Rate", route: .whoop(.respiratoryRate)),
         ])
     }
 }
