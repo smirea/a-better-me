@@ -211,7 +211,7 @@ struct PlaceDetailView: View {
         return HStack(spacing: 8) {
             Button { tap(item, pick: pick) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    FoodRow(helping: item.helping, name: food.brand == place.name ? food.name : nil, wrapsName: true)
+                    FoodRow(helping: item.helping, name: place.isChain || food.brand == place.name ? food.name : nil, wrapsName: true)
                     if item.timesLogged > 0 {
                         Text("Ordered \(item.timesLogged)×")
                             .font(AppFont.caption(11))

@@ -9,6 +9,7 @@ import { marketName, type FoodDatabase, type Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, fits, isCalled, MACROS, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames, homeOf, lookup } from "./lookup";
+import { isMenuPackage, menuPackage } from "./menus";
 import { foodReader, weighs, type FoodReader } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
@@ -282,12 +283,12 @@ function storeOf(id: string, brand = ""): string | undefined {
 
 /** A scan and a barcode pasted into search look up the same package, including the owner's corrections. */
 export async function byBarcode(db: Db, barcode: string, database: FoodDatabase, now: string): Promise<FoundFood | undefined> {
-  const there = knownPackage(db, barcode);
+  const there = knownPackage(db, barcode) ?? menuPackage(db, barcode, now);
   if (there) return there;
   // A store's own code without the store is the one product with that code, whosever it is.
   const item = itemCode(barcode);
   const found = await database.product(item === undefined ? barcode : `-${item}`);
-  if (found) return knownPackage(db, found.barcode) ?? fromDatabase(db, found, now);
+  if (found) return knownPackage(db, found.barcode) ?? menuPackage(db, found.barcode, now) ?? fromDatabase(db, found, now);
 }
 
 export async function scan(db: Db, text: string, database: FoodDatabase, now: string): Promise<FoundFood> {
@@ -313,7 +314,8 @@ export async function searchBranded(db: Db, query: string, limit: number, databa
   const hits = await database.search(query, limit, saved);
   const found = new Map<string, FoundFood>();
   for (const hit of hits) {
-    if (!hit) continue;
+    // `searchMenus` finds what is on a menu.
+    if (!hit || isMenuPackage(hit.barcode)) continue;
     const { barcode, product, matchedBrand } = hit;
     const one = product ? fromDatabase(db, { barcode, product }, now) : knownPackage(db, barcode) ?? plainFood(db, barcode, now);
     if (!one.version || found.has(one.food.id)) continue;

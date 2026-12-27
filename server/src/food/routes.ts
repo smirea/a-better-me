@@ -40,7 +40,7 @@ export const foodRoutes = (host: FoodHost): Route[] => [
     tag: "Food database",
     summary: "Search branded foods by name or barcode",
     description:
-      "A barcode finds its package as a scan would. A name finds products and the US menu items of Starbucks and Chick-fil-A, with the menu first when the chain is named. A menu item's `parts` are what it can be ordered without, with, or with instead, and it is logged by its `food.id` as it is. Each food is there once, as saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
+      "A barcode finds its package as a scan would. A name finds products and the US menu items of Starbucks and Chick-fil-A, with the menu first when the chain is named, and the prepared meals of Whole Foods and H-E-B. A menu item's `parts` are what it can be ordered without, with, or with instead, and it is logged by its `food.id` as it is. Each food is there once, as saved when it is: a brand's olive oil is the plain food. `GET /foods` finds what is saved.",
     // A less popular match may still need a separate barcode lookup.
     query: z.object({ q: z.string().trim().min(2), limit: limit(20, 40) }),
     response: z.array(M.FoundFood),

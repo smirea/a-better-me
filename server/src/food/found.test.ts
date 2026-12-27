@@ -599,6 +599,15 @@ test("a phone that saves a chain it doesn't have yet adds what was typed there t
   expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles", icon: "🐄" }]);
 });
 
+test("a package that is on a grocer's menu is that item, scanned or searched, and only once", async () => {
+  // H-E-B's own code for it, which the food database has as a product of the brand.
+  const server = serverIn({ products: [made("00041220719501", "Chicken Fettuccine Alfredo Bowl", "Meal Simple", 340, { k: 700 }, { scans: 9 })] });
+  const hits = (await server.search("chicken fettuccine alfredo bowl")).filter(({ food }) => food.name.toLowerCase() === "chicken fettuccine alfredo bowl");
+  expect(hits).toMatchObject([{ food: { kind: "dish", brand: "H-E-B" }, place: { name: "H-E-B Prepared Meals" } }]);
+  const scanned = (await server.call("GET", "/food-database/barcode/041220719501")).body;
+  expect(scanned).toMatchObject({ food: { id: hits[0]!.food.id }, version: { source: "open_food_facts" } });
+});
+
 test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {
   const server = serverIn({});
   const placeId = (await server.call("GET", "/places?q=chick")).body.items[0].id;
@@ -1139,7 +1148,7 @@ test("Philly finds Philadelphia cream cheese and keeps Philly cheesesteak litera
     made("00072252100225", "Original Cream Cheese", "Philadelphia", 28, { k: 100 }),
     made("00072252100227", "Cheesesteak", "Philadelphia", 180, { k: 300 }),
   ] });
-  const names = async (query: string) => (await server.search(query)).map((hit) => hit.food.name);
+  const names = async (query: string) => (await server.search(query)).filter(({ food }) => food.kind !== "dish").map((hit) => hit.food.name);
   for (const query of ["Philly cream cheese", "cream cheese philly", "philly cream chees"]) {
     expect((await names(query))[0]).toBe("Original Cream Cheese");
   }
