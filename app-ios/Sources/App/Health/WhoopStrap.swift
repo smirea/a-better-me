@@ -156,6 +156,13 @@ extension WhoopStrap: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
         fail("connecting failed", error)
+        guard isStreaming else { return }
+        // Nothing is pending anymore, so ask again rather than lose the strap for the rest of the workout.
+        self.peripheral = nil
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if isStreaming, self.peripheral == nil { refresh() }
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
