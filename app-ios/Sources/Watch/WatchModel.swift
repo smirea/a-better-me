@@ -259,7 +259,10 @@ final class WatchModel: NSObject {
     private func adopt(_ recording: WorkoutRecording) {
         self.recording = recording
         sendOverConnectivity(.recordingStarted, queued: true)
-        recording.onStats = { [weak self] in self?.receive($0) }
+        recording.onStats = { [weak self, weak recording] stats in
+            guard let self, recording != nil, self.recording === recording else { return }
+            receive(stats)
+        }
         recording.onEnd = { [weak self, weak recording] in
             guard let self, recording != nil, self.recording === recording else { return }
             self.recording = nil
@@ -290,6 +293,7 @@ final class WatchModel: NSObject {
         guard let recording, !recording.isMirror, let endedAt = workout.endedAt, savedRecording != workout.sessionID else { return }
         savedRecording = workout.sessionID
         self.recording = nil
+        clearStats()
         let plan = HealthRecordingPlan.plan(
             sessionID: workout.sessionID, name: workout.name, startedAt: workout.startedAt, endedAt: endedAt,
             blocks: workout.blocks, exerciseName: { workout.exercise($0).name }
@@ -307,7 +311,6 @@ final class WatchModel: NSObject {
             } catch {
                 WorkoutRecording.log.error("Saving the workout to Health failed: \(String(describing: error))")
             }
-            clearStats()
         }
     }
 
