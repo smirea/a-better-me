@@ -170,7 +170,7 @@ private struct InsightCardView: View {
                 let card = values.expenditureCard
                 NavigationLink(value: DashboardRoute.expenditure) {
                     DashboardCard(title: "Expenditure", period: "Last 7 Days", value: card.text, unit: "cal") {
-                        MiniLine(values: card.values, color: Theme.coral, unit: "cal")
+                        MiniLine(values: card.values, color: Theme.coral, format: { NutritionFormat.amount($0, .kcal) })
                     }
                 }
             case .energyBalance:

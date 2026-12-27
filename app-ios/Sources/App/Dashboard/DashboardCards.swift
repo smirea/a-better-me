@@ -73,7 +73,7 @@ struct MiniBars: View {
 struct MiniLine: View {
     let values: [Double]
     let color: Color
-    let unit: String
+    var unit = ""
     var entry: String?
     @Environment(\.localToday) private var today
     var format: ((Double) -> String)?
