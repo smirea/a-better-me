@@ -24,6 +24,9 @@ struct BalanceChart: View {
         .chartYScale(domain: 0...(high * 1.1))
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
+        .dashboardScrubbing([("Calories", Theme.calories, bars), ("Expenditure", lineColor, line)], centered: true) {
+            "\($0.wholeText) cal"
+        }
         .accessibilityLabel("Energy balance chart")
     }
 }

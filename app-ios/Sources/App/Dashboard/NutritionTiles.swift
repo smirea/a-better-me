@@ -90,6 +90,7 @@ struct MiniStackedBars: View {
                 }
             }
         }
+        .scrubColumns(days.count) { "\(days[$0].reduce(0, +).wholeText) cal" }
         .accessibilityHidden(true)
     }
 }

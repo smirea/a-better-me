@@ -50,7 +50,7 @@ private struct RowSwipe: ViewModifier {
             .gesture(HorizontalPan(
                 allowsLeft: !trailing.isEmpty || offset > 0, allowsRight: !leading.isEmpty || offset < 0,
                 isClosed: offset == 0 && resting == 0,
-                changed: drag, ended: settle
+                changed: { translation, _ in drag(translation) }, ended: settle
             ))
             .sensoryFeedback(.impact(weight: .medium), trigger: armed) { _, armed in armed }
             // Select mode takes a Food Log tile's actions away; an open tile kept its offset, past the screen's edge.
@@ -139,12 +139,12 @@ private struct RowSwipe: ViewModifier {
 
 /// A pan that only begins horizontally, toward an edge that has actions. Enclosing scroll views wait for it to fail,
 /// so a swipe on a row never also pages or scrolls them.
-private struct HorizontalPan: UIGestureRecognizerRepresentable {
-    let allowsLeft: Bool
-    let allowsRight: Bool
-    let isClosed: Bool
-    let changed: (CGFloat) -> Void
-    let ended: (CGFloat, _ velocity: CGFloat) -> Void
+struct HorizontalPan: UIGestureRecognizerRepresentable {
+    var allowsLeft = true
+    var allowsRight = true
+    var isClosed = true
+    var changed: (CGFloat, CGPoint) -> Void
+    var ended: (CGFloat, _ velocity: CGFloat) -> Void = { _, _ in }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -163,7 +163,7 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         let translation = recognizer.translation(in: nil).x
         switch recognizer.state {
-        case .changed: changed(translation)
+        case .began, .changed: changed(translation, context.converter.localLocation)
         case .ended: ended(translation, recognizer.velocity(in: nil).x)
         case .cancelled, .failed: ended(translation, 0)
         default: break

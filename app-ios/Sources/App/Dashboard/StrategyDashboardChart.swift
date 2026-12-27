@@ -154,6 +154,13 @@ private struct StrategyChart: View {
             }
         }
         .themedYAxis(goal: outlook.goal.targetWeightKg.map(unit.fromKg))
+        .dashboardScrubbing([
+            ("Trend", Theme.weightTrend, outlook.trend),
+            ("Plan", Theme.goal, outlook.plan),
+            ("At current rate", Theme.textPrimary, projection.flatMap { date in
+                outlook.goal.targetWeightKg.map { [DatedValue(date: date, value: $0)] }
+            } ?? []),
+        ]) { "\(unit.fromKg($0).dashboardText) \(unit.rawValue)" }
         .accessibilityLabel("Trend weight against the goal's plan")
         .feedback("Strategy Chart", data: outlook.trend.count)
     }

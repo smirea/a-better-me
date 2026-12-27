@@ -17,6 +17,10 @@ struct WeekTargetsChart: View {
                 column(weekday, scale: height / largest)
             }
         }
+        .scrubColumns(7) { index in
+            let target = targets[index + 1]
+            return "\(StrategyFormat.weekdayNames[index]) · \(target.energy.wholeText) cal · \(NutritionFormat.macros(target.amounts))"
+        }
         .feedback(self)
     }
 

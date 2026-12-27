@@ -61,6 +61,7 @@ struct MiniBars: View {
                 context.stroke(rule, with: .color(Theme.textTertiary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
         }
+        .scrubColumns(values.count) { values[$0].dashboardText }
     }
 }
 
@@ -94,6 +95,7 @@ struct MiniLine: View {
                 context.stroke(dot, with: .color(color), lineWidth: 1.5)
             }
         }
+        .scrubColumns(values.count, slots: rightAlignedSlots) { values[$0].dashboardText }
     }
 }
 
