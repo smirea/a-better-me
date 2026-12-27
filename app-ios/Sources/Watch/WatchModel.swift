@@ -24,8 +24,9 @@ final class WatchModel: NSObject {
     /// 220 minus the owner's age from Health, else a 30-year-old's.
     private(set) var maxHeartRate = 190.0
     @ObservationIgnored private let whoopHeartRate = LiveHeartRate.whoop()
+    @ObservationIgnored private let recordedHeartRate = LiveHeartRate.recorded()
     /// WHOOP's heart rate while the phone passes it on, else this watch's own.
-    var heartRate: Double? { whoopHeartRate.bpm ?? stats?.heartRate }
+    var heartRate: Double? { whoopHeartRate.bpm ?? recordedHeartRate.bpm }
     /// Rows logged or skipped on this watch in the current workout, newest last, so Undo reverses a skip as well.
     private(set) var actedRows: [UUID] = []
 
@@ -271,6 +272,7 @@ final class WatchModel: NSObject {
     /// the mirror reads its own copy and ignores these.
     private func receive(_ stats: WorkoutRecording.Stats) {
         self.stats = stats
+        recordedHeartRate.receive(stats)
         guard Date.now.timeIntervalSince(lastStatsSent) >= 5 else { return }
         lastStatsSent = .now
         sendOverConnectivity(.stats(stats), queued: false)

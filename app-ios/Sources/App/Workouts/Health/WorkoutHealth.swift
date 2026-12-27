@@ -25,8 +25,7 @@ final class WorkoutHealth {
     private(set) var sessionID: UUID?
     private(set) var stats: WorkoutRecording.Stats?
 
-    /// The recording device's own sensor. The watch measures every few seconds and sends what changed.
-    @ObservationIgnored private let recordedHeartRate = LiveHeartRate(lifetime: .seconds(30))
+    @ObservationIgnored private let recordedHeartRate = LiveHeartRate.recorded()
     /// WHOOP's heart rate while the strap streams it, else the recording device's.
     var heartRate: Double? { WhoopStrap.shared.heartRate.bpm ?? recordedHeartRate.bpm }
 
@@ -179,7 +178,7 @@ final class WorkoutHealth {
 
     private func receive(_ stats: WorkoutRecording.Stats) {
         self.stats = stats
-        if let bpm = stats.heartRate { recordedHeartRate.receive(bpm) }
+        recordedHeartRate.receive(stats)
     }
 
     /// The session left the in-progress query: Done ended it, or it was discarded and its row is gone.
