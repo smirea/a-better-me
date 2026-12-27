@@ -19,7 +19,10 @@ struct WeekTargetsChart: View {
         }
         .scrubColumns(7) { index in
             let target = targets[index + 1]
-            return "\(StrategyFormat.weekdayNames[index]) · \(target.energy.wholeText) cal · \(NutritionFormat.macros(target.amounts))"
+            return ChartCallout(title: StrategyFormat.weekdayNames[index], lines: [
+                .init(value: "\(target.energy.wholeText) cal", color: Theme.calories),
+                .init(value: NutritionFormat.macros(target.amounts), color: Theme.protein),
+            ])
         }
         .feedback(self)
     }

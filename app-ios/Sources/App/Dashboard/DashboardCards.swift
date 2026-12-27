@@ -36,6 +36,9 @@ struct DashboardCard<Chart: View>: View {
 struct MiniBars: View {
     let values: [Double]
     let color: Color
+    let unit: String
+    var entry: String?
+    @Environment(\.localToday) private var today
     /// One per value, overriding `color`.
     var colors: [Color]?
     /// Drawn as a dashed rule, and the scale reaches it.
@@ -61,14 +64,21 @@ struct MiniBars: View {
                 context.stroke(rule, with: .color(Theme.textTertiary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
         }
-        .scrubColumns(values.count) { values[$0].dashboardText }
+        .scrubColumns(values.count) { index in
+            .sample(index, count: values.count, entry: entry, today: today, value: "\(values[index].dashboardText) \(unit)", color: colors?[index] ?? color)
+        }
     }
 }
 
 struct MiniLine: View {
     let values: [Double]
     let color: Color
+    let unit: String
+    var entry: String?
+    @Environment(\.localToday) private var today
+    var format: ((Double) -> String)?
     var rightAlignedSlots = 7
+    private let margin = 0.3
     var showsPoints = true
 
     var body: some View {
@@ -77,7 +87,7 @@ struct MiniLine: View {
             let low = values.min() ?? 0
             let high = values.max() ?? 1
             let pad = max((high - low) * 0.15, 0.5)
-            let x = (low: -0.3, high: Double(rightAlignedSlots - 1) + 0.3)
+            let x = (low: -margin, high: Double(rightAlignedSlots - 1) + margin)
             let y = (low: low - pad, high: high + pad)
             let points = values.enumerated().map { index, value in
                 CGPoint(
@@ -95,7 +105,10 @@ struct MiniLine: View {
                 context.stroke(dot, with: .color(color), lineWidth: 1.5)
             }
         }
-        .scrubColumns(values.count, slots: rightAlignedSlots) { values[$0].dashboardText }
+        .scrubColumns(values.count, slots: rightAlignedSlots, margin: margin) { index in
+            let value = format?(values[index]) ?? "\(values[index].dashboardText) \(unit)"
+            return .sample(index, count: values.count, entry: entry, today: today, value: value, color: color)
+        }
     }
 }
 
@@ -134,5 +147,13 @@ struct DotGrid: View {
                 }
             }
         }
+    }
+}
+
+extension ChartCallout {
+    static func sample(_ index: Int, count: Int, entry: String?, today: CalendarDay, value: String, color: Color) -> Self {
+        let title = entry.map { "\($0) \(index + 1) of \(count)" }
+            ?? today.adding(days: index + 1 - count).date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return Self(title: title, lines: [.init(value: value, color: color)])
     }
 }

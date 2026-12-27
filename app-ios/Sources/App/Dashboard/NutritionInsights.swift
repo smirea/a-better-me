@@ -141,7 +141,7 @@ private struct ChangeRows: View {
                 let direction = NutritionMetrics.direction(change.delta, tolerance: tolerance)
                 HStack(spacing: 12) {
                     Text("\(change.days)-day").font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary).frame(width: 52, alignment: .leading)
-                    MiniLine(values: change.values, color: color, rightAlignedSlots: max(change.values.count, 2), showsPoints: false)
+                    MiniLine(values: change.values, color: color, unit: "", entry: "Reading", format: format, rightAlignedSlots: max(change.values.count, 2), showsPoints: false)
                         .frame(width: 70, height: 18)
                     Spacer()
                     Text(change.delta.map(format) ?? "--").font(AppFont.number(15))

@@ -41,14 +41,14 @@ struct BodyMetricCardView: View {
                 let entries = values.scaleWeightCard
                 NavigationLink(value: DashboardRoute.scaleWeight) {
                     DashboardCard(title: "Scale Weight", period: "Last 7 Entries", value: entries.text, unit: values.context.unit.rawValue) {
-                        MiniLine(values: entries.values, color: Theme.green)
+                        MiniLine(values: entries.values, color: Theme.green, unit: values.context.unit.rawValue, entry: "Entry")
                     }
                 }
             } else {
                 let entries = values.bodyMetricCard(card)
                 NavigationLink(value: DashboardRoute.bodyMetric(card)) {
                     DashboardCard(title: card.title, period: "Last 7 Entries", value: entries.text, unit: values.bodyMetricUnit(card)) {
-                        MiniLine(values: entries.values, color: Theme.green)
+                        MiniLine(values: entries.values, color: Theme.green, unit: values.bodyMetricUnit(card), entry: "Entry")
                     }
                 }
             }
@@ -73,6 +73,7 @@ private struct TileBar: View {
 
 /// Calories from protein, fat, and carbs stacked per day, carbs at the bottom as MacroFactor draws them.
 struct MiniStackedBars: View {
+    @Environment(\.localToday) private var today
     let days: [[Double]]
     let colors: [Color]
 
@@ -90,7 +91,9 @@ struct MiniStackedBars: View {
                 }
             }
         }
-        .scrubColumns(days.count) { "\(days[$0].reduce(0, +).wholeText) cal" }
+        .scrubColumns(days.count) { index in
+            .sample(index, count: days.count, entry: nil, today: today, value: "\(days[index].reduce(0, +).wholeText) cal", color: Theme.calories)
+        }
         .accessibilityHidden(true)
     }
 }

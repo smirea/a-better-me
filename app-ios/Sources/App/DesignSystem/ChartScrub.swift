@@ -213,45 +213,42 @@ struct OutsideTouch: UIViewRepresentable {
 
 extension View {
     /// Compact charts keep taps for the surrounding card or day button.
-    func scrubColumns(_ count: Int, slots: Int? = nil, value: @escaping (Int) -> String) -> some View {
-        overlay {
-            ColumnScrubber(count: count, slots: slots ?? count, value: value)
-        }
+    func scrubColumns(_ count: Int, slots: Int? = nil, margin: CGFloat = 0.5, callout: @escaping (Int) -> ChartCallout) -> some View {
+        modifier(ColumnScrubber(count: count, slots: slots ?? count, margin: margin, callout: callout))
     }
 }
 
-private struct ColumnScrubber: View {
+private struct ColumnScrubber: ViewModifier {
     let count: Int
     let slots: Int
-    let value: (Int) -> String
+    let margin: CGFloat
+    let callout: (Int) -> ChartCallout
     @State private var index: Int?
+    @State private var width: CGFloat = 0
 
-    var body: some View {
-        GeometryReader { geo in
-            let width = geo.size.width / CGFloat(max(1, slots, count))
-            let offset = max(0, slots - count)
-            Color.clear.contentShape(.rect)
-                .onDisappear { index = nil }
-                .gesture(HorizontalPan(changed: { _, point in
-                    guard width > 0, count > 0 else { return }
-                    index = min(count - 1, max(0, Int(point.x / width) - offset))
-                }))
-                .overlay(alignment: .top) {
-                    if let index, index < count {
-                        Rectangle().fill(Theme.textSecondary).frame(width: 1)
-                            .position(x: (CGFloat(index + offset) + 0.5) * width, y: geo.size.height / 2)
-                        OutsideTouch { self.index = nil }
-                    }
+    func body(content: Content) -> some View {
+        let spacing = width / (CGFloat(max(1, slots, count) - 1) + 2 * margin)
+        let first = CGFloat(max(0, slots - count)) + margin
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .gesture(HorizontalPan(changed: { _, point in
+                guard spacing > 0, count > 0 else { return }
+                index = min(count - 1, max(0, Int((point.x / spacing - first).rounded())))
+            }))
+            .overlay {
+                if let index, index < count {
+                    Rectangle().fill(Theme.textSecondary).frame(width: 1)
+                        .offset(x: (CGFloat(index) + first) * spacing - width / 2)
+                    OutsideTouch { self.index = nil }
                 }
-                .overlay(alignment: .top) {
-                    if let index, index < count {
-                        Text(value(index)).font(AppFont.headline(13)).monospacedDigit()
-                            .padding(6)
-                            .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.smallCornerRadius))
-                            .alignmentGuide(.top) { $0.height + 3 }
-                            .allowsHitTesting(false)
-                    }
+            }
+            .overlay(alignment: .top) {
+                if let index, index < count {
+                    ChartCalloutView(callout: callout(index))
+                        .visualEffect { view, size in view.offset(y: -size.size.height - 3) }
+                        .allowsHitTesting(false)
                 }
-        }
+            }
+            .onDisappear { index = nil }
     }
 }
