@@ -341,10 +341,11 @@ enum DayImpactEvents {
             }
         }
 
+        var recordings: [StrainDaySnapshot.ActivityBand] = []
         for session in workouts {
             let end = session.endedAt ?? max(session.startedAt.addingTimeInterval(1800), .now)
             let mins = max(1, Int(end.timeIntervalSince(session.startedAt) / 60))
-            bands.append(StrainDaySnapshot.ActivityBand(
+            recordings.append(StrainDaySnapshot.ActivityBand(
                 id: "workout-\(session.key)",
                 title: session.name,
                 kind: .workout,
@@ -355,53 +356,39 @@ enum DayImpactEvents {
             ))
         }
 
-        // A tracker can detect just part of a longer session. Keep the longer recording intact,
-        // including its own totals. For equal spans prefer WHOOP, which also has strain.
-        let workoutBands = bands
-        func matches(_ band: StrainDaySnapshot.ActivityBand, _ start: Date, _ end: Date) -> Bool {
-            band.kind != .sleep && HealthActivity.sameSession((band.start, band.end), (start, end))
-        }
-
         for act in whoopActs {
-            if workoutBands.contains(where: { matches($0, act.startedAt, act.endedAt) }) { continue }
-            let duration = act.endedAt.timeIntervalSince(act.startedAt)
-            if healthActs.contains(where: { health in
-                health.endedAt.timeIntervalSince(health.startedAt) > duration &&
-                    HealthActivity.sameSession((act.startedAt, act.endedAt), (health.startedAt, health.endedAt))
-            }) { continue }
             var parts = [act.durationSeconds.hoursAndMinutes]
             if let strain = act.strain { parts.append("\(strain.formatted(.number.precision(.fractionLength(1)))) strain") }
             if let kcal = act.calories { parts.append(NutritionFormat.amount(kcal, .kcal)) }
             if let hr = act.averageHeartRate { parts.append("\(Int(hr.rounded())) bpm") }
-            bands.append(StrainDaySnapshot.ActivityBand(
+            recordings.append(StrainDaySnapshot.ActivityBand(
                 id: "whoop-\(act.id)",
                 title: act.name,
                 kind: classify(act.activityType),
                 start: act.startedAt,
                 end: act.endedAt,
                 detail: parts.joined(separator: " · "),
-                strain: act.strain
+                strain: act.strain, source: .whoop
             ))
         }
 
-        let recordedBands = bands
         for act in healthActs {
-            if recordedBands.contains(where: { matches($0, act.startedAt, act.endedAt) }) { continue }
             let duration = act.endedAt.timeIntervalSince(act.startedAt)
             var parts = [duration.hoursAndMinutes]
             if let kcal = act.activeKcal { parts.append(NutritionFormat.amount(kcal, .kcal)) }
             if let hr = act.averageHeartRate { parts.append("\(Int(hr.rounded())) bpm") }
-            bands.append(StrainDaySnapshot.ActivityBand(
+            recordings.append(StrainDaySnapshot.ActivityBand(
                 id: "health-\(act.key)",
                 title: act.title,
                 kind: classify(act.activityType),
                 start: act.startedAt,
                 end: act.endedAt,
                 detail: parts.joined(separator: " · "),
-                strain: nil
+                strain: nil, source: .health
             ))
         }
 
+        bands += HealthActivity.preferred(recordings, calendar: calendar)
         bands.sort { $0.start < $1.start }
 
         let logs = try PingLog.on(day, in: db, calendar: calendar)

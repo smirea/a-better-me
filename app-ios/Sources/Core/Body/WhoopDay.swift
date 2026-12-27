@@ -407,7 +407,7 @@ struct WhoopActivity: SyncedRecord {
 /// Snapshot of one day's Strain & Stress chart and detail view. Consumers should observe `query(for:)`
 /// asynchronously (`ValueObservation.values(in:)`) on pushed screens so decoding stays off the main thread.
 struct StrainDaySnapshot: Equatable, Sendable {
-    struct ActivityBand: Identifiable, Hashable, Sendable {
+    struct ActivityBand: RecordedActivity, Identifiable, Hashable, Sendable {
         enum Kind: Hashable, Sendable {
             case sleep, workout, walk, run, cardio, other
         }
@@ -419,6 +419,7 @@ struct StrainDaySnapshot: Equatable, Sendable {
         var end: Date
         var detail: String
         var strain: Double?
+        var source: ActivitySource = .app
 
         var symbol: String {
             switch kind {

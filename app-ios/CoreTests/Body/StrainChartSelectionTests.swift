@@ -31,7 +31,7 @@ struct StrainChartSelectionTests {
         let start = day(date, 12).addingTimeInterval(15 * 60)
         let end = start.addingTimeInterval(75 * 60)
         let store = try LocalStore(unsyncedAt: testDatabase())
-        let bands = try store.database.pool.write { db in
+        let (bands, steps) = try store.database.pool.write { db in
             try HealthActivity(HealthWorkout(
                 id: UUID(), activityType: "walking", start: start, end: end, activeKcal: 245,
                 source: HealthSource(bundle: "watch", name: "Watch")
@@ -41,13 +41,17 @@ struct StrainChartSelectionTests {
                 startedAt: start.addingTimeInterval(52 * 60), endedAt: start.addingTimeInterval(69 * 60),
                 durationSeconds: 1019, strain: 4.4, calories: 41
             ).insert(db)
-            return try StrainDaySnapshot.query(for: CalendarDay(start, in: utc), calendar: utc).fetch(db).activities
+            let bands = try StrainDaySnapshot.query(for: CalendarDay(start, in: utc), calendar: utc).fetch(db).activities
+            let steps = try StepActivity.query(DateInterval(start: start, end: end), calendar: utc).fetch(db)
+            return (bands, steps ?? [])
         }
         #expect(bands.count == 1)
         let walk = try #require(bands.first)
         #expect(walk.start == start)
         #expect(walk.end == end)
         #expect(walk.strain == nil)
+        #expect(steps.map(\.start) == [start])
+        #expect(steps.map(\.end) == [end])
     }
 
     @Test("Tapping the chart returns all pings within the pixel hit radius and excludes farther ones")

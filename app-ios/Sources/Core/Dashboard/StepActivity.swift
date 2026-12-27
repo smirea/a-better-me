@@ -1,18 +1,18 @@
 import Foundation
 import GRDB
 
-struct StepActivity: Identifiable, Hashable, Sendable {
+struct StepActivity: RecordedActivity, Identifiable, Hashable, Sendable {
     var id: String
     var title: String
     var kind: TimelineMarker.Kind
     var start: Date
     var end: Date
-    var source: Int = 0
+    var source: ActivitySource = .app
     var steps: Int?
 
     static func query(_ interval: DateInterval, calendar: Calendar) -> DatabaseQuery<[Self]?> {
         DatabaseQuery(nil) { db in
-            // Match Strain's source preference. Read only session metadata, never workout blocks or HR series.
+            // Read only session metadata, never workout blocks or HR series.
             let rows = try Row.fetchAll(db, sql: """
                 SELECT * FROM (
                     SELECT 0 AS priority, 'workout/' || id AS key, name, NULL AS type, started_at, ended_at FROM workout_sessions
@@ -27,7 +27,7 @@ struct StepActivity: Identifiable, Hashable, Sendable {
                 let title: String? = row["name"]
                 return Self(id: row["key"], title: title ?? (type ?? "").replacingOccurrences(of: "_", with: " ").capitalized,
                             kind: type.map(TimelineMarker.Kind.activity) ?? .workout,
-                            start: try row.instant("started_at"), end: try row.instant("ended_at"), source: row["priority"])
+                            start: try row.instant("started_at"), end: try row.instant("ended_at"), source: ActivitySource(rawValue: row["priority"])!)
             }
             return slices(sessions, in: interval, calendar: calendar)
         }
@@ -36,17 +36,7 @@ struct StepActivity: Identifiable, Hashable, Sendable {
     /// Split at local midnight. Earlier sources own shared time, so two recorders can't claim the same steps.
     static func slices(_ sessions: [Self], in window: DateInterval, calendar: Calendar) -> [Self] {
         var days: [Date: [Self]] = [:]
-        var kept: [Date: [Self]] = [:]
-        for session in sessions {
-            // Compare the original times before splitting. A tracker starting early must not add a second row.
-            let first = calendar.startOfDay(for: session.start)
-            let last = calendar.startOfDay(for: session.end)
-            let matches = (kept[first] ?? []) + (first == last ? [] : kept[last] ?? [])
-            if matches.contains(where: {
-                $0.source != session.source && HealthActivity.sameSession(($0.start, $0.end), (session.start, session.end))
-            }) { continue }
-            kept[first, default: []].append(session)
-            if first != last { kept[last, default: []].append(session) }
+        for session in HealthActivity.preferred(sessions, calendar: calendar) {
             var start = max(session.start, window.start)
             while start < min(session.end, window.end) {
                 let day = calendar.dateInterval(of: .day, for: start)!
