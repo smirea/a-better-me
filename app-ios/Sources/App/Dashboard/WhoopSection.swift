@@ -3,18 +3,19 @@ import Feedback
 import SwiftUI
 
 /// WHOOP's home screen as a Dashboard section: the three scores, the stress curve, its statistics against their 30-day
-/// baselines, and the week's strain and recovery. Before the first sync it draws nothing, as an empty section does.
+/// baselines, and the week's strain and recovery. Before the first sync only the stress card shows, since the screen it
+/// opens is where a sync is asked for by hand.
 struct WhoopSection: View {
     @Observe(WhoopDashboard.query, async: true) private var whoop
     @Environment(\.localToday) private var localToday
 
     var body: some View {
-        if let whoop {
-            let shown = CalendarDay(whoop.latest.id) ?? localToday
+        if $whoop {
+            let shown = whoop.flatMap { CalendarDay($0.latest.id) } ?? localToday
             VStack(alignment: .leading, spacing: 16) {
                 SectionHeader(DashboardSection.whoop.title) {
                     HStack(spacing: 12) {
-                        if let day = whoop.latest.dayLabel(today: localToday) {
+                        if let day = whoop?.latest.dayLabel(today: localToday) {
                             Text(day).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
                         }
                         if let battery = StrapBattery.shared.reading { WhoopBatteryLabel(battery: battery) }
@@ -22,13 +23,17 @@ struct WhoopSection: View {
                     .underline(false)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.columnWidth), spacing: 24, alignment: .top)], spacing: 28) {
-                    NavigationLink(value: DashboardRoute.strain(shown)) {
-                        WhoopRingsRow(whoop: whoop.latest, ringSize: 92).contentShape(.rect)
+                    if let whoop {
+                        NavigationLink(value: DashboardRoute.strain(shown)) {
+                            WhoopRingsRow(whoop: whoop.latest, ringSize: 92).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                     StrainDashboardCard(day: shown).id(shown)
-                    if !whoop.keyStats.isEmpty { WhoopKeyStats(stats: whoop.keyStats) }
-                    if whoop.week.count > 1 { WhoopWeekChart(week: whoop.week, end: shown) }
+                    if let whoop {
+                        if !whoop.keyStats.isEmpty { WhoopKeyStats(stats: whoop.keyStats) }
+                        if whoop.week.count > 1 { WhoopWeekChart(week: whoop.week, end: shown) }
+                    }
                 }
             }
             .padding(.horizontal, Theme.margin)

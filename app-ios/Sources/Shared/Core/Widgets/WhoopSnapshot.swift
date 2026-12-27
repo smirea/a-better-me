@@ -55,8 +55,10 @@ struct WhoopBattery: AppGroupFile, Equatable, Sendable {
 
     static var url: URL? { AppGroup.url("Widgets/whoop-battery.json") }
 
-    /// Nil once the reading is a day old: a strap loses several percent a day.
+    /// A day after the reading: a strap loses several percent a day.
+    var expiresAt: Date { readAt.addingTimeInterval(86_400) }
+
     static func current(now: Date = .now) -> WhoopBattery? {
-        load().flatMap { now.timeIntervalSince($0.readAt) < 86_400 ? $0 : nil }
+        load().flatMap { now < $0.expiresAt ? $0 : nil }
     }
 }

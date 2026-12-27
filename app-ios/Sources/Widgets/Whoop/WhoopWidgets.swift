@@ -50,21 +50,25 @@ struct WhoopProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping @Sendable (WhoopEntry) -> Void) {
         guard !context.isPreview else { return completion(.sample) }
-        Task { completion(await Self.entry()) }
+        Task { completion(await Self.entries()[0]) }
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<WhoopEntry>) -> Void) {
-        Task { completion(Timeline(entries: [await Self.entry()], policy: .after(.now.addingTimeInterval(30 * 60)))) }
+        Task { completion(Timeline(entries: await Self.entries(), policy: .after(.now.addingTimeInterval(30 * 60)))) }
     }
 
-    private static func entry() async -> WhoopEntry {
+    /// Now, then the moments the drawing changes without new scores, since a refresh can run late: midnight, when they
+    /// become yesterday's, and the battery reading's expiry.
+    private static func entries() async -> [WhoopEntry] {
         var whoop = WhoopSnapshot.load()
         do {
             if let fresh = try await fetch() { whoop = try fresh.keepingNewest() }
         } catch {
             log.warning("The WHOOP widget kept its last scores: \(String(describing: error))")
         }
-        return WhoopEntry(date: .now, whoop: whoop, battery: .current())
+        let now = Date.now
+        let changes = [CalendarDay(now).adding(days: 1).date(in: .current), WhoopBattery.current(now: now)?.expiresAt]
+        return ([now] + changes.compactMap(\.self).sorted()).map { WhoopEntry(date: $0, whoop: whoop, battery: .current(now: $0)) }
     }
 
     private static func fetch() async throws -> WhoopSnapshot? {

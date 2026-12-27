@@ -1,8 +1,8 @@
 import SwiftUI
 import WidgetKit
 
-/// A day's goal as a ring: a faint track, the share of the goal reached, and a label inside. A target marks its range
-/// lighter on the track, with a tick at the exact aim.
+/// A day's goal as a ring: a faint track, the share of the goal reached, and a label inside. A target lightens its
+/// range, over the progress too so passing it shows, with a tick at the exact aim.
 struct ProgressRing<Label: View>: View {
     struct Target {
         let range: ClosedRange<Double>
@@ -19,13 +19,15 @@ struct ProgressRing<Label: View>: View {
     var body: some View {
         ZStack {
             Circle().stroke(track, lineWidth: lineWidth)
-            if let target { arc(target.range.lowerBound, target.range.upperBound, .white.opacity(0.28)) }
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .widgetAccentable()
-            if let target { arc(target.mark - 0.006, target.mark + 0.006, .white) }
+            if let target {
+                arc(target.range.lowerBound, target.range.upperBound, .white.opacity(0.28))
+                arc(target.mark - 0.006, target.mark + 0.006, .white)
+            }
             label.padding(lineWidth)
         }
         .padding(lineWidth / 2)

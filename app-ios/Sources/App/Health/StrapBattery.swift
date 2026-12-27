@@ -50,10 +50,18 @@ final class StrapBattery: NSObject {
         #endif
     }
 
-    private func finish(_ percent: Int?) {
+    private func release() {
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
         peripheral = nil
-        guard let percent, (0...100).contains(percent) else { return }
+    }
+
+    private func fail(_ step: String, _ error: (any Error)? = nil) {
+        Self.log.warning("Strap battery: \(step)\(error.map { ": \($0)" } ?? "")")
+        release()
+    }
+
+    private func finish(_ percent: Int) {
+        release()
         let fresh = WhoopBattery(percent: percent, readAt: .now)
         let changed = fresh.percent != reading?.percent
         reading = fresh
@@ -79,25 +87,22 @@ extension StrapBattery: @preconcurrency CBCentralManagerDelegate, @preconcurrenc
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        Self.log.warning("Connecting to the strap failed: \(String(describing: error))")
-        finish(nil)
+        fail("connecting failed", error)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
-        guard let service = peripheral.services?.first(where: { $0.uuid == Self.batteryService }) else { return finish(nil) }
+        guard let service = peripheral.services?.first(where: { $0.uuid == Self.batteryService }) else { return fail("no battery service", error) }
         peripheral.discoverCharacteristics([Self.batteryLevel], for: service)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
-        guard let level = service.characteristics?.first(where: { $0.uuid == Self.batteryLevel }) else { return finish(nil) }
+        guard let level = service.characteristics?.first(where: { $0.uuid == Self.batteryLevel }) else { return fail("no battery level", error) }
         peripheral.readValue(for: level)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
-        if let error {
-            Self.log.warning("Reading the strap's battery failed: \(String(describing: error))")
-            return finish(nil)
-        }
-        finish(characteristic.value?.first.map(Int.init))
+        if let error { return fail("reading failed", error) }
+        guard let percent = characteristic.value?.first.map(Int.init), percent <= 100 else { return fail("unreadable level") }
+        finish(percent)
     }
 }
