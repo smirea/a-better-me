@@ -581,13 +581,19 @@ test("what a logged item could have had is no food of the owner's until it is lo
   expect(await menu()).toEqual([salad.name, dressing.name].toSorted());
 });
 
-test("a phone that saves a chain it doesn't have yet leaves what the owner wrote on it", async () => {
+test("a phone that saves a chain it doesn't have yet adds what was typed there to what the owner wrote before", async () => {
   const server = serverIn({});
   const { id } = (await server.call("GET", "/places?q=chick")).body.items[0];
   await server.call("PATCH", `/places/${id}`, { notes: "Ask for no pickles" });
   const at = "2026-12-01T10:00:00.000Z";
-  await server.phoneWrites([{ seq: 1, table: "places", id, op: "put", values: { name: "Chick-fil-A", created_at: at, updated_at: at } }]);
-  expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles" }]);
+  const save = (seq: number, values: object) => server.phoneWrites([{
+    seq, table: "places", id, op: "put",
+    values: { name: "Chick-fil-A", kind: "fast_food", icon: null, image: null, maps_url: null, url: "https://www.chick-fil-a.com", notes: "", archived: 0, created_at: at, updated_at: at, ...values },
+  }]);
+  await save(1, {});
+  expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles", icon: null }]);
+  await save(2, { icon: "🐄" });
+  expect(await server.phone("places")).toMatchObject([{ id, notes: "Ask for no pickles", icon: "🐄" }]);
 });
 
 test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {

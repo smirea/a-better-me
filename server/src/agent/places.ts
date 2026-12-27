@@ -107,6 +107,7 @@ export const placeRoutes: Route[] = [
     body: M.PlaceCreate,
     response: M.Place,
     run({ db, body, now }) {
+      if (body.id && isChain(body.id)) throw new ApiError(422, `Ids that start like ${body.id} are of chains (GET /food-database/places). Leave \`id\` out for a new one`);
       const row: RowOf<"places"> = {
         ...body,
         image: null,
