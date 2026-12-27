@@ -8,6 +8,8 @@ import SwiftUI
 /// cut: without room beside the columns it gets a line of its own.
 struct FoodRow: View {
     let helping: Helping
+    /// What to call it where its brand goes without saying, as on the brand's own page.
+    var name: String?
     var showsDetail = true
     /// Off where the lines under the row already show each one.
     var showsDifferences = true
@@ -67,7 +69,7 @@ struct FoodRow: View {
     }
 
     private var title: Text {
-        guard let (name, terms) = matching else { return Text(helping.name) }
+        guard let (name, terms) = matching else { return Text(name ?? helping.name) }
         let ranges = FoodText.matches(in: name, terms: terms)
         guard !ranges.isEmpty else { return Text(name) }
         var title = AttributedString(name)

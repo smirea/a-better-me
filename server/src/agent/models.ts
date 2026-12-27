@@ -1051,6 +1051,27 @@ const FoodVersionRow = z.object({
 const saved = {
   saved: z.boolean().meta({ description: "Whether the row is there already, just like this. Save the ones that aren't, under their ids." }),
 };
+export const Place = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.enum(PLACE_KINDS).nullable(),
+    icon: z.string().nullable().meta({ description: "A food icon name or an emoji, drawn without a logo." }),
+    image: z.string().nullable().meta({
+      description: "The id of the logo picture. Bot tokens cannot read pictures.",
+    }),
+    mapsUrl: z.string().nullable().meta({ description: "Its Google Maps link." }),
+    url: z.string().nullable().meta({ description: "Its website, or the page its published nutrition is on." }),
+    notes: z.string(),
+    archived: z.boolean(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .meta({
+    id: "Place",
+    description:
+      "Somewhere food is bought or eaten away from home: a restaurant, café, food truck, market stall. Its menu items are the foods with its `placeId`; its visits are the entries with its `placeId`.",
+  });
 export const FoundFood = z
   .object({
     matchedBrand: z.literal(true).optional().meta({ description: "The search named the brand or its store. Show the matched package even for a plain food." }),
@@ -1059,6 +1080,7 @@ export const FoundFood = z
     version: FoodVersionRow.extend(saved).optional().meta({ description: "The food's current numbers. Missing when nobody has printed them, and `problem` says why." }),
     problem: z.string().optional(),
     product: FoodPackage.omit({ barcode: true }).extend({ id: z.string(), ...saved }).optional(),
+    place: Place.extend(saved).optional().meta({ description: "The chain whose menu item it is, which its `placeId` names." }),
     parts: z.array(z.object({
       id: z.string(),
       food: FoodRow.extend(saved),
@@ -1068,6 +1090,8 @@ export const FoundFood = z
     }),
   })
   .meta({ id: "FoundFood", description: "The one food something is, as the rows of `foods`, `food_versions`, and `food_products`." });
+export const GlobalPlace = Place.extend({ itemCount: z.int().meta({ description: "Everything on its menu." }) }).meta({ id: "GlobalPlace" });
+export const GlobalMenu = z.object({ place: GlobalPlace, items: z.array(FoundFood) }).meta({ id: "GlobalMenu" });
 const Difference = z.object({ nutrient: z.string(), label: z.number(), food: z.number() });
 const differences = z.array(Difference).meta({
   description: "The nutrients on which the label and the food disagree by more than label rounding explains, at the label's amount.",
@@ -1319,27 +1343,6 @@ export const Unresolved = z
   .array(z.object({ entryId: z.string(), day, error: z.string() }))
   .meta({ id: "Unresolved", description: "Entries that can't be added up, with why. The totals leave them out." });
 
-export const Place = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    kind: z.enum(PLACE_KINDS).nullable(),
-    icon: z.string().nullable().meta({ description: "A food icon name or an emoji, drawn without a logo." }),
-    image: z.string().nullable().meta({
-      description: "The id of the logo picture. Bot tokens cannot read pictures.",
-    }),
-    mapsUrl: z.string().nullable().meta({ description: "Its Google Maps link." }),
-    url: z.string().nullable().meta({ description: "Its website, or the page its published nutrition is on." }),
-    notes: z.string(),
-    archived: z.boolean(),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-  })
-  .meta({
-    id: "Place",
-    description:
-      "Somewhere food is bought or eaten away from home: a restaurant, café, food truck, market stall. Its menu items are the foods with its `placeId`; its visits are the entries with its `placeId`.",
-  });
 const placeFields = {
   name: z.string().trim().min(1),
   kind: z.enum(PLACE_KINDS).nullable(),
@@ -1363,7 +1366,7 @@ export const PlaceCreate = z
   .meta({ id: "PlaceCreate" });
 export const PlacePatch = z.object(placeFields).partial().meta({ id: "PlacePatch" });
 export const PlaceSummary = Place.extend({
-  itemCount: z.int().meta({ description: "Menu items: its foods that are not archived." }),
+  itemCount: z.int().meta({ description: "Menu items: its foods that are not archived, or for a chain all it sells." }),
   visitCount: z.int().meta({ description: "Days with an entry eaten there." }),
   lastVisit: day.nullable(),
 }).meta({ id: "PlaceSummary" });
@@ -1371,7 +1374,7 @@ export const PlaceItem = FoodSummary.extend({
   timesLogged: z.int().meta({ description: "Entries of it at this place." }),
 }).meta({ id: "PlaceItem", description: "A menu item: a food with this place's `placeId`. Log it with its `foodId`." });
 export const PlaceDetail = PlaceSummary.extend({
-  items: z.array(PlaceItem).meta({ description: "Its menu, most logged first." }),
+  items: z.array(PlaceItem).meta({ description: "Its menu, most logged first. A chain's holds what was used of it, and `GET /food-database/search` finds the rest." }),
   visits: z
     .array(
       z.object({

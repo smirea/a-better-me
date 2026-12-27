@@ -98,15 +98,23 @@ func visitTitle(_ visit: PlaceVisit) -> String {
 /// Picks where a food was eaten, or which place's menu an item is on.
 struct PlacePicker: View {
     @Binding var selection: UUID?
+    @Environment(LocalStore.self) private var store
     @Observe(Place.byName) private var places
+    @State private var chains: [GlobalPlace] = []
 
     var body: some View {
-        let options = places.filter { !$0.isArchived || $0.id == selection }
+        let stored = Set(places.map(\.id))
+        let options = places.filter { !$0.isArchived || $0.id == selection } + chains.map(\.place).filter { !stored.contains($0.id) }
         Picker(selection: $selection) {
             Text("None").tag(UUID?.none)
             ForEach(options) { Text($0.name).tag(UUID?.some($0.id)) }
         } label: {
             Label("Place", systemImage: "mappin.and.ellipse")
+        }
+        .task { for await places in FoodDatabaseClient.live.places { chains = places } }
+        // A chain is stored by choosing it, so what is saved names a place that is here.
+        .onChange(of: selection) { _, id in
+            if let chain = chains.first(where: { $0.place.id == id }) { store.keep(chain.place) }
         }
     }
 }

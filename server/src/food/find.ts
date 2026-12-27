@@ -8,7 +8,7 @@ import type * as M from "../agent/models";
 import { ApiError } from "../http";
 import { saveFound } from "./found";
 import type { FoodNames } from "./lookup";
-import { menuItem } from "./menus";
+import { globalPlace, menuItem } from "./menus";
 import { foodReader, versionsOf, weighs, type FoodReader } from "./reader";
 import { sizesIn, weight } from "./sizes";
 import { freeSlug, slug, stems, words } from "./words";
@@ -98,6 +98,17 @@ export function foodRow(db: Db, id: string, now: string): Food {
   const item = isThere || rows ? undefined : menuItem(db, id, now);
   if (item) saveFound(db, item);
   return db.find("foods", id, "food");
+}
+
+/** The place with this id. A chain that isn't there yet is saved by naming it. */
+export function placeRow(db: Db, id: string, now: string): RowOf<"places"> | undefined {
+  const chain = db.get("places", id) ? undefined : globalPlace(id, now);
+  if (chain) db.commit(db.put("places", chain));
+  return db.get("places", id);
+}
+
+export function checkPlace(db: Db, id: string | null | undefined, now: string) {
+  if (id && !placeRow(db, id, now)) throw new ApiError(422, `No place with id ${id}`);
 }
 
 /** The food with this id, or the one it was merged into. */

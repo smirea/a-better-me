@@ -6,7 +6,7 @@ import type { Nutrients } from "../../../shared/food/nutrients";
 import { stableJson, type Change, type Db, type RowOf } from "../agent/db";
 import * as M from "../agent/models";
 import { ApiError } from "../http";
-import { checkParts, checkSizes, comesBack, editable, foodRow, live, named, packageId } from "./find";
+import { checkParts, checkPlace, checkSizes, comesBack, editable, foodRow, live, named, packageId } from "./find";
 import { attempt, counted, movesNothing, NO_IMPACT, type Impact } from "./impact";
 import { apart, differences, fits, listed } from "./label";
 import { foodNames } from "./lookup";
@@ -134,7 +134,7 @@ const APPLY = { fix: "it was wrong: past days follow", from_now_on: "it changed:
 export function editFood(db: Db, id: string, body: z.output<typeof M.FoodPatch>, now: string): Impact {
   const { sizes, version, versionId: asked, apply, since, dryRun, reason: _, ...fields } = body;
   const food = editable(db, id, now);
-  if (fields.placeId && !db.get("places", fields.placeId)) throw new ApiError(422, `No place with id ${fields.placeId}`);
+  checkPlace(db, fields.placeId, now);
   const fromNowOn = apply === "from_now_on";
   if (asked && !version) throw new ApiError(400, "`versionId` says which version `version` fixes. Send both");
   if (asked && fromNowOn) throw new ApiError(400, "An older version can only be corrected: send `apply: \"fix\"`");

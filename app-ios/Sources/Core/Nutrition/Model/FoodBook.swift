@@ -87,10 +87,13 @@ struct FoundFood: Hashable, Sendable {
     var version: FoodVersion
     var product: FoodProduct?
     var parts: [FoundPart] = []
+    /// The chain whose menu item it is.
+    var place: Place?
 
     /// `version` becomes the food's current one.
-    init(_ food: Food, _ version: FoodVersion, product: FoodProduct? = nil, parts: [FoundPart] = []) {
+    init(_ food: Food, _ version: FoodVersion, product: FoodProduct? = nil, parts: [FoundPart] = [], place: Place? = nil) {
         self.parts = parts
+        self.place = place
         self.food = food
         self.food.versionID = version.id
         self.version = version
@@ -103,7 +106,7 @@ struct FoundFood: Hashable, Sendable {
         food.id = UUID().uuidString.lowercased()
         (version.id, version.foodID) = ("\(food.id)-v1", food.id)
         product?.foodID = food.id
-        return FoundFood(food, version, product: product, parts: parts)
+        return FoundFood(food, version, product: product, parts: parts, place: place)
     }
 
     /// Typed numbers: a food of its own, one serving of which is what was typed.

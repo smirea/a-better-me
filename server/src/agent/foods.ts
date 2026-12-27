@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FOOD_KINDS } from "../../../shared/db/schema";
 import { editFood, firstVersion, checkLabel, checkVersion, mergeFoods, savePackage, splitFood } from "../food/edit";
-import { askedAgain, comesBack, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, type PlainFood } from "../food/find";
+import { askedAgain, checkPlace, comesBack, foodRow, lastEaten, live, matches, nameKey, newFood, packageId, packageRow, PLAIN, sameName, timesEaten, type PlainFood } from "../food/find";
 import { saveFound, scan } from "../food/found";
 import { foodHealth } from "../food/health";
 import { history, undo } from "../food/history";
@@ -229,7 +229,7 @@ function findOrCreate(db: Db, body: z.output<typeof M.FoodCreate>, now: string):
     const missing = Object.entries({ kind, name, version }).flatMap(([key, value]) => (value ? [] : [`\`${key}\``]));
     throw new ApiError(422, `${asked ? `There is no food ${asked} yet` : "There is no such food yet"}. A new one also needs ${missing.join(", ")}${barcode ? ", or send only `package` with its `barcode` to have it looked up" : ""}`);
   }
-  if (fields.placeId && !db.get("places", fields.placeId)) throw new ApiError(422, `No place with id ${fields.placeId}`);
+  checkPlace(db, fields.placeId, now);
   const foodId = id ?? M.newId();
   const first = firstVersion(db, foodId, version, now);
   const food = newFood({ ...fields, id: foodId, kind, name, sizes: editedSizes([], sizes, false), versionId: first.id }, now);

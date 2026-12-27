@@ -51,7 +51,8 @@ struct FoodLibraryView: View {
     @Environment(Toasts.self) private var toasts
     @Observe(Food.library, async: true) private var foods
     @Observe(FavoriteFood.all, async: true) private var favorites
-    @Observe(Place.listings) private var places
+    @Observe(Place.listings) private var ownPlaces
+    @State private var chains: [GlobalPlace] = []
     @AppStorage(Tab.storageKey) private var tab = Tab.recipes
     @AppStorage(LibrarySort.storageKey) private var sort = LibrarySort.lastEaten
     @State private var query = ""
@@ -106,6 +107,7 @@ struct FoodLibraryView: View {
             if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe.asMade) }
         }
         .sensoryFeedback(.success, trigger: favorited)
+        .task { for await places in FoodDatabaseClient.live.places { chains = places } }
         .feedback(self)
     }
 
@@ -154,6 +156,7 @@ struct FoodLibraryView: View {
 
     private var shownPlaces: [PlaceListing] {
         let query = query.trimmingCharacters(in: .whitespaces)
+        let places = PlaceListing.all(ownPlaces, chains: chains)
         return query.isEmpty ? places : places.filter { $0.place.name.localizedCaseInsensitiveContains(query) }
     }
 
@@ -164,10 +167,12 @@ struct FoodLibraryView: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: Theme.margin, bottom: 6, trailing: Theme.margin))
                 .listRowBackground(Color.clear)
                 .swipeActions {
-                    Button("Delete", systemImage: "trash") {
-                        toasts.deleted(listing.place.name, store.deletePlace(listing.place.id), in: store)
+                    if listing.isStored {
+                        Button("Delete", systemImage: "trash") {
+                            toasts.deleted(listing.place.name, store.deletePlace(listing.place.id), in: store)
+                        }
+                        .tint(Theme.destructive)
                     }
-                    .tint(Theme.destructive)
                 }
         }
     }

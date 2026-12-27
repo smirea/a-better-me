@@ -12,6 +12,18 @@ extension LocalStore {
         }
     }
 
+    func keep(_ place: Place) {
+        write { try Self.keep(place, in: $0) }
+    }
+
+    /// Stores a chain as the owner's, unless it is there already, as they have it.
+    nonisolated static func keep(_ place: Place, in db: Database, at date: Date = .now) throws {
+        guard try !Place.exists(db, key: place.key) else { return }
+        var place = place
+        (place.createdAt, place.updatedAt) = (date, date)
+        try place.insert(db)
+    }
+
     /// Deletes a place: its menu items go back to the library and its entries keep their food but no place. Undo puts
     /// all of it back.
     func deletePlace(_ id: UUID) -> RestorePoint {

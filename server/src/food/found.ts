@@ -16,7 +16,7 @@ import { slug } from "./words";
 type Food = RowOf<"foods">;
 type Version = RowOf<"food_versions">;
 type Package = RowOf<"food_products">;
-type Saved<Row> = Row & { saved: boolean };
+export type Saved<Row> = Row & { saved: boolean };
 /** The rows a food is, as they are or would be saved. */
 export type FoundFood = {
   /** The food is there already, and nothing about it changes. A row of it that isn't `saved` only has more. */
@@ -28,6 +28,8 @@ export type FoundFood = {
   version?: Saved<Version>;
   problem?: string;
   product?: Saved<Package>;
+  /** Where it is sold, when that is a chain (`globalPlaces`). */
+  place?: Saved<RowOf<"places">>;
   /** What can be left out or added: the food each `optional` component of `version` is, by the component's id. */
   parts: Part[];
 };
@@ -440,5 +442,6 @@ export function saveFound(db: Db, found: FoundFood) {
     ...foods.flatMap(({ food }) => unsaved(food).map((row) => db.put("foods", row as Food))),
     ...foods.flatMap(({ version }) => unsaved(version).map((row) => db.put("food_versions", row as Version))),
     ...unsaved(found.product).map((row) => db.put("food_products", row as Package)),
+    ...unsaved(found.place).map((row) => db.put("places", row as RowOf<"places">)),
   );
 }

@@ -1,10 +1,10 @@
 import { derivedId } from "../../../shared/food/carry";
 import type { FoodComponent, FoodSize } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
-import type { Db } from "../agent/db";
+import type { Db, RowOf } from "../agent/db";
 import chickFilA from "./chick-fil-a-menu.json";
 import { lives, nameKey, newFood } from "./find";
-import { knownAll, type FoundFood } from "./found";
+import { knownAll, type FoundFood, type Saved } from "./found";
 import type { Label } from "./label";
 import { foodNames } from "./lookup";
 import starbucks from "./starbucks-menu.json";
@@ -26,6 +26,9 @@ type Menu = {
   /** What the ids of its foods are made from, so it never changes. */
   key: string;
   brand: string;
+  kind: RowOf<"places">["kind"];
+  /** Its website, and the page of it that its numbers are from. */
+  site: string;
   url: string;
   /** Other words the chain is searched by. */
   aliases?: string[];
@@ -34,11 +37,12 @@ type Menu = {
   items: MenuItem[];
 };
 
-/** Chains whose published menu a branded search finds. `scripts/<key>-menu.ts` writes each file. */
+/** Chains whose published menu a branded search finds, each a place too (`globalPlaces`). `scripts/<key>-menu.ts` writes each file. */
 const MENUS: Menu[] = [
-  { key: "starbucks", brand: "Starbucks", url: "https://www.starbucks.com/menu", named: 5, items: starbucks as unknown as MenuItem[] },
+  { key: "starbucks", brand: "Starbucks", kind: "cafe", site: "https://www.starbucks.com", url: "https://www.starbucks.com/menu", named: 5, items: starbucks as unknown as MenuItem[] },
   {
-    key: "chick-fil-a", brand: "Chick-fil-A", url: "https://www.chick-fil-a.com/nutrition-allergens", aliases: ["chickfila", "cfa"], named: 8,
+    key: "chick-fil-a", brand: "Chick-fil-A", kind: "fast_food", site: "https://www.chick-fil-a.com", url: "https://www.chick-fil-a.com/nutrition-allergens",
+    aliases: ["chickfila", "cfa"], named: 8,
     items: chickFilA as unknown as MenuItem[],
   },
 ];
@@ -66,6 +70,25 @@ const indexed = MENUS.flatMap((menu) =>
 const byId = new Map(indexed.map((entry) => [entry.id, entry]));
 const byCode = new Map(indexed.map((entry) => [`${entry.menu.key}/${entry.food.code}`, entry]));
 
+/** The id of the place a chain is, which follows from its key as those of its foods do. */
+const placeId = (menu: Menu) => derivedId(menu.key, "place");
+
+/** How many items each chain sells, by its place id. */
+export const menuSizes = new Map(MENUS.map((menu) => [placeId(menu), menu.items.filter(({ within }) => !within).length]));
+
+/** The chains as the places they are, for everyone. Like a menu item, one is the owner's only once they use it (`placeRow`). */
+export const globalPlaces = (now: string): RowOf<"places">[] =>
+  MENUS.map((menu) => ({
+    id: placeId(menu), name: menu.brand, kind: menu.kind, icon: null, image: null, mapsUrl: null, url: menu.site, notes: "", archived: false, createdAt: now, updatedAt: now,
+  }));
+export const globalPlace = (id: string, now: string) => globalPlaces(now).find((place) => place.id === id);
+
+/** Everything the chain with this place id sells, by name, a size at a time, and what only goes on something else last. */
+export function placeMenu(db: Db, id: string, now: string): FoundFood[] {
+  const items = indexed.filter(({ menu, food }) => placeId(menu) === id && !food.within);
+  return found(db, items.toSorted((a, b) => Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || a.item.localeCompare(b.item) || a.size - b.size), now);
+}
+
 /** The chain the query names, which lets its menu fill every result. Its name can be spaced as anyone likes, and unfinished. */
 export function namedChain(query: string): string | undefined {
   const said = words(query);
@@ -90,8 +113,8 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
   if (!readings.length) return [];
   const chain = namedChain(query);
   const homes = new Map(MENUS.map((menu) => {
-    const place = placeOf(db, menu);
-    const there = foodNames(db).filter((food) => food.kind === "dish" && (!food.archived || food.mergedInto) && (food.brand === menu.brand || (place && food.placeId === place)));
+    const place = placeId(menu);
+    const there = foodNames(db).filter((food) => food.kind === "dish" && (!food.archived || food.mergedInto) && (food.brand === menu.brand || food.placeId === place));
     return [menu, { ids: new Set(there.map((food) => food.id)), names: new Set(there.map((food) => nameKey(food.name, null))) }];
   }));
   const matching = indexed
@@ -127,28 +150,29 @@ export function menuItem(db: Db, id: string, now: string): FoundFood | undefined
   return entry && found(db, [entry], now)[0];
 }
 
-const placeOf = (db: Db, { brand }: Menu): string | null => db.all("places").find(({ name }) => compact(name).startsWith(compact(brand)))?.id ?? null;
-
 type Entry = (typeof indexed)[number];
 /** Menu items as the dishes they are saved as, with what each can be ordered with, as that is saved already, corrections and all. */
 function found(db: Db, items: Entry[], now: string): FoundFood[] {
-  const places = new Map([...new Set(items.map(({ menu }) => menu))].map((menu) => [menu, placeOf(db, menu)]));
+  const places = new Map([...new Set(items.map(({ menu }) => placeId(menu)))].map((id): [string, Saved<RowOf<"places">>] => {
+    const row = db.get("places", id);
+    return [id, row ? { ...row, saved: true } : { ...globalPlace(id, now)!, saved: false }];
+  }));
   const lines = items.map(({ menu, food }) => (food.parts ?? []).map((line) => ({ line, part: byCode.get(`${menu.key}/${line.code}`)! })));
   // Read once for all of them: every sandwich has the same buns.
   const foods = lives(db, lines.flat().map(({ part }) => part.id));
   const versions = new Map(db.byIds("food_versions", [...foods.values()].flatMap(({ versionId }) => versionId ?? [])).map((version) => [version.id, version]));
   return items.map((entry, at) => {
-    const place = places.get(entry.menu)!;
+    const place = places.get(placeId(entry.menu))!;
     const parts = lines[at]!.map(({ line, part }) => {
       const food = foods.get(part.id);
       const version = food?.versionId ? versions.get(food.versionId) : undefined;
-      return { id: line.id, ...(food && version ? { food: { ...food, saved: true }, version: { ...version, saved: true } } : dish(part, place, now, true)) };
+      return { id: line.id, ...(food && version ? { food: { ...food, saved: true }, version: { ...version, saved: true } } : dish(part, now, true)) };
     });
     const components = lines[at]!.map(({ line }, index): FoodComponent => ({
       id: line.id, version: parts[index]!.version.id, amount: { quantity: line.grams, unit: "g" }, optional: line.optional, ...(line.instead && { instead: line.instead }),
     }));
-    const { food, version } = dish(entry, place, now);
-    return { food, version: { ...version, contents: { ...version.contents, ...(components.length && { components }) } }, parts };
+    const { food, version } = dish(entry, now);
+    return { food, version: { ...version, contents: { ...version.contents, ...(components.length && { components }) } }, place, parts };
   });
 }
 
@@ -156,10 +180,10 @@ function found(db: Db, items: Entry[], now: string): FoundFood[] {
  * Its ids follow from its code, so logging it on two devices makes one. A part is archived, since nobody ate it by itself.
  * That keeps it out of the library and the place's menu until it is logged, which brings an archived food back.
  */
-function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Entry, placeId: string | null, now: string, archived = false) {
+function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Entry, now: string, archived = false) {
   const versionId = derivedId(menu.key, code, "v1");
   return {
-    food: { ...newFood({ id, kind: "dish", name, shortName: shortName ?? null, brand: menu.brand, placeId, sizes, versionId, archived }, now), saved: false },
+    food: { ...newFood({ id, kind: "dish", name, shortName: shortName ?? null, brand: menu.brand, placeId: placeId(menu), sizes, versionId, archived }, now), saved: false },
     version: {
       id: versionId, foodId: id, contents: { per, nutrients }, ingredients: ingredients ?? null, source: "published" as const,
       sourceUrl: menu.url, sourceNote: null, createdAt: now, updatedAt: now, saved: false,

@@ -9,6 +9,7 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
     var problem: String?
     var product: FoodProduct?
     var parts: [FoundPart] = []
+    var place: Place?
     /// The food is there already, and what is new of it only adds to it.
     var isKnown = false
     /// Specific to this query. The same package can also appear for a generic food.
@@ -18,9 +19,9 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
     var known: FoundFood? { isKnown || food.kind == .plain ? found : nil }
 
     /// The rows to store, once there are numbers to trust.
-    var found: FoundFood? { version.map { FoundFood(food, $0, product: product, parts: parts) } }
+    var found: FoundFood? { version.map { FoundFood(food, $0, product: product, parts: parts, place: place) } }
 
-    private enum Key: String, CodingKey { case known, food, version, problem, product, parts, matchedBrand }
+    private enum Key: String, CodingKey { case known, food, version, problem, product, parts, place, matchedBrand }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
@@ -31,10 +32,11 @@ struct FoodAnswer: Decodable, Hashable, Sendable {
         problem = try container.decodeIfPresent(String.self, forKey: .problem)
         product = try container.decodeIfPresent(StoredRow<FoodProduct>.self, forKey: .product)?.record
         parts = try container.decode([FoundPart].self, forKey: .parts)
+        place = try container.decodeIfPresent(StoredRow<Place>.self, forKey: .place)?.record
     }
 
     init(_ found: FoundFood) {
-        (food, version, product, parts) = (found.food, found.version, found.product, found.parts)
+        (food, version, product, parts, place) = (found.food, found.version, found.product, found.parts, found.place)
     }
 
     init(_ food: Food, problem: String, product: FoodProduct? = nil) {
@@ -74,7 +76,7 @@ struct FoodDatabaseClient: BrandedFoodSource {
     }
 
     /// The server answers in well under a second, so without an answer by then the connection is what fails.
-    private func get(_ url: URL) async throws -> (Data, HTTPURLResponse) {
+    func get(_ url: URL) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
@@ -82,7 +84,7 @@ struct FoodDatabaseClient: BrandedFoodSource {
         return (data, response)
     }
 
-    private func decode<T: Decodable>(_: T.Type, _ data: Data, _ response: HTTPURLResponse) throws -> T {
+    func decode<T: Decodable>(_: T.Type, _ data: Data, _ response: HTTPURLResponse) throws -> T {
         guard response.statusCode == 200 else { throw URLError(.badServerResponse, userInfo: ["status": response.statusCode]) }
         return try JSONDecoder().decode(T.self, from: data)
     }

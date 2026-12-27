@@ -5,7 +5,7 @@ import GRDB
 /// (`docs/decisions/food-data.md`).
 extension LocalStore {
     /// Stores foods found in a database or on a label that are not here yet, as they came. One that is here stays as it
-    /// is, and comes back if it was deleted. Only a package gets what its label adds.
+    /// is, and comes back if it was deleted or taken off its chain's menu. Only a package gets what its label adds.
     @discardableResult
     func keep(_ found: [FoundFood]) -> Task<Void, any Error> {
         write { db in for food in found { try Self.keep(food, in: db) } }
@@ -13,12 +13,13 @@ extension LocalStore {
 
     nonisolated static func keep(_ found: FoundFood, in db: Database, at date: Date = .now) throws {
         try keep(found.parts, in: db, at: date)
+        if let place = found.place { try keep(place, in: db, at: date) }
         if let existing = try Food.fetchOne(db, key: found.food.id) {
-            if existing.isArchived, existing.mergedInto == nil {
-                var back = existing
-                back.isArchived = false
-                try back.update(db, from: existing)
-            }
+            var back = existing
+            back.isArchived = existing.isArchived && existing.mergedInto != nil
+            // One stored before its chain was a place, or whose place was deleted, is on the menu again.
+            back.placeID = existing.placeID ?? found.place?.id
+            if back != existing { try back.update(db, from: existing) }
         } else {
             var food = found.food
             (food.createdAt, food.updatedAt) = (date, date)

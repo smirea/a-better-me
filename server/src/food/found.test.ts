@@ -562,13 +562,16 @@ test("menu items that were merged are one result, and leave room for the next", 
 
 test("what a logged item could have had is no food of the owner's until it is logged, and is still found", async () => {
   const server = serverIn({});
-  const place = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
   const first = async (query: string) => (await server.search(query))[0].food;
   const log = async (foodId: string) => server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId, amount: { quantity: 1, unit: "salad" } }] });
-  const menu = async () => (await server.call("GET", `/places/${place}`)).body.items.map((one: { name: string }) => one.name).toSorted();
+  const chain = async () => (await server.call("GET", "/places?q=chick")).body.items[0];
+  const menu = async () => (await server.call("GET", `/places/${(await chain()).id}`)).body.items.map((one: { name: string }) => one.name).toSorted();
   const salad = await first("chick fil a cobb salad");
   const dressing = await first("chick fil a creamy salsa dressing");
+  // The chain is a place before anyone has been there, and logging what it sells is a visit.
+  expect(await chain()).toMatchObject({ name: "Chick-fil-A", visitCount: 0 });
   await log(salad.id);
+  expect(await chain()).toMatchObject({ id: salad.placeId, visitCount: 1 });
   expect(await menu()).toEqual([salad.name]);
   expect((await first("chick fil a creamy salsa dressing")).id).toBe(dressing.id);
   await server.call("POST", "/food-entries", { day: "2026-12-26", minute: 800, items: [{ foodId: dressing.id, amount: { quantity: 1, unit: "packet" } }] });
@@ -577,7 +580,7 @@ test("what a logged item could have had is no food of the owner's until it is lo
 
 test("a dish made by hand with a menu item's name doesn't hide the item once the chain is named", async () => {
   const server = serverIn({});
-  const placeId = (await server.call("POST", "/places", { name: "Chick-fil-A", kind: "fast_food" })).body.id;
+  const placeId = (await server.call("GET", "/places?q=chick")).body.items[0].id;
   const made = { kind: "dish", name: "Spicy Deluxe Sandwich", placeId, version: { per: { quantity: 1, unit: "serving" }, nutrients: { k: 550 }, source: "estimate" } };
   expect((await server.call("POST", "/foods", made)).status).toBeLessThan(300);
   expect((await server.search("chick fil a spicy deluxe"))[0]).toMatchObject({ food: { name: "Spicy Deluxe Sandwich", saved: false } });
