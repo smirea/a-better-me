@@ -23,6 +23,8 @@ extension LocalStore {
         } else {
             var food = found.food
             (food.createdAt, food.updatedAt) = (date, date)
+            // The server has it as a part nobody ate by itself, or as deleted, and this phone hasn't heard of it yet.
+            food.isArchived = food.isArchived && food.mergedInto != nil
             try food.insert(db)
         }
         // A food's version arrives with it, except for one stored before its version reached this phone.

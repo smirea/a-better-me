@@ -70,6 +70,18 @@ struct PlaceStoreTests {
         #expect(try store.readBlocking(Place.page(chain.id).fetch)?.menu.map(\.timesLogged) == [1])
     }
 
+    @Test func aPartOfAnotherItemIsOnTheMenuOnceItIsLoggedByItself() async throws {
+        let chain = Place(name: "Burger Chain")
+        var bacon = food("Bacon", kind: .dish, per: FoodAmount(servings: 1), [.energy: 60])
+        // As the server has it once a sandwich made with it was logged, before this phone has synced that.
+        bacon.food.placeID = chain.id
+        bacon.food.isArchived = true
+        bacon.place = chain
+        store.log([FoodEntry(bacon.portion(1), day: today, minute: 720)], keeping: [bacon], placing: true)
+        try await store.settled()
+        #expect(try store.readBlocking(Place.page(chain.id).fetch)?.menu.map(\.timesLogged) == [1])
+    }
+
     @Test func aMenuItemIsOfferedAsSearchOffersItWhenTwoOfItWereSavedAtOnce() async throws {
         let place = Place(name: "Taquería")
         store.savePlace(place)
