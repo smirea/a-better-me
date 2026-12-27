@@ -147,10 +147,13 @@ struct PlacePicker: View {
         } label: {
             Label("Place", systemImage: "mappin.and.ellipse")
         }
-        .task { await $chains.follow() }
+        .task(id: chains.attempt) { await $chains.follow() }
         // A chain is stored by choosing it, so what is saved names a place that is here.
         .onChange(of: selection) { _, id in
             if let chain = chains.places.first(where: { $0.place.id == id }) { store.keep(chain.place) }
+        }
+        if chains.hasFailed {
+            LoadFailedRow("Couldn’t load the chains") { chains.attempt += 1 }
         }
     }
 }
