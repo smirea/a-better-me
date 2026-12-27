@@ -56,7 +56,7 @@ final class StrapBattery: NSObject {
     }
 
     private func fail(_ step: String, _ error: (any Error)? = nil) {
-        Self.log.warning("Strap battery: \(step)\(error.map { ": \($0)" } ?? "")")
+        Self.log.warning("Strap battery: \(step, privacy: .public)\(error.map { ": \($0)" } ?? "", privacy: .public)")
         release()
     }
 
