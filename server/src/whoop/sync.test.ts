@@ -418,18 +418,20 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
     now += 65 * 86_400_000;
     driver.exec("ALTER TABLE _whoop_hr_6s RENAME TO kept");
     driver.exec("CREATE TABLE _whoop_hr_6s AS SELECT * FROM kept WHERE 0");
-    const outside = [Date.parse("2026-12-17T01:00:00Z"), Date.parse("2026-12-18T07:00:00Z")];
-    for (const time of outside) {
-      driver.exec("INSERT INTO _whoop_hr_6s VALUES (?, ?, 1, 1, '')", [
-        new Date(time).toISOString().slice(0, 10),
-        JSON.stringify([[time, 60]]),
+    const hold = (...runs: [time: string, bpm: number][]) =>
+      driver.exec("INSERT OR REPLACE INTO _whoop_hr_6s VALUES ('2026-12-17', ?, 1, 1, '')", [
+        JSON.stringify(runs.map(([time, bpm]) => [Date.parse(time), bpm])),
       ]);
-    }
+    driver.exec("CREATE UNIQUE INDEX held_day ON _whoop_hr_6s (day)");
     const head = space.head();
+    // A reading that day, but outside the cycle.
+    hold(["2026-12-17T01:00:00Z", 60]);
     await syncer.sync({ force: true });
     expect(space.head()).toBe(head);
+    // A reading in every minute, but one short, so a minute averages differently.
+    hold(["2026-12-17T07:00:00Z", 68], ["2026-12-17T16:01:00Z", 115]);
+    await syncer.sync({ force: true });
     expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
-    expect(db.get("whoop_activities", "w-1")?.heartRateSeries).not.toEqual([]);
     driver.exec("DROP TABLE _whoop_hr_6s");
     driver.exec("ALTER TABLE kept RENAME TO _whoop_hr_6s");
     await syncer.sync({ force: true });

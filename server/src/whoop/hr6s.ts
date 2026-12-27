@@ -138,7 +138,7 @@ export function readHr6s(
   return resampleHrMs(samples, stepSeconds);
 }
 
-/** Whether `_whoop_hr_6s` has a reading for every point of a day's or workout's synced series, so the series can go. */
+/** Whether `_whoop_hr_6s` gives back every point of a day's or workout's synced series, value included, so it can go. */
 export function holdsSeries(
   db: Db,
   row: { startedAt: string | null; endedAt: string | null; heartRateSeries: unknown },
@@ -150,6 +150,6 @@ export function holdsSeries(
     readHr6s(db, Date.parse(row.startedAt), Date.parse(row.endedAt), stepSeconds),
     stepSeconds,
   );
-  const times = new Set(held.map(([time]) => time));
-  return series.every(([time]) => times.has(time));
+  const bpmAt = new Map(held);
+  return series.every(([time, bpm]) => bpmAt.get(time) === bpm);
 }
