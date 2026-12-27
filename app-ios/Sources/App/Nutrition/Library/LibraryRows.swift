@@ -10,6 +10,8 @@ struct FoodRow: View {
     let helping: Helping
     /// What to call it where its brand goes without saying, as on the brand's own page.
     var name: String?
+    /// On where names differ only at their end, as a chain's gallon drinks do, so a long one is never cut.
+    var wrapsName = false
     var showsDetail = true
     /// Off where the lines under the row already show each one.
     var showsDifferences = true
@@ -24,7 +26,7 @@ struct FoodRow: View {
         HStack(spacing: 12) {
             FoodIcon(food: helping.food)
             VStack(alignment: .leading, spacing: 2) {
-                title.font(AppFont.rowTitle).foregroundStyle(titleColor)
+                title.font(AppFont.rowTitle).foregroundStyle(titleColor).lineLimit(wrapsName ? nil : 1)
                 if showsDetail {
                     let isDifferent = showsDifferences && helping.differences != nil
                     let amount = amount.foregroundStyle(amountColor)

@@ -98,6 +98,8 @@ func visitTitle(_ visit: PlaceVisit) -> String {
 /// The chains as the server lists them.
 struct ChainList {
     var places: [GlobalPlace] = []
+    /// Nothing came yet.
+    var isLoading = true
     /// Nothing came, now or before.
     var hasFailed = false
     /// Raise it to ask again.
@@ -107,10 +109,16 @@ struct ChainList {
 extension Binding<ChainList> {
     @MainActor func follow() async {
         wrappedValue.hasFailed = false
+        wrappedValue.isLoading = wrappedValue.places.isEmpty
         do {
-            for try await places in FoodDatabaseClient.live.places { wrappedValue.places = places }
+            for try await places in FoodDatabaseClient.live.places {
+                wrappedValue.places = places
+                wrappedValue.isLoading = false
+            }
         } catch {
-            wrappedValue.hasFailed = !Task.isCancelled
+            guard !Task.isCancelled else { return }
+            wrappedValue.hasFailed = true
+            wrappedValue.isLoading = false
         }
     }
 }

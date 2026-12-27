@@ -259,7 +259,9 @@ struct FoodLibraryView: View {
         case .favorites: $favorites && LibraryFilter.favorites(favorites, matching: query).isEmpty
         }
         if isEmpty {
-            if !query.isEmpty {
+            if tab == .places && chains.isLoading {
+                ProgressView()
+            } else if !query.isEmpty {
                 ContentUnavailableView("No \(tab.rawValue.lowercased()) match this filter", systemImage: "magnifyingglass")
             } else {
                 switch tab {
