@@ -93,6 +93,8 @@ final class WhoopStrap: NSObject {
         guard let central, central.state == .poweredOn else { return }
         guard let found = central.retrieveConnectedPeripherals(withServices: [Self.whoop5, Self.whoop4]).first else {
             Self.log.info("No WHOOP strap is connected to this iPhone")
+            // Mid-workout, iOS says when the WHOOP app has the strap back.
+            if isStreaming { central.registerForConnectionEvents(options: [.serviceUUIDs: [Self.whoop5, Self.whoop4]]) }
             return
         }
         peripheral = found
@@ -135,6 +137,10 @@ extension WhoopStrap: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
         answered.forEach { $0.resume() }
         answered = []
         refresh()
+    }
+
+    func centralManager(_ central: CBCentralManager, connectionEventDidOccur event: CBConnectionEvent, for peripheral: CBPeripheral) {
+        if event == .peerConnected, isStreaming, self.peripheral == nil { refresh() }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
