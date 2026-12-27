@@ -203,6 +203,7 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
   it("rotates expiring refresh tokens before use, stores negative cycle IDs, skips settled days, and serves cached strain graph", async () => {
     let now = Date.parse("2026-12-21T17:00:00Z");
     let homeDown = false;
+    let hrSparse = false;
     let cognitoCalls = 0;
     const requestedPaths: string[] = [];
 
@@ -302,6 +303,7 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
       }
       if (url.pathname.startsWith("/metrics-service/v1/metrics/user/")) {
         const start = Date.parse(url.searchParams.get("start")!);
+        if (hrSparse) return Response.json({ values: [{ time: start + 3600_000, data: 60 }] });
         return Response.json({
           values: [
             { time: start + 7 * 3600_000, data: 68 },
@@ -433,10 +435,13 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
     await syncer.sync({ force: true });
     expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual([]);
     expect(db.get("whoop_activities", "w-1")?.heartRateSeries).toEqual([]);
+    // A refresh that WHOOP answers with less keeps the readings the server has.
+    hrSparse = true;
     await syncer.sync({ from: "2026-12-17", to: "2026-12-17", refresh: true, force: true });
     expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual([]);
     const later = buildStrainGraph(db, { from: "2026-12-17", to: "2026-12-17", stepSeconds: 6, nowMs: now });
-    expect(later.days[0]!.heartRateSampleCount).toBe(graph.days[0]!.heartRateSampleCount);
+    const times = later.days[0]!.heartRate.map((sample) => sample.time);
+    expect(times).toEqual(expect.arrayContaining(graph.days[0]!.heartRate.map((sample) => sample.time)));
   });
 
   it("trips exponential backoff on 429 and pauses further requests until backoff expires", async () => {

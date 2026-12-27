@@ -1049,13 +1049,16 @@ export class WhoopSyncer {
             }
           }
           if (daySamples.length > 0) {
-            const runs = encodeHr6sRuns(daySamples);
+            // WHOOP repeats a reading's exact time when asked again, so a sparser answer adds to the day and never thins it.
+            const byTime = new Map([...cachedSamples, ...daySamples].map((sample) => [sample.time, sample]));
+            const merged = [...byTime.values()];
+            const runs = encodeHr6sRuns(merged);
             const settled = now >= chunk.endMs + SETTLE_DAYS_MS ? 1 : 0;
             this.driver.exec(
               "INSERT OR REPLACE INTO _whoop_hr_6s (day, runs, sample_count, settled, updated_at) VALUES (?, ?, ?, ?, ?)",
-              [chunk.day, JSON.stringify(runs), daySamples.length, settled, new Date(now).toISOString()],
+              [chunk.day, JSON.stringify(runs), merged.length, settled, new Date(now).toISOString()],
             );
-            hrSamplesAll.push(...daySamples);
+            hrSamplesAll.push(...merged);
           } else {
             // Transient empty/404 response: preserve any previously cached 6s HR runs and keep overlapping days unsettled.
             hrEmptyUtcDays.add(chunk.day);
