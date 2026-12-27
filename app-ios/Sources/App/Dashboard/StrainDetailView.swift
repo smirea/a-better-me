@@ -29,11 +29,7 @@ struct StrainDetailView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    if let latest = snapshot.latestStress, let label = snapshot.stressLevelLabel {
-                        Text("\(latest.formatted(.number.precision(.fractionLength(1)))) · \(label)")
-                            .font(AppFont.number(14))
-                            .foregroundStyle(stressColor(latest))
-                    }
+                    StressLevelText(snapshot: snapshot)
                 }
             },
             chart: { snapshot in

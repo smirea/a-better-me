@@ -1,14 +1,14 @@
 import Feedback
 import SwiftUI
 
-/// Strain & Stress chart in the Dashboard's Today overview, built on `DayTimelineDashboardCard`.
+/// The stress chart in the Dashboard's WHOOP section, under the rings that carry the day's strain.
 struct StrainDashboardCard: View {
     let day: CalendarDay
 
     var body: some View {
         DayTimelineDashboardCard(
-            title: "Strain & Stress",
-            accessibilityLabel: "Strain and Stress",
+            title: "Stress Monitor",
+            accessibilityLabel: "Stress Monitor",
             route: .strain,
             day: day,
             emptyIcon: "waveform.path.ecg",
@@ -28,16 +28,7 @@ struct StrainDashboardCard: View {
                 }
             },
             headerValue: { snapshot in
-                if let strain = snapshot.whoop?.strain {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(strain.formatted(.number.precision(.fractionLength(1))))
-                            .font(AppFont.number(20))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("strain")
-                            .font(AppFont.rowDetail)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
+                StressLevelText(snapshot: snapshot)
             },
             chart: { snapshot in
                 StrainTimelineChart(snapshot: snapshot)
@@ -105,6 +96,19 @@ struct StrainTimelineChart: View {
                 }
             }
         )
+    }
+}
+
+/// The latest stress reading and its zone, "0.3 · Low".
+struct StressLevelText: View {
+    let snapshot: StrainDaySnapshot
+
+    var body: some View {
+        if let latest = snapshot.latestStress, let label = snapshot.stressLevelLabel {
+            Text("\(latest.formatted(.number.precision(.fractionLength(1)))) · \(label)")
+                .font(AppFont.number(14))
+                .foregroundStyle(stressColor(latest))
+        }
     }
 }
 

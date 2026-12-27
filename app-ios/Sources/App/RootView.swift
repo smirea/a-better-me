@@ -147,6 +147,7 @@ struct RootView: View {
             if phase == .background { wasBackgrounded = true }
             guard phase == .active else { return }
             Task { await health.refresh() }
+            StrapBattery.shared.refresh()
             Task { await WhoopSync.shared.refreshIfStale() }
             // A system prompt can briefly make the scene inactive while the owner is browsing.
             let current = CalendarDay.today

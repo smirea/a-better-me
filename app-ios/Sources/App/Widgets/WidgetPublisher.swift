@@ -5,7 +5,7 @@ import WidgetKit
 
 /// Keeps the widgets' snapshots current. One observation over the log, the plans, the goals, and the settings rebuilds
 /// the nutrition snapshot off the main thread; the steps snapshot joins the daily steps, read from `HealthData`,
-/// with the goal. A changed snapshot is written to the app group and reloads its widgets.
+/// with the goal; the WHOOP snapshot is the latest cycle's scores. A changed snapshot is written to the app group and reloads its widgets.
 @MainActor
 final class WidgetPublisher {
     static let shared = WidgetPublisher()
@@ -20,6 +20,8 @@ final class WidgetPublisher {
     /// Nil until Health is copied, so a launch that never reads it (in the background, or locked) keeps the last file.
     private var healthSteps: [DatedValue]?
     private var publishedSteps: StepSources?
+    private var publishedWhoop: WhoopSnapshot?
+    private var whoopObservation: AnyDatabaseCancellable?
     private var writing: Task<Void, Never>?
     private var workoutReloads: Task<Void, Never>?
 
@@ -67,6 +69,15 @@ final class WidgetPublisher {
             onChange: { [weak self] in
                 self?.stepGoal = $0
                 self?.publishSteps()
+            }
+        )
+        whoopObservation = ValueObservation.tracking { try WhoopSnapshot.latest($0) }.removeDuplicates().start(
+            in: store.database.pool,
+            onError: { Self.log.error("Observing the WHOOP snapshot failed: \(String(describing: $0))") },
+            onChange: { [weak self] in
+                guard let self, let snapshot = $0, snapshot != publishedWhoop else { return }
+                publishedWhoop = snapshot
+                write(kinds: WidgetKind.whoop) { try snapshot.save() }
             }
         )
     }

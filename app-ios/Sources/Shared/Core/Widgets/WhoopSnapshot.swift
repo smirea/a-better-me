@@ -1,0 +1,42 @@
+import Foundation
+
+/// A WHOOP day's scores: what the Dashboard's rings and the WHOOP widgets draw. The keys are the agent API's, so a
+/// widget decodes a row of `GET /api/whoop-days` as one.
+struct WhoopSnapshot: AppGroupFile, Equatable, Sendable {
+    /// The day WHOOP files the cycle under, `YYYY-MM-DD`. A cycle starts when the owner falls asleep, so after midnight
+    /// the latest one is still yesterday's.
+    let id: String
+    var sleepScore: Int?
+    var recoveryScore: Int?
+    var strain: Double?
+    var strainTarget: Double?
+    var strainTargetLow: Double?
+    var strainTargetHigh: Double?
+    var hrvMs: Double?
+    var kilojoules: Double?
+
+    static let maxStrain = 21.0
+
+    static var url: URL? { AppGroup.url("Widgets/whoop.json") }
+
+    var calories: Double? { kilojoules.map { $0 / 4.184 } }
+
+    /// "Yesterday" or "Fri, Dec 25" for scores that aren't today's, else nil.
+    func dayLabel(today: CalendarDay = .today) -> String? {
+        CalendarDay(id).flatMap { $0 == today ? nil : $0.title(today: today) }
+    }
+}
+
+/// The strap's charge as the app last read it over Bluetooth. WHOOP's servers don't have it, and a widget can't use
+/// Bluetooth.
+struct WhoopBattery: AppGroupFile, Equatable, Sendable {
+    let percent: Int
+    let readAt: Date
+
+    static var url: URL? { AppGroup.url("Widgets/whoop-battery.json") }
+
+    /// Nil once the reading is a day old: a strap loses several percent a day.
+    static func current(now: Date = .now) -> WhoopBattery? {
+        load().flatMap { now.timeIntervalSince($0.readAt) < 86_400 ? $0 : nil }
+    }
+}

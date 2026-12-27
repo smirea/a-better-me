@@ -87,6 +87,16 @@ extension CalendarDay {
         Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
     }
 
+    /// "Today", "Yesterday", "Tomorrow", or "Fri, Dec 25".
+    func title(today: CalendarDay = .today) -> String {
+        switch self {
+        case today: "Today"
+        case today.adding(days: -1): "Yesterday"
+        case today.adding(days: 1): "Tomorrow"
+        default: date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        }
+    }
+
     /// The moment `minute` minutes after the day's midnight in `calendar`, as an entry's or note's minute counts.
     func date(atMinute minute: Int, in calendar: Calendar = .current) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: minute / 60, minute: minute % 60))!

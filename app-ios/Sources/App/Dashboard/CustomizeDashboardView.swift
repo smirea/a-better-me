@@ -15,19 +15,9 @@ struct CustomizeDashboardView: View {
                 ForEach(layout.sections) { RowLabel(title: $0.title) }
                     .onMove { binding(\.sections).wrappedValue.move(fromOffsets: $0, toOffset: $1) }
             }
-            ThemedSection(DashboardSection.strategy.title) {
-                Toggle(isOn: Binding(
-                    get: { layout.sections.contains(.strategy) },
-                    set: { on in
-                        if on { binding(\.sections).wrappedValue.adopt([.strategy], from: DashboardSection.allCases) }
-                        else { binding(\.sections).wrappedValue.removeAll { $0 == .strategy } }
-                    }
-                )) { CardRow(title: "Trend vs Goal", icon: .trend) }
-                    .tint(Theme.accent)
-                    // The list is in edit mode for reordering, which stops a toggle in it from taking taps.
-                    .environment(\.editMode, .constant(.inactive))
-            }
-            ForEach(layout.sections.filter { $0 != .pings && $0 != .strategy }) { section in
+            sectionToggle(.whoop, "Rings, Stress, and Statistics", .whoop)
+            sectionToggle(.strategy, "Trend vs Goal", .trend)
+            ForEach(layout.sections.filter { ![.whoop, .strategy, .pings].contains($0) }) { section in
                 ThemedSection(section.title) {
                     rows(section)
                 } actions: {
@@ -57,6 +47,22 @@ struct CustomizeDashboardView: View {
         .feedback(self)
     }
 
+    /// Shows or hides a section that has no cards of its own to pick.
+    private func sectionToggle(_ section: DashboardSection, _ title: String, _ icon: CardIcon) -> some View {
+        ThemedSection(section.title) {
+            Toggle(isOn: Binding(
+                get: { binding(\.sections).wrappedValue.contains(section) },
+                set: { on in
+                    if on { binding(\.sections).wrappedValue.adopt([section], from: DashboardSection.allCases) }
+                    else { binding(\.sections).wrappedValue.removeAll { $0 == section } }
+                }
+            )) { CardRow(title: title, icon: icon) }
+                .tint(Theme.accent)
+                // The list is in edit mode for reordering, which stops a toggle in it from taking taps.
+                .environment(\.editMode, .constant(.inactive))
+        }
+    }
+
     private func binding<Value>(_ path: WritableKeyPath<DashboardLayout, Value>) -> Binding<Value> {
         Binding(
             get: { (draft ?? settings.dashboard)[keyPath: path] },
@@ -77,7 +83,7 @@ struct CustomizeDashboardView: View {
         case .habits:
             ForEach(binding(\.habits).wrappedValue, id: \.self) { CardRow(title: $0.title, icon: $0.icon) }
                 .onMove { binding(\.habits).wrappedValue.move(fromOffsets: $0, toOffset: $1) }
-        case .pings, .strategy: EmptyView()
+        case .whoop, .pings, .strategy: EmptyView()
         case .nutrition:
             ForEach(binding(\.nutrition)) { $card in
                 if let id = card.nutrient {
@@ -143,6 +149,7 @@ extension DashboardSection: Identifiable {
 
     var title: String {
         switch self {
+        case .whoop: "WHOOP"
         case .strategy: "Strategy"
         case .insights: "Insights & Analytics"
         case .habits: "Habits"
@@ -201,12 +208,13 @@ extension HabitCard {
 
 enum CardIcon {
     case workouts, trend, weighInDots, workoutDots, scale, muscle, exercise, steps
-    case expenditure, energyBalance, goalProgress, foodLoggingDots, nutrient, macros
+    case expenditure, energyBalance, goalProgress, foodLoggingDots, nutrient, macros, whoop
 
     var symbol: String {
         switch self {
         case .workouts, .muscle, .exercise, .steps, .energyBalance, .macros: "chart.bar.fill"
         case .nutrient: "minus"
+        case .whoop: "circle"
         case .trend, .scale, .expenditure: "chart.line.uptrend.xyaxis"
         case .weighInDots, .workoutDots, .foodLoggingDots: "ellipsis"
         case .goalProgress: "minus"
@@ -223,6 +231,7 @@ enum CardIcon {
         case .exercise: Theme.exercise
         case .energyBalance, .foodLoggingDots, .nutrient: Theme.calories
         case .macros: Theme.protein
+        case .whoop: WhoopColor.strain
         case .goalProgress: Theme.goal
         }
     }
@@ -315,7 +324,7 @@ private struct AddRemoveSheet: View {
             ThemedSection {
                 ForEach(HabitCard.allCases, id: \.self) { toggle($0.title, $0.icon, \.habits, $0) }
             }
-        case .pings, .strategy: EmptyView()
+        case .whoop, .pings, .strategy: EmptyView()
         case .nutrition:
             ThemedSection("Calories & Macros") {
                 toggle("Macros", .macros, \.nutrition, .macros, matching: { $0.nutrient == nil })

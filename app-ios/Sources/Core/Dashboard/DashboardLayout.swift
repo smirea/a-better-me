@@ -4,7 +4,7 @@ import Foundation
 /// array is hidden, so there is no `hidden` flag that could disagree with the order.
 struct DashboardLayout: Codable, Hashable {
     /// Bumped when a release adds cards; see `init(from:)`.
-    static let revision = 6
+    static let revision = 7
 
     var sections = DashboardSection.allCases
     var insights: [InsightCard] = [.workouts, .weightTrend, .expenditure, .energyBalance, .goalProgress, .steps]
@@ -62,6 +62,9 @@ extension DashboardLayout {
         if saved < 6 {
             sections.adopt([.strategy], from: defaults.sections)
         }
+        if saved < 7 {
+            sections.adopt([.whoop], from: defaults.sections)
+        }
         revision = Self.revision
     }
 
@@ -87,9 +90,10 @@ extension Array where Element: Equatable {
     }
 }
 
-/// Strategy and Pings have no card list of their own: Strategy is one chart, and Pings shows every ping, in the pings' order.
+/// WHOOP, Strategy, and Pings have no card list of their own: WHOOP shows the statistics its app does, in its order,
+/// Strategy is one chart, and Pings shows every ping, in the pings' order.
 enum DashboardSection: String, Codable, CaseIterable {
-    case strategy, insights, habits, pings, nutrition, bodyMetrics, muscles, exercises
+    case whoop, strategy, insights, habits, pings, nutrition, bodyMetrics, muscles, exercises
 }
 
 enum InsightCard: String, Codable, CaseIterable {

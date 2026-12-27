@@ -4,6 +4,20 @@ import GRDB
 
 /// Seeds 7 realistic days of WHOOP telemetry in Debug simulator builds when `whoop_days` is empty.
 enum WhoopSeed {
+    private static let keyStats = [
+        WhoopKeyStat(key: "RESTORATIVE_SLEEP_PERCENT", title: "RESTORATIVE SLEEP (%)", value: "45%", baseline: "50%", trend: "LOWER_NEGATIVE"),
+        WhoopKeyStat(key: "VO2_MAX", title: "VO₂ MAX", value: "42", baseline: "42", trend: "EQUAL"),
+        WhoopKeyStat(key: "RHR", title: "RESTING HEART RATE", value: "58", baseline: "60", trend: "LOWER_POSITIVE"),
+        WhoopKeyStat(key: "HRV", title: "HEART RATE VARIABILITY", value: "44", baseline: "44", trend: "EQUAL"),
+        WhoopKeyStat(key: "STEPS", title: "STEPS (BETA)", value: "8,420", baseline: "8,000", trend: "HIGHER_POSITIVE"),
+        WhoopKeyStat(key: "SLEEP_NEED_FROM_SLEEP_DEBT_POST", title: "SLEEP DEBT", value: "0:50", baseline: "0:30", trend: "HIGHER_NEGATIVE"),
+        WhoopKeyStat(key: "BODY_COMPOSITION_LEAN", title: "LEAN BODY MASS", value: "80.0%", baseline: "80.0%", trend: "EQUAL"),
+        WhoopKeyStat(key: "WEIGHT", title: "WEIGHT", value: "180.0", baseline: "181.0", trend: "LOWER_NEUTRAL"),
+        WhoopKeyStat(key: "IN_SLEEP_EFFICIENCY", title: "SLEEP EFFICIENCY", value: "96%", baseline: "94%", trend: "HIGHER_POSITIVE"),
+        WhoopKeyStat(key: "SLEEP_CONSISTENCY", title: "SLEEP CONSISTENCY", value: "86%", baseline: "75%", trend: "HIGHER_POSITIVE"),
+        WhoopKeyStat(key: "REM_SLEEP_DURATION", title: "RESTORATIVE SLEEP (HRS)", value: "3:15", baseline: "3:30", trend: "LOWER_NEGATIVE"),
+    ]
+
     static func insert(in db: Database, now: Date = .now, calendar: Calendar = .current) throws {
         let today = CalendarDay(now, in: calendar)
         for offset in 0..<7 {
@@ -83,6 +97,7 @@ enum WhoopSeed {
                 sleepEfficiency: 96.4,
                 sleepConsistency: 86,
                 steps: 8_420 + offset * 310,
+                keyStats: keyStats,
                 syncedAt: now,
                 settled: offset >= 2,
                 stressSeries: stressSeries,

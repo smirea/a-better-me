@@ -58,12 +58,7 @@ enum NutritionFormat {
     }
 
     static func dayTitle(_ day: CalendarDay, today: CalendarDay = .today) -> String {
-        switch day {
-        case today: "Today"
-        case today.adding(days: -1): "Yesterday"
-        case today.adding(days: 1): "Tomorrow"
-        default: day.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        }
+        day.title(today: today)
     }
 
     static func shortDay(_ day: CalendarDay) -> String {
