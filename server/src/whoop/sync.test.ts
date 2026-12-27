@@ -410,10 +410,17 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
     // One detail endpoint failing still stores the rest of the day, and says so.
     expect(syncer.status().lastError).toContain("503");
 
-    // Two months on, a day and its workouts drop their heart rate series and stay without it when refreshed. The
-    // server still has every reading.
+    // Two months on, a day and its workouts drop their heart rate series, but only once the server's own table, which a
+    // restored backup lacks, has the readings.
     expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
     now += 65 * 86_400_000;
+    driver.exec("ALTER TABLE _whoop_hr_6s RENAME TO kept");
+    driver.exec("CREATE TABLE _whoop_hr_6s AS SELECT * FROM kept WHERE 0");
+    await syncer.sync({ force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
+    expect(db.get("whoop_activities", "w-1")?.heartRateSeries).not.toEqual([]);
+    driver.exec("DROP TABLE _whoop_hr_6s");
+    driver.exec("ALTER TABLE kept RENAME TO _whoop_hr_6s");
     await syncer.sync({ force: true });
     expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual([]);
     expect(db.get("whoop_activities", "w-1")?.heartRateSeries).toEqual([]);

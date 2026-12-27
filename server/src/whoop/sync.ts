@@ -36,8 +36,8 @@ const AUTH_BACKOFF_MS = 6 * 60 * 60_000;
 const MAX_UNCACHED_DAYS_PER_RUN = 14;
 const DEFAULT_INITIAL_DAYS = 14;
 /**
- * Older days sync without their heart rate series, three quarters of a row, which `_whoop_hr_6s` holds in finer detail
- * anyway. Three years of whole rows were 38 MB, and a device that catches up on them all at once and the daily backup
+ * Older days sync without their heart rate series, three quarters of a row, once `_whoop_hr_6s` holds it in finer
+ * detail. A restored backup lacks that table, so there the series stays until WHOOP is asked again. Three years of whole rows were 38 MB, and a device that catches up on them all at once and the daily backup
  * each hold that several times over in an object with 128 MB of memory.
  */
 const SYNCED_HR_DAYS = 60;
@@ -1078,7 +1078,6 @@ export class WhoopSyncer {
       const dayRows: RowOf<"whoop_days">[] = [];
       const activityRows: RowOf<"whoop_activities">[] = [];
       const staleActivityIds: string[] = [];
-      const oldestSyncedHr = addDaysUtc(today, -SYNCED_HR_DAYS);
       let detailError: string | null = null;
 
       for (const { record, date, startMs, endMs } of selectedCycles) {
@@ -1147,8 +1146,7 @@ export class WhoopSyncer {
         const prevStress = Array.isArray(prev?.stressSeries) ? prev.stressSeries : [];
         const prevHr = Array.isArray(prev?.heartRateSeries) ? prev.heartRateSeries : [];
         const finalStress = stressSeries.length > 0 ? stressSeries : prevStress;
-        const syncsHr = date >= oldestSyncedHr;
-        const finalHr = !syncsHr ? [] : heartRateSeries.length > 0 ? heartRateSeries : prevHr;
+        const finalHr = heartRateSeries.length > 0 ? heartRateSeries : prevHr;
         const cycleHadEmptyHr = utcDaysCovering(startMs, Math.min(cycleEndMs, now)).some((c) =>
           hrEmptyUtcDays.has(c.day),
         );
@@ -1244,13 +1242,8 @@ export class WhoopSyncer {
             averageHeartRate: reading(workout.average_heart_rate),
             maxHeartRate: reading(workout.max_heart_rate),
             zoneDurations: sanitizeZoneDurations(workout.zone_durations_v2),
-            heartRateSeries: !syncsHr
-              ? []
-              : workoutHr.length > 0
-                ? workoutHr
-                : Array.isArray(prevActHr)
-                  ? prevActHr
-                  : [],
+            heartRateSeries:
+              workoutHr.length > 0 ? workoutHr : Array.isArray(prevActHr) ? prevActHr : [],
           });
         }
         // Prune workouts WHOOP removed or replaced on this day so stale rows never linger.
@@ -1263,18 +1256,31 @@ export class WhoopSyncer {
       const prunedActivityIds = [...new Set(staleActivityIds)].filter(
         (id) => !freshActivityIds.has(id),
       );
-      // Days that aged out since the last sync lose the series they synced with. Two weeks back covers a missed run.
+      // Days that aged out since the last sync go through this too. Two weeks back covers missed runs.
+      const oldestSyncedHr = addDaysUtc(today, -SYNCED_HR_DAYS);
       const agedOut = [addDaysUtc(oldestSyncedHr, -14), addDaysUtc(oldestSyncedHr, -1)];
       const hasHr = (row: { heartRateSeries: unknown }) =>
         Array.isArray(row.heartRateSeries) && row.heartRateSeries.length > 0;
-      const agedDays = db.all("whoop_days", "id >= ? AND id <= ?", agedOut).filter(hasHr);
-      const agedActivities = db.all("whoop_activities", "day >= ? AND day <= ?", agedOut).filter(hasHr);
+      const freshDays = new Set(dayRows.map((row) => row.id));
+      const agedDays = db
+        .all("whoop_days", "id >= ? AND id <= ?", agedOut)
+        .filter((row) => hasHr(row) && !freshDays.has(row.id));
+      const agedActivities = db
+        .all("whoop_activities", "day >= ? AND day <= ?", agedOut)
+        .filter((row) => hasHr(row) && !freshDays.has(row.day));
+      const syncedHr = <T extends { startedAt: string | null; endedAt: string | null; heartRateSeries: unknown }>(
+        day: string,
+        row: T,
+      ): T =>
+        day < oldestSyncedHr && this.holdsHr6s(row.startedAt, row.endedAt)
+          ? { ...row, heartRateSeries: [] }
+          : row;
       const before = this.space.head();
       db.commit(
-        ...agedDays.map((row) => db.put("whoop_days", { ...row, heartRateSeries: [] })),
-        ...agedActivities.map((row) => db.put("whoop_activities", { ...row, heartRateSeries: [] })),
-        ...dayRows.map((row) => db.put("whoop_days", row)),
-        ...activityRows.map((row) => db.put("whoop_activities", row)),
+        ...[...agedDays, ...dayRows].map((row) => db.put("whoop_days", syncedHr(row.id, row))),
+        ...[...agedActivities, ...activityRows].map((row) =>
+          db.put("whoop_activities", syncedHr(row.day, row)),
+        ),
         ...prunedActivityIds.map((id) => db.delete("whoop_activities", id)),
       );
       const after = this.space.head();
@@ -1306,6 +1312,15 @@ export class WhoopSyncer {
     } catch (error) {
       return this.handleError(error, meta, now);
     }
+  }
+
+  /** Whether the server's own table has readings for every UTC day a cycle or workout touches. */
+  private holdsHr6s(startedAt: string | null, endedAt: string | null): boolean {
+    if (!startedAt || !endedAt) return false;
+    return utcDaysCovering(Date.parse(startedAt), Date.parse(endedAt)).every(
+      ({ day }) =>
+        this.driver.exec("SELECT 1 FROM _whoop_hr_6s WHERE day = ? AND sample_count > 0", [day]).length > 0,
+    );
   }
 
   private handleError(error: unknown, meta: WhoopSyncMeta, now: number): WhoopSyncOutcome {
