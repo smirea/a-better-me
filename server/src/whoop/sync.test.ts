@@ -409,6 +409,18 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
     expect(cognitoCalls).toBe(1);
     // One detail endpoint failing still stores the rest of the day, and says so.
     expect(syncer.status().lastError).toContain("503");
+
+    // Two months on, a day and its workouts drop their heart rate series and stay without it when refreshed. The
+    // server still has every reading.
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
+    now += 65 * 86_400_000;
+    await syncer.sync({ force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual([]);
+    expect(db.get("whoop_activities", "w-1")?.heartRateSeries).toEqual([]);
+    await syncer.sync({ from: "2026-12-17", to: "2026-12-17", refresh: true, force: true });
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual([]);
+    const later = buildStrainGraph(db, { from: "2026-12-17", to: "2026-12-17", stepSeconds: 6, nowMs: now });
+    expect(later.days[0]!.heartRateSampleCount).toBe(graph.days[0]!.heartRateSampleCount);
   });
 
   it("trips exponential backoff on 429 and pauses further requests until backoff expires", async () => {
