@@ -196,7 +196,9 @@ struct RootView: View {
             try? await Task.sleep(for: .milliseconds(500))
         }
         switch action {
-        case .dashboard: tab = .dashboard
+        case .dashboard:
+            tab = .dashboard
+            dashboardPath = NavigationPath()
         case .steps:
             tab = .dashboard
             dashboardPath = NavigationPath([DashboardRoute.steps])
