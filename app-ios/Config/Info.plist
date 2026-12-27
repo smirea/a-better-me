@@ -31,13 +31,17 @@
 		<true/>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>The WHOOP widgets show your strap's battery, which only the strap reports.</string>
+	<string>The WHOOP widgets show your strap's battery, and workouts show its live heart rate, which only the strap reports.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The food logger scans barcodes with the camera.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Ramble listens while you describe what you ate.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Your step count and the Steps widgets add the steps your iPhone counts, which stay current while it is locked.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+	</array>
 	<key>OWNER_TOKEN</key>
 	<string>$(OWNER_TOKEN)</string>
 	<key>SENTRY_DSN_IOS</key>

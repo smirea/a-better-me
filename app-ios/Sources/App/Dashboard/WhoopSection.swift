@@ -18,7 +18,7 @@ struct WhoopSection: View {
                         if let day = whoop?.latest.dayLabel(today: localToday) {
                             Text(day).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
                         }
-                        if let battery = StrapBattery.shared.reading { WhoopBatteryLabel(battery: battery) }
+                        if let battery = WhoopStrap.shared.battery { WhoopBatteryLabel(battery: battery) }
                     }
                     .underline(false)
                 }

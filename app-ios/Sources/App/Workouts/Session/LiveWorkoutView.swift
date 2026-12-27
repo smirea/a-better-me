@@ -240,6 +240,7 @@ struct SessionEditor: View {
                             .font(AppFont.number(17))
                     }
                 }
+                LiveHeartRateLabel()
                 Spacer()
                 RestTimerPill { sheet = .restTimer }
             case .editPast:

@@ -17,7 +17,7 @@ enum AppPermissions {
         _ = await AVCaptureDevice.requestAccess(for: .video)
         _ = await AVAudioApplication.requestRecordPermission()
         await PhonePedometer.requestAccess()
-        await StrapBattery.shared.requestAccess()
+        await WhoopStrap.shared.requestAccess()
         setSettled(true)
     }
 

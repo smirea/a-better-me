@@ -23,6 +23,9 @@ final class WatchModel: NSObject {
     private(set) var stats: WorkoutRecording.Stats?
     /// 220 minus the owner's age from Health, else a 30-year-old's.
     private(set) var maxHeartRate = 190.0
+    @ObservationIgnored private let whoopHeartRate = LiveHeartRate.whoop()
+    /// WHOOP's heart rate while the phone passes it on, else this watch's own.
+    var heartRate: Double? { whoopHeartRate.bpm ?? stats?.heartRate }
     /// Rows logged or skipped on this watch in the current workout, newest last, so Undo reverses a skip as well.
     private(set) var actedRows: [UUID] = []
 
@@ -376,6 +379,7 @@ final class WatchModel: NSObject {
             recording?.discard()
             recording = nil
             stats = nil
+        case .heartRate(let bpm): whoopHeartRate.receive(bpm)
         case .motionPart(let strip, let index, let count, let data):
             WatchMotion.shared.receive(strip, part: index, of: count, data)
         case .events, .recorded, .hello, .recordingStarted, .stats, .motionWanted:
