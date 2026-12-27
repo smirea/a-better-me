@@ -36,6 +36,9 @@ enum WidgetKind {
     static let steps = "steps.today"
     static let stepsWeek = "steps.week"
     static let allSteps = [steps, stepsWeek]
+    static let whoopRings = "whoop.rings"
+    static let whoopRecoveryStrain = "whoop.recoveryStrain"
+    static let whoop = [whoopRings, whoopRecoveryStrain]
     static let quickActions = "quickActions"
     static let quickActionControl = "quickActionControl"
 }

@@ -30,6 +30,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>The WHOOP widgets show your strap's battery, which only the strap reports.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The food logger scans barcodes with the camera.</string>
 	<key>NSMicrophoneUsageDescription</key>

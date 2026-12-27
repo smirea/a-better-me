@@ -21,7 +21,7 @@ struct DashboardTab: View {
                 .navigationDestination(for: DashboardRoute.self) { route in
                     switch route {
                     case .settings: SettingsView()
-                    case .strain: StrainDetailView { path.append(DashboardRoute.ping($0.id)) }
+                    case let .strain(day): StrainDetailView(initialDay: day) { path.append(DashboardRoute.ping($0.id)) }
                     case .glucose: GlucoseDetailView { path.append(DashboardRoute.ping($0.id)) }
                     case let .ping(id): PingHistoryView(pingID: id)
                     case .allMuscles: AllMusclesView()
@@ -66,8 +66,6 @@ private struct DashboardHome: View {
             LazyVStack(alignment: .leading, spacing: 30) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.columnWidth), spacing: 24, alignment: .top)], spacing: 30) {
                     OverviewFocus()
-                    StrainDashboardCard(day: CalendarDay(context.today, in: context.calendar))
-                        .id("strain-\(context.today)")
                     GlucoseDashboardCard(day: CalendarDay(context.today, in: context.calendar))
                         .id("glucose-\(context.today)")
                 }
@@ -96,6 +94,8 @@ private struct DashboardHome: View {
     private func section(_ section: DashboardSection) -> some View {
         if section == .pings {
             PingCardsSection(today: context.today).id(context.today)
+        } else if section == .whoop {
+            WhoopSection()
         } else if section == .strategy {
             StrategyDashboardChart()
         } else if !isEmpty(section) {
@@ -103,7 +103,7 @@ private struct DashboardHome: View {
                 switch section {
                 case .insights: ForEach(layout.insights, id: \.self) { InsightCardView(card: $0) }
                 case .habits: ForEach(layout.habits, id: \.self) { HabitCardView(card: $0) }
-                case .pings, .strategy: EmptyView()
+                case .whoop, .pings, .strategy: EmptyView()
                 case .nutrition: ForEach(layout.nutrition, id: \.self) { NutritionCardView(card: $0) }
                 case .bodyMetrics: ForEach(layout.bodyMetrics, id: \.self) { BodyMetricCardView(card: $0) }
                 case .muscles: ForEach(layout.muscles, id: \.self) { MuscleCardView(card: $0) }
@@ -117,7 +117,7 @@ private struct DashboardHome: View {
         switch section {
         case .insights: layout.insights.isEmpty
         case .habits: layout.habits.isEmpty
-        case .pings, .strategy: false
+        case .whoop, .pings, .strategy: false
         case .nutrition: layout.nutrition.isEmpty
         case .bodyMetrics: layout.bodyMetrics.isEmpty
         case .muscles: layout.muscles.isEmpty
@@ -133,7 +133,7 @@ private extension DashboardSection {
         case .bodyMetrics: .allBodyMetrics
         case .muscles: .allMuscles
         case .exercises: .allExercises
-        case .strategy, .insights, .habits, .pings: nil
+        case .whoop, .strategy, .insights, .habits, .pings: nil
         }
     }
 }

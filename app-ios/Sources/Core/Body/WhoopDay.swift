@@ -39,6 +39,34 @@ struct WhoopContributors: Hashable, Sendable, Codable {
     var steps: WhoopContributor?
 }
 
+/// One of WHOOP's own dashboard statistics as its app displays it, with its 30-day baseline.
+struct WhoopKeyStat: Hashable, Sendable, Codable, Identifiable {
+    enum Direction { case higher, lower, equal }
+    enum Judgment { case good, bad, neutral }
+
+    var key: String
+    var title: String
+    var value: String
+    var baseline: String?
+    /// WHOOP's verdict against the baseline: `HIGHER_POSITIVE`, `LOWER_NEGATIVE`, `LOWER_NEUTRAL`, or `EQUAL`.
+    var trend: String?
+
+    var id: String { key }
+
+    var direction: Direction? {
+        guard let trend else { return nil }
+        if trend.hasPrefix("HIGHER") { return .higher }
+        if trend.hasPrefix("LOWER") { return .lower }
+        return trend == "EQUAL" ? .equal : nil
+    }
+
+    var judgment: Judgment {
+        if trend?.hasSuffix("POSITIVE") == true { return .good }
+        if trend?.hasSuffix("NEGATIVE") == true { return .bad }
+        return .neutral
+    }
+}
+
 /// A row of the synced `whoop_days` table: one WHOOP cycle / calendar day (`YYYY-MM-DD`) with native strain (0–21),
 /// recovery (0–100%), sleep stages, Stress Monitor curve (0.0–3.0), and 1-minute heart rate.
 struct WhoopDay: SyncedRecord {
@@ -78,6 +106,7 @@ struct WhoopDay: SyncedRecord {
     var sleepDebtSeconds: Int?
     var steps: Int?
     var contributors: WhoopContributors?
+    var keyStats: [WhoopKeyStat]?
     var syncedAt: Date
     var settled: Bool
     var stressSeries: [WhoopSeriesPoint]
@@ -118,6 +147,7 @@ struct WhoopDay: SyncedRecord {
         sleepDebtSeconds: Int? = nil,
         steps: Int? = nil,
         contributors: WhoopContributors? = nil,
+        keyStats: [WhoopKeyStat]? = nil,
         syncedAt: Date = .now,
         settled: Bool = false,
         stressSeries: [WhoopSeriesPoint] = [],
@@ -157,6 +187,7 @@ struct WhoopDay: SyncedRecord {
         self.sleepDebtSeconds = sleepDebtSeconds
         self.steps = steps
         self.contributors = contributors
+        self.keyStats = keyStats
         self.syncedAt = syncedAt.storedInstant
         self.settled = settled
         self.stressSeries = stressSeries
@@ -202,6 +233,7 @@ struct WhoopDay: SyncedRecord {
         } else {
             contributors = nil
         }
+        keyStats = Self.keyStats(row)
         syncedAt = try row.instant("synced_at")
         settled = row["settled"] ?? false
         stressSeries = try row.json("stress_series")
@@ -243,10 +275,16 @@ struct WhoopDay: SyncedRecord {
         container["sleep_debt_seconds"] = sleepDebtSeconds
         container["steps"] = steps
         container["contributors"] = try contributors.map(RowJSON.text)
+        container["key_stats"] = try keyStats.map(RowJSON.text)
         container["synced_at"] = Instant.text(syncedAt)
         container["settled"] = settled
         container["stress_series"] = try RowJSON.text(stressSeries)
         container["heart_rate_series"] = try RowJSON.text(heartRateSeries)
+    }
+
+    static func keyStats(_ row: Row) -> [WhoopKeyStat]? {
+        guard let text: String = row["key_stats"] else { return nil }
+        return try? RowJSON.decoder.decode([WhoopKeyStat].self, from: Data(text.utf8))
     }
 
     static func strain(on day: CalendarDay) -> DatabaseQuery<Double?> {

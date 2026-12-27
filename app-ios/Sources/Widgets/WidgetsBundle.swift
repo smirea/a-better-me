@@ -14,6 +14,8 @@ struct BetterMeWidgets: WidgetBundle {
         NutrientCollectionWidget()
         StepsWidget()
         StepsWeekWidget()
+        WhoopRingsWidget()
+        WhoopRecoveryStrainWidget()
         QuickActionsWidget()
         QuickActionControl()
     }

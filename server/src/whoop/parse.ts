@@ -95,6 +95,34 @@ export function parseStrainDeepDive(raw: unknown): ParsedStrainDeepDive {
   };
 }
 
+export interface WhoopKeyStat {
+  key: string;
+  title: string;
+  value: string;
+  baseline: string | null;
+  trend: string | null;
+}
+
+/** Extracts the `KEY_STATISTIC` tiles of `/home-service/v1/home`, in WHOOP's order; null when the payload has none. */
+export function parseHomeKeyStats(raw: unknown): WhoopKeyStat[] | null {
+  const pillars = (raw as { pillars?: { sections?: { items?: { type?: string; content?: any }[] }[] }[] } | null)
+    ?.pillars;
+  const stats = (pillars ?? [])
+    .flatMap((pillar) => pillar.sections ?? [])
+    .flatMap((section) => section.items ?? [])
+    .filter((item) => item.type === "KEY_STATISTIC")
+    .map((item) => item.content)
+    .filter((tile) => typeof tile?.trend_key === "string" && typeof tile.current_value_display === "string")
+    .map((tile) => ({
+      key: tile.trend_key as string,
+      title: typeof tile.title === "string" ? tile.title : tile.trend_key,
+      value: tile.current_value_display as string,
+      baseline: typeof tile.thirty_day_value_display === "string" ? tile.thirty_day_value_display : null,
+      trend: typeof tile.state === "string" ? tile.state : null,
+    }));
+  return stats.length > 0 ? stats : null;
+}
+
 /** Parses `"7:00 AM"` or `"11:08 PM"` into minutes since midnight (`0..1439`), or null. */
 function parseClockLabelMinutes(label: unknown): number | null {
   if (typeof label !== "string") return null;

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum DashboardRoute: Hashable {
-    case workouts, weightTrend, scaleWeight, steps, strain, glucose
+    case workouts, weightTrend, scaleWeight, steps, strain(CalendarDay), glucose
     case muscle(Muscle, MuscleMetric)
     case exercise(ExerciseID, ExerciseChartMetric)
     case allMuscles, allExercises, settings, levels, muscleLevels(Muscle)

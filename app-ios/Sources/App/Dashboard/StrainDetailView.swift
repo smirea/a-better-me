@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Full Strain & Stress detail view built on `DayTimelineDetailView`.
 struct StrainDetailView: View {
+    let initialDay: CalendarDay
     var openPing: (Ping) -> Void = { _ in }
 
     var body: some View {
@@ -12,6 +13,7 @@ struct StrainDetailView: View {
             emptyIcon: "waveform.path.ecg",
             emptyDescription: "Pull down to sync.",
             openPing: openPing,
+            initialDay: initialDay,
             emptySnapshot: { .empty(for: $0) },
             query: { StrainDaySnapshot.query(for: $0) },
             isEmpty: { $0.whoop?.stressSeries.isEmpty ?? true },
@@ -29,11 +31,7 @@ struct StrainDetailView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    if let latest = snapshot.latestStress, let label = snapshot.stressLevelLabel {
-                        Text("\(latest.formatted(.number.precision(.fractionLength(1)))) · \(label)")
-                            .font(AppFont.number(14))
-                            .foregroundStyle(stressColor(latest))
-                    }
+                    StressLevelText(snapshot: snapshot)
                 }
             },
             chart: { snapshot in

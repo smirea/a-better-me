@@ -2068,6 +2068,14 @@ const WhoopContributors = z.object({
   steps: WhoopContributor,
 });
 
+const WhoopKeyStat = z.object({
+  key: z.string(),
+  title: z.string(),
+  value: z.string(),
+  baseline: z.string().nullable(),
+  trend: z.string().nullable(),
+});
+
 export const WhoopDay = z
   .object({
     id: day,
@@ -2104,6 +2112,10 @@ export const WhoopDay = z
     sleepDebtSeconds: z.int().nullable(),
     steps: z.int().nullable(),
     contributors: WhoopContributors.nullable(),
+    keyStats: z
+      .array(WhoopKeyStat)
+      .nullable()
+      .describe("WHOOP's own dashboard statistics with their 30-day baselines, as its app displays them."),
     syncedAt: z.string(),
     settled: z.boolean(),
     stressSeries: z.array(SeriesPoint),

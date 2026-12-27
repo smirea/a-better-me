@@ -147,6 +147,7 @@ struct RootView: View {
             if phase == .background { wasBackgrounded = true }
             guard phase == .active else { return }
             Task { await health.refresh() }
+            StrapBattery.shared.refresh()
             Task { await WhoopSync.shared.refreshIfStale() }
             // A system prompt can briefly make the scene inactive while the owner is browsing.
             let current = CalendarDay.today
@@ -195,7 +196,9 @@ struct RootView: View {
             try? await Task.sleep(for: .milliseconds(500))
         }
         switch action {
-        case .dashboard: tab = .dashboard
+        case .dashboard:
+            tab = .dashboard
+            dashboardPath = NavigationPath()
         case .steps:
             tab = .dashboard
             dashboardPath = NavigationPath([DashboardRoute.steps])
