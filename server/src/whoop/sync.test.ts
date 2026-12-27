@@ -424,14 +424,22 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
       ]);
     driver.exec("CREATE UNIQUE INDEX held_day ON _whoop_hr_6s (day)");
     const head = space.head();
+    const series = db.get("whoop_days", "2026-12-17")?.heartRateSeries;
+    const workoutSeries = db.get("whoop_activities", "w-1")?.heartRateSeries;
     // A reading that day, but outside the cycle.
     hold(["2026-12-17T01:00:00Z", 60]);
     await syncer.sync({ force: true });
     expect(space.head()).toBe(head);
+    // The day itself refreshed, and WHOOP answers with less than the series has.
+    hrSparse = true;
+    await syncer.sync({ from: "2026-12-17", to: "2026-12-17", refresh: true, force: true });
+    hrSparse = false;
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual(series);
+    expect(db.get("whoop_activities", "w-1")?.heartRateSeries).toEqual(workoutSeries);
     // A reading in every minute, but one short, so a minute averages differently.
     hold(["2026-12-17T07:00:00Z", 68], ["2026-12-17T16:01:00Z", 115]);
     await syncer.sync({ force: true });
-    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
+    expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).toEqual(series);
     driver.exec("DROP TABLE _whoop_hr_6s");
     driver.exec("ALTER TABLE kept RENAME TO _whoop_hr_6s");
     await syncer.sync({ force: true });

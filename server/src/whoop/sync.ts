@@ -3,8 +3,8 @@ import { openDb, type RowOf } from "../agent/db";
 import {
   decodeHr6sRuns,
   encodeHr6sRuns,
-  holdsSeries,
   hrSamplesToSeries,
+  unheldSeries,
   utcDaysCovering,
   type Hr6sRun,
   type HrSampleMs,
@@ -1255,24 +1255,32 @@ export class WhoopSyncer {
       const oldestSyncedHr = addDaysUtc(today, -SYNCED_HR_DAYS);
       const agedOut = [addDaysUtc(oldestSyncedHr, -14), addDaysUtc(oldestSyncedHr, -1)];
       const freshDays = new Set(dayRows.map((row) => row.id));
+      const drops = (row: Parameters<typeof unheldSeries>[2] & { heartRateSeries: unknown }, step: 6 | 60) =>
+        Array.isArray(row.heartRateSeries) &&
+        row.heartRateSeries.length > 0 &&
+        unheldSeries(db, row.heartRateSeries, row, step).length === 0;
       const agedDays = db
         .all("whoop_days", "id >= ? AND id <= ?", agedOut)
-        .filter((row) => !freshDays.has(row.id) && holdsSeries(db, row, 60));
+        .filter((row) => !freshDays.has(row.id) && drops(row, 60));
       const agedActivities = db
         .all("whoop_activities", "day >= ? AND day <= ?", agedOut)
-        .filter((row) => !freshDays.has(row.day) && holdsSeries(db, row, 6));
+        .filter((row) => !freshDays.has(row.day) && drops(row, 6));
+      // An old day that was refreshed is judged by the series it had, since the answer may hold less than that.
+      for (const row of dayRows) {
+        if (row.id >= oldestSyncedHr) continue;
+        row.heartRateSeries = unheldSeries(db, existingRows.get(row.id)?.heartRateSeries, row, 60);
+      }
+      for (const row of activityRows) {
+        if (row.day >= oldestSyncedHr) continue;
+        const had = db.get("whoop_activities", row.id)?.heartRateSeries;
+        row.heartRateSeries = unheldSeries(db, had, row, 6);
+      }
       const before = this.space.head();
       db.commit(
         ...agedDays.map((row) => db.put("whoop_days", { ...row, heartRateSeries: [] })),
         ...agedActivities.map((row) => db.put("whoop_activities", { ...row, heartRateSeries: [] })),
-        ...dayRows.map((row) => {
-          const drops = row.id < oldestSyncedHr && holdsSeries(db, row, 60);
-          return db.put("whoop_days", drops ? { ...row, heartRateSeries: [] } : row);
-        }),
-        ...activityRows.map((row) => {
-          const drops = row.day < oldestSyncedHr && holdsSeries(db, row, 6);
-          return db.put("whoop_activities", drops ? { ...row, heartRateSeries: [] } : row);
-        }),
+        ...dayRows.map((row) => db.put("whoop_days", row)),
+        ...activityRows.map((row) => db.put("whoop_activities", row)),
         ...prunedActivityIds.map((id) => db.delete("whoop_activities", id)),
       );
       const after = this.space.head();

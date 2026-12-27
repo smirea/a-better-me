@@ -138,18 +138,23 @@ export function readHr6s(
   return resampleHrMs(samples, stepSeconds);
 }
 
-/** Whether `_whoop_hr_6s` gives back every point of a day's or workout's synced series, value included, so it can go. */
-export function holdsSeries(
+/**
+ * What an old day or workout keeps of its synced series: nothing once `_whoop_hr_6s` gives back every point of it, value
+ * included, else all of it.
+ */
+export function unheldSeries(
   db: Db,
-  row: { startedAt: string | null; endedAt: string | null; heartRateSeries: unknown },
+  series: unknown,
+  span: { startedAt: string | null; endedAt: string | null },
   stepSeconds: 6 | 60,
-): boolean {
-  const series = Array.isArray(row.heartRateSeries) ? (row.heartRateSeries as SeriesPoint[]) : [];
-  if (series.length === 0 || !row.startedAt || !row.endedAt) return false;
-  const held = hrSamplesToSeries(
-    readHr6s(db, Date.parse(row.startedAt), Date.parse(row.endedAt), stepSeconds),
-    stepSeconds,
+): SeriesPoint[] {
+  const points = Array.isArray(series) ? (series as SeriesPoint[]) : [];
+  if (points.length === 0 || !span.startedAt || !span.endedAt) return points;
+  const held = new Map(
+    hrSamplesToSeries(
+      readHr6s(db, Date.parse(span.startedAt), Date.parse(span.endedAt), stepSeconds),
+      stepSeconds,
+    ),
   );
-  const bpmAt = new Map(held);
-  return series.every(([time, bpm]) => bpmAt.get(time) === bpm);
+  return points.every(([time, bpm]) => held.get(time) === bpm) ? [] : points;
 }
