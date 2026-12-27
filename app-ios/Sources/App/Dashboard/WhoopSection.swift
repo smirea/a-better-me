@@ -188,6 +188,17 @@ private struct WhoopWeekChart: View {
                     AxisValueLabel { Text("\(percent)%").font(AppFont.rowDetail).foregroundStyle(WhoopColor.recovery(percent)) }
                 }
             }
+            .chartScrubbing(week.map(\.id), linked: true, placement: .beside) { index in
+                let day = week[index]
+                var lines: [ChartCallout.Line] = []
+                if let strain = day.strainText {
+                    lines.append(.init(label: "Strain", value: strain, color: WhoopColor.strain))
+                }
+                if let recovery = day.recoveryScore {
+                    lines.append(.init(label: "Recovery", value: "\(recovery)%", color: WhoopColor.recovery(recovery)))
+                }
+                return ChartCallout(title: CalendarDay(day.id)?.date.formatted(.dateTime.month().day()) ?? day.id, lines: lines)
+            }
             .frame(height: 220)
             .accessibilityLabel("Strain and recovery, last 7 days")
         }

@@ -341,16 +341,11 @@ enum DayImpactEvents {
             }
         }
 
-        func overlapsExisting(_ start: Date, _ end: Date) -> Bool {
-            bands.contains { band in
-                band.kind != .sleep && min(band.end, end).timeIntervalSince(max(band.start, start)) > 60
-            }
-        }
-
+        var recordings: [StrainDaySnapshot.ActivityBand] = []
         for session in workouts {
             let end = session.endedAt ?? max(session.startedAt.addingTimeInterval(1800), .now)
             let mins = max(1, Int(end.timeIntervalSince(session.startedAt) / 60))
-            bands.append(StrainDaySnapshot.ActivityBand(
+            recordings.append(StrainDaySnapshot.ActivityBand(
                 id: "workout-\(session.key)",
                 title: session.name,
                 kind: .workout,
@@ -362,40 +357,38 @@ enum DayImpactEvents {
         }
 
         for act in whoopActs {
-            if overlapsExisting(act.startedAt, act.endedAt) { continue }
-            let mins = max(1, Int(act.durationSeconds / 60))
-            var parts = ["\(mins)m"]
+            var parts = [act.durationSeconds.hoursAndMinutes]
             if let strain = act.strain { parts.append("\(strain.formatted(.number.precision(.fractionLength(1)))) strain") }
-            if let kcal = act.calories { parts.append("\(Int(kcal.rounded())) cal") }
+            if let kcal = act.calories { parts.append(NutritionFormat.amount(kcal, .kcal)) }
             if let hr = act.averageHeartRate { parts.append("\(Int(hr.rounded())) bpm") }
-            bands.append(StrainDaySnapshot.ActivityBand(
+            recordings.append(StrainDaySnapshot.ActivityBand(
                 id: "whoop-\(act.id)",
                 title: act.name,
                 kind: classify(act.activityType),
                 start: act.startedAt,
                 end: act.endedAt,
                 detail: parts.joined(separator: " · "),
-                strain: act.strain
+                strain: act.strain, source: .whoop
             ))
         }
 
         for act in healthActs {
-            if overlapsExisting(act.startedAt, act.endedAt) { continue }
-            let mins = max(1, Int(act.endedAt.timeIntervalSince(act.startedAt) / 60))
-            var parts = ["\(mins)m"]
-            if let kcal = act.activeKcal { parts.append("\(Int(kcal.rounded())) cal") }
+            let duration = act.endedAt.timeIntervalSince(act.startedAt)
+            var parts = [duration.hoursAndMinutes]
+            if let kcal = act.activeKcal { parts.append(NutritionFormat.amount(kcal, .kcal)) }
             if let hr = act.averageHeartRate { parts.append("\(Int(hr.rounded())) bpm") }
-            bands.append(StrainDaySnapshot.ActivityBand(
+            recordings.append(StrainDaySnapshot.ActivityBand(
                 id: "health-\(act.key)",
                 title: act.title,
                 kind: classify(act.activityType),
                 start: act.startedAt,
                 end: act.endedAt,
                 detail: parts.joined(separator: " · "),
-                strain: nil
+                strain: nil, source: .health
             ))
         }
 
+        bands += HealthActivity.preferred(recordings, calendar: calendar)
         bands.sort { $0.start < $1.start }
 
         let logs = try PingLog.on(day, in: db, calendar: calendar)

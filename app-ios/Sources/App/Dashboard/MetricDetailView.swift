@@ -448,7 +448,7 @@ private struct MetricChart: View, @MainActor Equatable {
             }
         }
         // Nothing sits above the Steps chart but the title, which a callout above the plot would cover.
-        .chartScrubbing(plot.scrubDates, placement: stepGoal == nil ? .above : .beside) { index in callout(index) }
+        .chartScrubbing(plot.scrubDates, scrolls: plot.scrolls, placement: stepGoal == nil ? .above : .beside) { index in callout(index) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 

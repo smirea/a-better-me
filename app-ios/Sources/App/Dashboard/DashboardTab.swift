@@ -156,21 +156,21 @@ private struct InsightCardView: View {
                 let sets = values.workoutsCard
                 NavigationLink(value: DashboardRoute.workouts) {
                     DashboardCard(title: "Workouts", period: "Last 7 Workouts", value: sets.text, unit: "sets") {
-                        MiniBars(values: sets.values, color: Theme.accent)
+                        MiniBars(values: sets.values, color: Theme.accent, unit: "sets", entry: "Workout")
                     }
                 }
             case .weightTrend:
                 let trend = values.trendCard
                 NavigationLink(value: DashboardRoute.weightTrend) {
                     DashboardCard(title: "Weight Trend", period: "Last 7 Days", value: trend.text, unit: values.context.unit.rawValue) {
-                        MiniLine(values: trend.values, color: Theme.weightTrend)
+                        MiniLine(values: trend.values, color: Theme.weightTrend, unit: values.context.unit.rawValue)
                     }
                 }
             case .expenditure:
                 let card = values.expenditureCard
                 NavigationLink(value: DashboardRoute.expenditure) {
                     DashboardCard(title: "Expenditure", period: "Last 7 Days", value: card.text, unit: "cal") {
-                        MiniLine(values: card.values, color: Theme.coral)
+                        MiniLine(values: card.values, color: Theme.coral, format: { NutritionFormat.amount($0, .kcal) })
                     }
                 }
             case .energyBalance:
@@ -184,7 +184,7 @@ private struct InsightCardView: View {
                         title: "Steps", period: goal.streak > 0 ? "\(goal.streak)-day streak" : "Last 7 Days",
                         value: goal.hasSteps ? goal.today.wholeText : nil, unit: "steps"
                     ) {
-                        MiniBars(values: goal.week.map(\.steps), color: Theme.coral, colors: goal.week.map(\.tier.color), goal: Double(goal.goal))
+                        MiniBars(values: goal.week.map(\.steps), color: Theme.coral, unit: "steps", colors: goal.week.map(\.tier.color), goal: Double(goal.goal))
                     }
                 }
             }
@@ -261,7 +261,7 @@ struct MuscleCardView: View {
         let days = values.muscleCard(card)
         NavigationLink(value: DashboardRoute.muscle(card.muscle, card.metric)) {
             DashboardCard(title: card.muscle.displayName, period: "Last 7 Days", value: days.text, unit: card.metric.unit(values.context.unit)) {
-                MiniBars(values: days.values, color: Theme.muscle)
+                MiniBars(values: days.values, color: Theme.muscle, unit: card.metric.unit(values.context.unit))
             }
         }
         .feedback(self)
@@ -279,7 +279,7 @@ struct ExerciseCardView: View {
         let points = values.exerciseCard(card)
         NavigationLink(value: DashboardRoute.exercise(card.exerciseID, card.metric)) {
             DashboardCard(title: catalog.name(card.exerciseID), period: "Last 7 Workouts", value: points.text, unit: card.metric.unit(values.context.unit)) {
-                MiniLine(values: points.values, color: Theme.exercise)
+                MiniLine(values: points.values, color: Theme.exercise, unit: card.metric.unit(values.context.unit), entry: "Workout")
             }
         }
         .feedback(self)

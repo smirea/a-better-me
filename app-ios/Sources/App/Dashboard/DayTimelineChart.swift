@@ -301,7 +301,7 @@ private struct DayTimelineDetailBody<
 
 /// Shared high-performance single-pass `Canvas` intraday timeline chart. Draws the continuous curve (plus dots for
 /// isolated single-point readings), optional target band, Y gridlines, sleep & activity bands on the top rail,
-/// pings and optional extra markers (such as meals) on the bottom rail, time ticks, and an interactive tap tooltip.
+/// pings and optional extra markers (such as meals) on the bottom rail, time ticks, and an scrubbable tooltip.
 struct DayTimelineChart<Selection: Equatable, Trigger: Equatable, Tooltip: View>: View {
     let day: CalendarDay
     let refreshTrigger: Trigger
@@ -474,15 +474,6 @@ struct DayTimelineChart<Selection: Equatable, Trigger: Equatable, Tooltip: View>
                             anchor: anchor
                         )
                     }
-
-                    // Tap cursor
-                    if let selectedX {
-                        let x = leftPad + min(plotW, max(0, selectedX))
-                        var cursor = Path()
-                        cursor.move(to: CGPoint(x: x, y: Self.topPad))
-                        cursor.addLine(to: CGPoint(x: x, y: Self.topPad + plotH))
-                        context.stroke(cursor, with: .color(Theme.textPrimary.opacity(0.85)), lineWidth: 1.2)
-                    }
                 }
 
                 // Activity & sleep icons along top rail
@@ -528,12 +519,17 @@ struct DayTimelineChart<Selection: Equatable, Trigger: Equatable, Tooltip: View>
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
 
-                if interactive, let selection, let selectedX {
+                if let selection, let selectedX {
                     let cursorX = leftPad + min(plotW, max(0, selectedX))
                     let halfW = tooltipSize.width / 2
                     let preferredX = cursorX + halfW + 8 <= geo.size.width ? cursorX + halfW + 8 : cursorX - halfW - 8
                     let clampedX = min(max(preferredX, halfW), max(geo.size.width - halfW, halfW))
                     let clampedY = max(tooltipSize.height / 2, Self.topPad + tooltipSize.height / 2 + 4)
+
+                    Rectangle()
+                        .fill(Theme.textPrimary.opacity(0.85))
+                        .frame(width: 1.2, height: plotH)
+                        .position(x: cursorX, y: Self.topPad + plotH / 2)
 
                     tooltip(selection, max(120, geo.size.width - 16))
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { tooltipSize = $0 }
@@ -541,7 +537,7 @@ struct DayTimelineChart<Selection: Equatable, Trigger: Equatable, Tooltip: View>
                         .position(x: clampedX, y: clampedY)
                         .allowsHitTesting(false)
 
-                    OutsideTap {
+                    OutsideTouch {
                         self.selectedX = nil
                         self.selection = nil
                     }
@@ -549,20 +545,16 @@ struct DayTimelineChart<Selection: Equatable, Trigger: Equatable, Tooltip: View>
                 }
             }
             .contentShape(.rect)
-            .gesture(
-                SpatialTapGesture().onEnded { tap in
-                    guard interactive else { return }
-                    let x = min(plotW, max(0, tap.location.x - leftPad))
-                    if let current = selectedX, abs(current - x) <= 8 {
-                        selectedX = nil
-                        selection = nil
-                    } else {
-                        selectedX = x
-                        selection = select(Double(x), Double(plotW))
-                    }
-                },
-                isEnabled: interactive
-            )
+            .gesture(HorizontalPan(changed: { _, point in
+                updateSelection(at: point.x, width: plotW)
+            }))
+            .gesture(SpatialTapGesture().onEnded { tap in
+                updateSelection(at: tap.location.x, width: plotW, toggle: true)
+            }, isEnabled: interactive)
+            .onDisappear {
+                selectedX = nil
+                selection = nil
+            }
             .onChange(of: day) {
                 selectedX = nil
                 selection = nil
@@ -574,7 +566,18 @@ struct DayTimelineChart<Selection: Equatable, Trigger: Equatable, Tooltip: View>
             }
         }
         .accessibilityLabel(accessibilityLabelText)
-        .sensoryFeedback(.selection, trigger: selection) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: selection != nil) { _, selected in selected }
+    }
+
+    private func updateSelection(at location: CGFloat, width: CGFloat, toggle: Bool = false) {
+        let x = min(width, max(0, location - leftPad))
+        if toggle, let current = selectedX, abs(current - x) <= 8 {
+            selectedX = nil
+            selection = nil
+        } else {
+            selectedX = x
+            selection = select(Double(x), Double(width))
+        }
     }
 }
 

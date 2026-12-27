@@ -69,3 +69,19 @@ private struct ThemedYAxis: ViewModifier {
         }
     }
 }
+
+extension View {
+    /// A linked chart can have samples on different days for each series.
+    func dashboardScrubbing(_ series: [(String, Color, [DatedValue])], centered: Bool = false, format: @escaping (Double) -> String) -> some View {
+        let dates = Set(series.flatMap { $0.2.map(\.date) }).sorted()
+        let positions = centered ? dates.map { $0.addingTimeInterval(12 * 3600) } : dates
+        return chartScrubbing(positions, linked: true) { index in
+            let date = dates[index]
+            let lines = series.compactMap { label, color, points -> ChartCallout.Line? in
+                guard let point = points.first(where: { $0.date == date }) else { return nil }
+                return .init(label: label, value: format(point.value), color: color)
+            }
+            return ChartCallout(title: date.formatted(.dateTime.month().day()), lines: lines)
+        }
+    }
+}

@@ -116,3 +116,41 @@ struct HealthActivity: SyncedRecord {
         return shared > 0 && shared >= shorter / 2
     }
 }
+
+enum ActivitySource: Int, Sendable {
+    case app, whoop, health
+}
+
+protocol RecordedActivity {
+    var source: ActivitySource { get }
+    var start: Date { get }
+    var end: Date { get }
+}
+
+extension HealthActivity {
+    /// Compare full recordings before Steps splits them at midnight. A sub-minute difference
+    /// can be recorder start/stop jitter, so keep WHOOP's strain for those near ties.
+    static func preferred<T: RecordedActivity>(_ sessions: [T], calendar: Calendar) -> [T] {
+        func priority(_ session: T) -> TimeInterval {
+            if session.source == .app { return .infinity }
+            return session.end.timeIntervalSince(session.start) + (session.source == .whoop ? shortest : 0)
+        }
+
+        var kept: [Date: [T]] = [:]
+        var accepted = Set<Int>()
+        for index in sessions.indices.sorted(by: { priority(sessions[$0]) > priority(sessions[$1]) }) {
+            let session = sessions[index]
+            let first = calendar.startOfDay(for: session.start)
+            let last = calendar.startOfDay(for: session.end)
+            let matches = (kept[first] ?? []) + (first == last ? [] : kept[last] ?? [])
+            if matches.contains(where: {
+                $0.source != session.source && sameSession(($0.start, $0.end), (session.start, session.end))
+            }) { continue }
+            kept[first, default: []].append(session)
+            if first != last { kept[last, default: []].append(session) }
+            accepted.insert(index)
+        }
+        // Preserve the caller's order for attributing shared time between distinct sessions.
+        return sessions.indices.compactMap { accepted.contains($0) ? sessions[$0] : nil }
+    }
+}

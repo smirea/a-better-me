@@ -31,7 +31,7 @@ private struct PingCardView: View {
                 }
             case let .week(averages, steps):
                 DashboardCard(title: card.ping.name, period: "Last 7 Days", value: card.value?.niceText, unit: "of \(steps) avg") {
-                    MiniBars(values: averages, color: card.ping.tint, top: Double(steps))
+                    MiniBars(values: averages, color: card.ping.tint, unit: "of \(steps)", top: Double(steps))
                 }
             }
         }
