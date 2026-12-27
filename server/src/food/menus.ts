@@ -70,8 +70,11 @@ const indexed = MENUS.flatMap((menu) =>
 const byId = new Map(indexed.map((entry) => [entry.id, entry]));
 const byCode = new Map(indexed.map((entry) => [`${entry.menu.key}/${entry.food.code}`, entry]));
 
+/** How the id of every chain starts, and no random one, so that a phone tells a chain without asking (`Place.isChain`). */
+const CHAIN = "00000000-";
+export const isChain = (id: string) => id.startsWith(CHAIN);
 /** The id of the place a chain is, which follows from its key as those of its foods do. */
-const placeId = (menu: Menu) => derivedId(menu.key, "place");
+const placeId = (menu: Menu) => CHAIN + derivedId(menu.key, "place").slice(CHAIN.length);
 
 /** How many items each chain sells, by its place id. */
 export const menuSizes = new Map(MENUS.map((menu) => [placeId(menu), menu.items.filter(({ within }) => !within).length]));

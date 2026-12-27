@@ -6,8 +6,6 @@ import SwiftUI
 /// website, and notes. `onCreate` hears a new place, so the library can show it.
 struct PlaceEditor: View {
     private let editing: Place?
-    /// Off for a chain, which is everyone's.
-    private let deletable: Bool
     private let onCreate: ((Place) -> Void)?
     private let opened: PlaceDraft
     private let draftKey: String
@@ -23,9 +21,8 @@ struct PlaceEditor: View {
     @State private var showErrors = false
     @FocusState private var focus: PlaceDraft.Field?
 
-    init(place: Place? = nil, draft: PlaceDraft? = nil, deletable: Bool = true, onCreate: ((Place) -> Void)? = nil) {
+    init(place: Place? = nil, draft: PlaceDraft? = nil, onCreate: ((Place) -> Void)? = nil) {
         editing = place
-        self.deletable = deletable
         self.onCreate = onCreate
         let initial = place.map(PlaceDraft.init) ?? draft ?? PlaceDraft()
         opened = initial
@@ -73,7 +70,7 @@ struct PlaceEditor: View {
                         .focused($focus, equals: .notes)
                         .accessibilityLabel("Notes")
                 }
-                if editing != nil, deletable {
+                if let editing, !editing.isChain {
                     ThemedSection {
                         Button("Delete Place", systemImage: "trash", role: .destructive) { delete() }
                             .foregroundStyle(Theme.destructive)

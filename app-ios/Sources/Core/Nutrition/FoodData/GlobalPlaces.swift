@@ -44,11 +44,7 @@ struct GlobalMenu: Decodable, Hashable, Sendable {
 extension FoodDatabaseClient {
     var places: AsyncThrowingStream<[GlobalPlace], any Error> { kept("places") }
 
-    /// Nil for a place that is only the owner's.
-    func menu(of place: UUID) async throws -> AsyncThrowingStream<GlobalMenu, any Error>? {
-        for try await chains in places { return chains.contains { $0.place.id == place } ? kept("places/\(Place.key(place))") : nil }
-        return nil
-    }
+    func menu(ofChain place: UUID) -> AsyncThrowingStream<GlobalMenu, any Error> { kept("places/\(Place.key(place))") }
 
     /// What the server said last, at once and without a network, then what it says now when that is something else. Throws
     /// only when there is neither.

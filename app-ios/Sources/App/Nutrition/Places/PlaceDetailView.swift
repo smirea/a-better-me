@@ -65,7 +65,7 @@ struct PlaceDetailView: View {
         .task(id: attempt) {
             reading = .now
             do {
-                if let menus = try await FoodDatabaseClient.live.menu(of: placeID) { for try await menu in menus { chain = menu } }
+                if Place.isChain(placeID) { for try await menu in FoodDatabaseClient.live.menu(ofChain: placeID) { chain = menu } }
                 reading = .done
             } catch {
                 if !Task.isCancelled { reading = .failed }
@@ -128,7 +128,7 @@ struct PlaceDetailView: View {
                 Button("Edit", systemImage: "pencil") { editing = true }
             }
         }
-        .sheet(isPresented: $editing) { PlaceEditor(place: place, deletable: chain == nil) }
+        .sheet(isPresented: $editing) { PlaceEditor(place: place) }
         .sheet(item: $sheet) { $0.editor }
         .navigationDestination(item: $openedFood) { FoodPage(food: $0.id, found: $0.found) }
     }
@@ -194,8 +194,7 @@ struct PlaceDetailView: View {
                 Button("Show all \(items.count)") { showsAll = true }.font(AppFont.rowTitle)
             }
             if reading == .failed {
-                LabeledContent("Couldn’t load the published menu") { Button("Try Again") { attempt += 1 } }
-                    .font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+                LoadFailedRow("Couldn’t load the published menu") { attempt += 1 }
             }
         } actions: {
             Menu("Add Item") {

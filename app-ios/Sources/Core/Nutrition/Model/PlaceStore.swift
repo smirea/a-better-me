@@ -6,7 +6,11 @@ extension LocalStore {
     func savePlace(_ place: Place) {
         write { db in
             var saved = place
-            guard let existing = try Place.fetchOne(db, key: place.key) else { return try saved.insert(db) }
+            guard let existing = try Place.fetchOne(db, key: place.key) else {
+                // A chain comes without dates.
+                (saved.createdAt, saved.updatedAt) = (.now, .now)
+                return try saved.insert(db)
+            }
             saved.createdAt = existing.createdAt
             try saved.update(db, from: existing)
         }

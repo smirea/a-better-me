@@ -52,7 +52,7 @@ struct FoodLibraryView: View {
     @Observe(Food.library, async: true) private var foods
     @Observe(FavoriteFood.all, async: true) private var favorites
     @Observe(Place.listings) private var ownPlaces
-    @State private var chains: [GlobalPlace] = []
+    @State private var chains = ChainList()
     @AppStorage(Tab.storageKey) private var tab = Tab.recipes
     @AppStorage(LibrarySort.storageKey) private var sort = LibrarySort.lastEaten
     @State private var query = ""
@@ -107,7 +107,7 @@ struct FoodLibraryView: View {
             if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe.asMade) }
         }
         .sensoryFeedback(.success, trigger: favorited)
-        .task { await $chains.follow() }
+        .task(id: chains.attempt) { await $chains.follow() }
         .feedback(self)
     }
 
@@ -156,18 +156,21 @@ struct FoodLibraryView: View {
 
     private var shownPlaces: [PlaceListing] {
         let query = query.trimmingCharacters(in: .whitespaces)
-        let places = PlaceListing.all(ownPlaces, chains: chains)
+        let places = PlaceListing.all(ownPlaces, chains: chains.places)
         return query.isEmpty ? places : places.filter { $0.place.name.localizedCaseInsensitiveContains(query) }
     }
 
-    private var placeRows: some View {
+    @ViewBuilder private var placeRows: some View {
+        if chains.hasFailed {
+            LoadFailedRow("Couldn’t load the chains") { chains.attempt += 1 }.listRowBackground(Color.clear)
+        }
         ForEach(shownPlaces) { listing in
             Button { openPlace(listing.place.id) } label: { PlaceRow(listing: listing) }
                 .buttonStyle(.plain)
                 .listRowInsets(EdgeInsets(top: 6, leading: Theme.margin, bottom: 6, trailing: Theme.margin))
                 .listRowBackground(Color.clear)
                 .swipeActions {
-                    if !listing.isChain {
+                    if !listing.place.isChain {
                         Button("Delete", systemImage: "trash") {
                             toasts.deleted(listing.place.name, store.deletePlace(listing.place.id), in: store)
                         }
@@ -252,7 +255,7 @@ struct FoodLibraryView: View {
     private var emptyState: some View {
         let isEmpty = switch tab {
         case .recipes, .foods: $foods && shownFoods.isEmpty
-        case .places: shownPlaces.isEmpty
+        case .places: shownPlaces.isEmpty && !chains.hasFailed
         case .favorites: $favorites && LibraryFilter.favorites(favorites, matching: query).isEmpty
         }
         if isEmpty {

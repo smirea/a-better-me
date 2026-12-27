@@ -8,8 +8,6 @@ struct PlaceListing: Hashable, Identifiable, Sendable {
     let visits: Int
     let lastVisit: CalendarDay?
     let items: Int
-    /// Everyone's, so not the owner's to delete.
-    var isChain = false
 
     var id: UUID { place.id }
 
@@ -18,9 +16,9 @@ struct PlaceListing: Hashable, Identifiable, Sendable {
         let sizes = Dictionary(chains.map { ($0.place.id, $0.itemCount) }) { first, _ in first }
         let ids = Set(stored.map(\.id))
         return stored.filter { !$0.place.isArchived }.map {
-            PlaceListing(place: $0.place, visits: $0.visits, lastVisit: $0.lastVisit, items: max($0.items, sizes[$0.id] ?? 0), isChain: sizes[$0.id] != nil)
+            PlaceListing(place: $0.place, visits: $0.visits, lastVisit: $0.lastVisit, items: max($0.items, sizes[$0.id] ?? 0))
         }
-            + chains.filter { !ids.contains($0.place.id) }.sorted { $0.place.name < $1.place.name }.map { PlaceListing(place: $0.place, visits: 0, lastVisit: nil, items: $0.itemCount, isChain: true) }
+            + chains.filter { !ids.contains($0.place.id) }.sorted { $0.place.name < $1.place.name }.map { PlaceListing(place: $0.place, visits: 0, lastVisit: nil, items: $0.itemCount) }
     }
 }
 

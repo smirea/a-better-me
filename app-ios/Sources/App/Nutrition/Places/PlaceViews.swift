@@ -95,10 +95,39 @@ func visitTitle(_ visit: PlaceVisit) -> String {
     "\(NutritionFormat.dayTitle(visit.day)) · \(visit.section.name)"
 }
 
-extension Binding<[GlobalPlace]> {
-    /// Keeps the chains as the server lists them. Without an answer yet, only the owner's own places are listed.
+/// The chains as the server lists them.
+struct ChainList {
+    var places: [GlobalPlace] = []
+    /// Nothing came, now or before.
+    var hasFailed = false
+    /// Raise it to ask again.
+    var attempt = 0
+}
+
+extension Binding<ChainList> {
     @MainActor func follow() async {
-        do { for try await chains in FoodDatabaseClient.live.places { wrappedValue = chains } } catch {}
+        wrappedValue.hasFailed = false
+        do {
+            for try await places in FoodDatabaseClient.live.places { wrappedValue.places = places }
+        } catch {
+            wrappedValue.hasFailed = !Task.isCancelled
+        }
+    }
+}
+
+/// In place of rows the server didn't answer with.
+struct LoadFailedRow: View {
+    let title: String
+    let retry: () -> Void
+
+    init(_ title: String, retry: @escaping () -> Void) {
+        (self.title, self.retry) = (title, retry)
+    }
+
+    var body: some View {
+        LabeledContent(title) { Button("Try Again", action: retry) }
+            .font(AppFont.rowDetail)
+            .foregroundStyle(Theme.textSecondary)
     }
 }
 
@@ -107,11 +136,11 @@ struct PlacePicker: View {
     @Binding var selection: UUID?
     @Environment(LocalStore.self) private var store
     @Observe(Place.byName) private var places
-    @State private var chains: [GlobalPlace] = []
+    @State private var chains = ChainList()
 
     var body: some View {
         let stored = Set(places.map(\.id))
-        let options = places.filter { !$0.isArchived || $0.id == selection } + chains.map(\.place).filter { !stored.contains($0.id) }
+        let options = places.filter { !$0.isArchived || $0.id == selection } + chains.places.map(\.place).filter { !stored.contains($0.id) }
         Picker(selection: $selection) {
             Text("None").tag(UUID?.none)
             ForEach(options) { Text($0.name).tag(UUID?.some($0.id)) }
@@ -121,7 +150,7 @@ struct PlacePicker: View {
         .task { await $chains.follow() }
         // A chain is stored by choosing it, so what is saved names a place that is here.
         .onChange(of: selection) { _, id in
-            if let chain = chains.first(where: { $0.place.id == id }) { store.keep(chain.place) }
+            if let chain = chains.places.first(where: { $0.place.id == id }) { store.keep(chain.place) }
         }
     }
 }

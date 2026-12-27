@@ -43,6 +43,10 @@ struct Place: Stamped {
     var createdAt: Date
     var updatedAt: Date
 
+    /// Everyone's, with a menu the server knows (`CHAIN` in `server/src/food/menus.ts`), so not the owner's to delete.
+    var isChain: Bool { Self.isChain(id) }
+    static func isChain(_ id: UUID) -> Bool { key(id).hasPrefix("00000000-") }
+
     init(id: UUID = UUID(), name: String, kind: PlaceKind? = nil, at date: Date = .now) {
         self.id = id
         self.name = name
