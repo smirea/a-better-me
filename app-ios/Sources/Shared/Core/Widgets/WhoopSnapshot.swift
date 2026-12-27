@@ -22,11 +22,21 @@ struct WhoopSnapshot: AppGroupFile, Equatable, Sendable {
     static var url: URL? { AppGroup.url("Widgets/whoop.json") }
 
     /// The fresher of this and the shared file, which it replaces when newer: the app's copy can be behind what a widget
-    /// already fetched, and the other way around.
+    /// already fetched, and the other way around. The two are separate processes, so the check and the write are one
+    /// coordinated step.
     func keepingNewest() throws -> WhoopSnapshot {
-        if let saved = Self.load(), saved.syncedAt > syncedAt { return saved }
-        try save()
-        return self
+        guard let url = Self.url else { throw CocoaError(.fileNoSuchFile) }
+        var refused: NSError?
+        var result = Result<WhoopSnapshot, any Error>.success(self)
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &refused) { _ in
+            result = Result {
+                if let saved = Self.load(), saved.syncedAt > syncedAt { return saved }
+                try save()
+                return self
+            }
+        }
+        if let refused { throw refused }
+        return try result.get()
     }
 
     var calories: Double? { kilojoules.map { $0 / 4.184 } }
