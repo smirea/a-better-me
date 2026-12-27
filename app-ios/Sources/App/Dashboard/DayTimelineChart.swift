@@ -140,6 +140,8 @@ struct DayTimelineDetailView<
     let emptyIcon: String
     let emptyDescription: String
     let openPing: (Ping) -> Void
+    /// The day it opens on, which the card that led here was showing.
+    var initialDay = CalendarDay.today
     let emptySnapshot: (CalendarDay) -> Snapshot
     let query: (CalendarDay) -> DatabaseQuery<Snapshot>
     let isEmpty: (Snapshot) -> Bool
@@ -151,7 +153,9 @@ struct DayTimelineDetailView<
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dayReset) private var dayReset
-    @State private var day = CalendarDay.today
+    @State private var picked: CalendarDay?
+
+    private var day: CalendarDay { picked ?? initialDay }
 
     var body: some View {
         DayTimelineDetailBody(
@@ -170,18 +174,18 @@ struct DayTimelineDetailView<
         )
         .background(Theme.background)
         .safeAreaInset(edge: .top, spacing: 0) {
-            DayHeaderRow(day: $day) {
+            DayHeaderRow(day: Binding(get: { day }, set: { picked = $0 })) {
                 Button("Back", systemImage: "chevron.backward", action: dismiss.callAsFunction)
             } strip: {
                 DayStrip(selected: day) { shown in
-                    pill(shown, shown == day) { day = shown }
+                    pill(shown, shown == day) { picked = shown }
                 }
             }
             .padding(.bottom, 6)
             .background(Theme.background)
             .feedback("\(title) Header", data: day)
         }
-        .onChange(of: dayReset) { day = .today }
+        .onChange(of: dayReset) { picked = .today }
         .navigationTitle(title)
         .toolbarVisibility(.hidden, for: .navigationBar)
         .feedback(title, data: day)

@@ -21,7 +21,7 @@ struct DashboardTab: View {
                 .navigationDestination(for: DashboardRoute.self) { route in
                     switch route {
                     case .settings: SettingsView()
-                    case .strain: StrainDetailView { path.append(DashboardRoute.ping($0.id)) }
+                    case let .strain(day): StrainDetailView(initialDay: day) { path.append(DashboardRoute.ping($0.id)) }
                     case .glucose: GlucoseDetailView { path.append(DashboardRoute.ping($0.id)) }
                     case let .ping(id): PingHistoryView(pingID: id)
                     case .allMuscles: AllMusclesView()

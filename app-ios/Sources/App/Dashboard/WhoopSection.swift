@@ -6,13 +6,15 @@ import SwiftUI
 /// baselines, and the week's strain and recovery. Before the first sync it draws nothing, as an empty section does.
 struct WhoopSection: View {
     @Observe(WhoopDashboard.query, async: true) private var whoop
+    @Environment(\.localToday) private var localToday
 
     var body: some View {
         if let whoop {
+            let shown = CalendarDay(whoop.latest.id) ?? localToday
             VStack(alignment: .leading, spacing: 16) {
                 SectionHeader(DashboardSection.whoop.title) {
                     HStack(spacing: 12) {
-                        if let day = whoop.latest.dayLabel() {
+                        if let day = whoop.latest.dayLabel(today: localToday) {
                             Text(day).font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
                         }
                         if let battery = StrapBattery.shared.reading { WhoopBatteryLabel(battery: battery) }
@@ -20,15 +22,13 @@ struct WhoopSection: View {
                     .underline(false)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.columnWidth), spacing: 24, alignment: .top)], spacing: 28) {
-                    NavigationLink(value: DashboardRoute.strain) {
+                    NavigationLink(value: DashboardRoute.strain(shown)) {
                         WhoopRingsRow(whoop: whoop.latest, ringSize: 92).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    if let day = CalendarDay(whoop.latest.id) {
-                        StrainDashboardCard(day: day).id(day)
-                    }
+                    StrainDashboardCard(day: shown).id(shown)
                     if !whoop.keyStats.isEmpty { WhoopKeyStats(stats: whoop.keyStats) }
-                    if whoop.week.count > 1, let end = CalendarDay(whoop.latest.id) { WhoopWeekChart(week: whoop.week, end: end) }
+                    if whoop.week.count > 1 { WhoopWeekChart(week: whoop.week, end: shown) }
                 }
             }
             .padding(.horizontal, Theme.margin)
@@ -137,16 +137,17 @@ private struct WhoopWeekChart: View {
                 RectangleMark(x: .value("Day", end.description), width: .ratio(0.8))
                     .foregroundStyle(Theme.surfaceRaised)
                 ForEach(week, id: \.id) { day in
+                    let strainHeight = day.strain.map { $0 / WhoopSnapshot.maxStrain * 100 }
+                    let recoveryOnTop = Double(day.recoveryScore ?? 100) >= strainHeight ?? 0
                     if let recovery = day.recoveryScore {
                         LineMark(x: .value("Day", day.id), y: .value("Recovery", Double(recovery)), series: .value("Series", "Recovery"))
                             .foregroundStyle(Theme.textTertiary)
-                        point(day.id, Double(recovery), "\(recovery)%", WhoopColor.recovery(recovery), .top)
+                        point(day.id, Double(recovery), "\(recovery)%", WhoopColor.recovery(recovery), recoveryOnTop ? .top : .bottom)
                     }
-                    if let strain = day.strain {
-                        let height = strain / WhoopSnapshot.maxStrain * 100
+                    if let height = strainHeight {
                         LineMark(x: .value("Day", day.id), y: .value("Strain", height), series: .value("Series", "Strain"))
                             .foregroundStyle(WhoopColor.strain.opacity(0.7))
-                        point(day.id, height, day.strainText ?? "", WhoopColor.strain, .bottom)
+                        point(day.id, height, day.strainText ?? "", WhoopColor.strain, recoveryOnTop ? .bottom : .top)
                     }
                 }
             }

@@ -77,7 +77,7 @@ final class WidgetPublisher {
             onChange: { [weak self] in
                 guard let self, let snapshot = $0, snapshot != publishedWhoop else { return }
                 publishedWhoop = snapshot
-                write(kinds: WidgetKind.whoop) { try snapshot.save() }
+                write(kinds: WidgetKind.whoop) { _ = try snapshot.keepingNewest() }
             }
         )
     }

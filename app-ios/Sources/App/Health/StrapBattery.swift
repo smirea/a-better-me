@@ -94,7 +94,10 @@ extension StrapBattery: @preconcurrency CBCentralManagerDelegate, @preconcurrenc
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
-        if let error { Self.log.warning("Reading the strap's battery failed: \(String(describing: error))") }
+        if let error {
+            Self.log.warning("Reading the strap's battery failed: \(String(describing: error))")
+            return finish(nil)
+        }
         finish(characteristic.value?.first.map(Int.init))
     }
 }

@@ -25,12 +25,12 @@ struct WhoopDashboard: Equatable, Sendable {
 
 extension WhoopSnapshot {
     fileprivate static let columns = """
-    id, sleep_score, recovery_score, strain, strain_target, strain_target_low, strain_target_high, hrv_ms, kilojoules
+    id, synced_at, sleep_score, recovery_score, strain, strain_target, strain_target_low, strain_target_high, hrv_ms, kilojoules
     """
 
     init(row: Row) {
         self.init(
-            id: row["id"], sleepScore: row["sleep_score"], recoveryScore: row["recovery_score"], strain: row["strain"],
+            id: row["id"], syncedAt: row["synced_at"], sleepScore: row["sleep_score"], recoveryScore: row["recovery_score"], strain: row["strain"],
             strainTarget: row["strain_target"], strainTargetLow: row["strain_target_low"], strainTargetHigh: row["strain_target_high"],
             hrvMs: row["hrv_ms"], kilojoules: row["kilojoules"]
         )

@@ -34,7 +34,7 @@ struct WhoopEntry: TimelineEntry {
     static let sample = WhoopEntry(
         date: .now,
         whoop: WhoopSnapshot(
-            id: CalendarDay.today.description, sleepScore: 82, recoveryScore: 87, strain: 15.6, strainTarget: 16.4, strainTargetLow: 15.4,
+            id: CalendarDay.today.description, syncedAt: "", sleepScore: 82, recoveryScore: 87, strain: 15.6, strainTarget: 16.4, strainTargetLow: 15.4,
             strainTargetHigh: 17.6, hrvMs: 152, kilojoules: 9623
         ),
         battery: WhoopBattery(percent: 80, readAt: .now)
@@ -60,10 +60,7 @@ struct WhoopProvider: TimelineProvider {
     private static func entry() async -> WhoopEntry {
         var whoop = WhoopSnapshot.load()
         do {
-            if let fresh = try await fetch() {
-                whoop = fresh
-                try fresh.save()
-            }
+            if let fresh = try await fetch() { whoop = try fresh.keepingNewest() }
         } catch {
             log.warning("The WHOOP widget kept its last scores: \(String(describing: error))")
         }

@@ -9,7 +9,7 @@ struct StrainDashboardCard: View {
         DayTimelineDashboardCard(
             title: "Stress Monitor",
             accessibilityLabel: "Stress Monitor",
-            route: .strain,
+            route: .strain(day),
             day: day,
             emptyIcon: "waveform.path.ecg",
             emptyMessage: "Waiting for today's WHOOP sync",

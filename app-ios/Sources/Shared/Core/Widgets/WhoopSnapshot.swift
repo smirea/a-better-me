@@ -6,6 +6,8 @@ struct WhoopSnapshot: AppGroupFile, Equatable, Sendable {
     /// The day WHOOP files the cycle under, `YYYY-MM-DD`. A cycle starts when the owner falls asleep, so after midnight
     /// the latest one is still yesterday's.
     let id: String
+    /// When the server read it from WHOOP, as ISO 8601 UTC text, which sorts by time.
+    let syncedAt: String
     var sleepScore: Int?
     var recoveryScore: Int?
     var strain: Double?
@@ -18,6 +20,14 @@ struct WhoopSnapshot: AppGroupFile, Equatable, Sendable {
     static let maxStrain = 21.0
 
     static var url: URL? { AppGroup.url("Widgets/whoop.json") }
+
+    /// The fresher of this and the shared file, which it replaces when newer: the app's copy can be behind what a widget
+    /// already fetched, and the other way around.
+    func keepingNewest() throws -> WhoopSnapshot {
+        if let saved = Self.load(), saved.syncedAt > syncedAt { return saved }
+        try save()
+        return self
+    }
 
     var calories: Double? { kilojoules.map { $0 / 4.184 } }
 

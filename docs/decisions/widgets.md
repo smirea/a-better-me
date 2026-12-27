@@ -30,7 +30,7 @@ Home Screen and Lock Screen widgets, and the Control Center control. The referen
 
 ## WHOOP
 
-- **The widget asks the server itself.** WHOOP reaches the app through the server, which syncs hourly, so a snapshot only the app writes would stay as old as the last time it was open. `WhoopProvider` reads the newest row of `GET /api/whoop-days` every 30 minutes, within WidgetKit's budget, and keeps it in `Widgets/whoop.json`; `WidgetPublisher` writes the same file and reloads the widgets when the app syncs a newer row. Offline it draws that file, naming the day when it isn't today's. This is why the extension's `Info.plist` carries `API_URL` and `OWNER_TOKEN`, inside the same app bundle that already ships them. Recorded by `claude-code/claude-opus-5-6` (unknown).
+- **The widget asks the server itself.** WHOOP reaches the app through the server, which syncs hourly, so a snapshot only the app writes would stay as old as the last time it was open. `WhoopProvider` reads the newest row of `GET /api/whoop-days` every 30 minutes, within WidgetKit's budget, and keeps it in `Widgets/whoop.json`; `WidgetPublisher` writes the same file and reloads the widgets when the app syncs a newer row. Whichever copy WHOOP was read for last wins (`syncedAt`), so a cold launch offline doesn't put the app's older row back. Offline it draws that file, naming the day when it isn't today's. This is why the extension's `Info.plist` carries `API_URL` and `OWNER_TOKEN`, inside the same app bundle that already ships them. Recorded by `claude-code/claude-opus-5-6` (unknown).
 - **The battery is the app's reading,** from `Widgets/whoop-battery.json`, since an extension can't use Bluetooth ([Health data](health.md)).
 
 ## Quick actions
