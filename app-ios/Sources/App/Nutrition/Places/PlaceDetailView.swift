@@ -6,11 +6,13 @@ struct PlaceDetailView: View {
 
     private let session: LoggerSession?
     private let open: ((LoggerPick) -> Void)?
+    @Environment(LocalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     private let placeID: UUID
     @Observe private var stored: PlacePage?
     @State private var chain: GlobalMenu?
-    @State private var chainRead = false
+    @State private var reading = Reading.now
+    @State private var attempt = 0
     @State private var merged = ViewMemo<Sources, PlacePage?>()
     @State private var showsAll = false
     @State private var editing = false
@@ -22,6 +24,9 @@ struct PlaceDetailView: View {
     @State private var query = ""
     @State private var visitStats = ViewMemo<[PlaceVisit], (days: Int, average: Double)>()
     @State private var filtered = ViewMemo<MenuFilter, [PlaceMenuItem]>()
+
+    /// What the chain's menu is up to. `failed` with nothing to show from before.
+    private enum Reading { case now, done, failed }
 
     private struct Sources: Equatable {
         let stored: PlacePage?
@@ -47,19 +52,28 @@ struct PlaceDetailView: View {
                     content(page, proxy: proxy)
                 }
                 .feedback(self)
-            } else if chainRead {
-                ContentUnavailableView("Couldn’t load this place", systemImage: "wifi.slash")
-            } else {
+            } else if reading == .now {
                 ProgressView()
+            } else {
+                ContentUnavailableView {
+                    Label("Couldn’t load this place", systemImage: "wifi.slash")
+                } actions: {
+                    Button("Try Again") { attempt += 1 }
+                }
             }
         }
-        .task {
-            for await menu in FoodDatabaseClient.live.menu(of: placeID) { chain = menu }
-            chainRead = !Task.isCancelled
+        .task(id: attempt) {
+            reading = .now
+            do {
+                if let menus = try await FoodDatabaseClient.live.menu(of: placeID) { for try await menu in menus { chain = menu } }
+                reading = .done
+            } catch {
+                if !Task.isCancelled { reading = .failed }
+            }
         }
-        // The editor's Delete leaves this page behind. A chain is still there without the owner's visits.
+        // The editor's Delete leaves this page behind.
         .onChange(of: stored == nil) { _, isGone in
-            if isGone, chain == nil { dismiss() }
+            if isGone { dismiss() }
         }
     }
 
@@ -114,7 +128,7 @@ struct PlaceDetailView: View {
                 Button("Edit", systemImage: "pencil") { editing = true }
             }
         }
-        .sheet(isPresented: $editing) { PlaceEditor(place: place) }
+        .sheet(isPresented: $editing) { PlaceEditor(place: place, deletable: chain == nil) }
         .sheet(item: $sheet) { $0.editor }
         .navigationDestination(item: $openedFood) { FoodPage(food: $0.id, found: $0.found) }
     }
@@ -150,9 +164,11 @@ struct PlaceDetailView: View {
         let isCut = !showsAll && query.isEmpty && items.count > Self.shownAtFirst
         return ThemedSection("Menu") {
             if page.menu.isEmpty {
-                Text("Save what you order here as items, so the next visit is a tap.")
-                    .font(AppFont.rowDetail)
-                    .foregroundStyle(Theme.textSecondary)
+                if reading == .done {
+                    Text("Save what you order here as items, so the next visit is a tap.")
+                        .font(AppFont.rowDetail)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             } else {
                 GlassSearchField(text: $query, prompt: "Search menu", inList: true)
                     .focused($searching)
@@ -177,10 +193,14 @@ struct PlaceDetailView: View {
             if isCut {
                 Button("Show all \(items.count)") { showsAll = true }.font(AppFont.rowTitle)
             }
+            if reading == .failed {
+                LabeledContent("Couldn’t load the published menu") { Button("Try Again") { attempt += 1 } }
+                    .font(AppFont.rowDetail).foregroundStyle(Theme.textSecondary)
+            }
         } actions: {
             Menu("Add Item") {
-                Button("Create Food", systemImage: "carrot") { create(.newFood(foodDraft(page.place))) }
-                Button("Create Recipe", systemImage: "frying.pan") { create(.newRecipe(recipeDraft(page.place))) }
+                Button("Create Food", systemImage: "carrot") { create(.newFood(foodDraft(page.place)), at: page.place) }
+                Button("Create Recipe", systemImage: "frying.pan") { create(.newRecipe(recipeDraft(page.place)), at: page.place) }
             }
             .accessibilityLabel("Add Menu Item")
         }
@@ -221,7 +241,9 @@ struct PlaceDetailView: View {
         openedFood = item
     }
 
-    private func create(_ kind: LibraryEditorSheet.Kind) {
+    /// A chain is stored first, so what is saved names a place that is here.
+    private func create(_ kind: LibraryEditorSheet.Kind, at place: Place) {
+        store.keep(place)
         sheet = LibraryEditorSheet(kind, add: session.map { session in { session.add($0) } })
     }
 

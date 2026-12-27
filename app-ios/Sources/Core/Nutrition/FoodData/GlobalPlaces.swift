@@ -31,35 +31,44 @@ struct GlobalMenu: Decodable, Hashable, Sendable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
-        place = try container.decode(GlobalPlace.self, forKey: .place).place
-        items = try container.decode([FoodAnswer].self, forKey: .items).compactMap(\.found).compactMap { found in
-            found.helping().map { PlaceMenuItem(helping: $0, timesLogged: 0, found: found) }
+        let place = try container.decode(GlobalPlace.self, forKey: .place).place
+        items = try container.decode([FoodAnswer].self, forKey: .items).compactMap { answer in
+            guard var found = answer.found, let helping = found.helping() else { return nil }
+            found.place = place
+            return PlaceMenuItem(helping: helping, timesLogged: 0, found: found)
         }
+        self.place = place
     }
 }
 
 extension FoodDatabaseClient {
-    var places: AsyncStream<[GlobalPlace]> { kept("places") }
+    var places: AsyncThrowingStream<[GlobalPlace], any Error> { kept("places") }
 
-    /// Finishes without a menu for a place that is only the owner's.
-    func menu(of place: UUID) -> AsyncStream<GlobalMenu> { kept("places/\(Place.key(place))") }
+    /// Nil for a place that is only the owner's.
+    func menu(of place: UUID) async throws -> AsyncThrowingStream<GlobalMenu, any Error>? {
+        for try await chains in places { return chains.contains { $0.place.id == place } ? kept("places/\(Place.key(place))") : nil }
+        return nil
+    }
 
-    /// What the server said last, at once and without a network, then what it says now when that is something else.
-    private func kept<Answer: Decodable & Sendable>(_ path: String) -> AsyncStream<Answer> {
-        AsyncStream { continuation in
+    /// What the server said last, at once and without a network, then what it says now when that is something else. Throws
+    /// only when there is neither.
+    private func kept<Answer: Decodable & Sendable>(_ path: String) -> AsyncThrowingStream<Answer, any Error> {
+        AsyncThrowingStream { continuation in
             let task = Task.detached {
-                defer { continuation.finish() }
                 let file = URL.cachesDirectory.appending(path: "a-better-me/food-database/\(path).json")
                 let old = try? Data(contentsOf: file)
-                if let old, let answer = try? JSONDecoder().decode(Answer.self, from: old) { continuation.yield(answer) }
+                let answer = old.flatMap { try? JSONDecoder().decode(Answer.self, from: $0) }
+                if let answer { continuation.yield(answer) }
                 do {
                     let (data, response) = try await get(endpoint.appending(path: path))
-                    guard response.statusCode != 404, data != old else { return }
+                    if data == old, answer != nil { return continuation.finish() }
                     continuation.yield(try decode(Answer.self, data, response))
                     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try data.write(to: file, options: .atomic)
+                    continuation.finish()
                 } catch {
                     FoodSearch.log.info("Reading \(path) failed: \(String(describing: error))")
+                    continuation.finish(throwing: answer == nil ? error : nil)
                 }
             }
             continuation.onTermination = { _ in task.cancel() }

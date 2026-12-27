@@ -86,7 +86,7 @@ export const globalPlace = (id: string, now: string) => globalPlaces(now).find((
 /** Everything the chain with this place id sells, by name, a size at a time, and what only goes on something else last. */
 export function placeMenu(db: Db, id: string, now: string): FoundFood[] {
   const items = indexed.filter(({ menu, food }) => placeId(menu) === id && !food.within);
-  return found(db, items.toSorted((a, b) => Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || a.item.localeCompare(b.item) || a.size - b.size), now);
+  return listed(db, items.toSorted((a, b) => Number(a.food.topping ?? false) - Number(b.food.topping ?? false) || a.item.localeCompare(b.item) || a.size - b.size), items, items.length, now);
 }
 
 /** The chain the query names, which lets its menu fill every result. Its name can be spaced as anyone likes, and unfinished. */
@@ -135,13 +135,18 @@ export function searchMenus(db: Db, query: string, limit: number, now: string): 
         Number(b.menu.brand === chain) - Number(a.menu.brand === chain) || Number(a.isBeside) - Number(b.isBeside) || b.whole - a.whole || a.more - b.more || a.item.length - b.item.length ||
         a.item.localeCompare(b.item) || a.size - b.size,
     );
-  const foods = lives(db, matching.filter(({ isKnown }) => isKnown).map(({ id }) => id));
-  // Two that were merged are one result.
+  return listed(db, matching, matching.filter(({ isKnown }) => isKnown), limit, now);
+}
+
+/** The first of these, those of `mayBeSaved` as they are saved, corrections and all, and the rest as they would be. */
+function listed(db: Db, entries: Entry[], mayBeSaved: Entry[], limit: number, now: string): FoundFood[] {
+  const foods = lives(db, mayBeSaved.map(({ id }) => id));
+  // Two that were merged are one.
   const seen = new Set<string>();
-  const listed = matching.filter(({ id }) => seen.size < seen.add(foods.get(id)?.id ?? id).size).slice(0, limit);
-  const saved = knownAll(db, listed.flatMap(({ id }) => foods.get(id) ?? []));
-  const items = found(db, listed.filter(({ isKnown }) => !isKnown), now);
-  return listed.map(({ isKnown }) => (isKnown ? saved : items).shift()!);
+  const first = entries.filter(({ id }) => seen.size < seen.add(foods.get(id)?.id ?? id).size).slice(0, limit);
+  const saved = knownAll(db, first.flatMap(({ id }) => foods.get(id) ?? []));
+  const items = found(db, first.filter(({ id }) => !foods.has(id)), now);
+  return first.map(({ id }) => (foods.has(id) ? saved : items).shift()!);
 }
 
 /** The menu item with this food id, for an agent that names one a search found. */

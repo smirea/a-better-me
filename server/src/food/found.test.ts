@@ -571,6 +571,9 @@ test("what a logged item could have had is no food of the owner's until it is lo
   // The chain is a place before anyone has been there, and logging what it sells is a visit.
   expect(await chain()).toMatchObject({ name: "Chick-fil-A", visitCount: 0 });
   await log(salad.id);
+  await server.call("PATCH", `/foods/${salad.id}`, { version: { nutrients: { k: 720 } }, apply: "fix" });
+  const everything = (await server.call("GET", `/food-database/places/${salad.placeId}`)).body.items;
+  expect(everything.find((one: { food: { id: string } }) => one.food.id === salad.id).version).toMatchObject({ saved: true, contents: { nutrients: { k: 720 } } });
   expect(await chain()).toMatchObject({ id: salad.placeId, visitCount: 1 });
   expect(await menu()).toEqual([salad.name]);
   expect((await first("chick fil a creamy salsa dressing")).id).toBe(dressing.id);

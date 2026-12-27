@@ -95,6 +95,13 @@ func visitTitle(_ visit: PlaceVisit) -> String {
     "\(NutritionFormat.dayTitle(visit.day)) · \(visit.section.name)"
 }
 
+extension Binding<[GlobalPlace]> {
+    /// Keeps the chains as the server lists them. Without an answer yet, only the owner's own places are listed.
+    @MainActor func follow() async {
+        do { for try await chains in FoodDatabaseClient.live.places { wrappedValue = chains } } catch {}
+    }
+}
+
 /// Picks where a food was eaten, or which place's menu an item is on.
 struct PlacePicker: View {
     @Binding var selection: UUID?
@@ -111,7 +118,7 @@ struct PlacePicker: View {
         } label: {
             Label("Place", systemImage: "mappin.and.ellipse")
         }
-        .task { for await places in FoodDatabaseClient.live.places { chains = places } }
+        .task { await $chains.follow() }
         // A chain is stored by choosing it, so what is saved names a place that is here.
         .onChange(of: selection) { _, id in
             if let chain = chains.first(where: { $0.place.id == id }) { store.keep(chain.place) }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { allShown } from "../../../shared/food/nutrients";
 import { placeRow } from "../food/find";
 import { globalPlace, globalPlaces, menuSizes } from "../food/menus";
+import { ApiError } from "../http";
 import type { Db, RowOf } from "./db";
 import * as M from "./models";
 import { foodSummaries } from "./foods";
@@ -140,6 +141,8 @@ export const placeRoutes: Route[] = [
       "Its menu items move to the library, and its entries keep their food but no longer name a place. Prefer archiving.",
     response: M.FoodDeleted,
     run({ db, params }) {
+      // Its items would name nowhere from then on, and it would still be listed.
+      if (menuSizes.has(params.id!)) throw new ApiError(409, "This chain is a place for everyone, so it can't be deleted. PATCH `archived: true` hides it");
       const id = db.find("places", params.id!, "place").id;
       db.commit(
         ...db.all("foods", "place_id = ?", [id]).map((row) => db.patch("foods", row.id, { placeId: null })),

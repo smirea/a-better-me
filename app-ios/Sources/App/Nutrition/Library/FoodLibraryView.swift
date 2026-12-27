@@ -107,7 +107,7 @@ struct FoodLibraryView: View {
             if let recipe = foods.first(where: { $0.food.id == id }) { RecipePrepareView(recipe: recipe.asMade) }
         }
         .sensoryFeedback(.success, trigger: favorited)
-        .task { for await places in FoodDatabaseClient.live.places { chains = places } }
+        .task { await $chains.follow() }
         .feedback(self)
     }
 
@@ -167,7 +167,7 @@ struct FoodLibraryView: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: Theme.margin, bottom: 6, trailing: Theme.margin))
                 .listRowBackground(Color.clear)
                 .swipeActions {
-                    if listing.isStored {
+                    if !listing.isChain {
                         Button("Delete", systemImage: "trash") {
                             toasts.deleted(listing.place.name, store.deletePlace(listing.place.id), in: store)
                         }
