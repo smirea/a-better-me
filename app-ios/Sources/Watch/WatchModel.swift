@@ -122,7 +122,7 @@ final class WatchModel: NSObject {
         case .discard:
             recording?.discard()
             recording = nil
-            stats = nil
+            clearStats()
             close()
         default: break
         }
@@ -263,9 +263,16 @@ final class WatchModel: NSObject {
         recording.onEnd = { [weak self, weak recording] in
             guard let self, recording != nil, self.recording === recording else { return }
             self.recording = nil
-            stats = nil
+            clearStats()
         }
         if let workout { recording.session.follow(paused: workout.pausedAt != nil) }
+    }
+
+    /// The next workout starts without the last one's numbers.
+    private func clearStats() {
+        stats = nil
+        recordedHeartRate.clear()
+        whoopHeartRate.clear()
     }
 
     /// The phone shows heart rate too. A phone without the mirror only hears it from here, every few seconds; one with
@@ -300,7 +307,7 @@ final class WatchModel: NSObject {
             } catch {
                 WorkoutRecording.log.error("Saving the workout to Health failed: \(String(describing: error))")
             }
-            stats = nil
+            clearStats()
         }
     }
 
@@ -380,7 +387,7 @@ final class WatchModel: NSObject {
             standDown.insert(sessionID)
             recording?.discard()
             recording = nil
-            stats = nil
+            clearStats()
         case .heartRate(let bpm): whoopHeartRate.receive(bpm)
         case .motionPart(let strip, let index, let count, let data):
             WatchMotion.shared.receive(strip, part: index, of: count, data)
