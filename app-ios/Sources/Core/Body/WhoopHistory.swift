@@ -15,18 +15,21 @@ struct WhoopHistoryDay: Equatable, Sendable {
     var sleepPerformance: Double?
     var sleepHours: Double?
     var respiratoryRate: Double?
+    var restingHeartRate: Double?
+    var hrv: Double?
     var keyStats: [WhoopKeyStat.ID: WhoopKeyStat.Reading]
 
     /// Names its columns, since a row's minute-by-minute series are most of its size.
     static let all = DatabaseQuery<[WhoopHistoryDay]>([]) { db in
         try Row.fetchAll(db, sql: """
-            SELECT id, strain, recovery_score, sleep_score, sleep_seconds, respiratory_rate, key_stats FROM whoop_days ORDER BY id
+            SELECT id, strain, recovery_score, sleep_score, sleep_seconds, respiratory_rate, resting_heart_rate, hrv_ms, key_stats FROM whoop_days ORDER BY id
             """).compactMap { row in
             guard let day = CalendarDay(row["id"] as String) else { return nil }
             let seconds: Double? = row["sleep_seconds"]
             return WhoopHistoryDay(
                 day: day, strain: row["strain"], recovery: row["recovery_score"], sleepPerformance: row["sleep_score"],
                 sleepHours: seconds.map { $0 / 3600 }, respiratoryRate: row["respiratory_rate"],
+                restingHeartRate: row["resting_heart_rate"], hrv: row["hrv_ms"],
                 keyStats: Dictionary((WhoopDay.keyStats(row) ?? []).compactMap { stat in stat.reading.map { (stat.id, $0) } }, uniquingKeysWith: { $1 })
             )
         }
@@ -39,6 +42,9 @@ struct WhoopHistoryDay: Equatable, Sendable {
         case .sleepPerformance: sleepPerformance
         case .sleepDuration: sleepHours
         case .respiratoryRate: respiratoryRate
+        // Every day has these two, whether or not WHOOP's home screen lists them.
+        case .keyStat("RHR", _): restingHeartRate ?? keyStats["RHR"]?.value
+        case .keyStat("HRV", _): hrv ?? keyStats["HRV"]?.value
         case let .keyStat(id, _): keyStats[id]?.value
         }
     }
