@@ -651,6 +651,11 @@ const whoopDays = sqliteTable("whoop_days", {
   steps: integer("steps"),
   /** Strain Coach contributors (`hrZones1To3`, `hrZones4To5`, `strengthTime`, `steps`). */
   contributors: json("contributors"),
+  /**
+   * WHOOP's own dashboard statistics in the order the owner arranged them in its app, each with its 30-day baseline
+   * and the direction WHOOP judged (`[{ key, title, value, baseline, trend }]`), as WHOOP displays them.
+   */
+  keyStats: json("key_stats"),
   syncedAt: text("synced_at").notNull(),
   /** True once the cycle is complete and settled (2+ days past end), so the Worker never re-polls WHOOP for it. */
   settled: bool("settled").notNull().default(false),
@@ -1088,6 +1093,7 @@ export const rules = {
     sleepDebtSeconds: count,
     steps: count,
     contributors: object,
+    keyStats: array,
     stressSeries: array,
     heartRateSeries: array,
   },

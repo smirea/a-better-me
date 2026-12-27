@@ -7,7 +7,7 @@ import {
   type Hr6sRun,
   type HrSampleMs,
 } from "./hr6s";
-import { parseStrainDeepDive, parseStressBff, parseWhoopRange } from "./parse";
+import { parseHomeKeyStats, parseStrainDeepDive, parseStressBff, parseWhoopRange } from "./parse";
 
 export const WHOOP_CRON = "0 * * * *";
 export const WHOOP_SYNC_ROUTE = "POST /api/whoop/sync";
@@ -1076,26 +1076,20 @@ export class WhoopSyncer {
       for (const { record, date, startMs, endMs } of selectedCycles) {
         const cycleEndMs = endMs ?? now;
         const prev = existingRows.get(date);
-        let deepDiveFailed = false;
-        let stressFailed = false;
+        // A day settles only once all three answered, so one that failed is asked for again.
+        let detailFailed = false;
+        const detail = (pathname: string, params: Record<string, string> = {}) =>
+          this.whoopGet(pathname, params, timeZone, { allowNotFound: true }).catch((err) => {
+            if (err instanceof WhoopHttpError && err.status === 429) throw err;
+            if (err instanceof WhoopAuthError) throw err;
+            detailFailed = true;
+            return null;
+          });
 
-        const [deepDiveRaw, stressRaw] = await Promise.all([
-          this.whoopGet("/home-service/v1/deep-dive/strain", { date }, timeZone, {
-            allowNotFound: true,
-          }).catch((err) => {
-            if (err instanceof WhoopHttpError && err.status === 429) throw err;
-            if (err instanceof WhoopAuthError) throw err;
-            deepDiveFailed = true;
-            return null;
-          }),
-          this.whoopGet(`/health-service/v2/stress-bff/${date}`, {}, timeZone, {
-            allowNotFound: true,
-          }).catch((err) => {
-            if (err instanceof WhoopHttpError && err.status === 429) throw err;
-            if (err instanceof WhoopAuthError) throw err;
-            stressFailed = true;
-            return null;
-          }),
+        const [deepDiveRaw, stressRaw, homeRaw] = await Promise.all([
+          detail("/home-service/v1/deep-dive/strain", { date }),
+          detail(`/health-service/v2/stress-bff/${date}`),
+          detail("/home-service/v1/home", { date }),
         ]);
 
         const deepDive = deepDiveRaw ? parseStrainDeepDive(deepDiveRaw) : null;
@@ -1148,8 +1142,7 @@ export class WhoopSyncer {
           hrEmptyUtcDays.has(c.day),
         );
         const isSettled =
-          !deepDiveFailed &&
-          !stressFailed &&
+          !detailFailed &&
           !cycleHadEmptyHr &&
           record.cycle.data_state === "complete" &&
           endMs != null &&
@@ -1191,6 +1184,7 @@ export class WhoopSyncer {
           sleepDebtSeconds: millisToSec(sleep?.debt_post) ?? prev?.sleepDebtSeconds ?? null,
           steps: count(deepDive?.steps) ?? prev?.steps ?? null,
           contributors: deepDive?.contributors ?? prev?.contributors ?? null,
+          keyStats: parseHomeKeyStats(homeRaw) ?? prev?.keyStats ?? null,
           syncedAt,
           settled: isSettled,
           stressSeries: finalStress,

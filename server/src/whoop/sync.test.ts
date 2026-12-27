@@ -5,7 +5,7 @@ import { schema } from "../../../shared/db/schema";
 import { openDb } from "../agent/db";
 import { ABM_SERVER_MIGRATION } from "../db-migration";
 import { decodeHr6sRuns, encodeHr6sRuns, resampleHrMs } from "./hr6s";
-import { parseStrainDeepDive, parseStressBff } from "./parse";
+import { parseHomeKeyStats, parseStrainDeepDive, parseStressBff } from "./parse";
 import { buildStrainGraph } from "./strain-graph";
 import { FOREGROUND_THROTTLE_MS, validateWhoopApiPath, WhoopSyncer } from "./sync";
 
@@ -125,6 +125,40 @@ describe("WHOOP 6s HR encoding and parsers", () => {
     expect(series[1]![1]).toBeCloseTo(1.0, 2);
     expect(series[2]![0]).toBe(Math.round(endMs / 1000));
     expect(series[2]![1]).toBeCloseTo(0.77, 2);
+  });
+
+  it("reads the home screen's statistics in WHOOP's order, past its other tiles", () => {
+    const tile = (trend_key: string, title: string, value: string, baseline: string, state: string) => ({
+      type: "KEY_STATISTIC",
+      content: { trend_key, title, current_value_display: value, thirty_day_value_display: baseline, state },
+    });
+    const home = {
+      pillars: [
+        { type: "STRAIN" },
+        {
+          sections: [
+            { items: [{ type: "STRESS_MONITOR", content: { title: "STRESS" } }] },
+            {
+              items: [
+                tile("RHR", "RESTING HEART RATE", "58", "60", "LOWER_POSITIVE"),
+                tile("SLEEP_NEED_FROM_SLEEP_DEBT_POST", "SLEEP DEBT", "0:50", "0:30", "HIGHER_NEGATIVE"),
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(parseHomeKeyStats(home)).toEqual([
+      { key: "RHR", title: "RESTING HEART RATE", value: "58", baseline: "60", trend: "LOWER_POSITIVE" },
+      {
+        key: "SLEEP_NEED_FROM_SLEEP_DEBT_POST",
+        title: "SLEEP DEBT",
+        value: "0:50",
+        baseline: "0:30",
+        trend: "HIGHER_NEGATIVE",
+      },
+    ]);
+    expect(parseHomeKeyStats({ pillars: [] })).toBeNull();
   });
 
   it("extracts Strain Coach target, contributors, and integer steps from deep-dive/strain", () => {
