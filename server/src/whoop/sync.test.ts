@@ -411,12 +411,21 @@ describe("WhoopSyncer token rotation, caching, throttling, and backoff", () => {
     expect(syncer.status().lastError).toContain("503");
 
     // Two months on, a day and its workouts drop their heart rate series, but only once the server's own table, which a
-    // restored backup lacks, has the readings.
+    // restored backup lacks, has every reading in them. Until then nothing is written.
     expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
     now += 65 * 86_400_000;
     driver.exec("ALTER TABLE _whoop_hr_6s RENAME TO kept");
     driver.exec("CREATE TABLE _whoop_hr_6s AS SELECT * FROM kept WHERE 0");
+    const outside = [Date.parse("2026-12-17T01:00:00Z"), Date.parse("2026-12-18T07:00:00Z")];
+    for (const time of outside) {
+      driver.exec("INSERT INTO _whoop_hr_6s VALUES (?, ?, 1, 1, '')", [
+        new Date(time).toISOString().slice(0, 10),
+        JSON.stringify([[time, 60]]),
+      ]);
+    }
+    const head = space.head();
     await syncer.sync({ force: true });
+    expect(space.head()).toBe(head);
     expect(db.get("whoop_days", "2026-12-17")?.heartRateSeries).not.toEqual([]);
     expect(db.get("whoop_activities", "w-1")?.heartRateSeries).not.toEqual([]);
     driver.exec("DROP TABLE _whoop_hr_6s");

@@ -1,7 +1,6 @@
 import type { Db } from "../agent/db";
-import { decodeHr6sRuns, resampleHrMs, type Hr6sRun, type HrSampleMs } from "./hr6s";
+import { readHr6s, resampleHrMs, type HrSampleMs } from "./hr6s";
 import type { StrainContributors } from "./parse";
-import { utcDaysCovering } from "./sync";
 
 export interface StrainGraphWorkout {
   activityId: string;
@@ -54,39 +53,6 @@ export interface StrainGraphResult {
 }
 
 /**
- * Reads and resamples stored 6-second heart-rate runs from `_whoop_hr_6s` one UTC day at a time,
- * never materializing all raw 6s samples across a multi-month range in DO memory.
- */
-function readResampledHrForCycle(
-  db: Db,
-  startMs: number,
-  endMs: number,
-  stepSeconds: 6 | 60 | 600,
-): HrSampleMs[] {
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
-  const utcDays = utcDaysCovering(startMs, endMs).map(({ day }) => day);
-  if (utcDays.length === 0) return [];
-  const placeholders = utcDays.map(() => "?").join(", ");
-  const rows = db.exec(
-    `SELECT day, runs FROM _whoop_hr_6s WHERE day IN (${placeholders}) ORDER BY day`,
-    utcDays,
-  );
-  const samples: HrSampleMs[] = [];
-  for (const row of rows) {
-    if (typeof row.runs !== "string") continue;
-    try {
-      const runs = JSON.parse(row.runs) as Hr6sRun[];
-      samples.push(...resampleHrMs(decodeHr6sRuns(runs, startMs, endMs), stepSeconds));
-    } catch {
-      // Ignore corrupt cache row.
-    }
-  }
-  if (stepSeconds === 6 || samples.length <= 1) return samples;
-  // Re-merge any bucket that straddled a UTC midnight boundary across two stored rows.
-  return resampleHrMs(samples, stepSeconds);
-}
-
-/**
  * Builds the full WHOOP strain graph dataset for `[fromDay, toDay]` directly from Cloudflare's SQLite cache
  * (`whoop_days`, `whoop_activities`, and `_whoop_hr_6s`), making zero calls to WHOOP.
  */
@@ -119,7 +85,7 @@ export function buildStrainGraph(
   const days: StrainGraphDay[] = dayRows.map((row) => {
     const startMs = row.startedAt ? Date.parse(row.startedAt) : Date.parse(`${row.id}T00:00:00Z`);
     const endMs = Math.min(row.endedAt ? Date.parse(row.endedAt) : nowMs, nowMs);
-    const storedHr = readResampledHrForCycle(db, startMs, endMs, options.stepSeconds);
+    const storedHr = readHr6s(db, startMs, endMs, options.stepSeconds);
     const heartRate =
       storedHr.length > 0
         ? storedHr

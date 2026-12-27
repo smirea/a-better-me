@@ -6,6 +6,8 @@
  * down to ~48 KB while preserving every millisecond timestamp bit-for-bit.
  */
 
+import type { Db } from "../agent/db";
+
 export type HrSampleMs = { time: number; bpm: number };
 export type Hr6sRun = [startMs: number, ...bpms: number[]];
 export type SeriesPoint = [epochSec: number, value: number];
@@ -91,4 +93,63 @@ export function hrSamplesToSeries(
   stepSeconds: 6 | 60 | 600,
 ): SeriesPoint[] {
   return resampleHrMs(samples, stepSeconds).map((s) => [Math.floor(s.time / 1000), s.bpm]);
+}
+
+export function utcDaysCovering(startMs: number, endMs: number): { day: string; startMs: number; endMs: number }[] {
+  const DAY_MS = 86_400_000;
+  const out: { day: string; startMs: number; endMs: number }[] = [];
+  const first = Math.floor(startMs / DAY_MS) * DAY_MS;
+  for (let t = first; t < endMs; t += DAY_MS) {
+    out.push({ day: new Date(t).toISOString().slice(0, 10), startMs: t, endMs: t + DAY_MS });
+  }
+  return out;
+}
+
+/**
+ * Reads and resamples stored 6-second heart-rate runs from `_whoop_hr_6s` one UTC day at a time,
+ * never materializing all raw 6s samples across a multi-month range in DO memory.
+ */
+export function readHr6s(
+  db: Db,
+  startMs: number,
+  endMs: number,
+  stepSeconds: 6 | 60 | 600,
+): HrSampleMs[] {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
+  const utcDays = utcDaysCovering(startMs, endMs).map(({ day }) => day);
+  if (utcDays.length === 0) return [];
+  const placeholders = utcDays.map(() => "?").join(", ");
+  const rows = db.exec(
+    `SELECT day, runs FROM _whoop_hr_6s WHERE day IN (${placeholders}) ORDER BY day`,
+    utcDays,
+  );
+  const samples: HrSampleMs[] = [];
+  for (const row of rows) {
+    if (typeof row.runs !== "string") continue;
+    try {
+      const runs = JSON.parse(row.runs) as Hr6sRun[];
+      samples.push(...resampleHrMs(decodeHr6sRuns(runs, startMs, endMs), stepSeconds));
+    } catch {
+      // Ignore corrupt cache row.
+    }
+  }
+  if (stepSeconds === 6 || samples.length <= 1) return samples;
+  // Re-merge any bucket that straddled a UTC midnight boundary across two stored rows.
+  return resampleHrMs(samples, stepSeconds);
+}
+
+/** Whether `_whoop_hr_6s` has a reading for every point of a day's or workout's synced series, so the series can go. */
+export function holdsSeries(
+  db: Db,
+  row: { startedAt: string | null; endedAt: string | null; heartRateSeries: unknown },
+  stepSeconds: 6 | 60,
+): boolean {
+  const series = Array.isArray(row.heartRateSeries) ? (row.heartRateSeries as SeriesPoint[]) : [];
+  if (series.length === 0 || !row.startedAt || !row.endedAt) return false;
+  const held = hrSamplesToSeries(
+    readHr6s(db, Date.parse(row.startedAt), Date.parse(row.endedAt), stepSeconds),
+    stepSeconds,
+  );
+  const times = new Set(held.map(([time]) => time));
+  return series.every(([time]) => times.has(time));
 }

@@ -3,7 +3,9 @@ import { openDb, type RowOf } from "../agent/db";
 import {
   decodeHr6sRuns,
   encodeHr6sRuns,
+  holdsSeries,
   hrSamplesToSeries,
+  utcDaysCovering,
   type Hr6sRun,
   type HrSampleMs,
 } from "./hr6s";
@@ -336,16 +338,6 @@ function enumerateDays(fromDay: string, toDay: string): string[] {
     if (days.length >= 120) break;
   }
   return days;
-}
-
-export function utcDaysCovering(startMs: number, endMs: number): { day: string; startMs: number; endMs: number }[] {
-  const DAY_MS = 86_400_000;
-  const out: { day: string; startMs: number; endMs: number }[] = [];
-  const first = Math.floor(startMs / DAY_MS) * DAY_MS;
-  for (let t = first; t < endMs; t += DAY_MS) {
-    out.push({ day: new Date(t).toISOString().slice(0, 10), startMs: t, endMs: t + DAY_MS });
-  }
-  return out;
 }
 
 function reading(value: number | null | undefined): number | null {
@@ -1259,28 +1251,25 @@ export class WhoopSyncer {
       // Days that aged out since the last sync go through this too. Two weeks back covers missed runs.
       const oldestSyncedHr = addDaysUtc(today, -SYNCED_HR_DAYS);
       const agedOut = [addDaysUtc(oldestSyncedHr, -14), addDaysUtc(oldestSyncedHr, -1)];
-      const hasHr = (row: { heartRateSeries: unknown }) =>
-        Array.isArray(row.heartRateSeries) && row.heartRateSeries.length > 0;
       const freshDays = new Set(dayRows.map((row) => row.id));
       const agedDays = db
         .all("whoop_days", "id >= ? AND id <= ?", agedOut)
-        .filter((row) => hasHr(row) && !freshDays.has(row.id));
+        .filter((row) => !freshDays.has(row.id) && holdsSeries(db, row, 60));
       const agedActivities = db
         .all("whoop_activities", "day >= ? AND day <= ?", agedOut)
-        .filter((row) => hasHr(row) && !freshDays.has(row.day));
-      const syncedHr = <T extends { startedAt: string | null; endedAt: string | null; heartRateSeries: unknown }>(
-        day: string,
-        row: T,
-      ): T =>
-        day < oldestSyncedHr && this.holdsHr6s(row.startedAt, row.endedAt)
-          ? { ...row, heartRateSeries: [] }
-          : row;
+        .filter((row) => !freshDays.has(row.day) && holdsSeries(db, row, 6));
       const before = this.space.head();
       db.commit(
-        ...[...agedDays, ...dayRows].map((row) => db.put("whoop_days", syncedHr(row.id, row))),
-        ...[...agedActivities, ...activityRows].map((row) =>
-          db.put("whoop_activities", syncedHr(row.day, row)),
-        ),
+        ...agedDays.map((row) => db.put("whoop_days", { ...row, heartRateSeries: [] })),
+        ...agedActivities.map((row) => db.put("whoop_activities", { ...row, heartRateSeries: [] })),
+        ...dayRows.map((row) => {
+          const drops = row.id < oldestSyncedHr && holdsSeries(db, row, 60);
+          return db.put("whoop_days", drops ? { ...row, heartRateSeries: [] } : row);
+        }),
+        ...activityRows.map((row) => {
+          const drops = row.day < oldestSyncedHr && holdsSeries(db, row, 6);
+          return db.put("whoop_activities", drops ? { ...row, heartRateSeries: [] } : row);
+        }),
         ...prunedActivityIds.map((id) => db.delete("whoop_activities", id)),
       );
       const after = this.space.head();
@@ -1312,15 +1301,6 @@ export class WhoopSyncer {
     } catch (error) {
       return this.handleError(error, meta, now);
     }
-  }
-
-  /** Whether the server's own table has readings for every UTC day a cycle or workout touches. */
-  private holdsHr6s(startedAt: string | null, endedAt: string | null): boolean {
-    if (!startedAt || !endedAt) return false;
-    return utcDaysCovering(Date.parse(startedAt), Date.parse(endedAt)).every(
-      ({ day }) =>
-        this.driver.exec("SELECT 1 FROM _whoop_hr_6s WHERE day = ? AND sample_count > 0", [day]).length > 0,
-    );
   }
 
   private handleError(error: unknown, meta: WhoopSyncMeta, now: number): WhoopSyncOutcome {
