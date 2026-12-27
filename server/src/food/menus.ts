@@ -3,22 +3,30 @@ import type { FoodComponent, FoodSize } from "../../../shared/food/food";
 import type { Nutrients } from "../../../shared/food/nutrients";
 import type { Db, RowOf } from "../agent/db";
 import chickFilA from "./chick-fil-a-menu.json";
+import heb from "./h-e-b-menu.json";
 import { lives, nameKey, newFood } from "./find";
 import { knownAll, type FoundFood, type Saved } from "./found";
 import type { Label } from "./label";
 import { foodNames } from "./lookup";
 import starbucks from "./starbucks-menu.json";
+import wholeFoods from "./whole-foods-menu.json";
 import { asked, searchWords, words } from "./words";
 
 /** What can be left out of an item, added to it, or eaten in it instead: another item of the menu, by its code. */
 export type MenuPart = { id: string; code: string; grams: number; optional: "included" | "extra"; instead?: string };
 export type MenuItem = {
+  /** The food's id, where it was saved before the menu had it. Any other follows from its code. */
+  id?: string;
   code: string; name: string; shortName?: string; per: Label["per"]; sizes: FoodSize[]; nutrients: Nutrients; ingredients?: string;
   parts?: MenuPart[];
   /** What else the chain sells it as, which a search finds it by: "Grilled Nuggets, 12 ct" for the nuggets. */
   also?: string[];
   /** Only ordered on something else (a bun, a slice of cheese), so it is found only when the chain is named. */
   topping?: true;
+  /** Where its numbers are from, when that isn't the chain. */
+  source?: RowOf<"food_versions">["source"];
+  /** The page they are on, when that isn't the menu's. */
+  url?: string;
   /** What a part adds to one item, where that is other numbers than the part's by itself. Never found by a search. */
   within?: true;
 };
@@ -26,24 +34,34 @@ type Menu = {
   /** What the ids of its foods are made from, so it never changes. */
   key: string;
   brand: string;
+  /** What the place is called, when its brand is on other foods than these too. */
+  name?: string;
   kind: RowOf<"places">["kind"];
-  /** Its website, and the page of it that its numbers are from. */
+  /** Its website, and the page of it that its numbers are from, unless each item has its own. */
   site: string;
-  url: string;
+  url?: string;
   /** Other words the chain is searched by. */
   aliases?: string[];
-  /** How much of the chain's name, as one word, says it is meant: "chick" is still chicken. */
-  named: number;
+  /** How much of the chain's name, as one word, says it is meant: "chick" is still chicken. A grocer's name never does: it is on its shelves' products too. */
+  named?: number;
   items: MenuItem[];
 };
 
-/** Chains whose published menu a branded search finds, each a place too (`globalPlaces`). `scripts/<key>-menu.ts` writes each file. */
+/** Chains whose published menu a branded search finds, each a place too (`globalPlaces`). `scripts/<key>-menu.ts` writes each file, and `scripts/grocery-menus.ts` the grocers'. */
 const MENUS: Menu[] = [
   { key: "starbucks", brand: "Starbucks", kind: "cafe", site: "https://www.starbucks.com", url: "https://www.starbucks.com/menu", named: 5, items: starbucks as unknown as MenuItem[] },
   {
     key: "chick-fil-a", brand: "Chick-fil-A", kind: "fast_food", site: "https://www.chick-fil-a.com", url: "https://www.chick-fil-a.com/nutrition-allergens",
     aliases: ["chickfila", "cfa"], named: 8,
     items: chickFilA as unknown as MenuItem[],
+  },
+  {
+    key: "whole-foods", brand: "Whole Foods", name: "Whole Foods Prepared Foods", kind: "market", site: "https://www.wholefoodsmarket.com/products/prepared-foods",
+    items: wholeFoods as unknown as MenuItem[],
+  },
+  {
+    key: "h-e-b", brand: "H-E-B", name: "H-E-B Prepared Meals", kind: "market", site: "https://www.heb.com/category/shop/prepared-foods/meal-simple/490020/490089",
+    items: heb as unknown as MenuItem[],
   },
 ];
 
@@ -64,7 +82,7 @@ const indexed = MENUS.flatMap((menu) =>
     const { item, size } = sized(food.name);
     // What tells it from the rest of the menu.
     const named = searchWords(item).filter((word) => !brand.includes(word));
-    return { menu, food, id: derivedId(menu.key, food.code), own, words: [...own, ...(menu.aliases ?? []), ...searchWords((food.also ?? []).join(" "))], named, item, size };
+    return { menu, food, id: food.id ?? derivedId(menu.key, food.code), own, words: [...own, ...(menu.aliases ?? []), ...searchWords((food.also ?? []).join(" "))], named, item, size };
   }),
 );
 const byId = new Map(indexed.map((entry) => [entry.id, entry]));
@@ -82,7 +100,7 @@ export const menuSizes = new Map(MENUS.map((menu) => [placeId(menu), menu.items.
 /** The chains as the places they are, for everyone. Like a menu item, one is the owner's only once they use it (`placeRow`). */
 export const globalPlaces = (now: string): RowOf<"places">[] =>
   MENUS.map((menu) => ({
-    id: placeId(menu), name: menu.brand, kind: menu.kind, icon: null, image: null, mapsUrl: null, url: menu.site, notes: "", archived: false, createdAt: now, updatedAt: now,
+    id: placeId(menu), name: menu.name ?? menu.brand, kind: menu.kind, icon: null, image: null, mapsUrl: null, url: menu.site, notes: "", archived: false, createdAt: now, updatedAt: now,
   }));
 export const globalPlace = (id: string, now: string) => globalPlaces(now).find((place) => place.id === id);
 
@@ -95,7 +113,7 @@ export function placeMenu(db: Db, id: string, now: string): FoundFood[] {
 /** The chain the query names, which lets its menu fill every result. Its name can be spaced as anyone likes, and unfinished. */
 export function namedChain(query: string): string | undefined {
   const said = words(query);
-  return MENUS.find(({ brand, aliases = [], named }) =>
+  return MENUS.find(({ brand, aliases = [], named = Infinity }) =>
     said.some((word, at) => aliases.includes(word) || said.slice(at).some((_, end) => {
       const start = said.slice(at, at + end + 1).join("");
       return start.length >= named && compact(brand).startsWith(start);
@@ -158,6 +176,10 @@ export function menuItem(db: Db, id: string, now: string): FoundFood | undefined
   return entry && found(db, [entry], now)[0];
 }
 
+export const isMenuItem = (id: string) => byId.has(id);
+/** The food id of the menu item a product is, by its packages: H-E-B's codes are their barcodes. */
+export const menuIdOf = (barcodes: string[]) => barcodes.map((barcode) => byCode.get(`h-e-b/${barcode}`)?.id).find(Boolean);
+
 type Entry = (typeof indexed)[number];
 /** Menu items as the dishes they are saved as, with what each can be ordered with, as that is saved already, corrections and all. */
 function found(db: Db, items: Entry[], now: string): FoundFood[] {
@@ -188,13 +210,13 @@ function found(db: Db, items: Entry[], now: string): FoundFood[] {
  * Its ids follow from its code, so logging it on two devices makes one. A part is archived, since nobody ate it by itself.
  * That keeps it out of the library and the place's menu until it is logged, which brings an archived food back.
  */
-function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients }, id }: Entry, now: string, archived = false) {
+function dish({ menu, food: { code, name, shortName, per, sizes, nutrients, ingredients, source, url }, id }: Entry, now: string, archived = false) {
   const versionId = derivedId(menu.key, code, "v1");
   return {
     food: { ...newFood({ id, kind: "dish", name, shortName: shortName ?? null, brand: menu.brand, placeId: placeId(menu), sizes, versionId, archived }, now), saved: false },
     version: {
-      id: versionId, foodId: id, contents: { per, nutrients }, ingredients: ingredients ?? null, source: "published" as const,
-      sourceUrl: menu.url, sourceNote: null, createdAt: now, updatedAt: now, saved: false,
+      id: versionId, foodId: id, contents: { per, nutrients }, ingredients: ingredients ?? null, source: source ?? ("published" as const),
+      sourceUrl: url ?? menu.url ?? null, sourceNote: null, createdAt: now, updatedAt: now, saved: false,
     },
   };
 }

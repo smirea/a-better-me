@@ -9,6 +9,7 @@ import { marketName, type FoodDatabase, type Product } from "./database";
 import { plainFoods, type Identity, type Printed } from "./identify";
 import { contradiction, differences, fits, isCalled, MACROS, pers, printsSame, proves, share, type Label } from "./label";
 import { foodNames, homeOf, lookup } from "./lookup";
+import { isMenuItem, menuIdOf, menuItem } from "./menus";
 import { foodReader, weighs, type FoodReader } from "./reader";
 import { joinedSizes, labelSizes, type Weighed } from "./sizes";
 import { slug } from "./words";
@@ -266,7 +267,7 @@ function fromDatabase(db: Db, { barcode, product }: { barcode: string; product: 
       ingredients: ingredients ?? product.ingredients, label, source,
       sourceUrl: sourceUrl ?? (source === "open_food_facts" && !inStore(barcode) ? `https://world.openfoodfacts.org/product/${barcode}` : undefined),
     },
-    { is: another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: own ? count : size, parts: portions },
+    { is: menuIdOf(barcodes) ?? another?.id ?? plain, first: barcodes[0], name, shortName, brand: brand ?? null, serving: own ? count : size, parts: portions },
     now,
   );
 }
@@ -308,7 +309,8 @@ export async function searchBranded(db: Db, query: string, limit: number, databa
   const [packages, foods] = [lookup(db, "packages"), lookup(db, "foods")];
   const saved = (barcode: string) => {
     const food = packages[barcode] && homeOf(foods, packages[barcode].foodId);
-    return food && foods[food]?.kind === "dish" ? null : food;
+    // A menu's item is every package of its product, and any other dish only the one it was saved from.
+    return food && foods[food]?.kind === "dish" && !isMenuItem(food) ? null : food;
   };
   const hits = await database.search(query, limit, saved);
   const found = new Map<string, FoundFood>();
@@ -345,11 +347,12 @@ const versionOf = (
   source, sourceUrl: sourceUrl ?? null, sourceNote: null, createdAt: now, updatedAt: now,
 });
 
-/** A food as it is, or a plain one as its first package would save it. */
+/** A food as it is, or a plain one or a menu's item as its first package would save it. */
 function plainFood(db: Db, id: string, now: string): FoundFood {
   if (db.get("foods", id)) return known(db, live(db, id));
-  const { food, version } = plainRows(id, now)!;
-  return { food: is(food, false), version: is(version, false), parts: [] };
+  const rows = plainRows(id, now);
+  if (!rows) return menuItem(db, id, now)!;
+  return { food: is(rows.food, false), version: is(rows.version, false), parts: [] };
 }
 
 /**
